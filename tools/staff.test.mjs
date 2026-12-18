@@ -602,7 +602,7 @@ test('ฟังก์ชันสาธารณะของระบบเจ�
   const src = staffGsFiles().map((f) => readFileSync(f, 'utf8')).join('\n');
   const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_')).sort();
   const pure = pub.filter((n) => /^qa[A-Z]/.test(n)); // ฟังก์ชันคำนวณเกณฑ์ (pure) จาก Criteria.gs
-  assert.deepEqual(pub.filter((n) => !pure.includes(n)), ['apiAssign', 'apiAssignList', 'apiIntakeDashboard', 'apiLogout', 'apiMe', 'apiMyWork', 'apiRequestCode', 'apiReviewOpen', 'apiReviewSave', 'apiReviewSubmit', 'apiReviewUnlock', 'apiReviewWithdraw', 'apiVerifyCode', 'doGet', 'include', 'setupStaff']);
+  assert.deepEqual(pub.filter((n) => !pure.includes(n)), ['apiAssign', 'apiAssignList', 'apiIntakeDashboard', 'apiLogout', 'apiMe', 'apiMyWork', 'apiRequestCode', 'apiReviewFile', 'apiReviewOpen', 'apiReviewSave', 'apiReviewSubmit', 'apiReviewUnlock', 'apiReviewWithdraw', 'apiVerifyCode', 'doGet', 'include', 'setupStaff']);
   for (const n of pure) assert.equal(typeof g.ctx[n], 'function');
   throws(() => g.call('include', '../src/Api'), /ไม่พบไฟล์/);
   assert.match(g.call('include', 's_css'), /<style>/);

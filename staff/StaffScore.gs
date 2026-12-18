@@ -273,7 +273,71 @@ function apiReviewOpen(token, appId) {
     files: files,
     self: reviewSelf_(ax.award, ax.data, files),
     review: st.review, summary: st.summary, canEdit: st.canEdit, role: ax.me.role,
-    thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_()
+    thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_(),
+    criteria: reviewCriteria_(ax.award), origItems: reviewOrigItems_(ax.tabs.log, ax.id, ax.rec.obj, st.review.adminItems),
+    due: reviewDue_(), fileMaxMb: REVIEW_FILE_MAX_BYTES / 1024 / 1024
+  };
+}
+
+/** เกณฑ์ของประเภทรางวัล (ข้อมูลล้วน — ชุดเดียวกับผู้สมัคร) ให้หน้าเว็บวาดช่องคะแนน */
+function reviewCriteria_(award) {
+  return JSON.parse(JSON.stringify({ id: award.id, code: award.code, title: award.title, short: award.short, sections: award.sections }));
+}
+
+/**
+ * คะแนนกรรมการก่อนผู้ดูแลแก้ (ค่า "from" ครั้งแรกที่ผู้ดูแลแก้ข้อนั้น หลังมอบหมายครั้งล่าสุด) → {id: ค่า | null}
+ * ให้ผู้ดูแลเห็นคะแนนกรรมการเดิมเป็นตัวเทา และกรรมการรู้ว่าข้อไหนถูกแก้จากอะไร
+ */
+function reviewOrigItems_(logSh, appId, rec, adminItems) {
+  var out = {};
+  if (!adminItems.length) return out;
+  var want = bag_();
+  adminItems.forEach(function (id) { want[id] = true; });
+  var since = String(rec.assignedAt || '');
+  var last = logSh.getLastRow();
+  if (last < 2) return out;
+  var adminLabel = STAFF_ROLES.admin;
+  logSh.getRange(2, 1, last - 1, REVIEW_LOG_COLS.length).getValues().forEach(function (row) {
+    var o = rowToObj_(REVIEW_LOG_COLS, row);
+    var item = String(o.item || '');
+    if (String(o.appId) !== appId || !want[item] || Object.prototype.hasOwnProperty.call(out, item)) return;
+    if (String(o.role) !== adminLabel || String(cellValue_(o.at)) < since) return;
+    var v = readJson_(o.from);
+    out[item] = v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  });
+  return out;
+}
+
+/* ---------------- ไฟล์หลักฐาน (แผนหัวข้อ 8.5) ---------------- */
+
+var REVIEW_FILE_MAX_BYTES = 11 * 1024 * 1024; // ผู้สมัครแนบได้ไม่เกิน 10 MB ต่อไฟล์ (Api.gs) เผื่อหัวไฟล์
+var REVIEW_FILE_PREVIEW = /^(application\/pdf|image\/(png|jpeg|gif|webp))$/;
+
+/**
+ * ส่งไฟล์หลักฐานผ่านเว็บแอป (base64) — ไม่เปิดแชร์ไฟล์ใน Drive · ตรวจสิทธิ์ทุกครั้ง:
+ * ต้องเป็นกรรมการที่ได้รับมอบหมาย (ยังไม่ขอถอนตัว) หรือผู้ดูแล และ fileId ต้องเป็นไฟล์ของคำขอนี้ในแท็บ "ไฟล์แนบ" (ไม่ใช่ไฟล์อื่นใน Drive)
+ */
+function apiReviewFile(token, appId, fileId) {
+  var ax = reviewAccess_(token, appId);
+  if (ax.me.role === 'reviewer' && ax.rec.obj.statusKey === 'withdraw') throw new Error('คุณขอถอนตัวจากคำขอนี้แล้ว เปิดไฟล์ไม่ได้');
+  var fid = String(fileId == null ? '' : fileId).trim();
+  var rec = fid ? filesOf_(ax.id).filter(function (f) { return String(f.fileId) === fid; })[0] : null;
+  if (!rec) throw new Error('ไม่พบไฟล์นี้ในคำขอ ' + ax.id);
+  var file;
+  try {
+    file = DriveApp.getFileById(fid);
+  } catch (e) {
+    console.warn('review file ' + ax.id + ': ' + e);
+    throw new Error('เปิดไฟล์ไม่ได้: ไม่พบไฟล์ใน Drive หรือ Drive ขัดข้องชั่วคราว (แจ้งผู้ดูแล พร้อมเลขคำขอ ' + ax.id + ')');
+  }
+  if (file.isTrashed()) throw new Error('เปิดไฟล์ไม่ได้: ไฟล์ถูกย้ายไปถังขยะใน Drive (แจ้งผู้ดูแล พร้อมเลขคำขอ ' + ax.id + ')');
+  var size = Number(file.getSize()) || 0;
+  if (size > REVIEW_FILE_MAX_BYTES) throw new Error('ไฟล์ใหญ่เกินกว่าจะเปิดผ่านหน้านี้ได้ (' + Math.round(size / 1048576) + ' MB) แจ้งผู้ดูแล');
+  var blob = file.getBlob();
+  var mime = String(file.getMimeType() || blob.getContentType() || 'application/octet-stream');
+  return {
+    id: fid, name: String(rec.name || file.getName() || 'ไฟล์'), mime: mime, size: size,
+    preview: REVIEW_FILE_PREVIEW.test(mime), b64: Utilities.base64Encode(blob.getBytes())
   };
 }
 

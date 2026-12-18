@@ -174,6 +174,12 @@ export function makeGas(opts = {}) {
     const file = {
       id: fid, blob, trashed: false, parent,
       getId: () => fid, getName: () => blob.name, getUrl: () => fileUrl(fid), getMimeType: () => blob.mime,
+      // เนื้อไฟล์: ไบต์ที่อัปโหลดจริง หรือ opts.fileBytes(file) (สถานะที่โหลดจากไฟล์ไม่มีเนื้อไฟล์ — KBS-49)
+      getSize: () => (file.blob.bytes ? file.blob.bytes.length : file.blob.length || 0),
+      getBlob: () => {
+        const bytes = file.blob.bytes || (opts.fileBytes ? opts.fileBytes(file) : []);
+        return { getBytes: () => bytes, getContentType: () => file.blob.mime, getName: () => file.blob.name };
+      },
       setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed,
       getParents: () => parentIter(file.parent),
       moveTo(dest) { file.parent = dest.id; return file; }
