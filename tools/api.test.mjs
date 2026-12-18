@@ -41,6 +41,11 @@ function withSessions(g) {
   };
   g.call = (name, ...args) => {
     if (AUTH_APIS.has(name) && typeof args[0] === 'string' && args[0].includes('@')) args[0] = g.tokenOf(args[0]);
+    // KBS-37: บันทึก/ส่งต้องส่งเวอร์ชันเสมอ — เทสต์เดิมที่ไม่ส่ง ใช้เวอร์ชันล่าสุด (เทสต์ KBS-37 ส่งเองตรง ๆ)
+    if ((name === 'apiSaveApp' || name === 'apiSubmit') && args.length === 3) {
+      const hit = g.ctx.findApp_(args[1]);
+      args.push(hit ? hit.obj.updatedAt : '');
+    }
     return call(name, ...args);
   };
   return g;
@@ -580,13 +585,14 @@ test('สองหน้าจอแก้พร้อมกัน: หน้า
   const v1 = g.call('apiSaveApp', EMAIL, id, { applicant: { ...PLACE, name: 'จากมือถือ' } }, v0).updatedAt;
   throws(() => g.call('apiSaveApp', EMAIL, id, { applicant: { ...PLACE, name: 'จากคอม' } }, v0), /หน้าจออื่น/);
   assert.equal(g.call('apiGetApp', EMAIL, id).data.applicant.name, 'จากมือถือ');
-  // แนบไฟล์แล้วได้เวอร์ชันใหม่กลับไป ใช้บันทึกต่อได้
+  // KBS-37: แนบ/ลบไฟล์ไม่เปลี่ยนเวอร์ชันของฟอร์ม และไม่ส่งเวอร์ชันกลับ — หน้าจอเดิมบันทึกต่อด้วยเวอร์ชันเดิมได้
   const up = g.call('apiUpload', EMAIL, id, '1.1a', 'a.pdf', 'application/pdf', PDF);
-  assert.notEqual(up.updatedAt, v1);
-  throws(() => g.call('apiSaveApp', EMAIL, id, { applicant: { ...PLACE, name: 'x' } }, v1), /หน้าจออื่น/);
-  g.call('apiSaveApp', EMAIL, id, { applicant: { ...PLACE, name: 'ต่อ' } }, up.updatedAt);
+  assert.equal(up.updatedAt, undefined);
+  const v2 = g.call('apiSaveApp', EMAIL, id, { applicant: { ...PLACE, name: 'ต่อ' } }, v1).updatedAt;
   const del = g.call('apiDeleteFile', EMAIL, id, up.file.id);
-  g.call('apiSaveApp', EMAIL, id, { applicant: { ...PLACE, name: 'ต่อ2' } }, del.updatedAt);
+  assert.equal(del.updatedAt, undefined);
+  g.call('apiSaveApp', EMAIL, id, { applicant: { ...PLACE, name: 'ต่อ2' } }, v2);
+  throws(() => g.call('apiSaveApp', EMAIL, id, { applicant: { ...PLACE, name: 'x' } }, v1), /หน้าจออื่น/);
   assert.equal(up.file.url, undefined, 'ไม่ส่งลิงก์ Drive ไปหน้าเว็บ');
 });
 

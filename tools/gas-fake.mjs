@@ -129,6 +129,7 @@ export function makeGas(opts = {}) {
   const props = new Map();
   const mails = [];
   const sleeps = [];
+  const flushes = []; // SpreadsheetApp.flush() แต่ละครั้ง {lockHeld} — Sheet จำลองเขียนทันที จึงตรวจได้แค่ว่าเรียกตอนถือล็อก (KBS-37)
   const drive = { folders: new Map(), files: new Map(), seq: 0 };
   const lockState = { busy: false };
   const clock = { offset: 0, advance(ms) { clock.offset += ms; }, set(ms) { clock.offset = ms - Date.now(); } };
@@ -229,7 +230,8 @@ export function makeGas(opts = {}) {
       getActiveSpreadsheet: () => ss,
       openById: (id) => { if (id !== 'SS1') throw new Error('ไม่พบไฟล์'); return ss; },
       getUi: () => ui,
-      newDataValidation: () => dv
+      newDataValidation: () => dv,
+      flush: () => { flushes.push({ lockHeld: lockState.busy }); }
     },
     PropertiesService: {
       getScriptProperties: () => ({
@@ -313,7 +315,7 @@ export function makeGas(opts = {}) {
     vm.runInContext(readFileSync(f, 'utf8'), ctx, { filename: f.split(/[\\/]/).pop() });
   }
   return {
-    ctx, sheets, props, mails, drive, lockState, clock, cache, sleeps,
+    ctx, sheets, props, mails, drive, lockState, clock, cache, sleeps, flushes,
     /** รัน fn ในฐานะเจ้าของที่เปิดเมนูใน Sheet (ฟังก์ชันเมนูปฏิเสธผู้ใช้เว็บแอป — KBS-33) */
     asOwner(fn) {
       const prev = opts.activeUser;
