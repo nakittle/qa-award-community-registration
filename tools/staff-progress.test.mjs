@@ -44,7 +44,6 @@ async function setup() {
   g.importState(JSON.parse(STATE));
   g.clock.offset = Date.parse(END_DAY + 'T12:00:00+07:00') - Date.now();
   g.sheets.get('เจ้าหน้าที่').rows.push(['other@example.com', 'ทดสอบ กรรมการ อื่น', 'reviewer', '', 'TRUE', '']);
-  g.setSetting('reviewNoteBelowSelf', 'FALSE');
   const admin = login(g, 'admin@example.com');
   const rev = login(g, 'reviewer@example.com');
   const other = login(g, 'other@example.com');
