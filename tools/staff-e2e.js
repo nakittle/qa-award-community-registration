@@ -59,6 +59,7 @@
     await waitFor(function () { return $('#s-email'); }, 'หน้าเข้าสู่ระบบ');
   }
   async function askCode(email) {
+    await dev('clear-otp', { only: 'day' }); // หนึ่งรอบเข้าระบบเกิน 5 ครั้งต่อคน — เพดานต่อวันมีกรณีทดสอบแยก (KBS-46)
     await toLogin();
     type('#s-email', email);
     click('#s-email-form button[type="submit"]');
@@ -105,6 +106,28 @@
     assert(text('#s-login-msg') === known, 'ข้อความต่างกัน: "' + text('#s-login-msg') + '" กับ "' + known + '"');
     assert(/ถ้าอีเมลนี้มีสิทธิ์/.test(known), 'ข้อความไม่ถูกต้อง: ' + known);
     assert(!(await lastCode('stranger@example.com')), 'ไม่ควรส่งรหัสถึงอีเมลที่ไม่มีสิทธิ์');
+  });
+
+  test('รหัสครบเพดานของวัน (KBS-46): ทุกอีเมลได้ข้อความเดียวกันและอยู่หน้ากรอกอีเมล · เพิ่มเพดานแล้วขอได้ทันที', async function () {
+    async function refused(email) {
+      await toLogin();
+      type('#s-email', email);
+      click('#s-email-form button[type="submit"]');
+      await waitFor(function () { return /ส่งรหัสครบจำนวน/.test(text('#s-login-msg')); }, 'ข้อความครบเพดาน ' + email);
+      assert($('#s-email') && $('#s-email').value === email, 'ต้องอยู่หน้ากรอกอีเมลพร้อมอีเมลที่พิมพ์ไว้');
+      return text('#s-login-msg');
+    }
+    await dev('clear-otp');
+    await askCode('admin@example.com'); // ฉบับที่ 1 ของวัน
+    assert(/วันละไม่เกิน 5 ครั้ง/.test(text('#s-login-msg')), 'ต้องบอกจำนวนครั้งต่อวัน: ' + text('#s-login-msg'));
+    await dev('setting', { key: 'staffCodesPerDay', value: '1' });
+    try {
+      var staff = await refused('viewer@example.com'), nobody = await refused('stranger@example.com');
+      assert(staff === nobody, 'ข้อความต่างกัน: "' + staff + '" กับ "' + nobody + '"');
+    } finally { await dev('setting', { key: 'staffCodesPerDay', value: '' }); }
+    type('#s-email', 'viewer@example.com');
+    click('#s-email-form button[type="submit"]');
+    await waitFor(function () { return $('#s-code'); }, 'เพิ่มเพดานแล้วไปหน้าใส่รหัส');
   });
 
   test('รหัสผิดแจ้ง "รหัสไม่ถูกต้องหรือหมดอายุ" (ไม่บอกจำนวนครั้งที่เหลือ — KBS-41) แล้วใส่รหัสถูกเข้าระบบได้ (ผู้ดูแล)', async function () {
