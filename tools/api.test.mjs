@@ -450,6 +450,23 @@ test('KBS-34 เรียก API ตรง: ประเภทผลิตภั
   assert.equal(g.call('apiSubmit', EMAIL, id, { ...data, answers: { ...data.answers, '2.1': { pct: '100' } } }).scoreLo > 0, true);
 });
 
+test('ฟังก์ชันคำนวณที่ส่งไปหน้าเว็บ (sharedJs_) ใช้งานได้ครบโดยไม่ต้องพึ่งไฟล์อื่น', async () => {
+  const vm = await import('node:vm');
+  const g = fresh();
+  const C = g.ctx;
+  const page = vm.createContext({});
+  vm.runInContext(C.sharedJs_(), page);
+  for (const id of C.QA_AWARD_ORDER) {
+    const aw = C.QA_AWARDS[id];
+    const answers = {};
+    aw.sections.forEach((s) => s.items.forEach((it) => { answers[it.id] = { pct: '-1', choice: 'x', checks: ['x'], total: 'x', passed: '1', price: '-1', qty: '1', value: '1e999', date: '2020-01-01' }; }));
+    for (const productType of ['food', 'herb', 'cosmetic', '']) {
+      const d = { applicant: { productType, establishedDate: '2010-01-01' }, answers, files: {} };
+      assert.equal(JSON.stringify(page.qaSummary(aw, d, Date.now(), C.QA_LEVEL_PCT)), JSON.stringify(C.qaSummary(aw, d, Date.now(), C.QA_LEVEL_PCT)), id + ' ' + productType);
+    }
+  }
+});
+
 test('ปี พ.ศ. ในช่องวันที่ และตัวเลขที่มีจุลภาค คำนวณได้ถูกต้อง', () => {
   const g = fresh();
   const REF = new Date(2027, 0, 15).getTime();
