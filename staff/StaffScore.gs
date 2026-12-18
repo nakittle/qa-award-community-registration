@@ -248,10 +248,15 @@ function reviewState_(ax, o, summary) {
   return { review: pub, summary: summary || reviewSummary_(ax.award, pub.items, ax.productType), canEdit: reviewCanEdit_(ax.me, pub.status) };
 }
 
-function reviewFilesMap_(appId) {
-  var map = {};
+/** ไฟล์ต่อช่อง · since (เวลาที่ขอเอกสารเพิ่มครั้งแรก) → ไฟล์ที่อัปโหลดหลังจากนั้น = ส่งเพิ่ม (KBS-50) */
+function reviewFilesMap_(appId, since) {
+  var map = {}, sub = String(since || '').slice(0, 19);
   filesOf_(appId).forEach(function (f) {
-    (map[f.slot] = map[f.slot] || []).push({ id: String(f.fileId || ''), name: String(f.name || ''), sizeKb: finiteIn_(f.sizeKb, 0, Infinity) || 0, uploadedAt: String(f.uploadedAt || '') });
+    var up = String(f.uploadedAt || '');
+    (map[f.slot] = map[f.slot] || []).push({
+      id: String(f.fileId || ''), name: String(f.name || ''), sizeKb: finiteIn_(f.sizeKb, 0, Infinity) || 0, uploadedAt: up,
+      extra: !!sub && /^\d{4}-\d{2}-\d{2}T/.test(up) && up.slice(0, 19) > sub
+    });
   });
   return map;
 }
@@ -263,7 +268,9 @@ function apiReviewOpen(token, appId) {
   var ax = reviewAccess_(token, appId);
   var ap = {};
   Object.keys(ax.applicant).forEach(function (k) { if (REVIEW_APPLICANT_HIDDEN.indexOf(k) < 0) ap[k] = ax.applicant[k]; });
-  var files = reviewFilesMap_(ax.id);
+  var docRows = docReqRows_(ax.tabs.docs, ax.id);
+  var firstAsk = docRows.map(function (r) { return String(r.obj.at || ''); }).filter(String).sort()[0] || '';
+  var files = reviewFilesMap_(ax.id, firstAsk);
   var st = reviewState_(ax, ax.rec.obj);
   var thresholds = {};
   QA_AWARD_ORDER.forEach(function (k) { thresholds[QA_AWARDS[k].code] = reviewThreshold_(QA_AWARDS[k].code); });
@@ -275,7 +282,8 @@ function apiReviewOpen(token, appId) {
     review: st.review, summary: st.summary, canEdit: st.canEdit, role: ax.me.role,
     thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_(),
     criteria: reviewCriteria_(ax.award), origItems: reviewOrigItems_(ax.tabs.log, ax.id, ax.rec.obj, st.review.adminItems),
-    due: reviewDue_(), fileMaxMb: REVIEW_FILE_MAX_BYTES / 1024 / 1024
+    due: reviewDue_(), fileMaxMb: REVIEW_FILE_MAX_BYTES / 1024 / 1024,
+    docReqs: docReqPublic_(docRows), docReqDays: docReqDefaultDays_(), today: docReqToday_()
   };
 }
 
@@ -411,6 +419,7 @@ function apiReviewSubmit(token, appId, base) {
     var o = rec.obj, st = o.statusKey;
     if (st === 'done') throw new Error('ส่งผลคะแนนแล้ว');
     if (st === 'withdraw') throw new Error('ขอถอนตัวแล้ว ส่งผลไม่ได้');
+    if (st === 'waiting') throw new Error('ยังรอเอกสารเพิ่มจากผู้สมัคร — ยกเลิกการขอเอกสารก่อนจึงส่งผลได้');
     var items = readJson_(o.items);
     if (!items || typeof items !== 'object' || Array.isArray(items)) items = {};
     var s = reviewSummary_(ax.award, items, ax.productType);

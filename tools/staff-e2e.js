@@ -398,6 +398,7 @@
     assert(!/drive\.google\.com|docs\.google\.com/.test(document.getElementById('main').innerHTML), 'ต้องไม่มีลิงก์ Drive ของไฟล์ผู้สมัคร');
   }
   var scoreId = '';
+  function fmt7() { return Staff.fmt.addDays(scoreOpen().data.today, scoreOpen().data.docReqDays); }
 
   test('กรรมการเปิดหน้าให้คะแนนจาก "งานของฉัน": หลักฐานซ้าย ช่องคะแนนขวา ยังไม่ให้คะแนน ≠ 0', async function () {
     await login('reviewer@example.com');
@@ -553,6 +554,75 @@
     assert(st.review.items[it.id].choice === to && st.review.adminItems.indexOf(it.id) >= 0, 'ต้องบันทึกค่าที่ผู้ดูแลแก้');
     noPersonal();
     noOverflow();
+  });
+
+  /* ---------------- ขอเอกสารเพิ่มเติม (KBS-50) ---------------- */
+  var askId = '';
+  function modalBtn(m) { return $('.sc-modal [data-m="' + m + '"]'); }
+
+  test('ขอเอกสารเพิ่มเติม: เลือกข้อ ข้อความ กำหนดส่ง → ดูตัวอย่างอีเมล → ยืนยัน → รอเอกสารเพิ่ม', async function () {
+    await dev('clear-otp');
+    await login('reviewer@example.com');
+    await waitFor(function () { return !Review.W.loading && $$('.r-item [data-open]').length === 3; }, 'งานของฉัน', 12000);
+    var btn = $$('.r-item [data-open]').filter(function (b) { return b.getAttribute('data-open') !== scoreId; })[0];
+    askId = btn.getAttribute('data-open');
+    click(btn);
+    await scoreReady();
+    var it = await toItem(function (x) { return x.it.type === 'level'; });
+    click('[data-ask]');
+    await waitFor(function () { return $('.sc-modal #sc-ask-msg'); }, 'กล่องขอเอกสาร');
+    assert($('.sc-modal').getAttribute('role') === 'dialog', 'ต้องเป็น dialog');
+    var checked = $$('[name="sc-ask-item"]').filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+    assert(JSON.stringify(checked) === JSON.stringify([it.id]), 'ข้อปัจจุบันต้องถูกเลือกไว้ให้: ' + checked);
+    assert($('#sc-ask-due').value === fmt7(), 'กำหนดส่งเริ่มต้น 7 วัน: ' + $('#sc-ask-due').value);
+    click(modalBtn('1'));
+    await waitFor(function () { return /ข้อความ/.test(text('#sc-m-err')); }, 'แจ้งให้พิมพ์ข้อความ');
+    assert($('.sc-modal #sc-ask-msg'), 'ข้อมูลไม่ครบต้องไม่ปิดกล่อง');
+    $('#sc-ask-msg').value = 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม';
+    click(modalBtn('1'));
+    await waitFor(function () { return $('.sc-modal .sc-mail'); }, 'ตัวอย่างอีเมล', 12000);
+    var mail = text('.sc-mail');
+    assert(mail.indexOf(askId) >= 0 && mail.indexOf('ข้อ ' + it.id) >= 0 && /ขอภาพถ่ายพื้นที่บรรจุ/.test(mail), 'ตัวอย่างต้องมีเลขคำขอ ข้อ และข้อความ');
+    assert(!/@|คะแนน/.test(mail), 'ตัวอย่างต้องไม่มีอีเมล/คะแนน');
+    assert((await server('apiReviewOpen', Staff.S.token, askId)).docReqs.length === 0, 'ดูตัวอย่างต้องยังไม่บันทึก');
+    // แก้ไข → กลับไปกล่องเดิมพร้อมค่าที่กรอก
+    click(modalBtn('back'));
+    await waitFor(function () { return $('.sc-modal #sc-ask-msg'); }, 'กลับไปแก้ไข');
+    assert($('#sc-ask-msg').value === 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม', 'ค่าเดิมต้องยังอยู่');
+    click(modalBtn('1'));
+    await waitFor(function () { return $('.sc-modal .sc-mail'); }, 'ตัวอย่างอีเมล', 12000);
+    click(modalBtn('1'));
+    await waitFor(function () { return $('.sc-ask') && !$('.sc-modal'); }, 'แถบรอเอกสาร', 12000);
+    assert(/รอเอกสารเพิ่ม/.test(text('.sc-head')), 'หัวหน้าต้องมีป้ายรอเอกสารเพิ่ม');
+    assert($('.sc-asked'), 'ข้อที่ขอต้องมีข้อความแจ้งในฝั่งหลักฐาน');
+    assert(!$('[data-ask]'), 'ค้างได้ครั้งละ 1 — ปุ่มขอต้องหาย');
+    var st = await server('apiReviewOpen', Staff.S.token, askId);
+    assert(st.review.status === 'waiting' && st.docReqs.length === 1 && st.docReqs[0].items[0] === it.id, 'ต้องบันทึกการขอ');
+    click('[data-sec="review"]');
+    await waitFor(function () { return $('.sc-ask-list'); }, 'ประวัติการขอในหน้าตรวจทาน');
+    assert(!$('#sc-submit') || $('#sc-submit').disabled, 'ระหว่างรอเอกสารส่งผลไม่ได้');
+    noPersonal();
+    noOverflow();
+    click('#sc-back');
+    await waitFor(function () { return !Review.W.loading && $$('.r-item').length === 3; }, 'กลับงานของฉัน', 12000);
+    var row = $$('.r-item').filter(function (r) { return r.innerText.indexOf(askId) >= 0; })[0];
+    assert(/รอเอกสารเพิ่ม/.test(row.innerText), 'งานของฉันต้องขึ้นรอเอกสารเพิ่ม: ' + row.innerText);
+  });
+
+  test('ยกเลิกการขอเอกสาร: ต้องมีเหตุผล → กลับเป็นกำลังให้คะแนน ขอใหม่ได้', async function () {
+    click($$('.r-item [data-open]').filter(function (b) { return b.getAttribute('data-open') === askId; })[0]);
+    await scoreReady();
+    await waitFor(function () { return $('#sc-ask-cancel'); }, 'ปุ่มยกเลิกการขอ');
+    click('#sc-ask-cancel');
+    await waitFor(function () { return $('.sc-modal #sc-m-why'); }, 'กล่องยกเลิก');
+    click(modalBtn('1'));
+    await waitFor(function () { return /เหตุผล/.test(text('#sc-m-err')); }, 'แจ้งให้ใส่เหตุผล');
+    $('#sc-m-why').value = 'ผู้สมัครส่งเอกสารทางอื่นแล้ว';
+    click(modalBtn('1'));
+    await waitFor(function () { return !$('.sc-modal') && !$('.sc-ask'); }, 'ยกเลิกแล้ว', 12000);
+    assert($('[data-ask]'), 'ขอใหม่ได้');
+    var st = await server('apiReviewOpen', Staff.S.token, askId);
+    assert(st.review.status === 'doing' && st.docReqs[0].status === 'cancel', 'สถานะต้องกลับเป็นกำลังให้คะแนน');
   });
 
   /* ---------------- บทบาท + session ---------------- */

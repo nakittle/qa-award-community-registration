@@ -67,7 +67,7 @@ test('เปิดคำขอ: เฉพาะกรรมการที่ไ
   assert.equal(JSON.stringify(open).includes('0800'), false, 'ไม่มีเบอร์โทร');
   assert.ok(open.answers && typeof open.answers === 'object');
   assert.ok(open.files && typeof open.files === 'object');
-  for (const list of Object.values(open.files)) for (const f of list) assert.deepEqual(Object.keys(f).sort(), ['id', 'name', 'sizeKb', 'uploadedAt']);
+  for (const list of Object.values(open.files)) for (const f of list) assert.deepEqual(Object.keys(f).sort(), ['extra', 'id', 'name', 'sizeKb', 'uploadedAt']);
   const anyScored = Object.values(open.self).find((s) => s.type !== 'gate');
   assert.ok(anyScored && 'lo' in anyScored && 'hi' in anyScored);
   assert.deepEqual(open.thresholds, { A: 70, B: 80, P: 70, E: 70 });
