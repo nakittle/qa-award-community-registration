@@ -9,3 +9,6 @@ Thumbs.db
 *.xlsx
 *.csv
 exports/
+# Obsidian: ตั้งค่า/ธีม/ปลั๊กอินของแต่ละคน ไม่ขึ้น git (โน้ตใน docs/ ขึ้นตามปกติ)
+.obsidian/
+.trash/
