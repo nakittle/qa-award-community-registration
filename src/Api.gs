@@ -103,12 +103,7 @@ function apiCreateApp(token, awardId) {
   if (!w.open) throw new Error(w.reason);
   return withLock_(function () {
     if (appsByEmail_(e).length >= MAX_APPS_PER_EMAIL) throw new Error('อีเมลนี้มีคำขอครบ ' + MAX_APPS_PER_EMAIL + ' รายการแล้ว กรุณาติดต่อผู้ดูแล');
-    var props = PropertiesService.getScriptProperties();
-    var key = 'SEQ_' + award.code;
-    var n = Number(props.getProperty(key) || '0') + 1;
-    props.setProperty(key, String(n));
-    var yy = String(getSetting_('awardYear', '2570')).slice(-2);
-    var id = 'QA' + yy + '-' + award.code + '-' + ('000' + n).slice(-4);
+    var id = nextAppId_(award);
     var now = nowIso_();
     appendApp_({
       id: id, award: award.id, status: STATUS_DRAFT, email: e, createdAt: now, updatedAt: now,
@@ -116,6 +111,32 @@ function apiCreateApp(token, awardId) {
     });
     return { id: id };
   });
+}
+
+/** เลขคำขอ: เติม 0 ให้ครบ 4 หลัก · เกิน 9,999 แสดงเต็ม (QA70-A-10000) ไม่วนกลับ (KBS-38) */
+function appIdOf_(yy, code, n) {
+  var s = String(n);
+  while (s.length < 4) s = '0' + s;
+  return 'QA' + yy + '-' + code + '-' + s;
+}
+
+/**
+ * เลขคำขอถัดไปของประเภทนี้ (เรียกขณะถือล็อก) · ข้ามเลขที่มีในแท็บใบสมัครแล้ว
+ * กันกรณีตัวนับใน Script Properties หาย/ถูกตั้งย้อน แล้วเลขซ้ำ (findApp_ จะได้แถวแรกเสมอ ไฟล์จะผูกผิดคำขอ)
+ */
+function nextAppId_(award) {
+  var props = PropertiesService.getScriptProperties();
+  var key = 'SEQ_' + award.code;
+  var n = Math.floor(Number(props.getProperty(key) || '0'));
+  if (!isFinite(n) || n < 0) n = 0;
+  var yy = String(getSetting_('awardYear', '2570')).slice(-2);
+  var used = {};
+  var sh = sheet_(SHEET_APPS), last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r) { used[String(cellValue_(r[0]))] = true; });
+  var id;
+  do { n++; id = appIdOf_(yy, award.code, n); } while (used[id]);
+  props.setProperty(key, String(n));
+  return id;
 }
 
 function apiGetApp(token, id) {
