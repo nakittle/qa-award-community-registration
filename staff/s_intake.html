@@ -5,7 +5,13 @@ var Intake = (function () {
   var AWARD_CHIP = { A: 'ประจำปี', B: 'Best of the best', P: 'เศรษฐกิจฐานราก', E: 'ส่งออก' };
   var KIND_LABEL = { pdf: 'PDF', image: 'รูปภาพ', office: 'Office', other: 'อื่น ๆ' };
   var STALE_MS = (B.cacheSeconds || 120) * 1000;
-  var st = { data: null, loading: false, error: '', stale: false, filter: 'all', mode: 'daily', scoreTab: '', provView: 'province', provAll: false, provZero: false, tick: null };
+  var st = { data: null, loading: false, error: '', stale: false, filter: 'all', mode: 'daily', scoreTab: '', provView: 'province', provAll: false, provZero: false, tick: null, req: 0 };
+  // ออกจากระบบ/เปลี่ยนผู้ใช้/สิทธิ์เปลี่ยน → ล้างตัวเลขทั้งหมด และทิ้งคำขอที่ค้างอยู่ (KBS-42)
+  Staff.onReset(function () {
+    st.req++;
+    st.data = null; st.loading = false; st.error = ''; st.stale = false;
+    st.filter = 'all'; st.mode = 'daily'; st.scoreTab = ''; st.provView = 'province'; st.provAll = false; st.provZero = false;
+  });
 
   function code(c) { return '<span class="s-code ' + esc(c) + '" aria-hidden="true">' + esc(c) + '</span>'; }
   function awardLabel(c) { return code(c) + esc(AWARD_CHIP[c] || c); }
@@ -319,12 +325,15 @@ var Intake = (function () {
   function load(refresh) {
     if (st.loading) return;
     st.loading = true;
+    var id = ++st.req;
     setUpd();
     Staff.call('apiIntakeDashboard', { refresh: !!refresh }).then(function (d) {
+      if (id !== st.req) return; // คำขอเก่า (ออกจากหน้า/ออกจากระบบไปแล้ว)
       st.loading = false; st.data = d; st.error = ''; st.stale = false;
       render(refresh ? '#s-refresh' : null);
       if (refresh) Staff.announce('อัปเดตข้อมูลแล้ว');
     }).catch(function (e) {
+      if (e.stale || id !== st.req) return;
       st.loading = false;
       if (Staff.S.view !== 'intake') return;
       if (st.data) { st.stale = true; setUpd(); Staff.toast('รีเฟรชไม่สำเร็จ: ' + e.message, true); }
@@ -349,6 +358,7 @@ var Intake = (function () {
       document.addEventListener('visibilitychange', onVisible);
     },
     leave: function () {
+      st.req++; st.loading = false; // ทิ้งคำขอที่ค้าง (กลับมาหน้านี้แล้วโหลดใหม่ได้ ไม่ค้างสถานะกำลังโหลด)
       clearInterval(st.tick);
       document.removeEventListener('visibilitychange', onVisible);
       Charts.disconnectAll();

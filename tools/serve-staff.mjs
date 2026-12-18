@@ -17,7 +17,7 @@ const port = Number(process.env.PORT || 5174);
 const LATENCY = Number(process.env.LATENCY ?? 300);
 mkdirSync(DATA, { recursive: true });
 
-let g = null, loadedAt = 0, backup = null, failNext = 0;
+let g = null, loadedAt = 0, backup = null, failNext = 0, slowNext = null;
 // E2E รันได้ทีละแท็บ (KBS-45): ทุกแท็บใช้ข้อมูลจำลองชุดเดียวกัน ถ้ารันซ้อน ตัวช่วย /dev/* จะชนกันจนล้มปลอม
 // แท็บที่ถือสิทธิ์ต่ออายุทุก 5 วินาที · หมดอายุเองถ้าไม่ต่อเกิน 90 วินาที (เผื่อแท็บเบื้องหลังที่ timer ถูกหน่วง)
 const E2E_LOCK_MS = 90 * 1000;
@@ -118,6 +118,8 @@ createServer(async (req, res) => {
         out = { ok: false, error: e.message };
       }
       persist();
+      // E2E: เซิร์ฟเวอร์ทำงานเสร็จแล้วแต่คำตอบมาถึงหน้าเว็บช้า (KBS-42)
+      if (slowNext && slowNext.name === name && slowNext.n-- > 0) await sleep(slowNext.ms);
       return json(res, out);
     }
     // ---- ตัวช่วยสำหรับ E2E (มีเฉพาะบนเครื่อง ไม่มีในระบบจริง) ----
@@ -140,6 +142,15 @@ createServer(async (req, res) => {
       }
       const gg = await gas();
       if (url.pathname === '/dev/fail') failNext = Number(form.get('n') || 1);
+      if (url.pathname === '/dev/slow') slowNext = { name: form.get('name'), ms: Number(form.get('ms') || 1500), n: Number(form.get('n') || 1) };
+      if (url.pathname === '/dev/staff-role') { // เปลี่ยนบทบาทในแท็บ "เจ้าหน้าที่" → ตอบบทบาทเดิม (ไว้คืนค่า)
+        const sh = gg.sheets.get('เจ้าหน้าที่'), ci = sh.rows[0].indexOf('บทบาท');
+        const row = sh.rows.find((r) => String(r[0]).toLowerCase() === form.get('email'));
+        const prev = row[ci];
+        row[ci] = form.get('role');
+        persist();
+        return json(res, { ok: true, prev });
+      }
       if (url.pathname === '/dev/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); }
       if (url.pathname === '/dev/clear-otp') for (const k of [...gg.cache.keys()]) if (/^otpn?:/.test(k)) gg.cache.delete(k);
       if (url.pathname === '/dev/kill-sessions') for (const k of [...gg.cache.keys()]) if (k.startsWith('sess:')) gg.cache.delete(k);

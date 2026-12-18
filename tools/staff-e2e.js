@@ -311,6 +311,39 @@
     assert(!Staff.S.me, 'ต้องล้างข้อมูลผู้ใช้');
   });
 
+  test('กดรีเฟรชแล้วออกจากระบบทันที: คำตอบที่มาช้าไม่วาด Dashboard ทับหน้าเข้าสู่ระบบ (KBS-42)', async function () {
+    await login('admin@example.com');
+    await dashboard();
+    await dev('slow', { name: 'apiIntakeDashboard', ms: 1500 });
+    click('#s-refresh');
+    click('#s-logout');
+    await waitFor(function () { return $('#s-email'); }, 'หน้าเข้าสู่ระบบ');
+    await sleep(2500); // รอให้คำตอบที่ช้ากลับมาก่อน
+    assert($('#s-email'), 'ต้องอยู่หน้าเข้าสู่ระบบ');
+    assert(!$('#s-kpis') && !$('.s-user'), 'Dashboard ต้องไม่โผล่ทับหน้าเข้าสู่ระบบ');
+    assert(Intake.st.data === null, 'ต้องล้างข้อมูล Dashboard ในหน้าเว็บ');
+    await login('viewer@example.com'); // ผู้ใช้คนถัดไปโหลดข้อมูลใหม่ได้ ไม่ค้างสถานะกำลังโหลด
+    await dashboard();
+  });
+
+  test('ผู้บริหารถูกเปลี่ยนเป็นกรรมการระหว่างใช้งาน: รีเฟรชแล้วล้างตัวเลขและไปหน้า "งานของฉัน" (KBS-42)', async function () {
+    await login('viewer@example.com');
+    await dashboard();
+    var prev = (await (await dev('staff-role', { email: 'viewer@example.com', role: 'reviewer' })).json()).prev;
+    try {
+      clearToast();
+      click('#s-refresh');
+      await waitFor(function () { return /งานของฉัน/.test(text('#main h1')); }, 'ไปหน้างานของฉัน');
+      assert(!$('#s-kpis'), 'ต้องไม่เห็นตัวเลขเดิม');
+      assert(Intake.st.data === null, 'ต้องล้างข้อมูล Dashboard ในหน้าเว็บ');
+      assert(Staff.S.me && Staff.S.me.role === 'reviewer', 'ต้องใช้บทบาทใหม่จากเซิร์ฟเวอร์: ' + (Staff.S.me && Staff.S.me.role));
+      assert(!/การรับสมัคร/.test(text('.s-nav')), 'ต้องไม่เห็นเมนูการรับสมัคร');
+      assert(/สิทธิ์/.test(toastText()), 'ต้องแจ้งว่าสิทธิ์เปลี่ยน: ' + toastText());
+    } finally {
+      await dev('staff-role', { email: 'viewer@example.com', role: prev });
+    }
+  });
+
   /* ---------------- รัน + รายงาน ---------------- */
   window.__e2eErrors = [];
   window.addEventListener('error', function (e) { window.__e2eErrors.push(e.message); });
