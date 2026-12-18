@@ -5,7 +5,7 @@
 ## โปรเจกต์
 - Google Apps Script 2 โปรเจกต์ ใช้ Google Sheet เดียวกัน
   - **แอปผู้สมัคร** `src/` → clasp `.clasp.json` (rootDir `src`) · ลิงก์จริงใช้งานแล้ว
-    deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @14, 18 ธ.ค. 69 — ดูของจริงด้วย `npx clasp list-deployments`)
+    deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @15, 19 ธ.ค. 69 — ดูของจริงด้วย `npx clasp list-deployments`)
     · Sheet id = `parentId` ใน `.clasp.json`
   - **ระบบเจ้าหน้าที่** `staff/` + ไฟล์ร่วมจาก `src/` → build เป็น `staff-dist/` → clasp `-P .clasp-staff.json` (ไฟล์ที่ราก repo, rootDir `staff-dist` · ยังไม่มี scriptId = ยังไม่สร้างโปรเจกต์)
 - ไฟล์ร่วม (ทั้งสองโปรเจกต์ใช้): `src/Criteria.gs` `Store.gs` `Config.gs` `Regions.gs` `ReviewTabs.gs` `css.html` `assets.html` — รายการอยู่ที่ `SHARED` ใน `tools/staff-files.mjs`
