@@ -246,7 +246,8 @@ var Form = (function () {
     if (cv.value === null) txt = '<span class="muted">กรอกข้อมูลเพื่อคำนวณ</span>';
     else if (c.kind === 'years') txt = 'คำนวณได้ ' + App.num(Math.floor(cv.value * 10) / 10) + ' ปี';
     else if (c.kind === 'ratio') txt = 'คำนวณได้ร้อยละ ' + App.num(Math.round(cv.value * 1000) / 10);
-    else txt = 'คำนวณได้ ' + App.num(cv.value) + ' บาท/ปี';
+    else if (c.kind === 'value') txt = 'ระบุ ' + App.num(cv.value) + ' ' + esc(c.unit || '');
+    else txt = 'คำนวณได้ ' + App.num(cv.value) + ' ' + esc(c.unit || 'บาท/ปี');
     var opts = '<div class="opts">' + item.options.map(function (o) {
       return '<div class="opt auto' + (cv.choice === o.id ? ' sel' : '') + (o.disqualify ? ' dq' : '') + '"><span style="flex:1">' + (cv.choice === o.id ? '● ' : '○ ') + esc(o.label) + '</span><span class="pts">' + o.points + ' คะแนน</span></div>';
     }).join('') + '</div>';
@@ -260,7 +261,7 @@ var Form = (function () {
       inputs = '<div class="hint" style="margin-bottom:8px">วันที่จัดตั้ง: <b>' + (ap().establishedDate ? esc(App.thDate(ap().establishedDate)) : 'ยังไม่ได้กรอก (ขั้นตอนข้อมูลผู้สมัคร)') + '</b></div>';
     } else {
       inputs = '<div class="inline-row">' + c.inputs.map(function (inp) {
-        var attrs = inp.type === 'date' ? ' type="date" min="1950-01-01" max="' + todayIso() + '"' : ' type="text" inputmode="decimal" maxlength="20" placeholder="เช่น 120000"';
+        var attrs = inp.type === 'date' ? ' type="date" min="1950-01-01" max="' + todayIso() + '"' : ' type="text" inputmode="decimal" maxlength="20" placeholder="' + esc(inp.placeholder || 'เช่น 120000') + '"';
         return '<div class="field"><label>' + esc(inp.label) + '</label><input class="input"' + attrs +
           ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '" value="' + esc(a[inp.key]) + '"' + dis() + '></div>';
       }).join('') + '</div>';

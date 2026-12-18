@@ -17,7 +17,7 @@
 ## js_portal.html — `Portal` (เข้าสู่ระบบ / คำขอของฉัน)
 - `login(email, silent, remember)` เข้าระบบ โหลดรายการคำขอ
 - `logout()` **รอให้งานบันทึก/อัปโหลดที่ค้างเสร็จก่อน** แล้วจึงล้างอีเมล
-- `listView`, `appRow`, `chooser` (ปุ่มสร้างคำขอ 3 ประเภท ปิดเมื่อปิดรับสมัคร)
+- `listView`, `appRow`, `chooser` (ปุ่มสร้างคำขอ 4 ประเภท ปิดเมื่อปิดรับสมัคร)
 - `openApp(id)` เปิดคำขอ · `createApp(award)` → ยืนยัน → `doCreate`
 
 ## js_form.html — `Form` (ใบสมัคร)

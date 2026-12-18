@@ -58,10 +58,11 @@ test('อีเมลเดียวยื่นได้หลายคำข�
   assert.equal(g.call('apiCreateApp', EMAIL, 'annual').id, 'QA70-A-0002');
   assert.equal(g.call('apiCreateApp', 'other@x.com', 'best').id, 'QA70-B-0001');
   assert.equal(g.call('apiCreateApp', EMAIL, 'product').id, 'QA70-P-0001');
+  assert.equal(g.call('apiCreateApp', 'other@x.com', 'export').id, 'QA70-E-0001');
   throws(() => g.call('apiCreateApp', EMAIL, 'nope'), /ไม่พบประเภทรางวัล/);
   const list = g.call('apiLogin', 'owner@example.com').apps.map((a) => a.id).sort();
   assert.deepEqual(list, ['QA70-A-0001', 'QA70-A-0002', 'QA70-P-0001']);
-  assert.equal(g.call('apiLogin', 'other@x.com').apps.length, 1);
+  assert.equal(g.call('apiLogin', 'other@x.com').apps.length, 2);
 });
 
 test('อีเมลอื่นเปิด/แก้/ส่ง/แนบ/ลบ คำขอที่ไม่ใช่ของตัวเองไม่ได้', () => {
@@ -305,7 +306,8 @@ test('หน้าเว็บ: boot data ปลอดภัยต่อกา�
   const boot = JSON.parse(json);
   assert.equal(boot.page, 'apply');
   assert.equal(boot.settings.heroTitle, '</script><script>alert(1)</script>');
-  assert.equal(boot.awards.length, 3);
+  assert.equal(boot.awards.length, 4);
+  assert.deepEqual(boot.awards.map((a) => a.code), ['A', 'B', 'P', 'E']);
   assert.equal(boot.settings.adminEmails, undefined, 'ห้ามส่งอีเมลผู้ดูแลไปหน้าเว็บ');
   assert.ok(boot.content.faq.length > 0);
   // ข้อความในแท็บเนื้อหาเว็บที่ตั้ง แสดง = FALSE ต้องถูกซ่อน
@@ -329,7 +331,7 @@ test('เมนูทดสอบระบบ: ผ่านทุกข้อ �
   g.ctx.settingsCache_ = null;
   const lines = g.ctx.selfTest_();
   assert.ok(lines.every((l) => !l.startsWith('✗')), lines.join('\n'));
-  assert.ok(lines.some((l) => l.includes('ลบ 3 คำขอ')), lines.join('\n'));
+  assert.ok(lines.some((l) => l.includes('ลบ ' + g.ctx.QA_AWARD_ORDER.length + ' คำขอ')), lines.join('\n'));
   assert.equal(JSON.stringify(g.sheets.get('ใบสมัคร').objects()), before);
   assert.equal(g.sheets.get('ไฟล์แนบ').getLastRow(), filesBefore);
   assert.equal(g.mails.length, 0, 'ห้ามส่งอีเมลระหว่างทดสอบ');

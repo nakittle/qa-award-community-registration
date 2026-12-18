@@ -69,7 +69,7 @@ function selfTest_() {
 
   QA_AWARD_ORDER.forEach(function (k) { seqBefore[k] = props.getProperty('SEQ_' + QA_AWARDS[k].code); });
   try {
-    check('สร้างคำขอทั้ง 3 ประเภท', function () {
+    check('สร้างคำขอทั้ง ' + QA_AWARD_ORDER.length + ' ประเภท', function () {
       QA_AWARD_ORDER.forEach(function (k) { created.push(apiCreateApp(email, k).id); });
       return created.join(', ');
     });
