@@ -63,7 +63,12 @@ function getSetting_(key, fallback) {
   }
 }
 
-/** อ่านวันที่จากค่าตั้งค่า: ปปปป-ดด-วว หรือ วว/ดด/ปปปป (ปี พ.ศ. หรือ ค.ศ.) → Date | null | undefined(ว่าง) */
+var BKK_OFFSET_MS = 7 * 3600000; // ประเทศไทยไม่มีเวลาออมแสง
+
+/**
+ * อ่านวันที่จากค่าตั้งค่า: ปปปป-ดด-วว หรือ วว/ดด/ปปปป (ปี พ.ศ. หรือ ค.ศ.) → Date (เที่ยงคืนเวลากรุงเทพ) | null | undefined(ว่าง)
+ * คิดเป็นเวลากรุงเทพเสมอ ไม่ขึ้นกับเขตเวลาของโปรเจกต์/เครื่อง (KBS-39)
+ */
 function parseSettingDate_(v) {
   v = String(v || '').trim();
   if (!v) return undefined;
@@ -72,8 +77,9 @@ function parseSettingDate_(v) {
   else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
   else return null;
   if (y > 2400) y -= 543;
-  var dt = new Date(y, mo - 1, d);
-  return dt.getMonth() === mo - 1 && dt.getDate() === d ? dt : null;
+  var u = new Date(Date.UTC(y, mo - 1, d));
+  if (u.getUTCMonth() !== mo - 1 || u.getUTCDate() !== d) return null;
+  return new Date(u.getTime() - BKK_OFFSET_MS);
 }
 
 /** วันอ้างอิงสำหรับนับปี (ms) */
@@ -94,9 +100,7 @@ function applyWindow_() {
   if (String(s.isOpen).toUpperCase() !== 'TRUE') return { open: false, reason: 'ขณะนี้ปิดรับสมัคร' };
   var cd = parseSettingDate_(s.closeDate);
   if (cd === null) return { open: false, reason: 'ตั้งค่าวันปิดรับสมัครไม่ถูกต้อง กรุณาติดต่อผู้ดูแล' };
-  if (cd) {
-    cd.setHours(23, 59, 59);
-    if (Date.now() > cd.getTime()) return { open: false, reason: 'หมดเขตรับสมัครแล้ว' };
-  }
+  // รับถึง 23:59:59 ของวันปิดรับ (เวลากรุงเทพ)
+  if (cd && Date.now() > cd.getTime() + 86400000 - 1000) return { open: false, reason: 'หมดเขตรับสมัครแล้ว' };
   return { open: true };
 }

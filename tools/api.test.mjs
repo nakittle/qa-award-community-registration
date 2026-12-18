@@ -464,7 +464,7 @@ test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ�
 
 test('วันที่ในตั้งค่า: รับทั้ง ค.ศ. และ พ.ศ. ค่าผิดรูปแบบให้ปิดรับไว้ก่อน', () => {
   const g = fresh();
-  const p = (v) => { const d = g.ctx.parseSettingDate_(v); return d ? [d.getFullYear(), d.getMonth() + 1, d.getDate()] : d; };
+  const p = (v) => { const d = g.ctx.parseSettingDate_(v); return d ? g.ctx.Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM-dd').split('-').map(Number) : d; };
   assert.deepEqual(p('2027-03-31'), [2027, 3, 31]);
   assert.deepEqual(p('31/03/2570'), [2027, 3, 31]);
   assert.deepEqual(p('31/3/2027'), [2027, 3, 31]);
