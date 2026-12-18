@@ -38,6 +38,7 @@
     inp.dispatchEvent(new Event('change', { bubbles: true }));
   }
   function pdf(name) { return new File(['%PDF-1.4\n% e2e ' + name + '\n'], name, { type: 'application/pdf' }); }
+  function png(name) { return new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], name, { type: 'image/png' }); }
   function server(name) {
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej)[name].apply(null, args); });
@@ -139,7 +140,7 @@
     assert(r.data.applicant.herbForm === 'internal', 'รูปแบบสมุนไพรไม่ถูกบันทึก');
   });
 
-  test('แนบไฟล์: ปฏิเสธชนิดผิดและไฟล์ใหญ่เกิน 10 MB', async function () {
+  test('แนบไฟล์: ปฏิเสธชนิดผิด ไฟล์ใหญ่เกิน 10 MB และไฟล์ที่เปลี่ยนนามสกุล', async function () {
     click('[data-nav="1"]');
     await waitFor(function () { return $('input[data-up="1.1a"]'); }, 'ขั้นคุณสมบัติ');
     attach('1.1a', [new File(['MZ'], 'virus.exe', { type: 'application/x-msdownload' })]);
@@ -148,6 +149,11 @@
     attach('1.1a', [new File([new Uint8Array(10 * 1024 * 1024 + 10)], 'big.pdf', { type: 'application/pdf' })]);
     await waitFor(function () { return /ใหญ่เกิน/.test(toastText()); }, 'แจ้งไฟล์ใหญ่');
     clearToast();
+    // .docx ที่เปลี่ยนชื่อเป็น .pdf → เซิร์ฟเวอร์ตรวจเนื้อไฟล์แล้วปฏิเสธ
+    attach('1.1a', [new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0])], 'แบบฟอร์ม.pdf', { type: 'application/pdf' })]);
+    await waitFor(function () { return /ไม่ใช่ไฟล์ PDF/.test(toastText()); }, 'แจ้งเนื้อไฟล์ไม่ใช่ PDF');
+    clearToast();
+    await waitFor(function () { return !$('[data-slot-box="1.1a"] .uploading, [data-slot-box="1.1a"] .spinner'); }, 'อัปโหลดจบ');
     assert(/ยังไม่มีไฟล์/.test(text('[data-slot-box="1.1a"]')), 'ไม่ควรมีไฟล์ถูกแนบ');
   });
 
@@ -160,7 +166,7 @@
     click('[data-slot-box="1.6a"] [data-del]');
     await okModal();
     await waitFor(function () { return pill('1.6') === 'ยังไม่ครบ'; }, 'ลบไฟล์แล้วข้อ 1.6 ไม่ผ่าน');
-    attach('1.6a', [pdf('1.6a-new.pdf'), new File(['\x89PNG'], 'ภาพ.png', { type: 'image/png' })]);
+    attach('1.6a', [pdf('1.6a-new.pdf'), png('ภาพ.png')]);
     await waitFor(function () { return pill('1.6') === 'ผ่าน' && $$('[data-slot-box="1.6a"] .file').length === 2; }, 'แนบใหม่ 2 ไฟล์');
     var r = await server('apiGetApp', EMAIL, annualId);
     assert(r.files['1.6a'].length === 2, 'เซิร์ฟเวอร์ต้องมี 2 ไฟล์ในข้อ 1.6');

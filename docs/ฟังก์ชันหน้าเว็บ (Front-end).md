@@ -3,16 +3,21 @@
 
 หน้าเว็บเป็นหน้าเดียว สลับมุมมอง: หน้าแรก (home) → คำขอของฉัน (portal) → ใบสมัคร (form)
 
+## assets.html — `QA_IMG` (รูปที่ฝังในหน้าเว็บ)
+- `QA_IMG.fda` โลโก้ อย. · `QA_IMG.award` ตราเหรียญ อย. ควอลิตี้ อวอร์ด — เป็น data URI สร้างจาก `assets/` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**)
+- ฝังแทนการลิงก์ เพราะเว็บ อย. ไม่ให้เว็บอื่นโหลดรูป (`Cross-Origin-Resource-Policy: same-origin`)
+
 ## js_core.html — `App` (ส่วนกลาง)
 - `api(name, …args)` เรียกฟังก์ชันเซิร์ฟเวอร์ คืน Promise
 - `ask(ข้อความ, ปุ่ม)` กล่องยืนยันในหน้าเว็บ (**ใช้แทน confirm()** ซึ่งอาจถูกบล็อกใน iframe ของ Apps Script)
 - `toast(ข้อความ, isErr)` แจ้งเตือนมุมล่าง · `errMsg(e)` ข้อความ error ภาษาไทย
 - `saveEmail(email, remember)` / `clearEmail()` จำอีเมล: ค่าเริ่มต้นจำเฉพาะแท็บนี้ (ปิดแท็บแล้วหาย) จำถาวรเฉพาะเมื่อติ๊ก "จำอีเมลไว้ในเครื่องนี้"
 - `thDate(iso)` วันที่แบบไทย 1 พ.ค. 2553 · `range(lo, hi)` แสดง 9–10 · `num(n)` ใส่ลูกน้ำ
+- `logo(cls)` โลโก้หัว/ท้ายเว็บ: `logoUrl` ในแท็บตั้งค่า ถ้าว่างใช้ `QA_IMG.fda`
 - `header()`, `footer()`, `render()`, `go(view)`, `scrollToId(id)`, `start()`
 
 ## js_landing.html — `Landing` (หน้าแรก)
-`hero` (ป้ายรางวัล) · `banners` · `menu` (เมนูลัด 6 ปุ่ม) · `awards`/`awardCard` (ดูเกณฑ์) · `news` · `schedule` · `prepare` (เอกสารดาวน์โหลด) · `faq` · `cta` — ข้อความทั้งหมดมาจากแท็บ "เนื้อหาเว็บ"/"ตั้งค่า"
+`hero` (ตราเหรียญ `QA_IMG.award` + ข้อความ) · `banners` · `menu` (เมนูลัด 6 ปุ่ม) · `awards`/`awardCard` (ดูเกณฑ์) · `news` · `schedule` · `prepare` (เอกสารดาวน์โหลด) · `faq` · `cta` — ข้อความทั้งหมดมาจากแท็บ "เนื้อหาเว็บ"/"ตั้งค่า"
 
 ## js_portal.html — `Portal` (เข้าสู่ระบบ / คำขอของฉัน)
 - `login(email, silent, remember)` เข้าระบบ โหลดรายการคำขอ
