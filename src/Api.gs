@@ -275,6 +275,23 @@ function folderIdOf_(obj) {
   return m ? m[1] : null;
 }
 
+/**
+ * ชนิดไฟล์จริงจากไบต์ต้นไฟล์ (ไม่เชื่อนามสกุล) — คืน mimeType หรือ null
+ * ไบต์จาก Utilities.base64Decode เป็นค่ามีเครื่องหมาย (-128..127) จึง & 0xff ก่อนเทียบ
+ */
+function sniffMime_(bytes) {
+  function b(i) { return bytes[i] & 0xff; }
+  if (bytes.length >= 3 && b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47 &&
+    b(4) === 0x0d && b(5) === 0x0a && b(6) === 0x1a && b(7) === 0x0a) return 'image/png';
+  // PDF: "%PDF-" อยู่ภายใน 1024 ไบต์แรก (มาตรฐานยอมให้มีข้อมูลนำหน้า)
+  var n = Math.min(bytes.length - 4, 1024);
+  for (var i = 0; i < n; i++) {
+    if (b(i) === 0x25 && b(i + 1) === 0x50 && b(i + 2) === 0x44 && b(i + 3) === 0x46 && b(i + 4) === 0x2d) return 'application/pdf';
+  }
+  return null;
+}
+
 function safeName_(name) {
   return String(name || 'file').replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, '_').slice(0, 120);
 }
@@ -309,8 +326,11 @@ function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
   var bytes = Utilities.base64Decode(b64);
   if (!bytes.length) throw new Error('ไฟล์ว่างเปล่า');
   if (bytes.length > MAX_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
+  // เช่น .docx ที่เปลี่ยนชื่อเป็น .pdf — คณะทำงานจะเปิดไม่ได้ จึงปฏิเสธตั้งแต่ตอนแนบ
+  var realMime = sniffMime_(bytes);
+  if (!realMime) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์ PDF, JPG หรือ PNG จริง (อาจเปลี่ยนนามสกุลไฟล์) กรุณาบันทึกเป็น PDF ก่อนแนบ');
   var name = safeName_(fileName);
-  var file = DriveApp.getFolderById(prep.folderId).createFile(Utilities.newBlob(bytes, mimeType, slotKey + '_' + name));
+  var file = DriveApp.getFolderById(prep.folderId).createFile(Utilities.newBlob(bytes, realMime, slotKey + '_' + name));
 
   return withLock_(function () {
     var hit = ownApp_(email, id);

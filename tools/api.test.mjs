@@ -6,6 +6,9 @@ import { makeGas } from './gas-fake.mjs';
 
 const EMAIL = 'Owner@Example.com';
 const PDF = Buffer.from('%PDF-1.4 test file').toString('base64');
+const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]).toString('base64');
+const DOCX = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 6, 0]).toString('base64');
 
 function fresh(opts) {
   const g = makeGas(opts);
@@ -161,7 +164,7 @@ test('อัปโหลดไฟล์: ตรวจชนิด ขนาด �
   const big = Buffer.alloc(10 * 1024 * 1024 + 1).toString('base64');
   throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'big.pdf', 'application/pdf', big), /10 MB/);
   const r1 = g.call('apiUpload', EMAIL, id, '1.1a', 'หนังสือ/รับรอง.pdf', 'application/pdf', PDF);
-  const r2 = g.call('apiUpload', EMAIL, id, '1.1a', 'b.jpg', 'image/jpeg', PDF);
+  const r2 = g.call('apiUpload', EMAIL, id, '1.1a', 'b.jpg', 'image/jpeg', JPG);
   assert.equal(r1.file.name, 'หนังสือ_รับรอง.pdf');
   const app = g.call('apiGetApp', EMAIL, id);
   assert.equal(app.files['1.1a'].length, 2);
@@ -471,4 +474,20 @@ test('ส่งอีเมลหลังปลดล็อก (ไม่ถื
   g.call('apiSubmit', EMAIL, id, data);
   assert.equal(g.mails.length, 2);
   assert.ok(g.mails.every((m) => m.lockHeld === false));
+});
+
+test('อัปโหลดไฟล์: ตรวจเนื้อไฟล์จริง ไม่เชื่อแค่นามสกุล', () => {
+  const g = fresh();
+  const { id } = g.call('apiCreateApp', EMAIL, 'annual');
+  // .docx ที่เปลี่ยนชื่อเป็น .pdf → ปฏิเสธ ไม่สร้างไฟล์ใน Drive
+  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'แบบฟอร์ม.pdf', 'application/pdf', DOCX), /ไม่ใช่ไฟล์ PDF, JPG หรือ PNG จริง/);
+  assert.equal(g.drive.files.size, 0);
+  // ภาพ PNG ที่ตั้งชื่อเป็น .jpg → รับ และเก็บเป็นชนิดจริง (image/png)
+  const r = g.call('apiUpload', EMAIL, id, '1.1a', 'รูป.jpg', 'image/jpeg', PNG);
+  assert.equal(g.drive.files.get(r.file.id).blob.mime, 'image/png');
+  // PDF ที่มีข้อมูลนำหน้าก่อน %PDF (มาตรฐานยอมให้อยู่ใน 1024 ไบต์แรก) → รับ
+  const lead = Buffer.concat([Buffer.alloc(16, 0x20), Buffer.from('%PDF-1.7 x')]).toString('base64');
+  g.call('apiUpload', EMAIL, id, '1.1a', 'scan.pdf', 'application/pdf', lead);
+  g.call('apiUpload', EMAIL, id, '1.1a', 'photo.jpeg', 'image/jpeg', JPG);
+  assert.equal(g.call('apiGetApp', EMAIL, id).files['1.1a'].length, 3);
 });
