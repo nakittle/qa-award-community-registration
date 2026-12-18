@@ -1,0 +1,552 @@
+<script>
+/* ===== ใบสมัคร (หน้าตาตาม artifact) — ขั้นตอนสร้างจากเกณฑ์ของรางวัลที่เลือก ===== */
+var Form = (function () {
+  var esc = App.esc, S = App.S, B = App.B;
+
+  var PROVINCES = ['กรุงเทพมหานคร', 'กระบี่', 'กาญจนบุรี', 'กาฬสินธุ์', 'กำแพงเพชร', 'ขอนแก่น', 'จันทบุรี', 'ฉะเชิงเทรา', 'ชลบุรี', 'ชัยนาท',
+    'ชัยภูมิ', 'ชุมพร', 'เชียงราย', 'เชียงใหม่', 'ตรัง', 'ตราด', 'ตาก', 'นครนายก', 'นครปฐม', 'นครพนม', 'นครราชสีมา', 'นครศรีธรรมราช',
+    'นครสวรรค์', 'นนทบุรี', 'นราธิวาส', 'น่าน', 'บึงกาฬ', 'บุรีรัมย์', 'ปทุมธานี', 'ประจวบคีรีขันธ์', 'ปราจีนบุรี', 'ปัตตานี',
+    'พระนครศรีอยุธยา', 'พะเยา', 'พังงา', 'พัทลุง', 'พิจิตร', 'พิษณุโลก', 'เพชรบุรี', 'เพชรบูรณ์', 'แพร่', 'ภูเก็ต', 'มหาสารคาม',
+    'มุกดาหาร', 'แม่ฮ่องสอน', 'ยโสธร', 'ยะลา', 'ร้อยเอ็ด', 'ระนอง', 'ระยอง', 'ราชบุรี', 'ลพบุรี', 'ลำปาง', 'ลำพูน', 'เลย',
+    'ศรีสะเกษ', 'สกลนคร', 'สงขลา', 'สตูล', 'สมุทรปราการ', 'สมุทรสงคราม', 'สมุทรสาคร', 'สระแก้ว', 'สระบุรี', 'สิงห์บุรี',
+    'สุโขทัย', 'สุพรรณบุรี', 'สุราษฎร์ธานี', 'สุรินทร์', 'หนองคาย', 'หนองบัวลำภู', 'อ่างทอง', 'อำนาจเจริญ', 'อุดรธานี',
+    'อุตรดิตถ์', 'อุทัยธานี', 'อุบลราชธานี'];
+
+  var APPLICANT_FIELDS = [
+    { key: 'name', label: 'ชื่อสถานประกอบการ / กลุ่ม', req: true, full: true },
+    { key: 'nameEn', label: 'ชื่อภาษาอังกฤษ', full: true, hint: 'ใช้ทำสไลด์นำเสนอและเกียรติบัตร' },
+    { key: 'chairman', label: 'ชื่อประธานกลุ่ม / ผู้รับอนุญาต', req: true },
+    { key: 'province', label: 'จังหวัด', req: true, list: 'provinces' },
+    { key: 'address', label: 'ที่ตั้งสถานที่ผลิต', req: true, full: true, area: true },
+    { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true },
+    { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาตครั้งแรก', req: true, type: 'date', hint: 'ใช้คำนวณอายุกิจการ' },
+    { key: 'productName', label: null, req: true },
+    { key: 'productRegNo', label: 'เลขสารบบ / เลขที่อนุญาตผลิตภัณฑ์', req: true },
+    { key: 'coordinator', label: 'ชื่อผู้ประสานงาน', req: true },
+    { key: 'phone', label: 'เบอร์โทรศัพท์', req: true, type: 'tel' }
+  ];
+
+  var A = null;       // ใบสมัครที่เปิดอยู่ {id, award, status, data, files}
+  var AW = null;      // เกณฑ์ของรางวัล
+  var steps = [];     // [{id, title}]
+  var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve();
+  var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
+
+  function locked() { return A && A.status === 'ส่งแล้ว'; }
+  function ap() { return A.data.applicant; }
+  function ans(id) { return (A.data.answers[id] = A.data.answers[id] || {}); }
+  function ctx() { var a = ap(); return { productType: a.productType, herbForm: a.herbForm, applicant: a, refMs: B.refMs }; }
+  function summary() {
+    return qaSummary(AW, { applicant: ap(), answers: A.data.answers, files: A.files }, B.refMs, B.levelPct);
+  }
+  function findItem(id) {
+    for (var s = 0; s < AW.sections.length; s++) for (var i = 0; i < AW.sections[s].items.length; i++) if (AW.sections[s].items[i].id === id) return AW.sections[s].items[i];
+    return null;
+  }
+  function refKey() { var a = ap(); return a.productType === 'herb' ? (a.herbForm ? 'herb_' + a.herbForm : null) : a.productType; }
+  function typeLabel(id) { for (var i = 0; i < B.productTypes.length; i++) if (B.productTypes[i].id === id) return B.productTypes[i].label; return ''; }
+
+  /** คิวเรียกเซิร์ฟเวอร์ทีละคำสั่ง (บันทึก/อัปโหลด/ลบ) */
+  function enqueue(fn) {
+    var p = queue.then(fn);
+    queue = p.catch(function () { /* ให้คิวเดินต่อ */ });
+    return p;
+  }
+
+  /* ---------------- เปิด / ออก ---------------- */
+
+  function open(r) {
+    A = r;
+    A.data = A.data || {};
+    A.data.applicant = A.data.applicant || {};
+    A.data.answers = A.data.answers || {};
+    A.files = A.files || {};
+    AW = App.award(A.award);
+    steps = [{ id: 'applicant', title: 'ข้อมูลผู้สมัคร' }]
+      .concat(AW.sections.map(function (s) { return { id: s.id, title: s.title }; }))
+      .concat([{ id: 'review', title: locked() ? 'สรุปใบสมัคร' : 'ตรวจทานและส่ง' }]);
+    S.step = locked() ? steps.length - 1 : 0;
+    S.app = A;
+    dirty = false; saveState = 'saved'; uploading = {};
+    App.go('form');
+  }
+
+  function leave() {
+    S.apps = null;
+    S.flushing = flush();
+    S.app = null;
+  }
+
+  /* ---------------- บันทึกอัตโนมัติ ---------------- */
+
+  function markDirty() {
+    if (locked()) return;
+    dirty = true;
+    setSave('pending');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flush, 1500);
+  }
+
+  function flush() {
+    clearTimeout(saveTimer);
+    if (!dirty || !A || locked()) return Promise.resolve();
+    dirty = false;
+    var app = A;
+    var payload = JSON.parse(JSON.stringify(app.data));
+    setSave('saving');
+    return enqueue(function () { return App.api('apiSaveApp', S.email, app.id, payload); }).then(function (r) {
+      app.updatedAt = r.updatedAt;
+      if (A === app && !dirty) setSave('saved');
+    }).catch(function (e) {
+      if (A === app) { dirty = true; setSave('error'); }
+      App.toast('บันทึกไม่สำเร็จ: ' + App.errMsg(e), true);
+    });
+  }
+
+  function setSave(st) {
+    saveState = st;
+    var el = document.getElementById('save-state');
+    if (el) el.innerHTML = saveLabel();
+  }
+  function saveLabel() {
+    if (locked()) return '';
+    return { saved: '✓ บันทึกแล้ว', pending: 'มีการแก้ไข…', saving: 'กำลังบันทึก…', error: '⚠ บันทึกไม่สำเร็จ' }[saveState];
+  }
+
+  window.addEventListener('beforeunload', function (e) {
+    if (S.view === 'form' && (dirty || saveState === 'saving')) { flush(); e.preventDefault(); e.returnValue = ''; }
+  });
+
+  /* ---------------- ส่วนประกอบ ---------------- */
+
+  function band() {
+    var st = locked() ? '<span class="pill pill-green">ส่งแล้ว</span>' : '<span class="pill pill-amber">ร่าง</span>';
+    return '<div class="form-band"><div class="wrap">' +
+      '<div class="check"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"/></svg></div>' +
+      '<div><p>' + esc(B.settings.siteTitle) + '</p><h1>' + esc(AW.title) + '</h1>' +
+      '<button class="back-link" data-go="portal">← กลับไปคำขอของฉัน (' + esc(S.email) + ')</button></div>' +
+      '<div class="right"><span class="pill pill-light">' + esc(A.id) + '</span>' + st +
+      '<span class="pill pill-light" id="save-state">' + saveLabel() + '</span></div>' +
+      '</div></div>';
+  }
+
+  function stepper() {
+    return '<div class="stepper">' + steps.map(function (s, i) {
+      var cls = i === S.step ? 'on' : (i < S.step ? 'done' : '');
+      return '<button class="step ' + cls + '" data-step="' + i + '"><span class="n">' + (i < S.step ? '✓' : i + 1) + '</span>' + esc(s.title) + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function panel() {
+    var sm = summary();
+    var html = '<div class="lbl">คะแนนประเมินตนเอง</div>' +
+      '<div class="big">' + App.range(sm.lo, sm.hi) + ' <small>/ ' + sm.max + '</small></div>';
+    sm.sections.forEach(function (s) {
+      if (!s.max) return;
+      var pct = Math.round(100 * s.hi / s.max);
+      html += '<div class="bar-row"><div class="t"><span>' + esc(s.title) + '</span><b>' + App.range(s.lo, s.hi) + '/' + s.max + '</b></div>' +
+        '<div class="bar"><i style="width:' + pct + '%"></i></div></div>';
+    });
+    html += '<hr><div class="meta">คุณสมบัติเบื้องต้น: <b>' + sm.gates.ok + '/' + sm.gates.total + '</b> ข้อ</div>';
+    if (sm.disqualify.length) html += '<div class="meta" style="color:var(--red)">เข้าข่ายตัดสิทธิ์: ข้อ ' + esc(sm.disqualify.join(', ')) + '</div>';
+    var nFiles = 0; Object.keys(A.files).forEach(function (k) { nFiles += A.files[k].length; });
+    html += '<div class="meta">ไฟล์แนบ: <b>' + nFiles + '</b> ไฟล์</div>';
+    html += '<p class="muted" style="font-size:13px;margin:10px 0 0">คะแนนเป็นการประเมินตนเองเบื้องต้น คณะทำงานจะพิจารณาจากหลักฐานอีกครั้ง</p>';
+    return html;
+  }
+  function refreshPanel() { var p = document.getElementById('panel'); if (p) p.innerHTML = panel(); }
+
+  function dis() { return locked() ? ' disabled' : ''; }
+
+  /* ---------- ขั้นตอน: ข้อมูลผู้สมัคร ---------- */
+
+  function stepApplicant() {
+    var a = ap();
+    var types = '<div class="opts">' + B.productTypes.map(function (t) {
+      return '<label class="opt"><input type="radio" name="productType" value="' + t.id + '" data-ap="productType"' + (a.productType === t.id ? ' checked' : '') + dis() + '>' + esc(t.label) + '</label>';
+    }).join('') + '</div>';
+    var herb = a.productType === 'herb' ? '<div class="field full"><label>รูปแบบผลิตภัณฑ์สมุนไพร <span class="req">*</span></label><div class="opts">' +
+      B.herbForms.map(function (h) {
+        return '<label class="opt"><input type="radio" name="herbForm" value="' + h.id + '" data-ap="herbForm"' + (a.herbForm === h.id ? ' checked' : '') + dis() + '>' + esc(h.label) + '</label>';
+      }).join('') + '</div></div>' : '';
+    var fields = APPLICANT_FIELDS.map(function (f) {
+      var label = f.label || AW.productLabel;
+      var input = f.area
+        ? '<textarea class="input" rows="2" data-ap="' + f.key + '"' + dis() + '>' + esc(a[f.key]) + '</textarea>'
+        : '<input class="input" type="' + (f.type || 'text') + '" data-ap="' + f.key + '" value="' + esc(a[f.key]) + '"' + (f.list ? ' list="' + f.list + '"' : '') + dis() + '>';
+      return '<div class="field' + (f.full ? ' full' : '') + '"><label>' + esc(label) + (f.req ? ' <span class="req">*</span>' : '') + '</label>' + input +
+        (f.hint ? '<div class="hint">' + esc(f.hint) + '</div>' : '') + '</div>';
+    }).join('');
+    return '<div class="item"><div class="item-h"><h3>ข้อมูลผู้สมัคร</h3></div>' +
+      '<p class="desc">ข้อมูลนี้ใช้ติดต่อกลับและแสดงในเอกสารนำเสนอคณะทำงาน</p>' +
+      '<div class="field"><label>ประเภทผลิตภัณฑ์ <span class="req">*</span></label>' + types + '</div>' +
+      '<div class="fgrid">' + herb + fields +
+      '<div class="field"><label>อีเมลผู้ประสานงาน</label><input class="input" value="' + esc(S.email) + '" disabled><div class="hint">อีเมลที่ใช้เข้าสู่ระบบ ใช้รับการแจ้งเตือน</div></div>' +
+      '</div><datalist id="provinces">' + PROVINCES.map(function (p) { return '<option value="' + p + '">'; }).join('') + '</datalist></div>';
+  }
+
+  /* ---------- ข้อเกณฑ์ ---------- */
+
+  function ptsPill(item) {
+    if (item.type === 'gate') {
+      var g = qaGateResult(item, A.data.answers[item.id], A.files);
+      return g.ok ? '<span class="pill pill-green">ผ่าน</span>' : (g.disqualify ? '<span class="pill pill-red">ตัดสิทธิ์</span>' : '<span class="pill pill-amber">ยังไม่ครบ</span>');
+    }
+    var r = qaItemResult(item, A.data.answers[item.id], ctx(), B.levelPct);
+    var cls = r.disqualify || r.below ? 'pill-red' : (r.answered ? 'pill-green' : 'pill-gray');
+    return '<span class="pill ' + cls + '">' + (r.answered ? App.range(r.lo, r.hi) : '–') + ' / ' + item.max + '</span>';
+  }
+
+  function optionsHtml(item, multi) {
+    var a = A.data.answers[item.id] || {};
+    var checks = a.checks || [];
+    return '<div class="opts">' + item.options.map(function (o) {
+      var on = multi ? checks.indexOf(o.id) >= 0 : a.choice === o.id;
+      var pts = o.points != null ? '<span class="pts">' + (o.points ? (multi ? '+' : '') + o.points + ' คะแนน' : '0 คะแนน') + '</span>' : '';
+      return '<label class="opt' + (o.disqualify ? ' dq' : '') + '"><input type="' + (multi ? 'checkbox' : 'radio') + '" name="o-' + esc(item.id) + '" value="' + esc(o.id) + '" data-opt="' + esc(item.id) + '"' + (on ? ' checked' : '') + dis() + '>' +
+        '<span style="flex:1">' + esc(o.label) + '</span>' + pts + '</label>';
+    }).join('') + '</div>';
+  }
+
+  function fieldsHtml(item) {
+    var a = A.data.answers[item.id] || {};
+    return (item.fields || []).map(function (f) {
+      return '<div class="field" style="margin-bottom:10px"><label>' + esc(f.label) + '</label><input class="input" data-field="' + esc(item.id) + '" data-key="' + esc(f.key) + '" value="' + esc(a[f.key]) + '"' + dis() + '></div>';
+    }).join('');
+  }
+
+  function calcOut(item) {
+    var a = A.data.answers[item.id] || {};
+    var cv = qaCalcValue(item, a, ap(), B.refMs);
+    var c = item.calc, txt;
+    if (cv.value === null) txt = '<span class="muted">กรอกข้อมูลเพื่อคำนวณ</span>';
+    else if (c.kind === 'years') txt = 'คำนวณได้ ' + App.num(Math.floor(cv.value * 10) / 10) + ' ปี';
+    else if (c.kind === 'ratio') txt = 'คำนวณได้ร้อยละ ' + App.num(Math.round(cv.value * 1000) / 10);
+    else txt = 'คำนวณได้ ' + App.num(cv.value) + ' บาท/ปี';
+    var opts = '<div class="opts">' + item.options.map(function (o) {
+      return '<div class="opt auto' + (cv.choice === o.id ? ' sel' : '') + (o.disqualify ? ' dq' : '') + '"><span style="flex:1">' + (cv.choice === o.id ? '● ' : '○ ') + esc(o.label) + '</span><span class="pts">' + o.points + ' คะแนน</span></div>';
+    }).join('') + '</div>';
+    return '<div class="calc-out">' + txt + '</div>' + opts;
+  }
+
+  function calcHtml(item) {
+    var a = A.data.answers[item.id] || {};
+    var c = item.calc, inputs = '';
+    if (c.from === 'applicant.establishedDate') {
+      inputs = '<div class="hint" style="margin-bottom:8px">วันที่จัดตั้ง: <b>' + (ap().establishedDate ? esc(App.thDate(ap().establishedDate)) : 'ยังไม่ได้กรอก (ขั้นตอนข้อมูลผู้สมัคร)') + '</b></div>';
+    } else {
+      inputs = '<div class="inline-row">' + c.inputs.map(function (inp) {
+        var t = inp.type === 'date' ? 'date' : 'number';
+        return '<div class="field"><label>' + esc(inp.label) + '</label><input class="input" type="' + t + '"' + (t === 'number' ? ' min="0" step="any"' : '') +
+          ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '" value="' + esc(a[inp.key]) + '"' + dis() + '></div>';
+      }).join('') + '</div>';
+    }
+    return inputs + '<div data-calc-out="' + esc(item.id) + '">' + calcOut(item) + '</div>';
+  }
+
+  function levelOut(item) {
+    var r = qaItemResult(item, A.data.answers[item.id], ctx(), B.levelPct);
+    if (r.below) return '<span class="lvl below">ต่ำกว่าระดับพอใช้ — 0 คะแนน</span>';
+    if (!r.answered) return '<span class="lvl none">ยังไม่ได้ประเมิน</span>';
+    var lv = item.levels.filter(function (l) { return l.id === r.choice; })[0];
+    return '<span class="lvl ' + lv.id + '">ระดับ' + esc(lv.label) + ' — ' + App.range(lv.lo, lv.hi) + ' คะแนน</span>';
+  }
+
+  function levelHtml(item) {
+    var a = A.data.answers[item.id] || {};
+    var pt = ap().productType;
+    if (!pt) return '<div class="notice amber">เลือกประเภทผลิตภัณฑ์ในขั้นตอน "ข้อมูลผู้สมัคร" ก่อน</div>';
+    var rk = refKey();
+    var ref = rk && item.refs ? item.refs[rk] : '';
+    var html = ref ? '<div class="ref">อ้างอิง: ' + esc(ref) + '</div>' : (pt === 'herb' ? '<div class="notice amber">เลือกรูปแบบผลิตภัณฑ์สมุนไพร (ใช้ภายนอก/ภายใน) ในขั้นตอนข้อมูลผู้สมัคร</div>' : '');
+    var th = B.levelPct[pt];
+    if (th) {
+      html += '<div class="inline-row"><div class="field"><label>ร้อยละคะแนนจากผลตรวจ</label><input class="input" type="number" min="0" max="100" step="any" data-pct="' + esc(item.id) + '" value="' + esc(a.pct) + '"' + dis() + '></div>' +
+        '<div data-level-out="' + esc(item.id) + '" style="padding-top:26px">' + levelOut(item) + '</div></div>' +
+        '<div class="hint">' + item.levels.map(function (l, i) { return esc(l.label) + ' ≥ ร้อยละ ' + th[i] + ' (' + App.range(l.lo, l.hi) + ' คะแนน)'; }).join(' · ') + '</div>';
+    } else {
+      html += '<div class="opts">' + item.levels.map(function (l) {
+        return '<label class="opt"><input type="radio" name="o-' + esc(item.id) + '" value="' + l.id + '" data-opt="' + esc(item.id) + '"' + (a.choice === l.id ? ' checked' : '') + dis() + '>' +
+          '<span style="flex:1">ระดับ' + esc(l.label) + '</span><span class="pts">' + App.range(l.lo, l.hi) + ' คะแนน</span></label>';
+      }).join('') + '</div><div class="hint">' + esc(typeLabel(pt)) + ': ประเมินระดับตนเองจากผลตรวจสถานที่ผลิต คณะทำงานจะพิจารณาคะแนนในช่วงของระดับนั้นจากหลักฐาน</div>';
+    }
+    return html;
+  }
+
+  function slotHtml(slot) {
+    var list = A.files[slot.key] || [];
+    var files = list.length ? list.map(function (f) {
+      return '<div class="file">📄 <a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a><span class="muted">' + esc(f.sizeKb) + ' KB</span>' +
+        (locked() ? '' : '<button class="x" data-del="' + esc(f.id) + '" data-slot="' + esc(slot.key) + '">ลบ</button>') + '</div>';
+    }).join('') : '<div class="empty">ยังไม่มีไฟล์</div>';
+    var up = uploading[slot.key] ? '<div class="uploading">กำลังอัปโหลด ' + uploading[slot.key] + ' ไฟล์…</div>' : '';
+    return '<div class="slot' + (slot.required ? '' : ' opt-slot') + '" data-slot-box="' + esc(slot.key) + '"><div class="info"><b>' + esc(slot.label) + '</b>' +
+      (slot.required ? ' <span class="req">* จำเป็น</span>' : ' <span class="muted" style="font-size:13px">(ถ้ามี)</span>') +
+      '<div class="files">' + files + up + '</div></div>' +
+      (locked() ? '' : '<label class="btn btn-outline btn-sm">แนบไฟล์<input type="file" class="sr" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" data-up="' + esc(slot.key) + '"></label>') +
+      '</div>';
+  }
+
+  function itemHtml(item) {
+    var pt = ap().productType;
+    var body = '';
+    if (item.byType) body += '<div class="bytype">' + (pt ? '<b>' + esc(typeLabel(pt)) + ':</b> ' + esc(item.byType[pt]) : 'เลือกประเภทผลิตภัณฑ์ในขั้นตอนข้อมูลผู้สมัคร เพื่อดูเอกสารที่ต้องใช้') + '</div>';
+    body += fieldsHtml(item);
+    if (item.type === 'gate' && item.options) body += optionsHtml(item, false);
+    else if (item.type === 'choice') body += optionsHtml(item, false);
+    else if (item.type === 'checks') body += optionsHtml(item, true) + '<div class="hint">คะแนนรวมไม่เกิน ' + item.max + ' คะแนน</div>';
+    else if (item.type === 'calc') body += calcHtml(item);
+    else if (item.type === 'level') body += levelHtml(item);
+    body += (item.files || []).map(slotHtml).join('');
+    return '<div class="item" data-item="' + esc(item.id) + '"><div class="item-h"><h3><span class="no">' + esc(item.id) + '</span>' + esc(item.title) + '</h3>' +
+      '<span data-pts="' + esc(item.id) + '">' + ptsPill(item) + '</span></div>' +
+      (item.desc ? '<p class="desc">' + esc(item.desc) + '</p>' : '<div style="height:10px"></div>') + body + '</div>';
+  }
+
+  function stepSection(sec) {
+    var note = sec.note ? '<div class="notice amber">' + esc(sec.note) + '</div>' : '';
+    var head = '<div class="item-h" style="margin-bottom:12px"><h2 style="margin:0;font-size:22px">' + esc(sec.title) + '</h2>' +
+      (sec.max ? '<span class="pill pill-gray">เต็ม ' + sec.max + ' คะแนน</span>' : '<span class="pill pill-gray">ผ่าน/ไม่ผ่าน</span>') + '</div>';
+    return head + note + sec.items.map(itemHtml).join('');
+  }
+
+  /* ---------- ตรวจทานและส่ง ---------- */
+
+  var AP_LABELS = { productType: 'ประเภทผลิตภัณฑ์', herbForm: 'รูปแบบผลิตภัณฑ์สมุนไพร', name: 'ชื่อสถานประกอบการ', chairman: 'ประธาน/ผู้รับอนุญาต', address: 'ที่ตั้ง', province: 'จังหวัด',
+    siteLicense: 'เลขใบอนุญาตสถานที่ผลิต', establishedDate: 'วันที่จัดตั้ง', productName: 'ชื่อผลิตภัณฑ์', productRegNo: 'เลขสารบบ/อนุญาต', coordinator: 'ผู้ประสานงาน', phone: 'โทรศัพท์' };
+
+  function problems() {
+    var a = ap(), sm = summary(), out = [];
+    var miss = Object.keys(AP_LABELS).filter(function (k) {
+      if (k === 'herbForm') return a.productType === 'herb' && !a.herbForm;
+      return !String(a[k] || '').trim();
+    });
+    if (miss.length) out.push({ step: 0, text: 'ข้อมูลผู้สมัครยังไม่ครบ: ' + miss.map(function (k) { return AP_LABELS[k]; }).join(', ') });
+    sm.gates.issues.forEach(function (g) { out.push({ step: stepOfItem(g.id), text: 'ข้อ ' + g.id + ' — ' + g.reason }); });
+    sm.missingRequiredFiles.forEach(function (m) { out.push({ step: stepOfItem(m.split(' ')[0]), text: 'ข้อ ' + m + ' — ยังไม่ได้แนบไฟล์' }); });
+    sm.disqualify.forEach(function (id) {
+      if (!sm.gates.issues.some(function (g) { return g.id === id; })) out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — เลือกตัวเลือกที่ทำให้ถูกตัดสิทธิ์' });
+    });
+    return out;
+  }
+  function stepOfItem(id) {
+    for (var s = 0; s < AW.sections.length; s++) for (var i = 0; i < AW.sections[s].items.length; i++) if (AW.sections[s].items[i].id === id) return s + 1;
+    return 0;
+  }
+
+  function stepReview() {
+    var sm = summary(), probs = problems();
+    var unanswered = [], below = [];
+    AW.sections.forEach(function (sec) {
+      sec.items.forEach(function (it) {
+        if (it.type === 'gate') return;
+        var r = qaItemResult(it, A.data.answers[it.id], ctx(), B.levelPct);
+        if (!r.answered) unanswered.push(it.id);
+        if (r.below) below.push(it.id);
+      });
+    });
+    var rows = sm.sections.map(function (s) {
+      return '<tr><td>' + esc(s.title) + '</td><td class="n">' + (s.max ? App.range(s.lo, s.hi) : '-') + '</td><td class="n">' + (s.max || 'ผ่าน/ไม่ผ่าน') + '</td></tr>';
+    }).join('');
+    var head = locked()
+      ? '<div class="item success"><div class="big-check"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"/></svg></div>' +
+        '<h2 style="margin:0 0 6px">ส่งใบสมัครเรียบร้อยแล้ว</h2><p class="muted" style="margin:0">เลขคำขอ <b>' + esc(A.id) + '</b> · ส่งเมื่อ ' + esc(App.thDate(A.submittedAt, true)) + '<br>ระบบส่งอีเมลยืนยันไปที่ ' + esc(S.email) + ' หากต้องการแก้ไขโปรดติดต่อผู้ดูแลระบบ</p></div>'
+      : '';
+    var html = head + '<div class="item"><div class="item-h"><h3>สรุปคะแนนประเมินตนเอง</h3><span class="pill pill-green">' + App.range(sm.lo, sm.hi) + ' / ' + sm.max + '</span></div>' +
+      '<table class="score-table"><thead><tr><th>ด้าน</th><th class="n">คะแนนที่ได้</th><th class="n">เต็ม</th></tr></thead><tbody>' + rows +
+      '<tr class="total"><td>รวม</td><td class="n">' + App.range(sm.lo, sm.hi) + '</td><td class="n">' + sm.max + '</td></tr></tbody></table>' +
+      '<p class="muted" style="margin:0;font-size:14px">ช่วงคะแนน (เช่น 9–10) มาจากเกณฑ์ระดับ ซึ่งคณะทำงานจะพิจารณาคะแนนจริงจากหลักฐาน</p></div>';
+    if (locked()) return html;
+
+    if (probs.length) {
+      html += '<div class="notice red"><b>ยังส่งไม่ได้ — กรุณาแก้ไขรายการต่อไปนี้</b><ul class="issues" style="margin:8px 0 0">' +
+        probs.map(function (p) { return '<li><a href="#" data-step-link="' + p.step + '">' + esc(p.text) + '</a></li>'; }).join('') + '</ul></div>';
+    } else {
+      html += '<div class="notice green">ข้อมูลและไฟล์ที่จำเป็นครบถ้วนแล้ว</div>';
+    }
+    if (below.length) html += '<div class="notice amber">ข้อ ' + esc(below.join(', ')) + ' ร้อยละต่ำกว่าระดับพอใช้ — โปรดตรวจสอบว่าผลตรวจประเมินยังผ่านคุณสมบัติตามเกณฑ์หรือไม่</div>';
+    if (unanswered.length) html += '<div class="notice amber">ข้อที่ยังไม่ได้ประเมิน (จะได้ 0 คะแนน): ข้อ ' + esc(unanswered.join(', ')) + '</div>';
+    html += '<label class="consent"><input type="checkbox" id="consent"' + (A.data.consent ? ' checked' : '') + '>' +
+      '<span>ข้าพเจ้ารับรองว่าข้อมูลและเอกสารที่แนบเป็นความจริง และยินยอมให้สำนักงานคณะกรรมการอาหารและยาและสำนักงานสาธารณสุขจังหวัดเก็บและใช้ข้อมูลส่วนบุคคลนี้เพื่อการพิจารณารางวัล อย. ควอลิตี้ อวอร์ด เท่านั้น</span></label>' +
+      (B.window && !B.window.open ? '<div class="notice red">' + esc(B.window.reason || 'ปิดรับสมัคร') + '</div>' : '') +
+      '<button class="btn btn-forest btn-lg" id="submit"' + (probs.length || !A.data.consent || (B.window && !B.window.open) ? ' disabled' : '') + '>ส่งใบสมัคร</button>' +
+      '<p class="muted" style="font-size:14px">เมื่อส่งแล้วจะแก้ไขไม่ได้</p>';
+    return html;
+  }
+
+  /* ---------------- render ---------------- */
+
+  function stepBody() {
+    var st = steps[S.step];
+    if (st.id === 'applicant') return stepApplicant();
+    if (st.id === 'review') return stepReview();
+    return stepSection(AW.sections[S.step - 1]);
+  }
+
+  function render() {
+    if (!A) return '';
+    var nav = '<div class="form-nav">' +
+      (S.step > 0 ? '<button class="btn btn-ghost" data-nav="-1">← ย้อนกลับ</button>' : '<span></span>') +
+      (S.step < steps.length - 1 ? '<button class="btn btn-forest" data-nav="1">' + (locked() ? 'ถัดไป →' : 'บันทึกและถัดไป →') + '</button>' : '') +
+      '</div>';
+    return band() + '<div class="wrap">' + stepper() +
+      '<div class="form-grid"><div id="step-body">' + (locked() && S.step < steps.length - 1 ? '<div class="notice blue">ใบสมัครนี้ส่งแล้ว แสดงแบบอ่านอย่างเดียว</div>' : '') + stepBody() + nav + '</div>' +
+      '<aside class="panel" id="panel">' + panel() + '</aside></div></div>';
+  }
+
+  function goStep(i) {
+    if (i < 0 || i >= steps.length) return;
+    flush();
+    S.step = i;
+    App.render();
+    var el = document.querySelector('.stepper');
+    if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - 10));
+  }
+
+  /** วาดข้อเดิมใหม่ (หลังเปลี่ยนตัวเลือก/ไฟล์) */
+  function rerenderItem(id) {
+    var el = document.querySelector('[data-item="' + id + '"]');
+    var it = findItem(id);
+    if (el && it) el.outerHTML = itemHtml(it);
+    refreshPanel();
+  }
+  function refreshItemBits(id) {
+    var it = findItem(id);
+    var p = document.querySelector('[data-pts="' + id + '"]');
+    if (p) p.innerHTML = ptsPill(it);
+    var c = document.querySelector('[data-calc-out="' + id + '"]');
+    if (c) c.innerHTML = calcOut(it);
+    var l = document.querySelector('[data-level-out="' + id + '"]');
+    if (l) l.innerHTML = levelOut(it);
+    refreshPanel();
+  }
+
+  /* ---------------- ไฟล์ ---------------- */
+
+  function readB64(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).split(',')[1] || ''); };
+      r.onerror = function () { reject(new Error('อ่านไฟล์ไม่สำเร็จ')); };
+      r.readAsDataURL(file);
+    });
+  }
+
+  var MIME_BY_EXT = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+
+  function uploadFiles(slotKey, fileList) {
+    var app = A, item = null;
+    AW.sections.forEach(function (s) { s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.key === slotKey) item = it; }); }); });
+    Array.prototype.forEach.call(fileList, function (file) {
+      var ext = String(file.name.split('.').pop() || '').toLowerCase();
+      var mime = MIME_BY_EXT[ext] || file.type;
+      if (['application/pdf', 'image/jpeg', 'image/png'].indexOf(mime) < 0) { App.toast(file.name + ': รับเฉพาะ PDF, JPG, PNG', true); return; }
+      if (file.size > B.maxFileMb * 1024 * 1024) { App.toast(file.name + ': ไฟล์ใหญ่เกิน ' + B.maxFileMb + ' MB', true); return; }
+      uploading[slotKey] = (uploading[slotKey] || 0) + 1;
+      rerenderItem(item.id);
+      readB64(file).then(function (b64) {
+        return enqueue(function () { return App.api('apiUpload', S.email, app.id, slotKey, file.name, mime, b64); });
+      }).then(function (r) {
+        (app.files[slotKey] = app.files[slotKey] || []).push(r.file);
+      }).catch(function (e) {
+        App.toast(file.name + ': ' + App.errMsg(e), true);
+      }).then(function () {
+        uploading[slotKey] = Math.max(0, (uploading[slotKey] || 1) - 1);
+        if (A === app) { rerenderItem(item.id); if (steps[S.step].id === 'review') App.render(); }
+      });
+    });
+  }
+
+  function deleteFile(slotKey, fileId) {
+    var app = A;
+    var f = (app.files[slotKey] || []).filter(function (x) { return x.id === fileId; })[0];
+    if (!f || !confirm('ลบไฟล์ "' + f.name + '" ?')) return;
+    enqueue(function () { return App.api('apiDeleteFile', S.email, app.id, fileId); }).then(function () {
+      app.files[slotKey] = (app.files[slotKey] || []).filter(function (x) { return x.id !== fileId; });
+      if (A === app) { var it = null; AW.sections.forEach(function (s) { s.items.forEach(function (i) { (i.files || []).forEach(function (fl) { if (fl.key === slotKey) it = i; }); }); }); rerenderItem(it.id); }
+    }).catch(function (e) { App.toast(App.errMsg(e), true); });
+  }
+
+  /* ---------------- ส่ง ---------------- */
+
+  function submit() {
+    var btn = document.getElementById('submit');
+    if (!confirm('ยืนยันส่งใบสมัคร ' + A.id + ' ?\nเมื่อส่งแล้วจะแก้ไขไม่ได้')) return;
+    btn.disabled = true; btn.textContent = 'กำลังส่ง…';
+    var app = A;
+    clearTimeout(saveTimer); dirty = false;
+    var payload = JSON.parse(JSON.stringify(app.data));
+    enqueue(function () { return App.api('apiSubmit', S.email, app.id, payload); }).then(function (r) {
+      app.status = 'ส่งแล้ว';
+      app.submittedAt = r.submittedAt;
+      steps[steps.length - 1].title = 'สรุปใบสมัคร';
+      App.render();
+      window.scrollTo(0, 0);
+      App.toast('ส่งใบสมัครเรียบร้อย');
+    }).catch(function (e) {
+      App.toast(App.errMsg(e), true);
+      btn.disabled = false; btn.textContent = 'ส่งใบสมัคร';
+    });
+  }
+
+  /* ---------------- events ---------------- */
+
+  function mount() {
+    var root = document.getElementById('app');
+    if (root.dataset.formBound) return;
+    root.dataset.formBound = '1';
+
+    root.addEventListener('click', function (ev) {
+      if (S.view !== 'form') return;
+      var t = ev.target;
+      var st = t.closest('[data-step]');
+      if (st) { goStep(Number(st.getAttribute('data-step'))); return; }
+      var nv = t.closest('[data-nav]');
+      if (nv) { goStep(S.step + Number(nv.getAttribute('data-nav'))); return; }
+      var sl = t.closest('[data-step-link]');
+      if (sl) { ev.preventDefault(); goStep(Number(sl.getAttribute('data-step-link'))); return; }
+      var del = t.closest('[data-del]');
+      if (del) { deleteFile(del.getAttribute('data-slot'), del.getAttribute('data-del')); return; }
+      if (t.id === 'submit') submit();
+    });
+
+    root.addEventListener('change', function (ev) {
+      if (S.view !== 'form' || locked()) return;
+      var t = ev.target;
+      if (t.hasAttribute('data-up')) { uploadFiles(t.getAttribute('data-up'), t.files); t.value = ''; return; }
+      if (t.id === 'consent') { A.data.consent = t.checked; markDirty(); App.render(); return; }
+      if (t.hasAttribute('data-ap') && t.type === 'radio') {
+        ap()[t.getAttribute('data-ap')] = t.value;
+        if (t.getAttribute('data-ap') === 'productType' && t.value !== 'herb') delete ap().herbForm;
+        markDirty();
+        App.render();
+        return;
+      }
+      if (t.hasAttribute('data-opt')) {
+        var id = t.getAttribute('data-opt'), a = ans(id);
+        if (t.type === 'checkbox') {
+          var list = (a.checks || []).filter(function (x) { return x !== t.value; });
+          if (t.checked) list.push(t.value);
+          a.checks = list;
+        } else a.choice = t.value;
+        markDirty();
+        refreshItemBits(id);
+      }
+    });
+
+    root.addEventListener('input', function (ev) {
+      if (S.view !== 'form' || locked()) return;
+      var t = ev.target;
+      if (t.hasAttribute('data-ap') && t.type !== 'radio') { ap()[t.getAttribute('data-ap')] = t.value; markDirty(); refreshPanel(); return; }
+      var key = t.getAttribute('data-key');
+      var id = t.getAttribute('data-field') || t.getAttribute('data-calc') || t.getAttribute('data-pct');
+      if (!id) return;
+      ans(id)[t.hasAttribute('data-pct') ? 'pct' : key] = t.value;
+      markDirty();
+      refreshItemBits(id);
+    });
+  }
+
+  return { open: open, leave: leave, render: render, mount: mount };
+})();
+</script>

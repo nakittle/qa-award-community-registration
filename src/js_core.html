@@ -1,0 +1,158 @@
+<script>
+/* ===== แกนกลาง: state, เรียก API, router, header/footer ===== */
+var App = (function () {
+  var B = window.BOOT;
+  var S = {
+    view: 'home',
+    email: '',
+    apps: null,
+    app: null,
+    step: 0,
+    preAward: null
+  };
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ → Promise */
+  function api(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      if (window.MOCK_API) {
+        setTimeout(function () {
+          try { resolve(window.MOCK_API[name].apply(null, args)); } catch (e) { reject(e); }
+        }, 250);
+        return;
+      }
+      var run = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (err) {
+        reject(err instanceof Error ? err : new Error(String(err && err.message || err)));
+      });
+      run[name].apply(run, args);
+    });
+  }
+
+  var toastTimer;
+  function toast(msg, isErr) {
+    var el = document.getElementById('toast');
+    if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+    el.className = 'toast' + (isErr ? ' err' : '');
+    el.textContent = msg;
+    el.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.style.display = 'none'; }, isErr ? 6000 : 3000);
+  }
+  function errMsg(e) {
+    var m = String(e && e.message || e || 'เกิดข้อผิดพลาด');
+    return m.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, '');
+  }
+
+  var TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  /** '2026-12-18T10:22:00' → '18 ธ.ค. 2569 10:22' */
+  function thDate(iso, withTime) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(iso || ''));
+    if (!m) return String(iso || '');
+    var s = Number(m[3]) + ' ' + TH_MONTHS[Number(m[2]) - 1] + ' ' + (Number(m[1]) + 543);
+    if (withTime && m[4]) s += ' ' + m[4] + ':' + m[5];
+    return s;
+  }
+  function range(lo, hi) { return lo === hi ? String(lo) : lo + '–' + hi; }
+  function num(n) { return Number(n || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 }); }
+  function award(id) { for (var i = 0; i < B.awards.length; i++) if (B.awards[i].id === id) return B.awards[i]; return null; }
+
+  var LOGO = '<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="3"/><path d="M14 25l7 7 13-15" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function logo(cls) {
+    if (B.settings.logoUrl) return '<img src="' + esc(B.settings.logoUrl) + '" alt="" class="' + (cls || '') + '">';
+    return LOGO;
+  }
+
+  function header() {
+    var st = B.settings;
+    return '<header class="site-header"><div class="wrap">' +
+      '<button class="brand" data-go="home" style="color:#1e3a8a">' + logo() +
+      '<span><b>' + esc(st.siteTitle) + '</b><small>' + esc(st.orgName) + '</small></span></button>' +
+      '<nav class="nav" id="nav">' +
+      '<button data-go="home">หน้าแรก</button>' +
+      '<button data-scroll="awards">ประเภทรางวัล</button>' +
+      '<button data-scroll="schedule">กำหนดการ</button>' +
+      '<button data-scroll="prepare">เอกสาร</button>' +
+      '<button data-scroll="faq">FAQ</button>' +
+      '<button data-scroll="contact">ติดต่อเรา</button>' +
+      '</nav>' +
+      '<button class="btn btn-primary cta" data-go="portal">' + (S.email ? 'คำขอของฉัน' : 'สมัคร / เข้าสู่ระบบ') + '</button>' +
+      '<button class="menu-toggle" data-toggle-nav aria-label="เมนู">☰</button>' +
+      '</div></header>';
+  }
+
+  function footer() {
+    var st = B.settings;
+    var lines = [];
+    if (st.contactAddress) lines.push(esc(st.contactAddress));
+    if (st.contactPhone) lines.push('โทร. ' + esc(st.contactPhone));
+    if (st.contactEmail) lines.push('อีเมล: ' + esc(st.contactEmail));
+    if (st.contactLine) lines.push(esc(st.contactLine));
+    return '<footer class="site-footer" id="contact"><div class="wrap">' +
+      '<div class="foot-grid"><div>' +
+      '<div class="foot-brand">' + logo('logo') + '<div><b>' + esc(st.siteTitle) + '</b><p>' + esc(st.siteSubtitle) + '</p></div></div>' +
+      lines.map(function (l) { return '<p>' + l + '</p>'; }).join('') +
+      '</div><div style="text-align:right">' +
+      '<button class="btn btn-white" data-go="portal">สมัครรางวัลออนไลน์</button>' +
+      '<p style="margin-top:12px">' + esc(st.footerNote) + '</p></div></div>' +
+      '<div class="foot-bottom"><span>© ' + esc(st.awardYear) + ' ' + esc(st.siteTitle) + '</span><span>' + esc(st.orgName) + '</span></div>' +
+      '</div></footer>';
+  }
+
+  function render() {
+    var root = document.getElementById('app');
+    var html;
+    if (S.view === 'home') html = header() + Landing.render() + footer();
+    else if (S.view === 'portal') html = header() + Portal.render();
+    else html = Form.render();
+    root.innerHTML = html;
+    if (S.view === 'home') Landing.mount();
+    if (S.view === 'form') Form.mount();
+  }
+
+  function go(view, opts) {
+    S.view = view;
+    render();
+    if (!opts || !opts.keepScroll) window.scrollTo(0, 0);
+  }
+
+  function scrollToId(id) {
+    if (S.view !== 'home') { go('home'); }
+    setTimeout(function () {
+      var el = document.getElementById(id);
+      if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.pageYOffset - 76, behavior: 'smooth' });
+    }, 30);
+  }
+
+  /* คลิกทั่วไป (delegation) */
+  document.addEventListener('click', function (ev) {
+    var t = ev.target.closest('[data-go],[data-scroll],[data-toggle-nav]');
+    if (!t) return;
+    ev.preventDefault();
+    var nav = document.getElementById('nav');
+    if (t.hasAttribute('data-toggle-nav')) { if (nav) nav.classList.toggle('open'); return; }
+    if (nav) nav.classList.remove('open');
+    if (t.hasAttribute('data-scroll')) { scrollToId(t.getAttribute('data-scroll')); return; }
+    var v = t.getAttribute('data-go');
+    if (v === 'portal' && t.hasAttribute('data-award')) S.preAward = t.getAttribute('data-award');
+    if (S.view === 'form' && v !== 'form') Form.leave();
+    go(v);
+  });
+
+  function start() {
+    S.view = B.page === 'apply' ? 'portal' : 'home';
+    try { S.email = localStorage.getItem('qa_email') || ''; } catch (e) { S.email = ''; }
+    render();
+  }
+
+  return {
+    B: B, S: S, esc: esc, api: api, toast: toast, errMsg: errMsg, thDate: thDate, range: range, num: num,
+    award: award, logo: logo, go: go, render: render, start: start, scrollToId: scrollToId
+  };
+})();
+</script>

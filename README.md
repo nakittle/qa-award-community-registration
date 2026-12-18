@@ -1,0 +1,114 @@
+# ระบบรับสมัคร อย. ควอลิตี้ อวอร์ด 2570 — ผลิตภัณฑ์สุขภาพชุมชน
+
+เว็บแอป Google Apps Script สำหรับรับสมัครรางวัล 3 ประเภท ฝังใน Google Sites
+
+| ประเภท | เลขคำขอ | เกณฑ์ |
+|---|---|---|
+| สถานประกอบการดีเด่น ประเภทผลิตภัณฑ์สุขภาพชุมชน (ประจำปี) | `QA70-A-0001` | [docs/criteria/1-establishment-health-products.md](docs/criteria/1-establishment-health-products.md) |
+| สถานประกอบการดีเด่น (Best of the best) | `QA70-B-0001` | [docs/criteria/2-establishment-best.md](docs/criteria/2-establishment-best.md) |
+| ผลิตภัณฑ์ดีเด่น ประเภทส่งเสริมเศรษฐกิจฐานราก | `QA70-P-0001` | [docs/criteria/3-product-promotion.md](docs/criteria/3-product-promotion.md) |
+
+- หน้าแรกหน้าตาคล้ายเว็บ อย. Quality Award — เนื้อหา (ข่าว กำหนดการ FAQ ดาวน์โหลด แบนเนอร์) แก้ได้ในแท็บ **เนื้อหาเว็บ**
+- ผู้สมัครเข้าระบบด้วย **อีเมลอย่างเดียว** (ไม่มีรหัสผ่าน/OTP) อีเมลเดียวยื่นได้หลายคำขอ บันทึกร่างอัตโนมัติ กลับมาทำต่อได้
+- ใบสมัครสร้างขั้นตอนจากเกณฑ์ของแต่ละประเภท คำนวณคะแนนประเมินตนเองทันที แนบไฟล์ลง Google Drive
+- กดส่งแล้วล็อกใบสมัคร ส่งอีเมลยืนยันถึงผู้สมัครและแจ้งผู้ดูแล
+
+> **ข้อควรทราบเรื่องการเข้าระบบด้วยอีเมลอย่างเดียว:** ผู้ที่รู้อีเมลของผู้สมัครจะเปิดดู/แก้ไขคำขอที่ยังเป็นร่างของอีเมลนั้นได้
+> ระบบแจ้งผู้สมัครไม่ให้เปิดเผยอีเมลที่ใช้สมัคร หากต้องการความปลอดภัยสูงขึ้นในอนาคต เพิ่มรหัส OTP ทางอีเมลได้ที่ `apiLogin`
+
+รายละเอียดการออกแบบ: [docs/design.md](docs/design.md) · แผนการทดสอบ: [docs/TESTING.md](docs/TESTING.md)
+
+---
+
+## โครงสร้างโปรเจกต์
+
+```
+src/                    ← โค้ดที่ clasp push ขึ้น Apps Script (rootDir)
+  appsscript.json       ← ตั้งค่าเว็บแอป (Execute as: Me, Access: Anyone)
+  Code.gs               ← doGet / ประกอบหน้าเว็บ
+  Criteria.gs           ← เกณฑ์ทั้ง 3 ประเภท + ฟังก์ชันคำนวณคะแนน (ใช้ทั้งเซิร์ฟเวอร์และหน้าเว็บ)
+  Api.gs                ← ฟังก์ชันที่หน้าเว็บเรียก (เข้าระบบ สร้าง บันทึก แนบไฟล์ ส่ง)
+  Store.gs              ← อ่าน/เขียน Google Sheet
+  Settings.gs           ← เมนู setup ค่าตั้งต้น และเนื้อหาเว็บเริ่มต้น
+  SelfTest.gs           ← เมนู "ทดสอบระบบ" บน Sheet
+  index.html css.html js_*.html  ← หน้าเว็บ (หน้าแรก / คำขอของฉัน / ใบสมัคร)
+tools/                  ← ทดสอบและ preview บนเครื่อง (ไม่ขึ้น Apps Script)
+docs/                   ← เกณฑ์ การออกแบบ แผนทดสอบ
+```
+
+## เริ่มต้นใช้งาน (ครั้งแรก — เจ้าของระบบทำครั้งเดียว)
+
+ต้องมี [Node.js](https://nodejs.org) และ clasp
+
+```
+npm install -g @google/clasp
+clasp login
+```
+
+เปิด Apps Script API ที่ https://script.google.com/home/usersettings ก่อน
+
+1. **สร้าง Google Sheet + Apps Script ที่ผูกกัน**
+   ```
+   clasp create --type sheets --title "QA Award 2570 ผลิตภัณฑ์สุขภาพชุมชน" --rootDir src
+   ```
+   จะได้ไฟล์ `.clasp.json` (มี scriptId) — commit ไฟล์นี้เพื่อให้ทีมใช้โปรเจกต์เดียวกัน
+   ถ้า clasp สร้าง `src/appsscript.json` ทับ ให้ `git checkout src/appsscript.json` คืนค่า
+2. **อัปโหลดโค้ด** `clasp push`
+3. **ตั้งค่า** เปิด Sheet (`clasp open` แล้วเปิด container) → รีเฟรช → เมนู **QA Award > ตั้งค่าระบบ (ครั้งแรก)** → อนุญาตสิทธิ์
+   ระบบจะสร้างแท็บ ใบสมัคร / ไฟล์แนบ / ตั้งค่า / เนื้อหาเว็บ และโฟลเดอร์ Drive สำหรับไฟล์แนบ
+4. **กรอกแท็บ "ตั้งค่า"** อย่างน้อย `adminEmails`, `openDate`, `closeDate`, `logoUrl` (URL รูปโลโก้ที่ได้รับอนุญาตให้ใช้)
+5. **Deploy** ใน Apps Script: Deploy > New deployment > Web app
+   Execute as: **Me** · Who has access: **Anyone** → คัดลอก URL `/exec`
+6. **ทดสอบ** เมนู **QA Award > ทดสอบระบบ** ต้องผ่านทุกข้อ แล้วทำ UAT ตาม [docs/TESTING.md](docs/TESTING.md)
+
+## ฝังใน Google Sites
+
+1. Insert > Embed > By URL > วาง URL `/exec` > เลือก **Whole page**
+2. ลากกรอบ embed ให้กว้างเต็มหน้าและสูงพอ (ประมาณ 3,000–4,000 px สำหรับหน้าแรก) เพราะ Sites ไม่ปรับความสูงอัตโนมัติ
+3. ถ้าต้องการหน้า "สมัคร" แยก ให้สร้างอีกหน้าใน Sites แล้วฝัง URL `/exec?page=apply`
+4. เวลาอัปเดตโค้ด ให้ deploy **เวอร์ชันใหม่ใน deployment เดิม** (Manage deployments > แก้ไข > Version: New) URL จะไม่เปลี่ยน
+
+> หมายเหตุ: Google Sites แสดงแถบ "This application was created by a Google Apps Script user" ด้านบน — เป็นข้อกำหนดของ Google ปิดไม่ได้
+
+## งานผู้ดูแลระหว่างเปิดรับ
+
+| ต้องการ | ทำที่ |
+|---|---|
+| ดูใบสมัคร คะแนน ไฟล์ | แท็บ **ใบสมัคร** (คอลัมน์ "โฟลเดอร์ไฟล์" ลิงก์ไป Drive) และแท็บ **ไฟล์แนบ** |
+| ให้ผู้สมัครแก้ใบสมัครที่ส่งแล้ว | แก้คอลัมน์ **สถานะ** จาก `ส่งแล้ว` เป็น `ร่าง` |
+| เปิด/ปิดรับสมัคร | แท็บ **ตั้งค่า**: `isOpen` = TRUE/FALSE, `closeDate` (เช่น `31/03/2570` หรือ `2027-03-31`) |
+| แก้ข่าว กำหนดการ FAQ ลิงก์ดาวน์โหลด แบนเนอร์ | แท็บ **เนื้อหาเว็บ** (คอลัมน์ "แสดง" = FALSE เพื่อซ่อน) — แบนเนอร์ใส่ URL รูปในคอลัมน์ ลิงก์/รูปภาพ |
+| ตรวจว่าระบบยังทำงานปกติ | เมนู **QA Award > ทดสอบระบบ** |
+
+อย่าแก้ชื่อแท็บ ลำดับคอลัมน์ หรือคอลัมน์ "ข้อมูลทั้งหมด (JSON)" ในแท็บใบสมัคร
+
+**โควตาอีเมล:** บัญชี Gmail ทั่วไปส่งได้ ~100 ฉบับ/วัน (Google Workspace ~1,500) — 1 การส่งใบสมัครใช้ 2 ฉบับ (ผู้สมัคร + ผู้ดูแล)
+ถ้าโควตาหมด ใบสมัครยังถูกบันทึกตามปกติ เพียงไม่ได้อีเมลยืนยัน
+
+## ทำงานร่วมกันผ่าน Git
+
+repo นี้เป็น private บน GitHub — ผู้ร่วมงานต้องได้รับเชิญเป็น collaborator ก่อน
+
+```
+git clone https://github.com/<owner>/qa-award-community-registration.git
+cd qa-award-community-registration
+clasp login        # ใช้บัญชี Google ที่เจ้าของระบบแชร์สิทธิ์ Editor ของ Apps Script ให้แล้ว
+```
+
+ขั้นตอนทำงาน:
+
+1. แตก branch ใหม่จาก `main`: `git switch -c feature/ชื่องาน`
+2. แก้โค้ดใน `src/` แล้วตรวจบนเครื่อง:
+   ```
+   npm test
+   npm run preview
+   ```
+   เปิด http://127.0.0.1:5173/ และ http://127.0.0.1:5173/?page=apply
+3. commit แล้ว push branch และเปิด Pull Request ให้อีกคนรีวิว
+4. merge เข้า `main` แล้ว **คนเดียว** เป็นคน `clasp push` + deploy จาก `main` เท่านั้น
+   (ถ้าต่างคนต่าง `clasp push` จาก branch ของตัวเอง โค้ดบน Apps Script จะทับกัน)
+
+ข้อควรระวัง:
+- อย่าแก้โค้ดในหน้า Apps Script editor โดยตรง — จะถูกทับตอน `clasp push` ครั้งถัดไป
+- อย่า commit ข้อมูลผู้สมัคร ไฟล์ export จาก Sheet หรือ `~/.clasprc.json` (token ส่วนตัว)
+- แก้เกณฑ์ที่ `src/Criteria.gs` ที่เดียว หน้าเว็บและการคำนวณฝั่งเซิร์ฟเวอร์ใช้ชุดเดียวกัน แล้วรัน `npm test`

@@ -1,0 +1,15 @@
+{
+  "name": "qa-award-community-registration",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ระบบรับสมัคร อย. ควอลิตี้ อวอร์ด 2570 ประเภทผลิตภัณฑ์สุขภาพชุมชน (Google Apps Script)",
+  "type": "module",
+  "scripts": {
+    "build:preview": "node tools/build-preview.mjs",
+    "preview": "node tools/build-preview.mjs && node tools/serve.mjs",
+    "test": "node --test tools/*.test.mjs",
+    "push": "clasp push",
+    "open": "clasp open",
+    "deploy": "clasp deploy --description \"update\""
+  }
+}

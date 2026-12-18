@@ -1,0 +1,10 @@
+node_modules/
+preview/
+.clasprc.json
+*.log
+.DS_Store
+Thumbs.db
+# อย่า commit ข้อมูลผู้สมัคร / ไฟล์ export
+*.xlsx
+*.csv
+exports/

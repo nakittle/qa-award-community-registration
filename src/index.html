@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <base target="_blank">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <?!= include('css') ?>
+</head>
+<body>
+  <div id="app"><div class="loading"><div class="spinner"></div>กำลังโหลด…</div></div>
+  <script>window.BOOT = <?!= boot ?>;</script>
+  <script><?!= sharedJs ?></script>
+  <?!= include('js_core') ?>
+  <?!= include('js_landing') ?>
+  <?!= include('js_portal') ?>
+  <?!= include('js_form') ?>
+  <script>App.start();</script>
+</body>
+</html>

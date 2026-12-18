@@ -1,0 +1,138 @@
+/**
+ * ทดสอบระบบจริงหลัง deploy — เมนู QA Award > ทดสอบระบบ (ไม่กระทบข้อมูลผู้สมัคร)
+ * สร้างคำขอทดสอบด้วยอีเมลสมมุติ ลองบันทึก/แนบไฟล์/ลบไฟล์/สิทธิ์การเข้าถึง แล้วลบข้อมูลทดสอบทิ้งทั้งหมด
+ * ไม่ส่งอีเมลจริง และคืนเลขลำดับคำขอให้เหมือนเดิม
+ */
+
+function runSelfTest() {
+  var lines = selfTest_();
+  var ok = lines.every(function (l) { return l.indexOf('✗') !== 0; });
+  SpreadsheetApp.getUi().alert((ok ? 'ผ่านทุกข้อ ✓' : 'พบปัญหา ✗') + '\n\n' + lines.join('\n'));
+  return lines;
+}
+
+function selfTest_() {
+  var out = [];
+  function check(label, fn) {
+    try {
+      var note = fn();
+      out.push('✓ ' + label + (note ? ' — ' + note : ''));
+    } catch (e) {
+      out.push('✗ ' + label + ' — ' + (e && e.message || e));
+    }
+  }
+  function expectError(fn, re) {
+    try { fn(); } catch (e) { if (re.test(e.message)) return; throw new Error('ข้อความผิดพลาดไม่ตรง: ' + e.message); }
+    throw new Error('ควรถูกปฏิเสธแต่ผ่าน');
+  }
+
+  var props = PropertiesService.getScriptProperties();
+  var email = 'selftest-' + Date.now() + '@example.invalid';
+  var created = [];
+  var seqBefore = {};
+
+  check('แท็บใน Sheet ครบ', function () {
+    [SHEET_APPS, SHEET_FILES, SHEET_SETTINGS, SHEET_CONTENT].forEach(sheet_);
+  });
+  check('โฟลเดอร์เก็บไฟล์', function () {
+    return DriveApp.getFolderById(props.getProperty('ROOT_FOLDER_ID')).getName();
+  });
+  check('ค่าตั้งค่า', function () {
+    var s = getSettings_(), notes = [];
+    ['openDate', 'closeDate'].forEach(function (k) {
+      var d = parseSettingDate_(s[k]);
+      if (d === null) throw new Error(k + ' อ่านวันที่ไม่ได้: "' + s[k] + '" (ใช้ 2027-03-31 หรือ 31/03/2570)');
+      if (d) notes.push(k + ' = ' + Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM-dd'));
+    });
+    String(s.adminEmails || '').split(',').map(function (x) { return x.trim(); }).filter(String).forEach(function (a) { normEmail_(a); });
+    if (!s.adminEmails) notes.push('ยังไม่ได้ใส่ adminEmails');
+    var w = applyWindow_();
+    notes.push(w.open ? 'เปิดรับสมัครอยู่' : 'ปิดรับสมัคร: ' + w.reason);
+    return notes.join(', ');
+  });
+  check('ลิงก์เว็บแอป', function () {
+    var url = ScriptApp.getService().getUrl();
+    if (!url) throw new Error('ยังไม่ได้ Deploy เป็น Web app');
+    return url;
+  });
+  check('โควตาอีเมลวันนี้', function () {
+    var q = MailApp.getRemainingDailyQuota();
+    if (q < 10) throw new Error('เหลือเพียง ' + q + ' ฉบับ');
+    return 'เหลือ ' + q + ' ฉบับ';
+  });
+
+  var w = applyWindow_();
+  if (!w.open) {
+    out.push('– ข้ามการทดสอบสร้างคำขอ เพราะปิดรับสมัครอยู่ (ตั้ง isOpen = TRUE ชั่วคราวเพื่อทดสอบ)');
+    return out;
+  }
+
+  QA_AWARD_ORDER.forEach(function (k) { seqBefore[k] = props.getProperty('SEQ_' + QA_AWARDS[k].code); });
+  try {
+    check('สร้างคำขอทั้ง 3 ประเภท', function () {
+      QA_AWARD_ORDER.forEach(function (k) { created.push(apiCreateApp(email, k).id); });
+      return created.join(', ');
+    });
+    var id = created[0];
+    check('บันทึกร่างและอ่านกลับ', function () {
+      apiSaveApp(email, id, { applicant: { productType: 'food', name: '=ทดสอบระบบ' }, answers: { '2.1': { pct: '96' } } });
+      var got = apiGetApp(email, id);
+      if (got.data.applicant.name !== '=ทดสอบระบบ') throw new Error('ข้อมูลไม่ตรง');
+      if (findApp_(id).obj.scoreLo !== 11) throw new Error('คะแนนไม่ตรง: ' + findApp_(id).obj.scoreLo);
+    });
+    check('อีเมลอื่นเข้าถึงคำขอไม่ได้', function () {
+      expectError(function () { apiGetApp('other-' + email, id); }, /ไม่พบคำขอ/);
+    });
+    var fileId;
+    check('แนบไฟล์ลง Drive', function () {
+      var b64 = Utilities.base64Encode(Utilities.newBlob('%PDF-1.4 selftest', 'application/pdf').getBytes());
+      fileId = apiUpload(email, id, '1.1a', 'selftest.pdf', 'application/pdf', b64).file.id;
+      DriveApp.getFileById(fileId);
+    });
+    check('ปฏิเสธไฟล์ผิดชนิด', function () {
+      expectError(function () { apiUpload(email, id, '1.1a', 'x.exe', 'application/octet-stream', 'QQ=='); }, /PDF, JPG/);
+    });
+    check('ลบไฟล์', function () {
+      apiDeleteFile(email, id, fileId);
+      if (!DriveApp.getFileById(fileId).isTrashed()) throw new Error('ไฟล์ยังไม่ถูกย้ายไปถังขยะ');
+    });
+    check('ส่งใบสมัครที่ไม่ครบถูกปฏิเสธ', function () {
+      expectError(function () { apiSubmit(email, id, { applicant: {}, answers: {}, consent: true }); }, /ยังไม่ครบ/);
+    });
+  } finally {
+    check('ลบข้อมูลทดสอบ', function () { return cleanupSelfTest_(email, seqBefore); });
+  }
+  return out;
+}
+
+/** ลบแถว/ไฟล์ของอีเมลทดสอบ และคืนเลขลำดับคำขอ */
+function cleanupSelfTest_(email, seqBefore) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var apps = sheet_(SHEET_APPS), files = sheet_(SHEET_FILES);
+    var ids = {}, removed = 0;
+    var vals = apps.getLastRow() > 1 ? apps.getRange(2, 1, apps.getLastRow() - 1, APP_COLS.length).getValues() : [];
+    var ei = colIndex_(APP_COLS, 'email'), fi = colIndex_(APP_COLS, 'folder');
+    for (var r = vals.length - 1; r >= 0; r--) {
+      if (String(vals[r][ei]).toLowerCase() !== email) continue;
+      ids[vals[r][0]] = true;
+      var m = /folders\/([\w-]+)/.exec(String(vals[r][fi]));
+      if (m) DriveApp.getFolderById(m[1]).setTrashed(true);
+      apps.deleteRow(r + 2);
+      removed++;
+    }
+    var fv = files.getLastRow() > 1 ? files.getRange(2, 1, files.getLastRow() - 1, 1).getValues() : [];
+    for (var f = fv.length - 1; f >= 0; f--) if (ids[fv[f][0]]) files.deleteRow(f + 2);
+    // คืนเลขลำดับ ถ้าระหว่างทดสอบไม่มีผู้สมัครจริงสร้างคำขอแทรก
+    QA_AWARD_ORDER.forEach(function (k) {
+      var key = 'SEQ_' + QA_AWARDS[k].code;
+      var before = Number(seqBefore[k] || 0), now = Number(props.getProperty(key) || 0);
+      if (now === before + 1) props.setProperty(key, String(before));
+    });
+    return 'ลบ ' + removed + ' คำขอ';
+  } finally {
+    lock.releaseLock();
+  }
+}

@@ -1,0 +1,136 @@
+<script>
+/* ===== เข้าสู่ระบบด้วยอีเมล + รายการคำขอของฉัน ===== */
+var Portal = (function () {
+  var esc = App.esc, S = App.S, B = App.B;
+  var busy = false;
+
+  function login(email, silent) {
+    busy = true;
+    return App.api('apiLogin', email).then(function (r) {
+      S.email = r.email;
+      S.apps = r.apps;
+      B.window = r.window || B.window;
+      try { localStorage.setItem('qa_email', r.email); } catch (e) { /* ignore */ }
+      busy = false;
+      if (S.view === 'portal') App.render();
+    }).catch(function (e) {
+      busy = false;
+      if (!silent) { S.typed = email; App.toast(App.errMsg(e), true); }
+      S.email = ''; S.apps = null;
+      if (S.view === 'portal') App.render();
+    });
+  }
+
+  function logout() {
+    S.email = ''; S.apps = null; S.app = null;
+    try { localStorage.removeItem('qa_email'); } catch (e) { /* ignore */ }
+    App.render();
+  }
+
+  function loginView() {
+    return '<div class="card login-card"><h2>สมัคร / เข้าสู่ระบบ</h2>' +
+      '<p class="muted" style="margin:0 0 18px">กรอกอีเมลของผู้ประสานงาน ใช้อีเมลเดิมทุกครั้งเพื่อกลับมาแก้ไขคำขอ หรือยื่นคำขอเพิ่ม (อีเมลเดียวยื่นได้หลายคำขอ)</p>' +
+      '<form id="login-form"><div class="field"><label for="email">อีเมล</label>' +
+      '<input class="input" id="email" type="email" required autocomplete="email" placeholder="name@example.com" value="' + esc(S.typed || '') + '"></div>' +
+      '<button class="btn btn-forest" style="width:100%;margin-top:16px" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'กำลังตรวจสอบ…' : 'เข้าสู่ระบบ') + '</button></form>' +
+      '<p class="muted" style="font-size:13px;margin:14px 0 0">ระบบไม่ใช้รหัสผ่าน โปรดอย่าแจ้งอีเมลที่ใช้สมัครให้ผู้อื่นทราบ</p></div>';
+  }
+
+  function statusPill(st) {
+    return st === 'ส่งแล้ว' ? '<span class="pill pill-green">ส่งแล้ว</span>' : '<span class="pill pill-amber">ร่าง</span>';
+  }
+
+  function appRow(a) {
+    var aw = App.award(a.award) || { short: a.award };
+    var title = a.name || '(ยังไม่ได้กรอกชื่อสถานประกอบการ)';
+    return '<div class="app-row"><div><h3>' + esc(title) + '</h3>' +
+      '<div class="sub">' + esc(a.id) + ' · ' + esc(aw.short) + (a.productName ? ' · ' + esc(a.productName) : '') + '</div>' +
+      '<div class="sub">แก้ไขล่าสุด ' + esc(App.thDate(a.updatedAt, true)) + (a.submittedAt ? ' · ส่งเมื่อ ' + esc(App.thDate(a.submittedAt, true)) : '') + '</div></div>' +
+      '<div class="side">' + statusPill(a.status) +
+      '<span class="pill pill-gray">ประเมินตนเอง ' + App.range(Number(a.scoreLo || 0), Number(a.scoreHi || 0)) + '/100</span>' +
+      '<button class="btn ' + (a.status === 'ส่งแล้ว' ? 'btn-ghost' : 'btn-forest') + ' btn-sm" data-open="' + esc(a.id) + '">' + (a.status === 'ส่งแล้ว' ? 'ดูใบสมัคร' : 'แก้ไขต่อ') + '</button></div></div>';
+  }
+
+  function chooser() {
+    var open = B.window && B.window.open;
+    return '<h2 style="margin:0 0 6px">ยื่นคำขอใหม่</h2>' +
+      (open ? '<p class="muted" style="margin:0 0 14px">เลือกประเภทรางวัล ระบบจะสร้างเลขคำขอให้ทันที</p>' :
+        '<div class="notice red">' + esc(B.window.reason || 'ขณะนี้ปิดรับสมัคร') + '</div>') +
+      '<div class="choose-grid">' + B.awards.map(function (a) {
+        return '<button class="choose' + (S.preAward === a.id ? ' hl' : '') + '" data-new="' + a.id + '"' + (open ? '' : ' disabled') + '>' +
+          '<span>ประเภท ' + esc(a.code) + '</span><b>' + esc(a.title) + '</b><span>' + esc(a.summary) + '</span></button>';
+      }).join('') + '</div>';
+  }
+
+  function listView() {
+    var apps = S.apps || [];
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
+      '<div><h2 style="margin:0">คำขอของฉัน</h2><div class="muted">' + esc(S.email) + '</div></div>' +
+      '<button class="btn btn-ghost btn-sm" id="logout">เปลี่ยนอีเมล</button></div>' +
+      (apps.length ? '<div class="app-list">' + apps.map(appRow).join('') + '</div>' :
+        '<div class="notice blue" style="margin:16px 0 28px">ยังไม่มีคำขอในอีเมลนี้ เลือกประเภทรางวัลด้านล่างเพื่อเริ่มสมัคร</div>') +
+      chooser();
+  }
+
+  function render() {
+    var body;
+    if (S.email && S.apps === null && !busy) {
+      busy = true;
+      (S.flushing || Promise.resolve()).then(function () { login(S.email, true); });
+    }
+    if (S.email && S.apps === null) body = '<div class="loading"><div class="spinner"></div>กำลังโหลดคำขอ…</div>';
+    else if (S.email && S.apps) body = listView();
+    else body = loginView();
+    setTimeout(bind, 0);
+    return '<main class="portal"><div class="wrap">' + body + '</div></main>';
+  }
+
+  function openApp(id) {
+    document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังเปิดคำขอ ' + esc(id) + '…</div>';
+    App.api('apiGetApp', S.email, id).then(function (r) {
+      Form.open(r);
+    }).catch(function (e) {
+      App.toast(App.errMsg(e), true);
+      App.go('portal');
+    });
+  }
+
+  function createApp(awardId) {
+    var aw = App.award(awardId);
+    if (!confirm('สร้างคำขอใหม่ ประเภท "' + aw.title + '" ?')) return;
+    document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังสร้างคำขอ…</div>';
+    App.api('apiCreateApp', S.email, awardId).then(function (r) {
+      S.preAward = null;
+      S.apps = null;
+      openApp(r.id);
+    }).catch(function (e) {
+      App.toast(App.errMsg(e), true);
+      App.go('portal');
+    });
+  }
+
+  function bind() {
+    var f = document.getElementById('login-form');
+    if (f) f.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var v = document.getElementById('email').value;
+      S.typed = v.trim();
+      busy = true;
+      S.email = v.trim();
+      S.apps = null;
+      login(v);
+      App.render();
+    });
+    var lo = document.getElementById('logout');
+    if (lo) lo.addEventListener('click', logout);
+    document.querySelectorAll('[data-open]').forEach(function (b) {
+      b.addEventListener('click', function () { openApp(b.getAttribute('data-open')); });
+    });
+    document.querySelectorAll('[data-new]').forEach(function (b) {
+      b.addEventListener('click', function () { createApp(b.getAttribute('data-new')); });
+    });
+  }
+
+  return { render: render, login: login };
+})();
+</script>
