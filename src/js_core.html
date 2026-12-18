@@ -38,7 +38,7 @@ var App = (function () {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.style.display = 'none'; }, isErr ? 6000 : 3000);
   }
-  /** กล่องยืนยันในหน้าเว็บ (ใช้แทน confirm() ซึ่งอาจถูกบล็อกเมื่อฝังใน Google Sites) → Promise<boolean> */
+  /** กล่องยืนยันในหน้าเว็บ (ใช้แทน confirm() ซึ่งอาจถูกบล็อกใน iframe ของ Apps Script) → Promise<boolean> */
   function ask(msg, okLabel) {
     return new Promise(function (resolve) {
       var prev = document.activeElement;

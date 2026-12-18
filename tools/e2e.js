@@ -383,7 +383,7 @@
   async function run() {
     await waitFor(function () { return window.App && $('#app .site-header, #app .form-band'); }, 'หน้าเว็บโหลด');
     window.alert = function (m) { console.warn('alert:', m); };
-    window.confirm = function () { throw new Error('ห้ามใช้ confirm() — อาจถูกบล็อกใน Google Sites'); };
+    window.confirm = function () { throw new Error('ห้ามใช้ confirm() — อาจถูกบล็อกใน iframe ของ Apps Script'); };
     for (var i = 0; i < T.length; i++) {
       var t = T[i], t0 = Date.now();
       try { await t.fn(); results.push({ name: t.name, ok: true, ms: Date.now() - t0 }); }

@@ -12,7 +12,7 @@ function doGet(e) {
   return t.evaluate()
     .setTitle(getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570'))
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT); // ใช้ลิงก์ /exec ตรง ๆ ไม่ให้เว็บอื่นฝังหน้านี้ (กัน clickjacking)
 }
 
 function include(name) {

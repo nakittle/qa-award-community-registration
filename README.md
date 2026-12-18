@@ -1,6 +1,6 @@
 # ระบบรับสมัคร อย. ควอลิตี้ อวอร์ด 2570 — ผลิตภัณฑ์สุขภาพชุมชน
 
-เว็บแอป Google Apps Script สำหรับรับสมัครรางวัล 4 ประเภท ฝังใน Google Sites
+เว็บแอป Google Apps Script สำหรับรับสมัครรางวัล 4 ประเภท ผู้สมัครเข้าผ่านลิงก์ `/exec` ของเว็บแอปโดยตรง (ไม่ใช้ Google Sites)
 
 | ประเภท | เลขคำขอ | เกณฑ์ |
 |---|---|---|
@@ -64,14 +64,17 @@ clasp login
    Execute as: **Me** · Who has access: **Anyone** → คัดลอก URL `/exec`
 6. **ทดสอบ** เมนู **QA Award > ทดสอบระบบ** ต้องผ่านทุกข้อ แล้วทำ UAT ตาม [docs/TESTING.md](docs/TESTING.md)
 
-## ฝังใน Google Sites
+## ลิงก์สำหรับผู้สมัคร
 
-1. Insert > Embed > By URL > วาง URL `/exec` > เลือก **Whole page**
-2. ลากกรอบ embed ให้กว้างเต็มหน้าและสูงพอ (ประมาณ 3,000–4,000 px สำหรับหน้าแรก) เพราะ Sites ไม่ปรับความสูงอัตโนมัติ
-3. ถ้าต้องการหน้า "สมัคร" แยก ให้สร้างอีกหน้าใน Sites แล้วฝัง URL `/exec?page=apply`
-4. เวลาอัปเดตโค้ด ให้ deploy **เวอร์ชันใหม่ใน deployment เดิม** (Manage deployments > แก้ไข > Version: New) URL จะไม่เปลี่ยน
+- แจกลิงก์ `/exec` ของ deployment หลัก (Execute as: Me · Who has access: Anyone) ให้ผู้สมัครโดยตรง ใช้ได้ทั้งคอมพิวเตอร์และมือถือแบบเต็มจอ
+- ลิงก์ตรงไปหน้าสมัคร: `/exec?page=apply`
+- เวลาอัปเดตโค้ด ให้ deploy **เวอร์ชันใหม่ใน deployment เดิม** เพื่อให้ URL ไม่เปลี่ยน
+  - ทำด้วย `npx clasp deploy -i <deploymentId> -d "คำอธิบาย"`
+  - หรือในหน้า Apps Script: Manage deployments > แก้ไข > Version: New
+- ไม่ใช้ Google Sites แล้ว: กรอบฝังของ Sites มีความสูงคงที่ จึงเกิดแถบเลื่อนซ้อน และบนมือถือกรอบเตี้ยมาก
+  - ระบบตั้ง `XFrameOptionsMode.DEFAULT` เว็บอื่นจึงฝังหน้านี้ไม่ได้
 
-> หมายเหตุ: Google Sites แสดงแถบ "This application was created by a Google Apps Script user" ด้านบน — เป็นข้อกำหนดของ Google ปิดไม่ได้
+> หมายเหตุ: ผู้ที่ไม่ใช่เจ้าของสคริปต์จะเห็นแถบ "This application was created by a Google Apps Script user" ด้านบน ซึ่งเป็นข้อกำหนดของ Google ปิดไม่ได้
 
 ## งานผู้ดูแลระหว่างเปิดรับ
 
@@ -126,4 +129,4 @@ clasp login        # ใช้บัญชี Google ที่เจ้าขอ
 - แก้เกณฑ์ที่ `src/Criteria.gs` ที่เดียว หน้าเว็บและการคำนวณฝั่งเซิร์ฟเวอร์ใช้ชุดเดียวกัน แล้วรัน `npm test`
 - อย่าเรียง ลบ หรือแทรกแถว/คอลัมน์ในแท็บ "ใบสมัคร" และ "ไฟล์แนบ" — ใช้ Data > Filter views แทน
   (ระบบตรวจเลขคำขอก่อนเขียนทุกครั้ง แต่การแทรกคอลัมน์จะทำให้ข้อมูลเลื่อนช่อง)
-- อย่าใช้ `confirm()`/`alert()` ในหน้าเว็บ — อาจถูกบล็อกเมื่อฝังใน Google Sites ให้ใช้ `App.ask()` แทน
+- อย่าใช้ `confirm()`/`alert()` ในหน้าเว็บ — อาจถูกบล็อกใน iframe ของ Apps Script ให้ใช้ `App.ask()` แทน
