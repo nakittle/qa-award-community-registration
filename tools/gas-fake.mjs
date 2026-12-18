@@ -83,8 +83,10 @@ class FakeSheet {
     if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
     if (/^(TRUE|FALSE)$/i.test(v)) return v.toUpperCase() === 'TRUE';
     let m;
-    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(v))) return new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
-    if ((m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(v))) return new Date(m[3] ? +m[3] : 2026, m[2] - 1, +m[1]);
+    // Sheet ตั้งเขตเวลากรุงเทพ: วันที่ที่พิมพ์ลงเซลล์ = เวลากรุงเทพ ไม่ใช่เวลาของเครื่องที่รันเทสต์ (KBS-39)
+    const bkk = (y, mo, d, h = 0, mi = 0, s = 0) => new Date(Date.UTC(y, mo, d, h - 7, mi, s));
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(v))) return bkk(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+    if ((m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(v))) return bkk(m[3] ? +m[3] : 2026, m[2] - 1, +m[1]);
     return v;
   }
   getName() { return this.name; }
@@ -117,7 +119,7 @@ class FakeSheet {
 /**
  * opts.files       ไฟล์ .gs ที่จะโหลด (ค่าเริ่มต้น = src/*.gs ทั้งหมด) — ระบบเจ้าหน้าที่ส่งรายการของตัวเอง
  * opts.htmlDirs    โฟลเดอร์ที่ HtmlService.createHtmlOutputFromFile หาไฟล์ (ค่าเริ่มต้น = src/)
- * opts.fakeClock   true = ใช้นาฬิกาที่เลื่อนได้ (g.clock.advance(ms)) ทั้งในโค้ด .gs และ CacheService
+ * opts.fakeClock   true = ใช้นาฬิกาที่เลื่อนได้ (g.clock.advance(ms) / g.clock.set(ms)) ทั้งในโค้ด .gs และ CacheService
  * opts.activeUser  อีเมลที่ Session.getActiveUser() คืน (ค่าเริ่มต้น '' = ผู้ใช้นิรนาม เหมือนเว็บแอป Execute as Me)
  *                  g.asOwner(fn) = รัน fn เหมือนเจ้าของเปิดเมนูใน Sheet เอง (activeUser = effectiveUser)
  * opts.mailQuota   ค่าที่ MailApp.getRemainingDailyQuota() คืน
@@ -129,7 +131,7 @@ export function makeGas(opts = {}) {
   const sleeps = [];
   const drive = { folders: new Map(), files: new Map(), seq: 0 };
   const lockState = { busy: false };
-  const clock = { offset: 0, advance(ms) { clock.offset += ms; } };
+  const clock = { offset: 0, advance(ms) { clock.offset += ms; }, set(ms) { clock.offset = ms - Date.now(); } };
   const now = () => Date.now() + clock.offset;
   // CacheService: เก็บค่าได้ไม่เกิน 6 ชั่วโมง (21600 วินาที) และไม่เกิน 100 KB ต่อคีย์ เหมือนของจริง
   // ของจริงเก็บได้ราว 1,000 รายการ เกินแล้วไล่รายการเก่าออก → จำลองด้วยการลบรายการที่หมดอายุ แล้วรายการที่เขียนเก่าสุด
@@ -255,11 +257,15 @@ export function makeGas(opts = {}) {
       }
     },
     Utilities: {
+      // ใช้เขตเวลาที่ส่งมาจริง (เหมือน Apps Script) ไม่ใช่เวลาของเครื่องที่รันเทสต์ (KBS-39)
       formatDate: (d, tz, fmt) => {
         if (Object.prototype.toString.call(d) !== '[object Date]') throw new Error('formatDate: ต้องเป็น Date');
         const p = (n, w = 2) => String(n).padStart(w, '0');
-        const map = { yyyy: d.getFullYear(), MM: p(d.getMonth() + 1), dd: p(d.getDate()), HH: p(d.getHours()),
-          mm: p(d.getMinutes()), ss: p(d.getSeconds()), SSS: p(d.getMilliseconds(), 3) };
+        const parts = {};
+        new Intl.DateTimeFormat('en-US', { timeZone: tz || 'Asia/Bangkok', hourCycle: 'h23', year: 'numeric', month: '2-digit',
+          day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(d).forEach((x) => { parts[x.type] = x.value; });
+        const map = { yyyy: parts.year, MM: parts.month, dd: parts.day, HH: parts.hour,
+          mm: parts.minute, ss: parts.second, SSS: p(d.getUTCMilliseconds(), 3) };
         return String(fmt || "yyyy-MM-dd'T'HH:mm:ss").replace(/'([^']*)'|yyyy|SSS|MM|dd|HH|mm|ss/g, (m, lit) => (lit !== undefined ? lit : map[m]));
       },
       getUuid: () => randomUUID(),

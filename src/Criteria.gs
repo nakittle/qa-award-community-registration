@@ -867,22 +867,28 @@ var QA_AWARD_ORDER = ['annual', 'best', 'product', 'export'];
  * Pure functions — ใช้ได้ทั้งเซิร์ฟเวอร์และหน้าเว็บ (ส่งผ่าน toString)
  * ==================================================================== */
 
-/** จำนวนปีจากวันที่ (yyyy-mm-dd) ถึง refDate (ms) */
+/**
+ * จำนวนปีจากวันที่ (yyyy-mm-dd) ถึง refDate (ms)
+ * นับตามปฏิทินกรุงเทพเสมอ ผลเท่ากันไม่ว่าเบราว์เซอร์ของผู้สมัครตั้งเขตเวลาไหน (KBS-39)
+ * — refMs เลื่อน +7 ชม. แล้วอ่านแบบ UTC ทั้งคู่ (ไทยไม่มีเวลาออมแสง)
+ */
 function qaYearsBetween(isoDate, refMs) {
   if (!isoDate) return null;
   var p = String(isoDate).split('-');
   if (p.length !== 3) return null;
   var y = Number(p[0]);
   if (y > 2400) y -= 543; // ผู้ใช้กรอกปี พ.ศ.
-  var d = new Date(y, Number(p[1]) - 1, Number(p[2]));
+  var mo = Number(p[1]) - 1, day = Number(p[2]);
+  var d = new Date(Date.UTC(y, mo, day));
   if (isNaN(d.getTime())) return null;
-  var r = new Date(refMs);
-  var years = r.getFullYear() - d.getFullYear();
-  var m = r.getMonth() - d.getMonth();
-  if (m < 0 || (m === 0 && r.getDate() < d.getDate())) years--;
-  var anniv = new Date(d.getFullYear() + years, d.getMonth(), d.getDate());
-  var next = new Date(d.getFullYear() + years + 1, d.getMonth(), d.getDate());
-  return years + (r - anniv) / (next - anniv);
+  var dy = d.getUTCFullYear(), dm = d.getUTCMonth(), dd = d.getUTCDate();
+  var r = new Date(Number(refMs) + 7 * 3600000);
+  var years = r.getUTCFullYear() - dy;
+  var m = r.getUTCMonth() - dm;
+  if (m < 0 || (m === 0 && r.getUTCDate() < dd)) years--;
+  var anniv = Date.UTC(dy + years, dm, dd);
+  var next = Date.UTC(dy + years + 1, dm, dd);
+  return years + (r.getTime() - anniv) / (next - anniv);
 }
 
 /** ค่าที่ใช้ตัดสิน calc และ choice ที่ได้ → {value, choice} */

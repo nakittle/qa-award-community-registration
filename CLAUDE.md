@@ -5,7 +5,7 @@
 ## โปรเจกต์
 - Google Apps Script 2 โปรเจกต์ ใช้ Google Sheet เดียวกัน
   - **แอปผู้สมัคร** `src/` → clasp `.clasp.json` (rootDir `src`) · ลิงก์จริงใช้งานแล้ว
-    deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @10, 18 ธ.ค. 69)
+    deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @12, 18 ธ.ค. 69)
     · Sheet id = `parentId` ใน `.clasp.json`
   - **ระบบเจ้าหน้าที่** `staff/` + ไฟล์ร่วมจาก `src/` → build เป็น `staff-dist/` → clasp `-P staff` (`staff/.clasp.json` — ยังไม่สร้าง)
 - ไฟล์ร่วม (ทั้งสองโปรเจกต์ใช้): `src/Criteria.gs` `Store.gs` `Config.gs` `Regions.gs` `css.html` `assets.html` — รายการอยู่ที่ `SHARED` ใน `tools/staff-files.mjs`
@@ -31,6 +31,7 @@
 - แก้ `staff/` หรือไฟล์ร่วม → `npm run staff:preview` แล้วเปิด `http://127.0.0.1:5174/?e2e=1`
 - ข้อมูลจำลองค้าง/เพี้ยน: POST `/admin/reset` ของ preview นั้น (ล้างเฉพาะ `preview-data*/` ในเครื่อง)
 - ค่าที่ส่งกลับหน้าเว็บผ่าน `google.script.run` ห้ามมี `Date` (หน้าเว็บจะได้ null) — fake จะโยน error ให้
+- วันที่/เวลาคิดเป็นเวลากรุงเทพเสมอ (`parseSettingDate_`, `qaYearsBetween`) ห้ามใช้ `getFullYear/getDate/setHours` ตามเวลาเครื่อง · เทสต์ต้องผ่านทั้ง `TZ=UTC` และ `TZ=Asia/Bangkok` (`tools/timezone.test.mjs`)
 
 ## คำสั่ง
 | งาน | คำสั่ง |
@@ -40,4 +41,4 @@
 | push ระบบเจ้าหน้าที่ | `npm run staff:push` (เทสต์ → build → `clasp -P staff push`) |
 | เปิด editor ระบบเจ้าหน้าที่ | `npm run staff:open` |
 
-clasp 2.5.0 (ติดตั้ง global) ล็อกอินด้วยบัญชีเจ้าของ Sheet แล้ว · Windows: ใช้ PowerShell/Git Bash
+clasp 2.5.0 ล็อกเวอร์ชันใน `package.json` (`npm install` ครั้งแรก แล้วใช้ `npx clasp`) ล็อกอินด้วยบัญชีเจ้าของ Sheet แล้ว · Windows: ใช้ PowerShell/Git Bash

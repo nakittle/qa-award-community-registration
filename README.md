@@ -42,12 +42,15 @@ docs/                   ← เกณฑ์ การออกแบบ แผ�
 
 ## เริ่มต้นใช้งาน (ครั้งแรก — เจ้าของระบบทำครั้งเดียว)
 
-ต้องมี [Node.js](https://nodejs.org) และ clasp
+ต้องมี [Node.js](https://nodejs.org) · clasp ล็อกเวอร์ชันไว้ที่ 2.5.0 ใน `package.json` (KBS-39 — ขั้นตอน 2 โปรเจกต์อิงพฤติกรรมของ clasp 2.5)
 
 ```
-npm install -g @google/clasp
-clasp login
+npm install
+npx clasp login
 ```
+
+> `npm test` ไม่ต้อง `npm install` · คำสั่ง push/deploy ใช้ `npx clasp` (เวอร์ชันในโปรเจกต์ ไม่ใช่ตัวที่ติดตั้ง global)
+> `npm audit` แจ้งช่องโหว่ของ clasp ≤ 3.3 ตอน `clone`/`pull` สคริปต์ของคนอื่น — เราใช้แค่ `push`/`deploy` โค้ดของเราเอง จึงยังใช้ 2.5.0 ได้ (ย้ายไป 3.x เป็น breaking change ค่อยทำเป็นงานแยก)
 
 เปิด Apps Script API ที่ https://script.google.com/home/usersettings ก่อน
 

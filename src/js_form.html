@@ -36,7 +36,8 @@ var Form = (function () {
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
 
   function locked() { return A && A.status === 'ส่งแล้ว'; }
-  function todayIso() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  /** วันนี้ตามเวลากรุงเทพ (yyyy-mm-dd) — ไม่ใช้เขตเวลาของเครื่องผู้สมัคร (KBS-39) */
+  function todayIso() { return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); }
   function ap() { return A.data.applicant; }
   function ans(id) { return (A.data.answers[id] = A.data.answers[id] || {}); }
   function ctx() { var a = ap(); return { productType: a.productType, herbForm: a.herbForm, applicant: a, refMs: B.refMs }; }
