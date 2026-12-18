@@ -5,7 +5,7 @@
 ## โปรเจกต์
 - Google Apps Script 2 โปรเจกต์ ใช้ Google Sheet เดียวกัน
   - **แอปผู้สมัคร** `src/` → clasp `.clasp.json` (rootDir `src`) · ลิงก์จริงใช้งานแล้ว
-    deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @12, 18 ธ.ค. 69)
+    deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @14, 18 ธ.ค. 69 — ดูของจริงด้วย `npx clasp list-deployments`)
     · Sheet id = `parentId` ใน `.clasp.json`
   - **ระบบเจ้าหน้าที่** `staff/` + ไฟล์ร่วมจาก `src/` → build เป็น `staff-dist/` → clasp `-P .clasp-staff.json` (ไฟล์ที่ราก repo, rootDir `staff-dist` · ยังไม่มี scriptId = ยังไม่สร้างโปรเจกต์)
 - ไฟล์ร่วม (ทั้งสองโปรเจกต์ใช้): `src/Criteria.gs` `Store.gs` `Config.gs` `Regions.gs` `css.html` `assets.html` — รายการอยู่ที่ `SHARED` ใน `tools/staff-files.mjs`
@@ -15,7 +15,7 @@
 ## ข้อห้ามเรื่องข้อมูล (สำคัญที่สุด)
 - หลังเปิดรับสมัคร **ห้ามเปิดดูข้อมูลผู้สมัครจริง** (Sheet/Drive/อีเมล) — debug จากเลขคำขอ + ข้อความ error + ภาพหน้าจอเท่านั้น
 - ห้ามใส่ชื่อ/เบอร์/ที่อยู่/ไฟล์ของผู้สมัครใน Linear, Obsidian, Git, แชท
-- ทดสอบด้วยข้อมูลปลอมบนเครื่อง (Google จำลอง `tools/gas-fake.mjs`) · บนระบบจริงใช้อีเมลทดสอบรูปแบบ `uat-…@example.com` เท่านั้น
+- ทดสอบด้วยข้อมูลปลอมบนเครื่อง (Google จำลอง `tools/gas-fake.mjs`) · บนระบบจริงใช้อีเมลจริงของทีมงานที่เปิดอ่านได้ (เข้าระบบต้องรับรหัสทางอีเมล — KBS-32) เช่น `ชื่อ+uat1@gmail.com` · ห้ามใช้อีเมลผู้สมัคร · ลบข้อมูล UAT ก่อนเปิดรับ (TESTING.md 3.3)
 - ห้าม commit `~/.clasprc.json` หรือไฟล์ export (`*.xlsx`, `*.csv`)
 
 ## วิธีทำงาน
