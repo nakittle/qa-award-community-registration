@@ -124,7 +124,8 @@ async function adminPage() {
   </style></head><body>
   <h1>หลังบ้านจำลอง — ระบบเจ้าหน้าที่ (เฉพาะบนเครื่อง)</h1><p class="muted">ข้อมูลปลอมทั้งหมด (ชื่อขึ้นต้น "ทดสอบ") เก็บใน preview-data-staff/ ไม่ขึ้น git · คำขอ ${apps} รายการ · session ที่ใช้อยู่ ${sessions}</p>
   <p><a class="btn" href="/" target="_blank">เปิดหน้าเว็บเจ้าหน้าที่</a><a class="btn" href="/?e2e=1" target="_blank">รันทดสอบอัตโนมัติ (E2E)</a></p>
-  <section><h2>เข้าระบบ: รหัสที่ส่งทางอีเมลล่าสุด</h2>${STAFF_SEED.map((s) => `<div>${esc(s.email)} → <b>${esc(lastCode(s.email)) || '—'}</b></div>`).join('')}</section>
+  <section><h2>เข้าระบบ: รหัสที่ส่งทางอีเมลล่าสุด</h2>${STAFF_SEED.map((s) => `<div>${esc(s.email)} → <b>${esc(lastCode(s.email)) || '—'}</b></div>`).join('')}
+  <form method="post" action="/admin/clear-otp"><button>ล้างเพดานขอรหัส (ต่อชั่วโมง/ต่อวัน)</button></form></section>
   <section><h2>แท็บ "เจ้าหน้าที่"</h2><table><tr><th>อีเมล</th><th>ชื่อ</th><th>บทบาท</th><th>ประเภทรางวัล</th><th>ใช้งานอยู่</th><th>หมายเหตุ</th></tr>${staffRows}</table></section>
   <section><h2>ตั้งค่า</h2>${settings.map((r) => `<div><code>${esc(r[0])}</code> = ${esc(r[1])}</div>`).join('')}
   <form method="post" action="/admin/setting"><select name="key"><option>isOpen</option><option>closeDate</option><option>openDate</option></select><input name="value" placeholder="เช่น FALSE หรือ 2027-01-31"><button>บันทึก</button></form>
@@ -133,6 +134,12 @@ async function adminPage() {
   <form method="post" action="/admin/reset" onsubmit="return confirm('สร้างข้อมูลปลอมชุดใหม่ (ใช้เวลา ~10 วินาที)?')"><button class="red">ล้างและสร้างข้อมูลปลอมใหม่</button></form></section>
   <section><h2>อีเมลที่ระบบส่ง (20 ฉบับล่าสุด)</h2>${mails}</section>
   </body></html>`;
+}
+
+/** ล้างเพดานขอรหัส: ตัวนับต่อวัน (Script Property — KBS-46) และถ้าไม่ระบุ onlyDay ล้างรหัส/ตัวนับต่อชั่วโมงในแคชด้วย */
+function clearOtp(gg, onlyDay) {
+  gg.props.delete(gg.ctx.OTP_DAY_PROP);
+  if (!onlyDay) for (const k of [...gg.cache.keys()]) if (/^otpn?:/.test(k)) gg.cache.delete(k);
 }
 
 function readBody(req) {
@@ -198,7 +205,7 @@ createServer(async (req, res) => {
         return json(res, { ok: true, prev });
       }
       if (url.pathname === '/dev/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); gg.ctx.progressCacheClear_(); }
-      if (url.pathname === '/dev/clear-otp') for (const k of [...gg.cache.keys()]) if (/^otpn?:/.test(k)) gg.cache.delete(k);
+      if (url.pathname === '/dev/clear-otp') clearOtp(gg, form.get('only') === 'day');
       if (url.pathname === '/dev/reviews-clear') for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม']) { gg.sheets.delete(t); gg.ctx.progressCacheClear_(); } // KBS-47
       if (url.pathname === '/dev/seed-reviews') seedReviews(gg); // KBS-30: มอบหมาย/คะแนน/ขอเอกสารจำลอง
       if (url.pathname === '/dev/kill-sessions') for (const k of [...gg.cache.keys()]) if (k.startsWith('sess:')) gg.cache.delete(k);
@@ -240,6 +247,7 @@ createServer(async (req, res) => {
       const form = new URLSearchParams(await readBody(req));
       const gg = await gas();
       if (url.pathname === '/admin/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); gg.ctx.progressCacheClear_(); }
+      if (url.pathname === '/admin/clear-otp') clearOtp(gg);
       if (url.pathname === '/admin/clear-cache') { gg.cache.delete('intake:v1'); gg.ctx.progressCacheClear_(); }
       if (url.pathname === '/admin/seed-reviews') console.log('ข้อมูลการให้คะแนนจำลอง:', seedReviews(gg));
       if (url.pathname === '/admin/reset') { rmSync(STATE, { force: true }); g = null; backup = null; await gas(); }
