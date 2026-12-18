@@ -228,9 +228,16 @@ function apiVerifyCode(email, code) {
 
 /* ---------------- session + สิทธิ์ ---------------- */
 
+/** เครื่องหมายว่า token นี้ออกจากระบบแล้ว (KBS-42) — อยู่นานเท่า session ที่ยาวที่สุดในแคช */
+function revokedKey_(t) { return 'rev:' + t; }
+
 /**
  * ตรวจ session และบทบาท → ข้อมูลเจ้าหน้าที่ (บทบาทล่าสุดจากแท็บ "เจ้าหน้าที่")
  * roles: รายการบทบาทที่อนุญาต (ไม่ส่ง = ทุกบทบาทที่เข้าระบบได้)
+ *
+ * ต่ออายุ session ด้วยการเขียนกลับ — ถ้าผู้ใช้กดออกจากระบบระหว่างที่คำขอนี้อ่านแท็บ "เจ้าหน้าที่" อยู่
+ * การเขียนกลับจะทำให้ token กลับมาใช้ได้ จึงตรวจเครื่องหมายเพิกถอนซ้ำ "หลัง" เขียน (ไม่ถือ lock ระหว่างอ่าน Sheet):
+ * ออกจากระบบ = เขียนเครื่องหมายก่อน แล้วลบ session → ไม่ว่าสลับลำดับแบบไหน session ที่เขียนกลับจะถูกลบเสมอ
  */
 function requireStaff_(token, roles) {
   var t = String(token || '');
@@ -239,11 +246,12 @@ function requireStaff_(token, roles) {
   var key = 'sess:' + t;
   var s = readJson_(cache.get(key));
   var now = Date.now();
-  if (!s || s.exp <= now) { cache.remove(key); throw new Error(MSG_SESSION); }
+  if (!s || s.exp <= now || cache.get(revokedKey_(t))) { cache.remove(key); throw new Error(MSG_SESSION); }
   var staff = findStaff_(s.email);
   if (!staff) { cache.remove(key); throw new Error(MSG_SESSION); }
   if (roles && roles.indexOf(staff.role) < 0) throw new Error(MSG_FORBIDDEN);
   cache.put(key, JSON.stringify(s), Math.max(1, Math.min(CACHE_MAX_S, Math.ceil((s.exp - now) / 1000))));
+  if (cache.get(revokedKey_(t))) { cache.remove(key); throw new Error(MSG_SESSION); } // ออกจากระบบระหว่างคำขอนี้
   return staff;
 }
 
@@ -253,7 +261,12 @@ function apiMe(token) {
 
 function apiLogout(token) {
   var t = String(token || '');
-  if (/^[0-9a-f]{64}$/.test(t)) staffCache_().remove('sess:' + t);
+  if (/^[0-9a-f]{64}$/.test(t)) {
+    var cache = staffCache_();
+    // เขียนเครื่องหมายเฉพาะ token ที่มี session จริง — ไม่งั้นใครก็ส่ง token มั่วมาให้แคชเต็มได้ (KBS-41)
+    if (cache.get('sess:' + t)) cache.put(revokedKey_(t), '1', CACHE_MAX_S); // เครื่องหมายก่อน แล้วค่อยลบ (ดู requireStaff_)
+    cache.remove('sess:' + t);
+  }
   return { ok: true };
 }
 

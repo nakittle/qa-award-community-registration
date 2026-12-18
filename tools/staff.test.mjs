@@ -213,6 +213,49 @@ test('ออกจากระบบแล้ว token เดิมใช้ไ�
   assert.deepEqual(g.call('apiLogout', 'garbage'), { ok: true });
 });
 
+// คำขออื่นของ token เดียวกันกำลังทำงานอยู่ตอนกดออกจากระบบ (KBS-42)
+async function logoutDuring(hook) {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  const other = login(g, 'viewer@example.com');
+  const undo = hook(g, () => g.ctx.apiLogout(t), t);
+  try { g.call('apiIntakeDashboard', t); } catch (e) { assert.match(e.message, /หมดเวลาเข้าระบบ/); }
+  undo();
+  throws(() => g.call('apiMe', t), /หมดเวลาเข้าระบบ/, 'token ที่ออกจากระบบแล้วต้องใช้ไม่ได้');
+  assert.equal(g.cache.has('sess:' + t), false, 'ไม่มี session ค้างในแคช');
+  assert.equal(g.call('apiMe', other).role, 'viewer', 'session ของคนอื่นไม่กระทบ');
+  g.clock.advance(7 * HOUR); // หลังเครื่องหมายเพิกถอนหมดอายุ ก็ยังใช้ไม่ได้
+  throws(() => g.call('apiMe', t), /หมดเวลาเข้าระบบ/);
+}
+
+test('ออกจากระบบขณะคำขออื่นกำลังอ่านรายชื่อเจ้าหน้าที่ (อ่าน session → ออกจากระบบ → เขียนกลับ): token ใช้ไม่ได้อีก (KBS-42)', async () => {
+  await logoutDuring((g, logout) => {
+    const real = g.ctx.findStaff_;
+    let once = true;
+    g.ctx.findStaff_ = (e) => { if (once) { once = false; logout(); } return real(e); };
+    return () => { g.ctx.findStaff_ = real; };
+  });
+});
+
+test('ออกจากระบบด้วย token มั่ว 2,000 รายการไม่สร้างอะไรในแคช (KBS-42)', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  const size = g.cache.size;
+  for (let i = 0; i < 2000; i++) g.call('apiLogout', i.toString(16).padStart(64, 'a'));
+  assert.equal(g.cache.size, size);
+  assert.equal(g.call('apiMe', t).role, 'admin');
+});
+
+test('ออกจากระบบทันทีหลังคำขออื่นเขียน session กลับ: token ใช้ไม่ได้อีก (KBS-42)', async () => {
+  await logoutDuring((g, logout, t) => {
+    const real = g.ctx.CacheService.getScriptCache;
+    const c = real();
+    let once = true;
+    g.ctx.CacheService.getScriptCache = () => ({ ...c, put(k, v, ttl) { c.put(k, v, ttl); if (once && k === 'sess:' + t) { once = false; logout(); } } });
+    return () => { g.ctx.CacheService.getScriptCache = real; };
+  });
+});
+
 test('สิทธิ์: ผู้ดูแลและผู้บริหารดู Dashboard ได้ · กรรมการไม่ได้ (ตรวจที่เซิร์ฟเวอร์)', async () => {
   const g = await staffGas();
   const admin = login(g, 'admin@example.com');

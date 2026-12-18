@@ -3,8 +3,11 @@
 var Staff = (function () {
   var B = window.BOOT;
   var TOKEN_KEY = 'qa_staff_token';
-  var S = { token: '', me: null, view: '' };
+  // gen: เลขรุ่นของ session (เปลี่ยนเมื่อเข้า/ออกจากระบบ หมดเวลา หรือสิทธิ์เปลี่ยน) · nav: เลขรุ่นของหน้าที่เปิดอยู่
+  // คำตอบที่กลับมาหลังเลขเปลี่ยนถูกทิ้ง (KBS-42) — กันข้อมูลที่มาช้าวาดทับหน้าเข้าสู่ระบบ/หน้าของผู้ใช้คนถัดไป
+  var S = { token: '', me: null, view: '', gen: 0, nav: 0 };
   var views = {};
+  var resets = [];
 
   function esc(v) {
     return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
@@ -19,15 +22,30 @@ var Staff = (function () {
       var run = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (err) {
         var e = err instanceof Error ? err : new Error(String(err && err.message || err));
         if (/หมดเวลาเข้าระบบ/.test(e.message) && S.token) { sessionExpired(); }
+        else if (/ไม่มีสิทธิ์/.test(e.message) && S.token && S.me) { lostAccess(); }
         reject(e);
       });
       run[name].apply(run, args);
     });
   }
-  /** เรียก API ที่ต้องเข้าระบบ (ส่ง token เป็นอาร์กิวเมนต์แรก) */
+  /**
+   * เรียก API ที่ต้องเข้าระบบ (ส่ง token เป็นอาร์กิวเมนต์แรก)
+   * ถ้าระหว่างรอ session หรือหน้าที่เปิดเปลี่ยนไป → reject ด้วย error ที่มี stale = true (ผู้เรียกไม่ต้องแสดงอะไร)
+   */
   function call(name) {
     var args = Array.prototype.slice.call(arguments, 1);
-    return api.apply(null, [name, S.token].concat(args));
+    var gen = S.gen, nav = S.nav;
+    var moved = function () { return gen !== S.gen || nav !== S.nav; };
+    var stale = function () { var e = new Error('คำตอบเก่า (ออกจากระบบหรือเปลี่ยนหน้าแล้ว)'); e.stale = true; return e; };
+    return api.apply(null, [name, S.token].concat(args)).then(
+      function (r) { if (moved()) throw stale(); return r; },
+      function (e) { if (moved()) throw stale(); throw e; });
+  }
+  /** ลงทะเบียนฟังก์ชันล้างข้อมูลของหน้า — เรียกเมื่อเข้า/ออกจากระบบ หมดเวลา หรือสิทธิ์เปลี่ยน */
+  function onReset(fn) { resets.push(fn); }
+  function resetAll() {
+    S.gen++;
+    resets.forEach(function (fn) { try { fn(); } catch (e) { console.error('reset', e); } });
   }
 
   var toastTimer;
@@ -69,21 +87,35 @@ var Staff = (function () {
   /* ---------- session ---------- */
   function saveToken(t) { S.token = t || ''; try { if (t) sessionStorage.setItem(TOKEN_KEY, t); else sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ } }
   function storedToken() { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
-  function leaveView() { if (S.view && views[S.view] && views[S.view].leave) views[S.view].leave(); S.view = ''; }
+  function leaveView() { if (S.view && views[S.view] && views[S.view].leave) views[S.view].leave(); S.view = ''; S.nav++; }
+  function loadingScreen(msg) { document.getElementById('app').innerHTML = '<div class="loading" aria-busy="true"><div class="spinner"></div>' + esc(msg) + '</div>'; }
   function sessionExpired() {
     leaveView();
+    resetAll();
     saveToken('');
     S.me = null;
     toast('หมดเวลาเข้าระบบ กรุณาเข้าสู่ระบบใหม่', true);
     Login.show();
   }
+  /** เซิร์ฟเวอร์ปฏิเสธสิทธิ์ (บทบาทถูกเปลี่ยนระหว่างใช้งาน) → ล้างข้อมูล ถามบทบาทล่าสุด แล้วไปหน้าที่มีสิทธิ์ */
+  function lostAccess() {
+    leaveView();
+    resetAll();
+    loadingScreen('กำลังตรวจสอบสิทธิ์…');
+    toast('สิทธิ์ของบัญชีนี้เปลี่ยนไป ระบบพากลับหน้าที่ใช้ได้', true);
+    var t = S.token, gen = S.gen;
+    api('apiMe', t).then(function (me) { if (gen !== S.gen) return; S.me = me; go(defaultView()); })
+      .catch(function () { if (gen === S.gen) logout(); }); // หมดเวลาเข้าระบบ sessionExpired จัดการแล้ว (gen เปลี่ยน)
+  }
   function signedIn(token, me) {
+    resetAll();
     saveToken(token);
     S.me = me;
     go(defaultView());
   }
   function logout() {
     leaveView();
+    resetAll();
     var t = S.token;
     saveToken('');
     S.me = null;
@@ -127,7 +159,7 @@ var Staff = (function () {
     if (!S.me) return Login.show();
     var allowed = menus().map(function (m) { return m.id; });
     if (allowed.indexOf(view) < 0) view = defaultView();
-    if (S.view && views[S.view] && views[S.view].leave) views[S.view].leave();
+    leaveView();
     S.view = view;
     views[view].show();
   }
@@ -144,12 +176,12 @@ var Staff = (function () {
     var t = storedToken();
     if (!t) return Login.show();
     S.token = t;
-    document.getElementById('app').innerHTML = '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังตรวจสอบการเข้าระบบ…</div>';
+    loadingScreen('กำลังตรวจสอบการเข้าระบบ…');
     api('apiMe', t).then(function (me) { S.me = me; go(defaultView()); })
       .catch(function () { saveToken(''); Login.show(); });
   }
 
-  return { B: B, S: S, api: api, call: call, esc: esc, toast: toast, announce: announce, fmt: fmt, shell: shell, go: go, views: views,
+  return { B: B, S: S, api: api, call: call, onReset: onReset, esc: esc, toast: toast, announce: announce, fmt: fmt, shell: shell, go: go, views: views,
     start: start, signedIn: signedIn, logout: logout, header: header };
 })();
 </script>
