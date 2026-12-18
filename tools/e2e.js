@@ -277,6 +277,7 @@
     click('[data-nav="1"]');
     await waitFor(function () { return $('[data-pct="2.1"]'); }, 'ขั้นสถานที่ผลิต');
     assert(/F-HB3-77/.test(text('[data-item="2.1"]')), 'ต้องอ้างอิงแบบ F-HB3-77');
+    assert(['2.1', '2.2', '2.3', '2.4', '2.5'].every(function (id) { return $('[data-item="' + id + '"] .item-h .req'); }), 'ข้อ 2.1–2.5 ต้องมีเครื่องหมายต้องตอบ (KBS-52)');
     type('[data-pct="2.1"]', '85'); type('[data-pct="2.2"]', '75'); type('[data-pct="2.3"]', '60'); type('[data-pct="2.4"]', '59.9'); type('[data-pct="2.5"]', '100');
     assert(/ดีมาก/.test(text('[data-level-out="2.1"]')), '85 ต้องเป็นดีมาก');
     assert(/ระดับดี /.test(text('[data-level-out="2.2"]')), '75 ต้องเป็นดี');

@@ -119,3 +119,21 @@ test('ผลิตภัณฑ์ส่งออก: ไม่ส่งออก
   assert.ok(g.find((i) => i.id === '3.3').options.find((o) => o.id === 'bad').disqualify);
   assert.ok(g.every((i) => i.type === 'gate' && i.files.some((f) => f.required)));
 });
+
+test('KBS-52 รางวัลประจำปี ข้อ 2.1–2.5 ต้องตอบก่อนส่ง (ระดับหรือร้อยละ)', () => {
+  const A = QA_AWARDS.annual;
+  const site = ['2.1', '2.2', '2.3', '2.4', '2.5'];
+  const sum = (productType, answers) => qaSummary(A, { applicant: { productType }, answers }, REF, QA_LEVEL_PCT).unansweredRequired;
+  for (const t of ['food', 'cosmetic']) for (const id of site) assert.ok(sum(t, {}).includes(id), t + ' ' + id + ' ต้องอยู่ในรายการยังไม่ตอบ');
+  const pct = Object.fromEntries(site.map((id) => [id, { pct: '85' }]));
+  const lvl = Object.fromEntries(site.map((id) => [id, { choice: 'good' }]));
+  assert.deepEqual([...sum('food', pct).filter((id) => site.includes(id))], []);
+  assert.deepEqual([...sum('cosmetic', lvl).filter((id) => site.includes(id))], []);
+  assert.deepEqual([...sum('food', { ...pct, '2.3': { pct: '' } }).filter((id) => site.includes(id))], ['2.3']);
+  // ร้อยละต่ำกว่าระดับพอใช้ = ตอบแล้ว (ไปเป็นตัดสิทธิ์แทน ไม่ใช่ "ยังไม่ตอบ")
+  assert.deepEqual([...sum('food', { ...pct, '2.4': { pct: '50' } }).filter((id) => site.includes(id))], []);
+  // รางวัลอื่นไม่มีข้อสถานที่ผลิตแบบนี้
+  for (const k of QA_AWARD_ORDER.filter((k) => k !== 'annual')) {
+    assert.ok(QA_AWARDS[k].sections.every((s) => s.items.every((it) => !it.requireNote)), k);
+  }
+});

@@ -67,7 +67,8 @@ function fullAnnual(g, email = EMAIL) {
       productType: 'food', name: 'วิสาหกิจชุมชนทดสอบ', chairman: 'นายก', address: '1 ม.1', province: 'นนทบุรี',
       siteLicense: '12-1-1', establishedDate: '2010-01-01', productName: 'น้ำพริก', productRegNo: '12-1-1-1', coordinator: 'นางข', phone: '0811111111'
     },
-    answers: { '1.1': { choice: 'community' }, '2.1': { pct: '96' }, '3.2': { choice: 'ok' }, '4.6': { choice: 'balance' } },
+    answers: { '1.1': { choice: 'community' }, '2.1': { pct: '96' }, '2.2': { pct: '96' }, '2.3': { pct: '96' }, '2.4': { pct: '96' }, '2.5': { pct: '96' }, // 2.1–2.5 ต้องตอบ (KBS-52)
+       '3.2': { choice: 'ok' }, '4.6': { choice: 'balance' } },
     consent: true
   };
   g.call('apiSaveApp', email, id, data); // หน้าเว็บบันทึกข้อมูลผู้สมัครก่อนแนบไฟล์
@@ -263,7 +264,7 @@ test('ส่งใบสมัครสำเร็จ: ล็อกคำขอ
   g.setSetting('adminEmails', 'admin1@x.com, admin2@x.com');
   const { id, data } = fullAnnual(g);
   const r = g.call('apiSubmit', EMAIL, id, data);
-  assert.equal(r.scoreLo, 11 + 4 + 3 + 2);
+  assert.equal(r.scoreLo, 11 * 5 + 4 + 3 + 2); // 2.1–2.5 ร้อยละ 96 = ดีมาก (11) ทุกหมวด
   const row = g.sheets.get('ใบสมัคร').objects()[0];
   assert.equal(row['สถานะ'], 'ส่งแล้ว');
   assert.ok(row['ส่งเมื่อ']);
