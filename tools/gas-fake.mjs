@@ -104,6 +104,7 @@ class FakeSheet {
     return new FakeRange(this, a, b, c || 1, d || 1);
   }
   appendRow(vals) { const r = this.getLastRow() + 1; vals.forEach((v, i) => this.set(r, i + 1, v)); return this; }
+  insertColumnBefore(c) { this.rows.forEach((row) => { while (row.length < c - 1) row.push(''); row.splice(c - 1, 0, ''); }); this.writes++; return this; }
   deleteRow(r) { this.rows.splice(r - 1, 1); return this; }
   deleteRows(r, n) { this.rows.splice(r - 1, n); return this; }
   hideSheet() { this.hidden = true; return this; }

@@ -14,6 +14,8 @@
 
 var REVIEW_NOTE_MAX = 2000;
 var REVIEW_COMMENT_MAX = 5000;
+// คะแนนรายข้อทั้งคำขอเก็บใน 1 เซลล์ (Sheets รับไม่เกิน 50,000 ตัวอักษร) — ความเห็นข้อละ 2,000 × 25 ข้อ (รางวัล E) เกินได้ (KBS-56)
+var REVIEW_ITEMS_JSON_MAX = 45000;
 var REVIEW_RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
 var REVIEW_APPLICANT_HIDDEN = ['phone', 'coordinator', 'email']; // กรรมการไม่ติดต่อผู้สมัครเอง (ขอเอกสารผ่านระบบ)
 var MSG_REVIEW_CONFLICT = 'มีการแก้ไขจากอีกหน้าจอ กรุณาโหลดข้อมูลล่าสุดก่อนแก้ต่อ (ระบบไม่ได้บันทึกครั้งนี้)';
@@ -221,12 +223,27 @@ function reviewFresh_(ax, base) {
   return rec;
 }
 
+/**
+ * คะแนนรายข้อ → ข้อความ JSON ที่เก็บใน 1 เซลล์ · ยาวเกิน REVIEW_ITEMS_JSON_MAX → บอกว่าต้องย่อความเห็นลงอีกเท่าไร (KBS-56)
+ * '' = ยังไม่มีข้อที่ให้คะแนน
+ */
+function reviewItemsJson_(items) {
+  if (!Object.keys(items).length) return '';
+  var json = JSON.stringify(items);
+  if (json.length > REVIEW_ITEMS_JSON_MAX) {
+    throw new Error('ความเห็นรายข้อรวมกันยาวเกินที่ระบบเก็บได้ (' + REVIEW_ITEMS_JSON_MAX +
+      ' ตัวอักษรต่อคำขอ) กรุณาย่อความเห็นลงอีกอย่างน้อย ' + (json.length - REVIEW_ITEMS_JSON_MAX) +
+      ' ตัวอักษร (ระบบไม่ได้บันทึกครั้งนี้)');
+  }
+  return json;
+}
+
 /** เขียนแถว (ตรวจว่าแถวนั้นยังเป็นคำขอเดิม — ผู้ดูแลอาจเรียง/ลบแถวระหว่างนั้น) + คอลัมน์สรุป */
 function reviewWrite_(ax, rec, o, items) {
   // ผู้สมัครส่งเอกสารกลับพร้อมกับที่หน้านี้บันทึก (คนละโปรเจกต์ lock ไม่กันกัน) → ไม่เขียน "รอเอกสารเพิ่ม" ทับ
   if (o.status === REVIEW_STATUS.waiting && !docReqOpen_(docReqRows_(ax.tabs.docs, ax.id))) o.status = REVIEW_STATUS.doing;
   var s = reviewSummary_(ax.award, items, ax.productType);
-  o.items = Object.keys(items).length ? JSON.stringify(items) : '';
+  o.items = reviewItemsJson_(items);
   o.total = s.checked ? s.total : '';
   o.bySection = s.sections.filter(function (x) { return x.max > 0; }).map(function (x) { return x.title + ' ' + x.score + '/' + x.max; }).join(' · ');
   o.gates = 'ผ่าน ' + s.gates.pass + '/' + s.gates.total + (s.gates.fail.length ? ' · ไม่ผ่าน ' + s.gates.fail.join(', ') : '');
@@ -392,6 +409,16 @@ function apiReviewSave(token, appId, patch, base) {
       changes.push({ id: 'comment', label: 'ความเห็นรวม', from: String(o.comment || ''), to: comment });
       o.comment = comment;
     }
+    // ตรวจก่อนเขียนประวัติ/แถว (ล้มที่นี่ = ไม่มีอะไรถูกเขียน)
+    if (st === 'done' && changes.length) {
+      // ผู้ดูแลแก้ผลที่ส่งแล้ว ต้องยังครบ — ล้างข้อ หรือเปลี่ยนคุณสมบัติเป็นผ่านแล้วข้ออื่นว่าง → ปฏิเสธ (KBS-56)
+      var after = reviewSummary_(ax.award, items, ax.productType);
+      if (!after.complete) {
+        throw new Error('ส่งผลคะแนนแล้ว ต้องมีคะแนนครบทุกข้อ (ถ้าบันทึกจะขาดข้อ ' + after.missing.join(', ') +
+          ') — ถ้าต้องการให้กรรมการให้คะแนนใหม่ ให้กด "ปลดล็อก" ก่อน (ระบบไม่ได้บันทึกครั้งนี้)');
+      }
+    }
+    reviewItemsJson_(items);
     if (isAdmin && changes.length) {
       var miss = changes.filter(function (c) { return !String(reasons[c.id] == null ? '' : reasons[c.id]).trim(); }).map(function (c) { return c.label || c.id; });
       if (miss.length) throw new Error('ผู้ดูแลแก้คะแนนต้องใส่เหตุผลทุกข้อที่แก้ (ยังไม่มีเหตุผล: ข้อ ' + miss.join(', ') + ')');

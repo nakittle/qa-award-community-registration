@@ -3,11 +3,12 @@
 process.env.TZ = 'Asia/Bangkok';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { makeGas } from './gas-fake.mjs';
-import { makeStaffGas, staffGsFiles, ROOT, SRC, STAFF, DIST, SHARED } from './staff-files.mjs';
+import { makeStaffGas, staffGsFiles, ROOT, SRC, STAFF, SHARED } from './staff-files.mjs';
 import { seedState } from './seed.mjs';
 
 const END_DAY = '2026-12-18';
@@ -650,16 +651,25 @@ test('clasp 3.x: ไฟล์โปรเจกต์ระบบเจ้าห
 });
 
 test('build: staff-dist/ = ไฟล์ staff/ + ไฟล์ร่วมจาก src/ · manifest ใช้ Execute as Me + Anyone', () => {
-  execFileSync(process.execPath, [join(ROOT, 'tools', 'build-staff.mjs')], { stdio: 'pipe' });
-  const out = readdirSync(DIST).sort();
-  for (const n of SHARED) {
-    assert.ok(out.includes(n), n);
-    assert.equal(readFileSync(join(DIST, n), 'utf8'), readFileSync(join(SRC, n), 'utf8'));
-  }
-  assert.ok(out.includes('appsscript.json') && out.includes('s_index.html') && out.includes('StaffAuth.gs'));
-  assert.ok(!out.some((n) => /^(Api|Code|Settings|SelfTest)\.gs$|^js_|^index\.html$/.test(n)), 'ไม่มีโค้ดแอปผู้สมัคร');
-  assert.ok(!existsSync(join(DIST, '.clasp.json')));
-  const mf = JSON.parse(readFileSync(join(DIST, 'appsscript.json'), 'utf8'));
-  assert.deepEqual(mf.webapp, { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' });
-  assert.equal(mf.timeZone, 'Asia/Bangkok');
+  // ประกอบลงโฟลเดอร์ชั่วคราว ไม่ลบ/สร้าง staff-dist/ ในโฟลเดอร์งาน (เทสต์รันในที่อ่านอย่างเดียวได้ — KBS-56)
+  const tmp = mkdtempSync(join(tmpdir(), 'qa-staff-dist-'));
+  const DIST = join(tmp, 'staff-dist');
+  try {
+    execFileSync(process.execPath, [join(ROOT, 'tools', 'build-staff.mjs'), DIST], { stdio: 'pipe' });
+    const out = readdirSync(DIST).sort();
+    assert.deepEqual(out.filter((n) => /\.(gs|html|json)$/.test(n)).sort(),
+      [...readdirSync(STAFF).filter((n) => /\.(gs|html|json)$/.test(n) && !/^\.clasp/.test(n)), ...SHARED].sort(), 'ครบทุกไฟล์ (รวม StaffScore.gs)');
+    for (const n of readdirSync(STAFF).filter((x) => /\.(gs|html)$/.test(x))) assert.equal(readFileSync(join(DIST, n), 'utf8'), readFileSync(join(STAFF, n), 'utf8'), n);
+    for (const n of SHARED) {
+      assert.ok(out.includes(n), n);
+      assert.equal(readFileSync(join(DIST, n), 'utf8'), readFileSync(join(SRC, n), 'utf8'));
+    }
+    assert.ok(out.includes('appsscript.json') && out.includes('s_index.html') && out.includes('StaffAuth.gs'));
+    assert.ok(!out.some((n) => /^(Api|Code|Settings|SelfTest)\.gs$|^js_|^index\.html$/.test(n)), 'ไม่มีโค้ดแอปผู้สมัคร');
+    assert.ok(!existsSync(join(DIST, '.clasp.json')));
+    const mf = JSON.parse(readFileSync(join(DIST, 'appsscript.json'), 'utf8'));
+    assert.deepEqual(mf.webapp, { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' });
+    assert.equal(mf.timeZone, 'Asia/Bangkok');
+    assert.throws(() => execFileSync(process.execPath, [join(ROOT, 'tools', 'build-staff.mjs'), DIST], { stdio: 'pipe' }), 'โฟลเดอร์ที่มีไฟล์แล้ว ไม่ลบทิ้ง');
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
