@@ -36,7 +36,7 @@
 - ระยะ 1 (KBS-29) merge แล้ว ([PR #12](https://github.com/nakittle/qa-award-community-registration/pull/12)): เข้าระบบด้วยรหัส 6 หลักทางอีเมล, บทบาท admin/reviewer/viewer, Dashboard การรับสมัคร
   - `npm test` 73/73 (รวมแอปผู้สมัคร) · E2E ระบบเจ้าหน้าที่ 17/17 · E2E แอปผู้สมัคร 26/26
 - **ยังไม่ได้สร้างโปรเจกต์ Apps Script จริง** — ขั้นตอนอยู่ที่ [[ระบบเจ้าหน้าที่ (ติดตั้งและทดสอบ)]] หัวข้อ "ตั้งค่าครั้งแรก"
-  - `clasp create` → ย้าย `staff-dist/.clasp.json` ไป `staff/.clasp.json` ทันที แล้ว commit · `npm run staff:push` · Script Property `SPREADSHEET_ID` · รัน `setupStaff` · Deploy (Execute as Me / Anyone)
+  - `npx clasp -P .clasp-staff.json create …` (clasp 3.4.1 เขียน scriptId ลง `.clasp-staff.json` ที่ราก repo — KBS-54) แล้ว commit · `npm run staff:push` · Script Property `SPREADSHEET_ID` · รัน `setupStaff` · Deploy (Execute as Me / Anyone)
   - ขั้นที่ต้องให้ผู้ใช้กดเอง: อนุญาตสิทธิ์ครั้งแรกใน editor และใส่รายชื่อเจ้าหน้าที่จริงในแท็บ "เจ้าหน้าที่"
 - KBS-31 (เพิ่งขึ้นจริง @10): ไฟล์แนบใน Drive จัดเป็น `เขตสุขภาพที่ NN / จังหวัด / ชื่อสถานประกอบการ / [00 ข้อมูลสถานประกอบการ (ประวัติ ภาพถ่าย) | QA70-X-NNNN ประเภท / NN หมวดเกณฑ์]` (โค้ด `src/Folders.gs`)
   - หน้าให้คะแนนต้องเปิดไฟล์ผ่านเว็บแอป (อ่านจากแท็บ "ไฟล์แนบ" ด้วย `fileId`) **ห้ามแชร์โฟลเดอร์/ไฟล์แบบสาธารณะ**
