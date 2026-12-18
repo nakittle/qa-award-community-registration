@@ -125,6 +125,21 @@
     assert(!$('.app-list'), 'ยังไม่ควรมีรายการ');
   });
 
+  test('มาจากปุ่ม "สมัครประเภทนี้": เน้นประเภทนั้นพร้อมป้ายบอก · เข้าทางอื่นไม่ค้างไฮไลต์', async function () {
+    App.go('home');
+    await waitFor(function () { return $('[data-go="portal"][data-award="export"]'); }, 'ปุ่มสมัครประเภทส่งออก');
+    click('[data-go="portal"][data-award="export"]');
+    await waitFor(function () { return $('.choose.hl'); }, 'กรอบที่เลือก');
+    assert($$('.choose.hl').length === 1 && $('.choose.hl').getAttribute('data-new') === 'export', 'ต้องเน้นเฉพาะประเภทส่งออก');
+    assert(/ประเภทที่คุณเลือกไว้/.test(text('.choose.hl')), 'ต้องมีป้ายบอกว่าเป็นประเภทที่เลือกไว้');
+    App.go('home');
+    await waitFor(function () { return $('.cta[data-go="portal"]'); }, 'ปุ่มคำขอของฉัน');
+    click('.cta[data-go="portal"]');
+    await waitFor(function () { return $('.choose-grid'); }, 'รายการประเภท');
+    await sleep(50); // หน้า "คำขอของฉัน" ผูกปุ่มหลังวาดเสร็จ 1 tick (setTimeout(bind, 0))
+    assert(!$('.choose.hl'), 'เข้าจากปุ่ม "คำขอของฉัน" ต้องไม่เน้นกรอบใด');
+  });
+
   test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {
     annualId = await create('annual');
     assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);

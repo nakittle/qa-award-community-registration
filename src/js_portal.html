@@ -2,7 +2,7 @@
 /* ===== เข้าสู่ระบบด้วยอีเมล + รายการคำขอของฉัน ===== */
 var Portal = (function () {
   var esc = App.esc, S = App.S, B = App.B;
-  var busy = false;
+  var busy = false, bindTimer = null;
 
   function login(email, silent, remember) {
     busy = true;
@@ -63,8 +63,9 @@ var Portal = (function () {
       (open ? '<p class="muted" style="margin:0 0 14px">เลือกประเภทรางวัล ระบบจะสร้างเลขคำขอให้ทันที</p>' :
         '<div class="notice red">' + esc(B.window.reason || 'ขณะนี้ปิดรับสมัคร') + '</div>') +
       '<div class="choose-grid">' + B.awards.map(function (a) {
-        return '<button class="choose' + (S.preAward === a.id ? ' hl' : '') + '" data-new="' + a.id + '"' + (open ? '' : ' disabled') + '>' +
-          '<span>ประเภท ' + esc(a.code) + '</span><b>' + esc(a.title) + '</b><span>' + esc(a.summary) + '</span></button>';
+        var hl = S.preAward === a.id; // มาจากปุ่ม "สมัครประเภทนี้" — บอกให้ชัดว่าทำไมกรอบนี้เป็นสีเขียว
+        return '<button class="choose' + (hl ? ' hl' : '') + '" data-new="' + a.id + '"' + (open ? '' : ' disabled') + '>' +
+          '<span>ประเภท ' + esc(a.code) + (hl ? ' <em class="choose-tag">✓ ประเภทที่คุณเลือกไว้</em>' : '') + '</span><b>' + esc(a.title) + '</b><span>' + esc(a.summary) + '</span></button>';
       }).join('') + '</div>';
   }
 
@@ -87,7 +88,9 @@ var Portal = (function () {
     if (S.email && S.apps === null) body = '<div class="loading"><div class="spinner"></div>กำลังโหลดคำขอ…</div>';
     else if (S.email && S.apps) body = listView();
     else body = loginView();
-    setTimeout(bind, 0);
+    // วาดซ้ำหลายครั้งใน tick เดียว → ผูกปุ่มครั้งเดียวกับหน้าสุดท้าย (กันกดครั้งเดียวแล้วขึ้นกล่องยืนยันซ้อน 2 กล่อง)
+    clearTimeout(bindTimer);
+    bindTimer = setTimeout(bind, 0);
     return '<main class="portal"><div class="wrap">' + body + '</div></main>';
   }
 
