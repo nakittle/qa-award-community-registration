@@ -16,7 +16,7 @@ var REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'provinc
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
 var MAXLEN_APPLICANT = 500;
 var MAXLEN_ANSWER = 300;
-var NUMERIC_ANSWER_KEYS = ['pct', 'total', 'passed', 'price', 'qty'];
+var NUMERIC_ANSWER_KEYS = ['pct', 'total', 'passed', 'price', 'qty', 'value'];
 var CONFLICT_MSG = 'ใบสมัครนี้ถูกแก้ไขจากหน้าจออื่น ระบบจะโหลดข้อมูลล่าสุด';
 
 function normEmail_(email) {

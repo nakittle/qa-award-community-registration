@@ -95,7 +95,7 @@
 
   test('หน้าแรกแสดงครบ และปุ่มดูเกณฑ์ทำงาน', async function () {
     App.go('home');
-    assert($$('.award-card').length === 3, 'ต้องมีการ์ดรางวัล 3 ใบ');
+    assert($$('.award-card').length === 4, 'ต้องมีการ์ดรางวัล 4 ใบ');
     assert($$('.menu-card').length === 6, 'ต้องมีเมนู 6 อัน');
     assert($$('.faq details').length > 0, 'ต้องมี FAQ');
     var b = $('[data-crit="annual"]'); b.click();
@@ -117,10 +117,10 @@
   var EMAIL = 'e2e-' + RUN + '@example.com';
   var annualId;
 
-  test('เข้าระบบใหม่ → ยังไม่มีคำขอ เลือกได้ 3 ประเภท', async function () {
+  test('เข้าระบบใหม่ → ยังไม่มีคำขอ เลือกได้ 4 ประเภท', async function () {
     await login(EMAIL.toUpperCase());
     assert(App.S.email === EMAIL, 'อีเมลต้องเป็นตัวพิมพ์เล็ก');
-    assert($$('[data-new]').length === 3, 'ต้องมีปุ่มสร้าง 3 ประเภท');
+    assert($$('[data-new]').length === 4, 'ต้องมีปุ่มสร้าง 4 ประเภท');
     assert(!$('.app-list'), 'ยังไม่ควรมีรายการ');
   });
 
@@ -271,6 +271,30 @@
     link.click();
     await waitFor(function () { return $('[data-calc="5"]'); }, 'คลิกปัญหาแล้วไปขั้นที่เกี่ยวข้อง');
     await saved();
+    await backToList();
+  });
+
+  test('ผลิตภัณฑ์ส่งออก: จำนวนประเทศ รายได้ สัดส่วน คำนวณอัตโนมัติ และไม่ส่งออกถูกตัดสิทธิ์', async function () {
+    var id = await create('export');
+    assert(/^QA70-E-\d{4}$/.test(id), 'เลขคำขอผิด: ' + id);
+    await fillApplicant('food');
+    goStepTitled('สู่สากล');
+    await waitFor(function () { return $('[data-calc="3.15"]'); }, 'ขั้นสู่สากล');
+    type('[data-calc="3.15"][data-key="value"]', '2');
+    assert(pill('3.15') === '4 / 6', '2 ประเทศต้องได้ 4: ' + pill('3.15'));
+    assert(/2 ประเทศ/.test(text('[data-calc-out="3.15"]')), 'ต้องแสดงหน่วยประเทศ');
+    type('[data-calc="3.16"][data-key="value"]', '500,001');
+    assert(pill('3.16') === '6 / 6', 'มากกว่า 500,000 ต้องได้ 6: ' + pill('3.16'));
+    type('[data-calc="3.17"][data-key="passed"]', '30,000'); type('[data-calc="3.17"][data-key="total"]', '1,000,000');
+    assert(/ร้อยละ 3/.test(text('[data-calc-out="3.17"]')), 'ต้องคำนวณร้อยละ 3: ' + text('[data-calc-out="3.17"]'));
+    assert(pill('3.17') === '4 / 6', 'ร้อยละ 3 ต้องได้ 4: ' + pill('3.17'));
+    goStepTitled('คุณสมบัติเฉพาะ');
+    await waitFor(function () { return $('input[data-opt="3.2"]'); }, 'ขั้นคุณสมบัติเฉพาะ');
+    click('input[data-opt="3.2"][value="no"]');
+    assert(pill('3.2') === 'ตัดสิทธิ์', 'ไม่ส่งออกต้องตัดสิทธิ์');
+    await saved();
+    var r = await server('apiGetApp', EMAIL, id);
+    assert(r.data.answers['3.16'].value === '500001', 'เซิร์ฟเวอร์ต้องตัดจุลภาค: ' + r.data.answers['3.16'].value);
     await backToList();
   });
 

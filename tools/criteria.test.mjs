@@ -87,3 +87,35 @@ test('สรุปคะแนน: ข้อ checks ไม่เกินคะ�
   assert.equal(s1.gates.ok, 1);
   assert.equal(s1.sections.find((s) => s.id === 'product').lo, 6);
 });
+
+test('ผลิตภัณฑ์ส่งออก: จำนวนประเทศ รายได้ สัดส่วน และระยะเวลา เลือกระดับอัตโนมัติ', () => {
+  const items = Object.fromEntries(QA_AWARDS.export.sections.flatMap((s) => s.items).map((it) => [it.id, it]));
+  const ch = (id, ans) => qaCalcValue(items[id], ans, {}, REF).choice;
+  // 3.15 จำนวนประเทศ
+  assert.deepEqual(['1', '2', '3', '12'].map((n) => ch('3.15', { value: n })), ['c1', 'c2', 'c3', 'c3']);
+  assert.equal(ch('3.15', { value: '0' }), null, 'ไม่มีประเทศ = ยังไม่ได้ระดับ');
+  assert.equal(ch('3.15', { value: '' }), null);
+  // 3.16 รายได้ส่งออก (ขอบเขต 200,000 / 500,000 และมีจุลภาค)
+  assert.deepEqual(['200,000', '200001', '500000', '500,001'].map((v) => ch('3.16', { value: v })), ['low', 'mid', 'mid', 'high']);
+  assert.equal(ch('3.16', { value: '-5' }), null);
+  // 3.17 (A ÷ B) × 100
+  const r = (a, b) => ch('3.17', { passed: a, total: b });
+  assert.deepEqual([r(5, 100), r(4.99, 100), r(4, 100), r(3, 100), r(2, 100), r(1, 100), r(0.99, 100)], ['p5', 'p4', 'p4', 'p3', 'p2', 'p1', 'p0']);
+  assert.equal(r('50,000', '1,000,000'), 'p5');
+  assert.equal(r(10, 0), null, 'ยอดรวมเป็น 0 คำนวณไม่ได้');
+  // 3.18 ปีที่ส่งออกต่อเนื่อง (REF = วันเปิดรับสมัครในชุดทดสอบ)
+  assert.equal(ch('3.18', { date: '2017-01-15' }), 'y3');
+  assert.equal(ch('3.18', { date: '2560-01-15' }), 'y3', 'กรอกปี พ.ศ. ได้');
+  // คะแนนรวมสูงสุดของ 3.15–3.18
+  const s = qaSummary(QA_AWARDS.export, { answers: {
+    '3.15': { value: '3' }, '3.16': { value: '600000' }, '3.17': { passed: '1', total: '10' }, '3.18': { date: '2017-01-15' }
+  } }, REF, QA_LEVEL_PCT);
+  assert.equal(s.sections.find((x) => x.id === 'intl').lo, 24);
+});
+
+test('ผลิตภัณฑ์ส่งออก: ไม่ส่งออก หรือฉลากไม่ถูกต้อง = ตัดสิทธิ์', () => {
+  const g = QA_AWARDS.export.sections.find((s) => s.id === 'specific').items;
+  assert.ok(g.find((i) => i.id === '3.2').options.find((o) => o.id === 'no').disqualify);
+  assert.ok(g.find((i) => i.id === '3.3').options.find((o) => o.id === 'bad').disqualify);
+  assert.ok(g.every((i) => i.type === 'gate' && i.files.some((f) => f.required)));
+});

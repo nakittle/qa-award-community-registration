@@ -1,12 +1,13 @@
 # ระบบรับสมัคร อย. ควอลิตี้ อวอร์ด 2570 — ผลิตภัณฑ์สุขภาพชุมชน
 
-เว็บแอป Google Apps Script สำหรับรับสมัครรางวัล 3 ประเภท ฝังใน Google Sites
+เว็บแอป Google Apps Script สำหรับรับสมัครรางวัล 4 ประเภท ฝังใน Google Sites
 
 | ประเภท | เลขคำขอ | เกณฑ์ |
 |---|---|---|
 | สถานประกอบการดีเด่น ประเภทผลิตภัณฑ์สุขภาพชุมชน (ประจำปี) | `QA70-A-0001` | [docs/criteria/1-establishment-health-products.md](docs/criteria/1-establishment-health-products.md) |
 | สถานประกอบการดีเด่น (Best of the best) | `QA70-B-0001` | [docs/criteria/2-establishment-best.md](docs/criteria/2-establishment-best.md) |
 | ผลิตภัณฑ์ดีเด่น ประเภทส่งเสริมเศรษฐกิจฐานราก | `QA70-P-0001` | [docs/criteria/3-product-promotion.md](docs/criteria/3-product-promotion.md) |
+| ผลิตภัณฑ์ดีเด่น ประเภทส่งออกผลิตภัณฑ์สุขภาพชุมชน | `QA70-E-0001` | [docs/criteria/4-product-export.md](docs/criteria/4-product-export.md) |
 
 - หน้าแรกหน้าตาคล้ายเว็บ อย. Quality Award — เนื้อหา (ข่าว กำหนดการ FAQ ดาวน์โหลด แบนเนอร์) แก้ได้ในแท็บ **เนื้อหาเว็บ**
 - ผู้สมัครเข้าระบบด้วย **อีเมลอย่างเดียว** (ไม่มีรหัสผ่าน/OTP) อีเมลเดียวยื่นได้หลายคำขอ บันทึกร่างอัตโนมัติ กลับมาทำต่อได้
@@ -26,7 +27,7 @@
 src/                    ← โค้ดที่ clasp push ขึ้น Apps Script (rootDir)
   appsscript.json       ← ตั้งค่าเว็บแอป (Execute as: Me, Access: Anyone)
   Code.gs               ← doGet / ประกอบหน้าเว็บ
-  Criteria.gs           ← เกณฑ์ทั้ง 3 ประเภท + ฟังก์ชันคำนวณคะแนน (ใช้ทั้งเซิร์ฟเวอร์และหน้าเว็บ)
+  Criteria.gs           ← เกณฑ์ทั้ง 4 ประเภท + ฟังก์ชันคำนวณคะแนน (ใช้ทั้งเซิร์ฟเวอร์และหน้าเว็บ)
   Api.gs                ← ฟังก์ชันที่หน้าเว็บเรียก (เข้าระบบ สร้าง บันทึก แนบไฟล์ ส่ง)
   Store.gs              ← อ่าน/เขียน Google Sheet
   Settings.gs           ← เมนู setup ค่าตั้งต้น และเนื้อหาเว็บเริ่มต้น
