@@ -190,6 +190,30 @@
     assert(/ยังไม่มีไฟล์/.test(text('[data-slot-box="1.1a"]')), 'ไม่ควรมีไฟล์ถูกแนบ');
   });
 
+  test('แนบไฟล์ Word / Excel / PowerPoint ได้ และจุดแนบไฟล์บอกชนิดกับเพดาน 10 MB', async function () {
+    var box = '[data-slot-box="1.1a"]';
+    assert(/Word, Excel, PowerPoint · ไม่เกิน 10 MB ต่อไฟล์/.test(text(box + ' .slot-hint')), 'จุดแนบไฟล์ต้องบอกชนิดและเพดาน 10 MB: ' + text(box + ' .slot-hint'));
+    var accept = $('input[data-up="1.1a"]').getAttribute('accept');
+    ['.docx', '.xlsx', '.pptx', '.doc', '.xls', '.ppt'].forEach(function (e) { assert(accept.split(',').indexOf(e) >= 0, 'ช่องเลือกไฟล์ต้องรับ ' + e); });
+    // .docx จริง = ZIP ที่มี [Content_Types].xml · .xls แบบเก่า = OLE
+    var zipHead = [0x50, 0x4b, 0x03, 0x04, 0x14, 0, 6, 0].concat(new Array(22).fill(0));
+    var ct = Array.prototype.map.call('[Content_Types].xml', function (c) { return c.charCodeAt(0); });
+    attach('1.1a', [
+      new File([new Uint8Array(zipHead.concat(ct))], 'แผนธุรกิจ.docx', { type: '' }),
+      new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0])], 'ยอดขาย.xls', { type: '' })
+    ]);
+    await waitFor(function () { return $$(box + ' .file').length === 2 && !$(box + ' .uploading'); }, 'แนบไฟล์ Office ครบ 2 ไฟล์', 15000);
+    assert(!/ไม่ใช่ไฟล์|รับเฉพาะ/.test(toastText()), 'ไม่ควรถูกปฏิเสธ: ' + toastText());
+    var r = await server('apiGetApp', EMAIL, annualId);
+    assert(r.files['1.1a'].map(function (f) { return f.name; }).join() === 'แผนธุรกิจ.docx,ยอดขาย.xls', 'เซิร์ฟเวอร์ต้องมีไฟล์ Office 2 ไฟล์: ' + JSON.stringify(r.files['1.1a']));
+    // ลบออก ให้กรณีถัดไปเริ่มจากช่องว่าง
+    for (var i = 0; i < 2; i++) {
+      click(box + ' [data-del]');
+      await okModal();
+      await waitFor(function () { return $$(box + ' .file').length === 1 - i; }, 'ลบไฟล์ Office');
+    }
+  });
+
   test('คุณสมบัติ: แนบครบ + เลือกประเภทผู้ประกอบการ → ผ่านทุกข้อ, ลบไฟล์ → ไม่ผ่าน', async function () {
     click('input[data-opt="1.1"][value="community"]');
     var slots = await attachRequired();

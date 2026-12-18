@@ -11,7 +11,20 @@ var MAX_APPS_PER_EMAIL = 20;
 var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 29 ช่อง/ประเภท
 var FILE_LIMIT_MSG = 'คำขอนี้แนบไฟล์ครบ ' + MAX_FILES_PER_APP + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว';
 var MAX_JSON_CHARS = 45000; // 1 เซลล์ใน Google Sheets เก็บได้ไม่เกิน 50,000 ตัวอักษร
-var ALLOWED_MIME = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
+// ชนิดไฟล์ที่รับ → ชื่อที่แสดงในข้อความ และรูปแบบเนื้อไฟล์ (pdf/jpg/png ตรวจไบต์ตรง ๆ · Office แบบใหม่ = ZIP, แบบเก่า = OLE)
+// ไม่รับไฟล์ที่มีมาโคร (.docm/.xlsm/.pptm)
+var ALLOWED_MIME = {
+  'application/pdf': { label: 'PDF', kind: 'pdf' },
+  'image/jpeg': { label: 'JPG', kind: 'image' },
+  'image/png': { label: 'PNG', kind: 'image' },
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { label: 'Word', kind: 'ooxml' },
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { label: 'Excel', kind: 'ooxml' },
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': { label: 'PowerPoint', kind: 'ooxml' },
+  'application/msword': { label: 'Word', kind: 'ole' },
+  'application/vnd.ms-excel': { label: 'Excel', kind: 'ole' },
+  'application/vnd.ms-powerpoint': { label: 'PowerPoint', kind: 'ole' }
+};
+var ALLOWED_TYPES_TEXT = 'PDF, JPG, PNG, Word, Excel หรือ PowerPoint';
 var APPLICANT_KEYS = ['productType', 'herbForm', 'name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense',
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
 var REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'province', 'siteLicense',
@@ -291,7 +304,28 @@ function sniffMime_(bytes) {
   for (var i = 0; i < n; i++) {
     if (b(i) === 0x25 && b(i + 1) === 0x50 && b(i + 2) === 0x44 && b(i + 3) === 0x46 && b(i + 4) === 0x2d) return 'application/pdf';
   }
+  // Office แบบเก่า (.doc/.xls/.ppt): OLE D0 CF 11 E0 A1 B1 1A E1
+  var OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+  if (bytes.length >= 8 && OLE.every(function (v, k) { return b(k) === v; })) return 'ole';
+  // Office แบบใหม่ (.docx/.xlsx/.pptx): ZIP ที่มีรายการ [Content_Types].xml (ชื่อรายการอยู่ในสารบัญท้ายไฟล์ ดู 64 KB สุดท้าย)
+  if (bytes.length >= 4 && b(0) === 0x50 && b(1) === 0x4b && b(2) === 0x03 && b(3) === 0x04) {
+    var key = '[Content_Types].xml', len = key.length, from = Math.max(0, bytes.length - 65536);
+    for (var j = bytes.length - len; j >= from; j--) {
+      var hit = true;
+      for (var k = 0; k < len; k++) if (b(j + k) !== key.charCodeAt(k)) { hit = false; break; }
+      if (hit) return 'ooxml';
+    }
+  }
   return null;
+}
+
+/** ชนิดที่จะเก็บใน Drive: รูป/PDF ใช้ชนิดจริงจากเนื้อไฟล์ · Office ต้องเนื้อไฟล์ตรงรูปแบบของนามสกุล — ไม่ตรงคืน null */
+function storedMime_(declared, sniffed) {
+  var want = ALLOWED_MIME[declared];
+  if (!want || !sniffed) return null;
+  if (want.kind === 'ooxml' || want.kind === 'ole') return sniffed === want.kind ? declared : null;
+  if (want.kind === 'pdf') return sniffed === 'application/pdf' ? sniffed : null;
+  return sniffed === 'image/jpeg' || sniffed === 'image/png' ? sniffed : null; // รูปที่ตั้งนามสกุลสลับกัน เก็บตามชนิดจริง
 }
 
 function safeName_(name) {
@@ -303,7 +337,7 @@ function safeName_(name) {
  * (3) ล็อก บันทึกแถวไฟล์ — ถ้าคำขอถูกส่งไปแล้วระหว่างนั้น ย้ายไฟล์ไปถังขยะ
  */
 function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
-  if (!ALLOWED_MIME[mimeType]) throw new Error('รับเฉพาะไฟล์ PDF, JPG หรือ PNG');
+  if (!ALLOWED_MIME[mimeType]) throw new Error('รับเฉพาะไฟล์ ' + ALLOWED_TYPES_TEXT);
   var b64 = String(base64 || '');
   if (!b64) throw new Error('ไฟล์ว่างเปล่า');
   if (b64.length * 3 / 4 > MAX_FILE_BYTES + 3) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
@@ -329,9 +363,9 @@ function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
   var bytes = Utilities.base64Decode(b64);
   if (!bytes.length) throw new Error('ไฟล์ว่างเปล่า');
   if (bytes.length > MAX_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
-  // เช่น .docx ที่เปลี่ยนชื่อเป็น .pdf — คณะทำงานจะเปิดไม่ได้ จึงปฏิเสธตั้งแต่ตอนแนบ
-  var realMime = sniffMime_(bytes);
-  if (!realMime) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์ PDF, JPG หรือ PNG จริง (อาจเปลี่ยนนามสกุลไฟล์) กรุณาบันทึกเป็น PDF ก่อนแนบ');
+  // เช่น .docx ที่เปลี่ยนชื่อเป็น .pdf หรือ ZIP ที่เปลี่ยนชื่อเป็น .docx — คณะทำงานจะเปิดไม่ได้ จึงปฏิเสธตั้งแต่ตอนแนบ
+  var realMime = storedMime_(mimeType, sniffMime_(bytes));
+  if (!realMime) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์ ' + ALLOWED_MIME[mimeType].label + ' จริง (อาจเปลี่ยนนามสกุลไฟล์) กรุณาเปิดแล้วบันทึกไฟล์ใหม่ก่อนแนบ');
   var name = safeName_(fileName);
   var file = DriveApp.getFolderById(prep.folderId).createFile(Utilities.newBlob(bytes, realMime, slotKey + '_' + name));
 

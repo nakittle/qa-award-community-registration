@@ -121,7 +121,7 @@ var Landing = (function () {
       '<li>หลักฐานการจำหน่าย และหนังสือรับรองประวัติการดำเนินคดีจาก อย. / สสจ.</li>' +
       '<li>ภาพผลิตภัณฑ์ 3 ภาพ ภาพหน้าโรงงาน 2 ภาพ โลโก้ และภาพกิจกรรมเพื่อสังคม</li>' +
       '</ul></div><div style="display:flex;flex-direction:column;gap:16px">' +
-      '<div class="note-amber"><b>ข้อกำหนดไฟล์</b>ไฟล์ PDF, JPG หรือ PNG ไม่เกิน ' + B.maxFileMb + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ (รวมไม่เกิน ' + B.maxFiles + ' ไฟล์ต่อคำขอ) เอกสารที่มีเลขบัตรประชาชนให้ปิดเลขก่อนแนบ</div>' +
+      '<div class="note-amber"><b>ข้อกำหนดไฟล์</b>ไฟล์ PDF, JPG, PNG, Word, Excel หรือ PowerPoint ไม่เกิน ' + B.maxFileMb + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ (รวมไม่เกิน ' + B.maxFiles + ' ไฟล์ต่อคำขอ) เอกสารที่มีเลขบัตรประชาชนให้ปิดเลขก่อนแนบ</div>' +
       (dl.length ? '<div class="card"><h3>ดาวน์โหลด</h3><ul class="dl-list">' + dl.map(function (d) {
         return '<li><span>' + esc(d.title) + '</span>' + (d.link ? '<a href="' + esc(d.link) + '">ดาวน์โหลด</a>' : '<span class="muted">เร็ว ๆ นี้</span>') + '</li>';
       }).join('') + '</ul></div>' : '') +

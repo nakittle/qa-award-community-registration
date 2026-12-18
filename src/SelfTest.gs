@@ -105,6 +105,15 @@ function selfTest_() {
       expectError(function () { apiUpload(email, id, '1.1a', 'form.pdf', 'application/pdf', docx); }, /ไม่ใช่ไฟล์ PDF/);
       ids.forEach(function (f) { apiDeleteFile(email, id, f); });
     });
+    check('แนบไฟล์ Word/Excel (.docx และ .xls แบบเก่า) ได้', function () {
+      var ooxml = Utilities.base64Encode(Utilities.newBlob('PK\u0003\u0004selftest[Content_Types].xml').getBytes());
+      var ole = Utilities.base64Encode([-48, -49, 17, -32, -95, -79, 26, -31, 0, 0]);
+      var docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      var a = apiUpload(email, id, '1.1a', 'selftest.docx', docxMime, ooxml).file.id;
+      var b = apiUpload(email, id, '1.1a', 'selftest.xls', 'application/vnd.ms-excel', ole).file.id;
+      if (DriveApp.getFileById(a).getMimeType() !== docxMime) throw new Error('.docx ไม่ถูกเก็บเป็นชนิด Word');
+      [a, b].forEach(function (f) { apiDeleteFile(email, id, f); });
+    });
     check('ลบไฟล์', function () {
       apiDeleteFile(email, id, fileId);
       if (!DriveApp.getFileById(fileId).isTrashed()) throw new Error('ไฟล์ยังไม่ถูกย้ายไปถังขยะ');

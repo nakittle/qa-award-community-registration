@@ -9,6 +9,16 @@ const PDF = Buffer.from('%PDF-1.4 test file').toString('base64');
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]).toString('base64');
 const DOCX = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 6, 0]).toString('base64');
+// ไฟล์ Office แบบใหม่ (.docx/.xlsx/.pptx) = ZIP ที่มีรายการ [Content_Types].xml · แบบเก่า (.doc/.xls/.ppt) = OLE
+const OOXML = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 6, 0]), Buffer.alloc(22), Buffer.from('[Content_Types].xml'), Buffer.from([0x50, 0x4b, 0x01, 0x02]), Buffer.from('[Content_Types].xml')]).toString('base64');
+const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 0, 0]), Buffer.alloc(22), Buffer.from('setup.exe')]).toString('base64');
+const OLE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]).toString('base64');
+const M = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint'
+};
 
 function fresh(opts) {
   const g = makeGas(opts);
@@ -158,7 +168,7 @@ test('ข้อมูลสูงสุดที่ฟอร์มกรอก�
 test('อัปโหลดไฟล์: ตรวจชนิด ขนาด ช่อง และเก็บในโฟลเดอร์ของคำขอ', () => {
   const g = fresh();
   const { id } = g.call('apiCreateApp', EMAIL, 'annual');
-  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'a.exe', 'application/x-msdownload', PDF), /PDF, JPG หรือ PNG/);
+  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'a.exe', 'application/x-msdownload', PDF), /PDF, JPG, PNG, Word, Excel หรือ PowerPoint/);
   throws(() => g.call('apiUpload', EMAIL, id, 'zz', 'a.pdf', 'application/pdf', PDF), /ไม่พบช่อง/);
   throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'a.pdf', 'application/pdf', ''), /ว่างเปล่า/);
   const big = Buffer.alloc(10 * 1024 * 1024 + 1).toString('base64');
@@ -480,7 +490,7 @@ test('อัปโหลดไฟล์: ตรวจเนื้อไฟล์
   const g = fresh();
   const { id } = g.call('apiCreateApp', EMAIL, 'annual');
   // .docx ที่เปลี่ยนชื่อเป็น .pdf → ปฏิเสธ ไม่สร้างไฟล์ใน Drive
-  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'แบบฟอร์ม.pdf', 'application/pdf', DOCX), /ไม่ใช่ไฟล์ PDF, JPG หรือ PNG จริง/);
+  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'แบบฟอร์ม.pdf', 'application/pdf', DOCX), /ไม่ใช่ไฟล์ PDF จริง/);
   assert.equal(g.drive.files.size, 0);
   // ภาพ PNG ที่ตั้งชื่อเป็น .jpg → รับ และเก็บเป็นชนิดจริง (image/png)
   const r = g.call('apiUpload', EMAIL, id, '1.1a', 'รูป.jpg', 'image/jpeg', PNG);
@@ -506,4 +516,27 @@ test('อัปโหลดไฟล์: จำกัด 100 ไฟล์ต่�
   // คำขออื่นไม่โดนนับรวม
   const other = g.call('apiCreateApp', EMAIL, 'best');
   g.call('apiUpload', EMAIL, other.id, g.ctx.QA_AWARDS.best.sections.flatMap((x) => x.items).flatMap((it) => it.files || [])[0].key, 'x.pdf', 'application/pdf', PDF);
+});
+
+test('อัปโหลดไฟล์: รับ Word / Excel / PowerPoint ทั้งแบบใหม่และแบบเก่า ตรวจเนื้อไฟล์ด้วย', () => {
+  const g = fresh();
+  const { id } = g.call('apiCreateApp', EMAIL, 'annual');
+  for (const ext of ['docx', 'xlsx', 'pptx']) {
+    const r = g.call('apiUpload', EMAIL, id, '1.1a', 'แผน.' + ext, M[ext], OOXML);
+    assert.equal(g.drive.files.get(r.file.id).blob.mime, M[ext], ext + ' ต้องเก็บเป็นชนิดของ Office');
+  }
+  for (const ext of ['doc', 'xls', 'ppt']) {
+    const r = g.call('apiUpload', EMAIL, id, '1.1a', 'เก่า.' + ext, M[ext], OLE);
+    assert.equal(g.drive.files.get(r.file.id).blob.mime, M[ext]);
+  }
+  assert.equal(g.call('apiGetApp', EMAIL, id).files['1.1a'].length, 6);
+  const before = g.drive.files.size;
+  // ZIP ทั่วไปที่เปลี่ยนชื่อเป็น .docx → ปฏิเสธ
+  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'x.docx', M.docx, ZIP), /ไม่ใช่ไฟล์ Word จริง/);
+  // PDF ที่ตั้งชื่อเป็น .xlsx / ไฟล์แบบเก่าที่ตั้งชื่อเป็น .pptx → ปฏิเสธ
+  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'x.xlsx', M.xlsx, PDF), /ไม่ใช่ไฟล์ Excel จริง/);
+  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'x.pptx', M.pptx, OLE), /ไม่ใช่ไฟล์ PowerPoint จริง/);
+  // ไฟล์ที่มีมาโคร (.docm/.xlsm) ยังไม่รับ
+  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'x.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12', OOXML), /รับเฉพาะไฟล์/);
+  assert.equal(g.drive.files.size, before, 'ไฟล์ที่ถูกปฏิเสธต้องไม่ลง Drive');
 });
