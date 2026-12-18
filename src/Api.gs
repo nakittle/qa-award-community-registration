@@ -1,7 +1,7 @@
 /**
  * ฟังก์ชันที่หน้าเว็บเรียกผ่าน google.script.run
- * ทุกฟังก์ชันรับอีเมลผู้สมัคร และตรวจว่าใบสมัครเป็นของอีเมลนั้นก่อนอ่าน/เขียน
- * (ไม่มี OTP ตามที่ตกลง — ใครรู้อีเมลก็เข้าถึงคำขอของอีเมลนั้นได้)
+ * ทุกฟังก์ชันรับ token จากการเข้าระบบด้วยรหัสทางอีเมล (Auth.gs) → sessionEmail_(token) ได้อีเมลที่ยืนยันแล้ว
+ * แล้วตรวจว่าใบสมัครเป็นของอีเมลนั้นก่อนอ่าน/เขียน (KBS-32 — เดิมรับอีเมลตรง ๆ ใครรู้อีเมลก็เข้าถึงได้)
  *
  * ค่าที่ส่งกลับหน้าเว็บต้องเป็น string/number/boolean/object/array เท่านั้น (ห้าม Date — google.script.run จะคืน null)
  */
@@ -89,15 +89,15 @@ function checkBase_(obj, baseUpdatedAt) {
 
 /* ---------------- เข้าสู่ระบบ / รายการคำขอ ---------------- */
 
-function apiLogin(email) {
-  var e = normEmail_(email);
+function apiLogin(token) {
+  var e = sessionEmail_(token);
   var apps = appsByEmail_(e).map(appSummary_);
   apps.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
   return { email: e, apps: apps, window: applyWindow_() };
 }
 
-function apiCreateApp(email, awardId) {
-  var e = normEmail_(email);
+function apiCreateApp(token, awardId) {
+  var e = sessionEmail_(token);
   var award = award_(awardId);
   var w = applyWindow_();
   if (!w.open) throw new Error(w.reason);
@@ -118,7 +118,8 @@ function apiCreateApp(email, awardId) {
   });
 }
 
-function apiGetApp(email, id) {
+function apiGetApp(token, id) {
+  var email = sessionEmail_(token);
   var o = ownApp_(email, id).obj;
   var data = {};
   try { data = JSON.parse(o.json || '{}'); } catch (err) { data = {}; }
@@ -197,7 +198,8 @@ function applySummary_(obj, award, data, files) {
   return sum;
 }
 
-function apiSaveApp(email, id, data, baseUpdatedAt) {
+function apiSaveApp(token, id, data, baseUpdatedAt) {
+  var email = sessionEmail_(token);
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แก้ไขไม่ได้');
@@ -231,7 +233,8 @@ function submitProblems_(award, clean, sum) {
   return out;
 }
 
-function apiSubmit(email, id, data, baseUpdatedAt) {
+function apiSubmit(token, id, data, baseUpdatedAt) {
+  var email = sessionEmail_(token);
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว');
@@ -350,7 +353,8 @@ function safeName_(name) {
  * แนบไฟล์ 3 ช่วง: (1) ล็อก ตรวจสิทธิ์ + เตรียมโฟลเดอร์ (2) สร้างไฟล์ใน Drive นอกล็อก (ใช้เวลานาน)
  * (3) ล็อก บันทึกแถวไฟล์ — ถ้าคำขอถูกส่งไปแล้วระหว่างนั้น ย้ายไฟล์ไปถังขยะ
  */
-function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
+function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
+  var email = sessionEmail_(token);
   if (!ALLOWED_MIME[mimeType]) throw new Error('รับเฉพาะไฟล์ ' + ALLOWED_TYPES_TEXT);
   var b64 = String(base64 || '');
   if (!b64) throw new Error('ไฟล์ว่างเปล่า');
@@ -413,7 +417,8 @@ function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
   });
 }
 
-function apiDeleteFile(email, id, fileId) {
+function apiDeleteFile(token, id, fileId) {
+  var email = sessionEmail_(token);
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว ลบไฟล์ไม่ได้');

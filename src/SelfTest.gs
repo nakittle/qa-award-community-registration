@@ -71,25 +71,35 @@ function selfTest_() {
   }
 
   QA_AWARD_ORDER.forEach(function (k) { seqBefore[k] = props.getProperty('SEQ_' + QA_AWARDS[k].code); });
+  var tok = '', otherTok = '';
   try {
+    check('เข้าระบบด้วยรหัสทางอีเมล (session)', function () {
+      expectError(function () { apiLogin('0'.repeat(64)); }, /หมดเวลาเข้าระบบ/);
+      expectError(function () { apiGetApp('', 'QA70-A-0001'); }, /หมดเวลาเข้าระบบ/);
+      expectError(function () { apiVerifyCode(email, '000000', true); }, /หมดอายุหรือยังไม่ได้ขอรหัส/);
+      // ไม่ส่งอีเมลจริง: สร้าง session ตรง ๆ แทนการรับรหัส
+      tok = withLock_(function () { return createSession_(email, false).token; });
+      otherTok = withLock_(function () { return createSession_('other-' + email, false).token; });
+      if (apiLogin(tok).email !== email) throw new Error('session ได้อีเมลไม่ตรง');
+    });
     check('สร้างคำขอทั้ง ' + QA_AWARD_ORDER.length + ' ประเภท', function () {
-      QA_AWARD_ORDER.forEach(function (k) { created.push(apiCreateApp(email, k).id); });
+      QA_AWARD_ORDER.forEach(function (k) { created.push(apiCreateApp(tok, k).id); });
       return created.join(', ');
     });
     var id = created[0];
     check('บันทึกร่างและอ่านกลับ', function () {
-      apiSaveApp(email, id, { applicant: { productType: 'food', name: '=ทดสอบระบบ', province: 'นนทบุรี' }, answers: { '2.1': { pct: '96' } } });
-      var got = apiGetApp(email, id);
+      apiSaveApp(tok, id, { applicant: { productType: 'food', name: '=ทดสอบระบบ', province: 'นนทบุรี' }, answers: { '2.1': { pct: '96' } } });
+      var got = apiGetApp(tok, id);
       if (got.data.applicant.name !== '=ทดสอบระบบ') throw new Error('ข้อมูลไม่ตรง');
       if (findApp_(id).obj.scoreLo !== 11) throw new Error('คะแนนไม่ตรง: ' + findApp_(id).obj.scoreLo);
     });
     check('อีเมลอื่นเข้าถึงคำขอไม่ได้', function () {
-      expectError(function () { apiGetApp('other-' + email, id); }, /ไม่พบคำขอ/);
+      expectError(function () { apiGetApp(otherTok, id); }, /ไม่พบคำขอ/);
     });
     var fileId;
     check('แนบไฟล์ลง Drive', function () {
       var b64 = Utilities.base64Encode(Utilities.newBlob('%PDF-1.4 selftest', 'application/pdf').getBytes());
-      fileId = apiUpload(email, id, '1.1a', 'selftest.pdf', 'application/pdf', b64).file.id;
+      fileId = apiUpload(tok, id, '1.1a', 'selftest.pdf', 'application/pdf', b64).file.id;
       DriveApp.getFileById(fileId);
     });
     check('จัดโฟลเดอร์ตามเขตสุขภาพ → จังหวัด → สถานประกอบการ → คำขอ → หมวด', function () {
@@ -100,7 +110,7 @@ function selfTest_() {
       return names.join(' / ');
     });
     check('ปฏิเสธไฟล์ผิดชนิด', function () {
-      expectError(function () { apiUpload(email, id, '1.1a', 'x.exe', 'application/octet-stream', 'QQ=='); }, /PDF, JPG/);
+      expectError(function () { apiUpload(tok, id, '1.1a', 'x.exe', 'application/octet-stream', 'QQ=='); }, /PDF, JPG/);
     });
     check('ตรวจเนื้อไฟล์จริง (JPG/PNG รับ, Word ที่เปลี่ยนชื่อเป็น .pdf ปฏิเสธ)', function () {
       // ไบต์แบบมีเครื่องหมาย (-128..127) เหมือนที่ Apps Script ใช้จริง
@@ -108,28 +118,28 @@ function selfTest_() {
       var png = Utilities.base64Encode([-119, 80, 78, 71, 13, 10, 26, 10, 0, 0]);
       var docx = Utilities.base64Encode([80, 75, 3, 4, 20, 0, 6, 0]);
       var ids = [
-        apiUpload(email, id, '1.1a', 'selftest.jpg', 'image/jpeg', jpg).file.id,
-        apiUpload(email, id, '1.1a', 'selftest.png', 'image/jpeg', png).file.id // PNG ที่ตั้งชื่อผิด → เก็บเป็น PNG
+        apiUpload(tok, id, '1.1a', 'selftest.jpg', 'image/jpeg', jpg).file.id,
+        apiUpload(tok, id, '1.1a', 'selftest.png', 'image/jpeg', png).file.id // PNG ที่ตั้งชื่อผิด → เก็บเป็น PNG
       ];
       if (DriveApp.getFileById(ids[1]).getMimeType() !== 'image/png') throw new Error('PNG ไม่ถูกเก็บเป็น image/png');
-      expectError(function () { apiUpload(email, id, '1.1a', 'form.pdf', 'application/pdf', docx); }, /ไม่ใช่ไฟล์ PDF/);
-      ids.forEach(function (f) { apiDeleteFile(email, id, f); });
+      expectError(function () { apiUpload(tok, id, '1.1a', 'form.pdf', 'application/pdf', docx); }, /ไม่ใช่ไฟล์ PDF/);
+      ids.forEach(function (f) { apiDeleteFile(tok, id, f); });
     });
     check('แนบไฟล์ Word/Excel (.docx และ .xls แบบเก่า) ได้', function () {
       var ooxml = Utilities.base64Encode(Utilities.newBlob('PK\u0003\u0004selftest[Content_Types].xml').getBytes());
       var ole = Utilities.base64Encode([-48, -49, 17, -32, -95, -79, 26, -31, 0, 0]);
       var docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      var a = apiUpload(email, id, '1.1a', 'selftest.docx', docxMime, ooxml).file.id;
-      var b = apiUpload(email, id, '1.1a', 'selftest.xls', 'application/vnd.ms-excel', ole).file.id;
+      var a = apiUpload(tok, id, '1.1a', 'selftest.docx', docxMime, ooxml).file.id;
+      var b = apiUpload(tok, id, '1.1a', 'selftest.xls', 'application/vnd.ms-excel', ole).file.id;
       if (DriveApp.getFileById(a).getMimeType() !== docxMime) throw new Error('.docx ไม่ถูกเก็บเป็นชนิด Word');
-      [a, b].forEach(function (f) { apiDeleteFile(email, id, f); });
+      [a, b].forEach(function (f) { apiDeleteFile(tok, id, f); });
     });
     check('ลบไฟล์', function () {
-      apiDeleteFile(email, id, fileId);
+      apiDeleteFile(tok, id, fileId);
       if (!DriveApp.getFileById(fileId).isTrashed()) throw new Error('ไฟล์ยังไม่ถูกย้ายไปถังขยะ');
     });
     check('ส่งใบสมัครที่ไม่ครบถูกปฏิเสธ', function () {
-      expectError(function () { apiSubmit(email, id, { applicant: {}, answers: {}, consent: true }); }, /ยังไม่ครบ/);
+      expectError(function () { apiSubmit(tok, id, { applicant: {}, answers: {}, consent: true }); }, /ยังไม่ครบ/);
     });
   } finally {
     check('ลบข้อมูลทดสอบ', function () { return cleanupSelfTest_(email, seqBefore); });
@@ -163,6 +173,8 @@ function cleanupSelfTest_(email, seqBefore) {
     }
     var fv = files.getLastRow() > 1 ? files.getRange(2, 1, files.getLastRow() - 1, 1).getValues() : [];
     for (var f = fv.length - 1; f >= 0; f--) if (ids[fv[f][0]]) files.deleteRow(f + 2);
+    var ses = ss_().getSheetByName(SHEET_SESSIONS);
+    if (ses) removeSessionRows_(ses, function (s) { return s.email === email || s.email === 'other-' + email; });
     // คืนเลขลำดับ ถ้าระหว่างทดสอบไม่มีผู้สมัครจริงสร้างคำขอแทรก
     QA_AWARD_ORDER.forEach(function (k) {
       var key = 'SEQ_' + QA_AWARDS[k].code;

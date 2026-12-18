@@ -103,6 +103,8 @@ class FakeSheet {
   }
   appendRow(vals) { const r = this.getLastRow() + 1; vals.forEach((v, i) => this.set(r, i + 1, v)); return this; }
   deleteRow(r) { this.rows.splice(r - 1, 1); return this; }
+  deleteRows(r, n) { this.rows.splice(r - 1, n); return this; }
+  hideSheet() { this.hidden = true; return this; }
   setFrozenRows() { return this; }
   setFrozenColumns() { return this; }
   /** อ่านทั้งแท็บเป็น object (ใช้ในการทดสอบ) */

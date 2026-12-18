@@ -51,14 +51,27 @@
     var b = $$('.step').filter(function (x) { return x.textContent.indexOf(t) >= 0; })[0];
     assert(b, 'ไม่พบขั้นตอน ' + t); b.click();
   }
-  async function login(email) {
-    App.S.email = ''; App.S.apps = null; App.go('portal');
+  /** รหัสล่าสุดในอีเมลจำลอง */
+  async function lastCode(email) { return (await (await fetch('/admin/last-code?email=' + encodeURIComponent(email))).json()).code; }
+  function fresh() { App.clearSession(); App.S.auth = null; App.S.app = null; App.go('portal'); }
+  var tokens = {}; // อีเมล → token ของ session ล่าสุด (ใช้เรียกเซิร์ฟเวอร์ตรง ๆ ในการตรวจผล)
+  /** เข้าระบบผ่านหน้าเว็บจริง: กรอกอีเมล → อ่านรหัสจากอีเมลจำลอง → กรอกรหัส (opts.remember ค่าเริ่มต้น = จำเครื่อง) */
+  async function login(email, opts) {
+    await fetch('/admin/clear-otp', { method: 'POST' });
+    fresh();
     await waitFor(function () { return $('#email'); }, 'ช่องอีเมล');
     await sleep(50);
     $('#email').value = email;
     click('#login-form button[type="submit"]');
-    await waitFor(function () { return $('.choose-grid'); }, 'รายการคำขอ');
+    await waitFor(function () { return $('#otp'); }, 'ช่องรหัส', 15000);
+    await sleep(50); // ปุ่มผูก event หลังวาดหน้า (setTimeout 0)
+    $('#otp').value = await lastCode(email);
+    if (opts && opts.remember === false) $('#remember').checked = false;
+    click('#code-form button[type="submit"]');
+    await waitFor(function () { return $('.choose-grid'); }, 'รายการคำขอ', 15000);
+    tokens[email.trim().toLowerCase()] = App.S.token;
   }
+  function tok(email) { return tokens[email.trim().toLowerCase()]; }
   async function okModal() {
     await waitFor(function () { return $('.modal [data-ans="1"]'); }, 'กล่องยืนยัน');
     click('.modal [data-ans="1"]');
@@ -105,7 +118,7 @@
   });
 
   test('อีเมลผิดรูปแบบถูกปฏิเสธ', async function () {
-    App.S.email = ''; App.S.apps = null; App.go('portal');
+    fresh();
     await waitFor(function () { return $('#email'); }, 'ช่องอีเมล');
     await sleep(50);
     $('#email').value = 'a@b';
@@ -165,7 +178,7 @@
   test('ข้อมูลผู้สมัคร: สมุนไพรต้องถามรูปแบบ และบันทึกอัตโนมัติถึงเซิร์ฟเวอร์', async function () {
     await fillApplicant('herb', 'internal');
     await saved();
-    var r = await server('apiGetApp', EMAIL, annualId);
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.data.applicant.name === APPLICANT.name, 'ชื่อไม่ถูกบันทึก');
     assert(r.data.applicant.phone === '0812345678', 'เบอร์โทรเพี้ยน: ' + r.data.applicant.phone);
     assert(r.data.applicant.herbForm === 'internal', 'รูปแบบสมุนไพรไม่ถูกบันทึก');
@@ -185,7 +198,7 @@
       await waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'ลองใหม่จนบันทึกสำเร็จ', 20000);
     } finally { window.fetch = realFetch; }
     assert(fails === 2, 'ควรล้มเหลว 2 ครั้งก่อนสำเร็จ แต่ล้มเหลว ' + fails);
-    var r = await server('apiGetApp', EMAIL, annualId);
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.data.applicant.nameEn === 'Retry Test Co.', 'ข้อมูลที่ลองใหม่ต้องถึงเซิร์ฟเวอร์');
   });
 
@@ -220,7 +233,7 @@
     ]);
     await waitFor(function () { return $$(box + ' .file').length === 2 && !$(box + ' .uploading'); }, 'แนบไฟล์ Office ครบ 2 ไฟล์', 15000);
     assert(!/ไม่ใช่ไฟล์|รับเฉพาะ/.test(toastText()), 'ไม่ควรถูกปฏิเสธ: ' + toastText());
-    var r = await server('apiGetApp', EMAIL, annualId);
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.files['1.1a'].map(function (f) { return f.name; }).join() === 'แผนธุรกิจ.docx,ยอดขาย.xls', 'เซิร์ฟเวอร์ต้องมีไฟล์ Office 2 ไฟล์: ' + JSON.stringify(r.files['1.1a']));
     // ลบออก ให้กรณีถัดไปเริ่มจากช่องว่าง
     for (var i = 0; i < 2; i++) {
@@ -241,7 +254,7 @@
     await waitFor(function () { return pill('1.6') === 'ยังไม่ครบ'; }, 'ลบไฟล์แล้วข้อ 1.6 ไม่ผ่าน');
     attach('1.6a', [pdf('1.6a-new.pdf'), png('ภาพ.png')]);
     await waitFor(function () { return pill('1.6') === 'ผ่าน' && $$('[data-slot-box="1.6a"] .file').length === 2; }, 'แนบใหม่ 2 ไฟล์');
-    var r = await server('apiGetApp', EMAIL, annualId);
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.files['1.6a'].length === 2, 'เซิร์ฟเวอร์ต้องมี 2 ไฟล์ในข้อ 1.6');
   });
 
@@ -295,7 +308,7 @@
     click('input[data-opt="4.7"][value="y3"]');
     type('[data-field="4.7"][data-key="period"]', 'ม.ค. 2566 – ปัจจุบัน');
     await saved();
-    var r = await server('apiGetApp', EMAIL, annualId);
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.data.answers['4.7'].period === 'ม.ค. 2566 – ปัจจุบัน', 'ช่วงเวลากิจกรรมไม่ถูกบันทึก');
   });
 
@@ -327,7 +340,7 @@
     click('#submit');
     await okModal();
     await waitFor(function () { return /ส่งใบสมัครเรียบร้อยแล้ว/.test(text('#step-body')); }, 'ส่งสำเร็จ');
-    var r = await server('apiGetApp', EMAIL, annualId);
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.status === 'ส่งแล้ว', 'สถานะบนเซิร์ฟเวอร์ต้องเป็นส่งแล้ว');
   });
 
@@ -387,7 +400,7 @@
     click('input[data-opt="3.2"][value="no"]');
     assert(pill('3.2') === 'ตัดสิทธิ์', 'ไม่ส่งออกต้องตัดสิทธิ์');
     await saved();
-    var r = await server('apiGetApp', EMAIL, id);
+    var r = await server('apiGetApp', tok(EMAIL), id);
     assert(r.data.answers['3.16'].value === '500001', 'เซิร์ฟเวอร์ต้องตัดจุลภาค: ' + r.data.answers['3.16'].value);
     await backToList();
   });
@@ -405,24 +418,24 @@
   });
 
   test('แก้จากสองหน้าจอ: หน้าจอที่ข้อมูลเก่าโหลดข้อมูลล่าสุด ไม่เขียนทับ', async function () {
-    var latest = await server('apiGetApp', EMAIL, productId);
+    var latest = await server('apiGetApp', tok(EMAIL), productId);
     latest.data.applicant.nameEn = 'From Phone';
-    await server('apiSaveApp', EMAIL, productId, latest.data, latest.updatedAt); // อีกหน้าจอบันทึกก่อน
+    await server('apiSaveApp', tok(EMAIL), productId, latest.data, latest.updatedAt); // อีกหน้าจอบันทึกก่อน
     goStepTitled('ข้อมูลผู้สมัคร');
     await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'ขั้นข้อมูลผู้สมัคร');
     type('[data-ap="nameEn"]', 'From Laptop');
     await waitFor(function () { return /หน้าจออื่น/.test(toastText()); }, 'แจ้งว่าถูกแก้จากหน้าจออื่น');
     await waitFor(function () { return $('[data-ap="nameEn"]') && $('[data-ap="nameEn"]').value === 'From Phone'; }, 'โหลดข้อมูลล่าสุด');
     clearToast();
-    var r = await server('apiGetApp', EMAIL, productId);
+    var r = await server('apiGetApp', tok(EMAIL), productId);
     assert(r.data.applicant.nameEn === 'From Phone', 'ข้อมูลอีกหน้าจอถูกเขียนทับ');
     type('[data-ap="nameEn"]', 'After Reload');
     await saved();
-    r = await server('apiGetApp', EMAIL, productId);
+    r = await server('apiGetApp', tok(EMAIL), productId);
     assert(r.data.applicant.nameEn === 'After Reload', 'หลังโหลดใหม่ต้องบันทึกต่อได้');
   });
 
-  test('แนบไฟล์แล้วออก + เปลี่ยนอีเมลทันที: ไฟล์ยังเข้าคำขอเดิม และไม่จำอีเมลถ้าไม่เลือก', async function () {
+  test('แนบไฟล์แล้วออกจากระบบทันที: ไฟล์ยังเข้าคำขอเดิม · token เดิมใช้ไม่ได้ · ไม่จำเครื่องถ้าไม่เลือก', async function () {
     goStepTitled('คุณสมบัติ');
     await waitFor(function () { return $('input[data-up]'); }, 'ขั้นคุณสมบัติ');
     var slot = $('input[data-up]').getAttribute('data-up');
@@ -431,20 +444,26 @@
     await waitFor(function () { return $('#logout'); }, 'หน้ารายการ', 15000);
     click('#logout');
     await waitFor(function () { return $('#email'); }, 'กลับหน้าเข้าสู่ระบบ', 15000);
-    var r = await server('apiGetApp', EMAIL, productId);
+    assert(!localStorage.getItem('qa_session') && !sessionStorage.getItem('qa_session'), 'ออกจากระบบแล้วต้องไม่เหลือ session');
+    var err = '';
+    try { await server('apiLogin', tok(EMAIL)); } catch (e) { err = e.message; }
+    assert(/หมดเวลาเข้าระบบ/.test(err), 'token เดิมต้องใช้ไม่ได้หลังออกจากระบบ');
+    await login(EMAIL, { remember: false });
+    assert(!localStorage.getItem('qa_session'), 'ไม่ได้เลือกจำเครื่อง ต้องไม่เก็บถาวร');
+    assert(JSON.parse(sessionStorage.getItem('qa_session')).email === EMAIL, 'ต้องจำในแท็บนี้');
+    var r = await server('apiGetApp', tok(EMAIL), productId);
     assert((r.files[slot] || []).length === 2, 'ไฟล์ที่ค้างในคิวต้องเข้าคำขอเดิมครบ 2 ไฟล์ แต่มี ' + (r.files[slot] || []).length);
-    assert(!localStorage.getItem('qa_email') && !sessionStorage.getItem('qa_email'), 'ออกจากระบบแล้วต้องไม่เหลืออีเมล');
-    await login(EMAIL);
-    assert(!localStorage.getItem('qa_email'), 'ไม่ได้เลือกจำอีเมล ต้องไม่เก็บถาวร');
-    assert(sessionStorage.getItem('qa_email') === EMAIL, 'ต้องจำในแท็บนี้');
   });
 
   test('อีเมลอื่นมองไม่เห็นคำขอ และเปิดตรง ๆ ไม่ได้', async function () {
     await login('other-' + RUN + '@example.com');
     assert(!$('.app-list'), 'อีเมลอื่นต้องไม่มีรายการ');
     var err = '';
-    try { await server('apiGetApp', 'other-' + RUN + '@example.com', annualId); } catch (e) { err = e.message; }
+    try { await server('apiGetApp', tok('other-' + RUN + '@example.com'), annualId); } catch (e) { err = e.message; }
     assert(/ไม่พบคำขอ/.test(err), 'เปิดคำขอของคนอื่นต้องไม่ได้');
+    err = '';
+    try { await server('apiGetApp', EMAIL, annualId); } catch (e) { err = e.message; }
+    assert(/หมดเวลาเข้าระบบ/.test(err), 'รู้แค่อีเมล (ไม่มีรหัส) ต้องเปิดคำขอไม่ได้');
   });
 
   test('ข้อความอันตรายแสดงเป็นตัวอักษร ไม่รันสคริปต์', async function () {
@@ -471,6 +490,44 @@
     }
     App.B.window = { open: true };
     await backToList();
+  });
+
+  test('KBS-32 รหัสผิดแจ้งเตือนแล้วใส่ใหม่ได้ · เปลี่ยนอีเมล/ขอซ้ำใช้รหัสเดิม · ออกจากระบบทุกเครื่องแล้วหน้าเว็บกลับไปหน้าเข้าสู่ระบบ', async function () {
+    await fetch('/admin/clear-otp', { method: 'POST' });
+    fresh();
+    await waitFor(function () { return $('#email'); }, 'ช่องอีเมล');
+    await sleep(50);
+    $('#email').value = EMAIL;
+    click('#login-form button[type="submit"]');
+    await waitFor(function () { return $('#otp'); }, 'ช่องรหัส', 15000);
+    await sleep(50); // ปุ่มผูก event หลังวาดหน้า (setTimeout 0)
+    assert(/ส่งรหัส 6 หลักไปที่/.test(text('#otp-msg')), 'ต้องบอกว่าส่งรหัสไปที่อีเมลไหน');
+    assert($('#remember').checked, 'จำเครื่องเป็นค่าเริ่มต้น');
+    var code = await lastCode(EMAIL);
+    $('#otp').value = code === '000000' ? '111111' : '000000';
+    click('#code-form button[type="submit"]');
+    await waitFor(function () { return /ไม่ถูกต้อง/.test(toastText()); }, 'แจ้งรหัสผิด');
+    clearToast();
+    assert($('#otp'), 'รหัสผิดแล้วยังอยู่หน้ากรอกรหัส');
+    click('#change-email');
+    await waitFor(function () { return $('#email') && $('#email').value === EMAIL; }, 'กลับไปกรอกอีเมล (อีเมลเดิมยังอยู่)');
+    await sleep(50);
+    click('#login-form button[type="submit"]');
+    await waitFor(function () { return $('#otp'); }, 'ช่องรหัส', 15000);
+    await sleep(50); // ปุ่มผูก event หลังวาดหน้า (setTimeout 0)
+    assert(/เมื่อสักครู่/.test(text('#otp-msg')), 'ขอซ้ำภายใน 1 นาที ต้องใช้รหัสเดิม');
+    $('#otp').value = code.slice(0, 3) + ' ' + code.slice(3);
+    click('#code-form button[type="submit"]');
+    await waitFor(function () { return $('.choose-grid'); }, 'รายการคำขอ', 15000);
+    assert(JSON.parse(localStorage.getItem('qa_session')).email === EMAIL, 'จำเครื่อง = เก็บใน localStorage');
+    // ออกจากระบบทุกเครื่อง (เช่น จากอีกเครื่อง) → คำสั่งถัดไปบนหน้านี้ถูกปฏิเสธ แล้วพากลับหน้าเข้าสู่ระบบ
+    await server('apiLogoutAll', App.S.token);
+    click('[data-open="' + annualId + '"]');
+    await waitFor(function () { return $('#email'); }, 'กลับหน้าเข้าสู่ระบบ', 15000);
+    assert(/หมดเวลาเข้าระบบ/.test(toastText()), 'ต้องแจ้งว่าหมดเวลาเข้าระบบ');
+    assert(!App.S.token && !localStorage.getItem('qa_session'), 'ต้องลบ session ในเครื่อง');
+    assert($('#email').value === EMAIL, 'เติมอีเมลเดิมให้');
+    clearToast();
   });
 
   /* ---------------- รัน + รายงาน ---------------- */

@@ -1,0 +1,233 @@
+/**
+ * เข้าระบบผู้สมัคร: อีเมล + รหัส 6 หลักทางอีเมล แล้วจำเครื่องไว้ 30 วัน (KBS-32)
+ *
+ * เว็บแอปรันในนามเจ้าของ (Execute as Me · Access: Anyone) จึงระบุตัวผู้สมัครจากบัญชี Google ไม่ได้
+ * และทุกฟังก์ชันชื่อไม่ลงท้าย _ ถูกเรียกผ่าน google.script.run ได้โดยไม่ต้องเข้าระบบ
+ * → ฟังก์ชัน api* ที่อ่าน/เขียนคำขอ รับ token แล้วเรียก sessionEmail_(token) ก่อนเสมอ (ไม่รับอีเมลตรง ๆ อีกแล้ว)
+ *
+ *  1. apiRequestCode(email)              ส่งรหัส 6 หลัก (ใช้ได้ 10 นาที ผิดได้ 5 ครั้ง)
+ *  2. apiVerifyCode(email, code, remember) → token · remember = true จำเครื่อง 30 วัน, false = 12 ชั่วโมง
+ *  3. apiLogout(token) / apiLogoutAll(token) ออกจากระบบเครื่องนี้ / ทุกเครื่องของอีเมลนี้
+ *
+ * session เก็บในแท็บซ่อน "การเข้าระบบ" (ถาวร — CacheService เก็บได้ไม่เกิน 6 ชั่วโมงและถูกไล่ออกได้) โดยเก็บแค่ hash ของ token
+ * แคชใช้แค่ช่วยให้เร็ว: ไม่มีในแคช → อ่านจากแท็บ
+ * บทเรียนจากระบบเจ้าหน้าที่ (KBS-41): เพดานรวมทั้งระบบเก็บใน Script Properties · ระยะรอ 1 นาทีแยกจากระเบียนรหัส (ผิดครบแล้วไม่หาย)
+ */
+
+var SHEET_SESSIONS = 'การเข้าระบบ';
+var SESSION_HEADERS = ['token (hash)', 'อีเมล', 'เข้าระบบเมื่อ', 'หมดอายุ (ms)', 'จำเครื่อง'];
+
+var AP_OTP_TTL_S = 600;              // รหัสใช้ได้ 10 นาที
+var AP_OTP_MAX_TRIES = 5;            // ผิดได้ 5 ครั้ง แล้วต้องขอรหัสใหม่
+var AP_OTP_COOLDOWN_S = 60;          // ขอรหัสซ้ำได้ทุก 1 นาที
+var AP_OTP_MAX_PER_HOUR = 5;         // ส่งรหัสถึงอีเมลเดียวกันได้ไม่เกิน 5 ครั้ง/ชั่วโมง
+var AP_OTP_MAX_PER_MIN_ALL = 30;     // ทั้งระบบไม่เกิน 30 ฉบับ/นาที (กันยิงอีเมลมั่วจำนวนมาก)
+var AP_MIN_MAIL_QUOTA = 50;          // เหลือโควตาไว้ส่งอีเมลยืนยันการส่งใบสมัคร
+var AP_SESSION_LONG_MS = 30 * 24 * 3600 * 1000; // จำเครื่อง 30 วัน (นับจากเข้าระบบ ไม่ต่ออายุ)
+var AP_SESSION_SHORT_MS = 12 * 3600 * 1000;     // ไม่จำเครื่อง 12 ชั่วโมง
+var AP_CACHE_MAX_S = 21600;
+var AP_SESSIONS_PRUNE_AT = 300;      // แท็บยาวเกินนี้ → ลบแถวที่หมดอายุทิ้ง (ทำตอนเข้าระบบใหม่)
+
+var MSG_AP_SESSION = 'หมดเวลาเข้าระบบ กรุณาเข้าสู่ระบบใหม่ด้วยรหัสทางอีเมล';
+var MSG_AP_CODE_EXPIRED = 'รหัสหมดอายุหรือยังไม่ได้ขอรหัส กรุณากด "ขอรหัสใหม่"';
+var MSG_AP_CODE_LOCKED = 'ใส่รหัสผิดครบ ' + AP_OTP_MAX_TRIES + ' ครั้ง กรุณากด "ขอรหัสใหม่"';
+
+function authCache_() { return CacheService.getScriptCache(); }
+
+function authJson_(s) {
+  if (!s) return null;
+  try { return JSON.parse(s); } catch (e) { return null; }
+}
+
+function authSha_(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+/** คีย์แคชต่ออีเมล (ไม่ใส่อีเมลตรง ๆ) */
+function authKey_(kind, email) { return 'ap' + kind + ':' + authSha_(email).slice(0, 40); }
+
+/** รหัส 6 หลักจาก UUID (สุ่มด้วย SecureRandom ของ Google) */
+function newOtp_() {
+  var n = parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 8), 16) % 1000000;
+  return ('00000' + n).slice(-6);
+}
+
+function newSessionToken_() {
+  return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').toLowerCase();
+}
+
+/* ---------------- ขอรหัส / ยืนยันรหัส ---------------- */
+
+function apiRequestCode(email) {
+  var e = normEmail_(email);
+  var cache = authCache_();
+  var code = withLock_(function () {
+    var now = Date.now();
+    if (cache.get(authKey_('otpw', e))) return null; // เพิ่งส่งไปไม่ถึง 1 นาที — ใช้รหัสเดิม
+    var cnt = authJson_(cache.get(authKey_('otpn', e)));
+    if (!cnt || now - cnt.since >= 3600000) cnt = { n: 0, since: now };
+    if (cnt.n >= AP_OTP_MAX_PER_HOUR) throw new Error('ขอรหัสครบ ' + AP_OTP_MAX_PER_HOUR + ' ครั้งใน 1 ชั่วโมงแล้ว กรุณาใช้รหัสล่าสุดในอีเมล หรือรอสักครู่แล้วลองใหม่');
+    // เพดานรวมทั้งระบบเก็บใน Script Properties (แคชถูกไล่ออกได้เมื่อมีรายการมาก)
+    var props = PropertiesService.getScriptProperties();
+    var minute = Math.floor(now / 60000);
+    var all = authJson_(props.getProperty('OTP_RATE'));
+    if (!all || all.m !== minute) all = { m: minute, n: 0 };
+    if (all.n >= AP_OTP_MAX_PER_MIN_ALL) throw new Error('มีผู้ขอรหัสจำนวนมากในขณะนี้ กรุณาลองใหม่ในอีก 1 นาที');
+    var quota = MailApp.getRemainingDailyQuota();
+    if (quota < AP_MIN_MAIL_QUOTA) throw new Error('วันนี้ระบบส่งอีเมลครบตามโควตาแล้ว กรุณาลองใหม่พรุ่งนี้ หรือติดต่อผู้ดูแล');
+    all.n++;
+    props.setProperty('OTP_RATE', JSON.stringify(all));
+    var c = newOtp_();
+    cache.put(authKey_('otp', e), JSON.stringify({ h: authSha_(e + ':' + c), exp: now + AP_OTP_TTL_S * 1000, tries: 0 }), AP_OTP_TTL_S);
+    cache.put(authKey_('otpw', e), '1', AP_OTP_COOLDOWN_S);
+    cnt.n++;
+    cache.put(authKey_('otpn', e), JSON.stringify(cnt), Math.max(1, Math.ceil((cnt.since + 3600000 - now) / 1000)));
+    return c;
+  });
+  if (code) sendOtpMail_(e, code); // ส่งอีเมลหลังปลดล็อก
+  return {
+    ok: true, email: e, sent: !!code,
+    message: code ? 'ส่งรหัส 6 หลักไปที่ ' + e + ' แล้ว (ตรวจกล่องสแปมด้วย) รหัสใช้ได้ 10 นาที'
+      : 'ส่งรหัสไปที่ ' + e + ' เมื่อสักครู่แล้ว กรุณาตรวจอีเมล (ขอรหัสใหม่ได้หลัง 1 นาที)'
+  };
+}
+
+function sendOtpMail_(email, code) {
+  var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570');
+  var body = [
+    'รหัสเข้าสู่ระบบสมัคร ' + title,
+    '',
+    '    ' + code,
+    '',
+    'รหัสนี้ใช้ได้ 10 นาที และใช้ได้ครั้งเดียว',
+    'ถ้าคุณไม่ได้ขอรหัสนี้ ไม่ต้องทำอะไร และอย่าส่งรหัสให้ผู้อื่น (เจ้าหน้าที่จะไม่ขอรหัสนี้จากคุณ)',
+    '',
+    title + ' — ' + getSetting_('orgName', '')
+  ].join('\n');
+  try {
+    MailApp.sendEmail(email, '[' + title + '] รหัสเข้าสู่ระบบ ' + code, body);
+  } catch (err) {
+    console.warn('send otp failed: ' + err);
+    throw new Error('ส่งอีเมลไม่สำเร็จ กรุณาตรวจสอบอีเมลที่กรอกอีกครั้ง');
+  }
+}
+
+function apiVerifyCode(email, code, remember) {
+  var e = normEmail_(email);
+  var c = String(code == null ? '' : code).replace(/\s/g, '');
+  var cache = authCache_();
+  var key = authKey_('otp', e);
+  return withLock_(function () {
+    var now = Date.now();
+    var rec = authJson_(cache.get(key));
+    if (!rec || rec.exp <= now) { cache.remove(key); throw new Error(MSG_AP_CODE_EXPIRED); }
+    if (!/^\d{6}$/.test(c) || rec.h !== authSha_(e + ':' + c)) {
+      rec.tries++;
+      if (rec.tries >= AP_OTP_MAX_TRIES) { cache.remove(key); throw new Error(MSG_AP_CODE_LOCKED); }
+      cache.put(key, JSON.stringify(rec), Math.max(1, Math.ceil((rec.exp - now) / 1000)));
+      throw new Error('รหัสไม่ถูกต้อง (ใส่ได้อีก ' + (AP_OTP_MAX_TRIES - rec.tries) + ' ครั้ง)');
+    }
+    cache.remove(key); // รหัสใช้ได้ครั้งเดียว (ระยะรอ 1 นาทียังอยู่)
+    return createSession_(e, remember !== false);
+  });
+}
+
+/* ---------------- session ---------------- */
+
+function sessionsSheet_() {
+  var ss = ss_();
+  var sh = ss.getSheetByName(SHEET_SESSIONS);
+  if (!sh) {
+    sh = ss.insertSheet(SHEET_SESSIONS);
+    sh.getRange(1, 1, 1, SESSION_HEADERS.length).setValues([SESSION_HEADERS]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    try { sh.hideSheet(); } catch (e) { /* แท็บเดียวในไฟล์ซ่อนไม่ได้ */ }
+  }
+  return sh;
+}
+
+/** สร้าง session ใหม่ → {token, email, expiresAt, remember} · ผู้เรียกต้องถือล็อกอยู่ */
+function createSession_(email, remember) {
+  var now = Date.now();
+  var token = newSessionToken_();
+  var hash = authSha_(token);
+  var exp = now + (remember ? AP_SESSION_LONG_MS : AP_SESSION_SHORT_MS);
+  var sh = sessionsSheet_();
+  pruneSessions_(sh, now);
+  sh.appendRow(["'" + hash, "'" + email, "'" + nowIso_(), exp, remember ? 'TRUE' : 'FALSE']);
+  authCache_().put('apsess:' + hash, JSON.stringify({ e: email, exp: exp }), Math.min(AP_CACHE_MAX_S, Math.ceil((exp - now) / 1000)));
+  return { token: token, email: email, expiresAt: exp, remember: !!remember };
+}
+
+function sessionRows_(sh) {
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, SESSION_HEADERS.length).getValues().map(function (r, i) {
+    return { row: i + 2, hash: String(cellValue_(r[0])), email: String(cellValue_(r[1])).toLowerCase(), exp: Number(r[3]) || 0, raw: r };
+  });
+}
+
+/** แท็บยาวเกิน AP_SESSIONS_PRUNE_AT แถว → เขียนเฉพาะแถวที่ยังไม่หมดอายุกลับ (2 คำสั่ง ไม่ลบทีละแถว) */
+function pruneSessions_(sh, now) {
+  if (sh.getLastRow() - 1 < AP_SESSIONS_PRUNE_AT) return;
+  removeSessionRows_(sh, function (s) { return s.exp <= now; });
+}
+
+/** ลบแถว session ที่ตรงเงื่อนไข → รายการที่ลบ (ลบออกจากแคชด้วย) */
+function removeSessionRows_(sh, match) {
+  var rows = sessionRows_(sh);
+  var keep = [], gone = [];
+  rows.forEach(function (s) { (match(s) ? gone : keep).push(s); });
+  if (!gone.length) return gone;
+  if (keep.length) {
+    sh.getRange(2, 1, keep.length, SESSION_HEADERS.length).setValues(keep.map(function (s) {
+      return ["'" + s.hash, "'" + s.email, "'" + String(cellValue_(s.raw[2])), s.exp, String(s.raw[4]).toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE'];
+    }));
+  }
+  sh.deleteRows(keep.length + 2, gone.length);
+  var cache = authCache_();
+  gone.forEach(function (s) { cache.remove('apsess:' + s.hash); });
+  return gone;
+}
+
+/** token → อีเมลของผู้สมัคร หรือ throw MSG_AP_SESSION */
+function sessionEmail_(token) {
+  var t = String(token || '');
+  if (!/^[0-9a-f]{64}$/.test(t)) throw new Error(MSG_AP_SESSION);
+  var hash = authSha_(t);
+  var cache = authCache_();
+  var now = Date.now();
+  var s = authJson_(cache.get('apsess:' + hash));
+  if (!s) {
+    var sh = ss_().getSheetByName(SHEET_SESSIONS);
+    var hit = sh ? sessionRows_(sh).filter(function (r) { return r.hash === hash; })[0] : null;
+    if (hit) {
+      s = { e: hit.email, exp: hit.exp };
+      if (s.exp > now) cache.put('apsess:' + hash, JSON.stringify(s), Math.min(AP_CACHE_MAX_S, Math.ceil((s.exp - now) / 1000)));
+    }
+  }
+  if (!s || s.exp <= now) throw new Error(MSG_AP_SESSION);
+  return s.e;
+}
+
+function apiLogout(token) {
+  var t = String(token || '');
+  if (!/^[0-9a-f]{64}$/.test(t)) return { ok: true };
+  var hash = authSha_(t);
+  withLock_(function () {
+    var sh = ss_().getSheetByName(SHEET_SESSIONS);
+    if (sh) removeSessionRows_(sh, function (s) { return s.hash === hash; });
+    authCache_().remove('apsess:' + hash);
+  });
+  return { ok: true };
+}
+
+/** ออกจากระบบทุกเครื่องของอีเมลนี้ (เช่น ลืมออกจากเครื่องที่ใช้ร่วมกัน) */
+function apiLogoutAll(token) {
+  var e = sessionEmail_(token);
+  var n = withLock_(function () {
+    return removeSessionRows_(sessionsSheet_(), function (s) { return s.email === e; }).length;
+  });
+  return { ok: true, count: n };
+}

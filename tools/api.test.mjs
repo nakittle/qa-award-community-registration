@@ -23,6 +23,26 @@ const M = {
 function fresh(opts) {
   const g = makeGas(opts);
   g.asOwner(() => g.ctx.setup());
+  withSessions(g);
+  return g;
+}
+/**
+ * API ของผู้สมัครรับ token (KBS-32) — เทสต์เดิมส่งอีเมล จึงแปลงอีเมลเป็น token ของ session ที่ยืนยันแล้วให้อัตโนมัติ
+ * (การขอรหัส/ยืนยันรหัสจริงทดสอบแยกในเทสต์ KBS-32) · g.tokenOf(email) = token ของอีเมลนั้น
+ */
+const AUTH_APIS = new Set(['apiLogin', 'apiCreateApp', 'apiGetApp', 'apiSaveApp', 'apiSubmit', 'apiUpload', 'apiDeleteFile']);
+function withSessions(g) {
+  const tokens = new Map();
+  const call = g.call.bind(g);
+  g.tokenOf = (email) => {
+    const e = String(email).trim().toLowerCase();
+    if (!tokens.has(e)) tokens.set(e, g.ctx.createSession_(e, true).token);
+    return tokens.get(e);
+  };
+  g.call = (name, ...args) => {
+    if (AUTH_APIS.has(name) && typeof args[0] === 'string' && args[0].includes('@')) args[0] = g.tokenOf(args[0]);
+    return call(name, ...args);
+  };
   return g;
 }
 /** คำขอใหม่ที่บันทึกชื่อสถานประกอบการ + จังหวัดแล้ว (ต้องมีก่อนแนบไฟล์ได้ — KBS-31) */
@@ -67,7 +87,12 @@ test('setup สร้างแท็บ หัวตาราง ค่าตั
 
 test('อีเมล: ตรวจรูปแบบ และไม่สนตัวพิมพ์เล็ก/ใหญ่หรือช่องว่าง', () => {
   const g = fresh();
-  for (const bad of ['', 'abc', 'a@b', 'a b@c.com', null]) throws(() => g.call('apiLogin', bad), /รูปแบบอีเมล/);
+  for (const bad of ['', 'abc', 'a@b', 'a b@c.com', null]) {
+    throws(() => g.call('apiRequestCode', bad), /รูปแบบอีเมล/);
+    throws(() => g.call('apiVerifyCode', bad, '123456'), /รูปแบบอีเมล/);
+  }
+  assert.equal(g.call('apiRequestCode', '  OWNER@example.COM ').email, 'owner@example.com');
+  assert.equal(g.mails.at(-1).to, 'owner@example.com');
   const r = g.call('apiLogin', '  OWNER@example.COM ');
   assert.equal(r.email, 'owner@example.com');
   assert.deepEqual(r.apps, []);
@@ -351,7 +376,7 @@ test('ระบบกำลังล็อก: ตอบข้อความใ
   const g = fresh();
   const { id } = placed(g, EMAIL, 'annual');
   g.lockState.busy = true;
-  throws(() => g.ctx.apiSaveApp(EMAIL, id, { applicant: { name: 'X' } }), /ลองใหม่/);
+  throws(() => g.ctx.apiSaveApp(g.tokenOf(EMAIL), id, { applicant: { name: 'X' } }), /ลองใหม่/);
   g.lockState.busy = false;
   assert.equal(g.sheets.get('ใบสมัคร').objects()[0]['ชื่อสถานประกอบการ'], PLACE.name);
 });
@@ -410,7 +435,7 @@ test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ�
   const src = readdirSync(dir).filter((n) => n.endsWith('.gs')).map((n) => readFileSync(new URL(n, dir), 'utf8')).join('\n');
   const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_') && !/^qa[A-Z]/.test(n)).sort();
   // ฟังก์ชันใหม่ที่ไม่ลงท้าย _ ต้องตรวจสิทธิ์เอง แล้วเพิ่มชื่อในรายการนี้
-  assert.deepEqual(pub, ['apiCreateApp', 'apiDeleteFile', 'apiGetApp', 'apiLogin', 'apiSaveApp', 'apiSubmit', 'apiUpload',
+  assert.deepEqual(pub, ['apiCreateApp', 'apiDeleteFile', 'apiGetApp', 'apiLogin', 'apiLogout', 'apiLogoutAll', 'apiRequestCode', 'apiSaveApp', 'apiSubmit', 'apiUpload', 'apiVerifyCode',
     'doGet', 'include', 'onOpen', 'runSelfTest', 'setup', 'showWebAppUrl']);
 
   const g = fresh();
@@ -785,4 +810,134 @@ test('KBS-31 ข้อมูลอ้างอิง: 77 จังหวัด�
       assert.match(info.label, /ประวัติ|โลโก้|ภาพ/, code + ' ' + k);
     }
   }
+});
+
+/* ---------------- KBS-32 เข้าระบบด้วยรหัสทางอีเมล + จำเครื่อง 30 วัน ---------------- */
+
+const DAY = 24 * 3600 * 1000;
+function codeFrom(g, email) {
+  const m = g.mails.filter((x) => x.to === email.trim().toLowerCase()).at(-1);
+  return m && /\b(\d{6})\b/.exec(m.body)[1];
+}
+/** ขอรหัส → อ่านรหัสจากอีเมล → ยืนยัน → token */
+function signIn(g, email, remember = true) {
+  g.call('apiRequestCode', email);
+  return g.call('apiVerifyCode', email, codeFrom(g, email), remember).token;
+}
+
+test('สคริปต์ในหน้าเว็บ (js_*.html) ไม่มี syntax error', () => {
+  const g = fresh();
+  for (const n of ['js_core', 'js_landing', 'js_portal', 'js_form']) {
+    const html = g.ctx.include(n);
+    for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(m[1]), n);
+  }
+});
+
+test('KBS-32 ยังไม่ยืนยันอีเมล: ดูรายการ/อ่าน/แก้/ส่ง/แนบ/ลบไฟล์ไม่ได้ (รู้แค่อีเมลไม่พอ)', () => {
+  const g = fresh();
+  const { id, data } = fullAnnual(g);
+  const fileId = g.call('apiGetApp', EMAIL, id).files['1.1a'][0].id;
+  const before = JSON.stringify(g.exportState());
+  for (const t of [EMAIL, 'owner@example.com', '', null, 'x'.repeat(64), '0'.repeat(64), g.tokenOf(EMAIL).toUpperCase()]) {
+    for (const [fn, args] of [['apiLogin', []], ['apiCreateApp', ['annual']], ['apiGetApp', [id]], ['apiSaveApp', [id, data]],
+      ['apiSubmit', [id, data]], ['apiUpload', [id, '1.1a', 'a.pdf', 'application/pdf', PDF]], ['apiDeleteFile', [id, fileId]], ['apiLogoutAll', []]]) {
+      throws(() => g.ctx[fn](t, ...args), /หมดเวลาเข้าระบบ/);
+    }
+  }
+  assert.equal(JSON.stringify(g.exportState()), before);
+});
+
+test('KBS-32 ขอรหัส → ยืนยัน → token ใช้ได้ · รหัสใช้ครั้งเดียว · ผิดครบ 5 ครั้งต้องขอใหม่ (และยังติดระยะรอ 1 นาที)', () => {
+  const g = fresh({ fakeClock: true });
+  const e = 'new@applicant.com';
+  const r = g.call('apiRequestCode', 'New@Applicant.com ');
+  assert.equal(r.sent, true);
+  assert.equal(g.mails.length, 1);
+  assert.match(g.mails[0].subject, /รหัสเข้าสู่ระบบ \d{6}/);
+  const code = codeFrom(g, e);
+  throws(() => g.call('apiVerifyCode', e, code === '000000' ? '111111' : '000000'), /ไม่ถูกต้อง \(ใส่ได้อีก 4 ครั้ง\)/);
+  const v = g.call('apiVerifyCode', e, ' ' + code.slice(0, 3) + ' ' + code.slice(3), true);
+  assert.equal(v.email, e);
+  assert.match(v.token, /^[0-9a-f]{64}$/);
+  assert.ok(v.expiresAt - Date.now() - g.clock.offset > 29 * DAY);
+  assert.equal(g.call('apiLogin', v.token).email, e);
+  throws(() => g.call('apiVerifyCode', e, code), /หมดอายุหรือยังไม่ได้ขอรหัส/, 'รหัสใช้ได้ครั้งเดียว');
+  // ขอซ้ำภายใน 1 นาที: ไม่ส่งอีเมลใหม่
+  g.clock.advance(61 * 1000);
+  g.call('apiRequestCode', e);
+  for (let i = 0; i < 4; i++) throws(() => g.call('apiVerifyCode', e, 'abc'), /ไม่ถูกต้อง/);
+  throws(() => g.call('apiVerifyCode', e, 'abc'), /ผิดครบ 5 ครั้ง/);
+  throws(() => g.call('apiVerifyCode', e, codeFrom(g, e)), /หมดอายุหรือยังไม่ได้ขอรหัส/);
+  const n = g.mails.length;
+  assert.equal(g.call('apiRequestCode', e).sent, false, 'ผิดครบแล้วยังต้องรอ 1 นาที (KBS-41)');
+  assert.equal(g.mails.length, n);
+  g.clock.advance(61 * 1000);
+  assert.equal(g.call('apiRequestCode', e).sent, true);
+  // รหัสหมดอายุ 10 นาที
+  g.clock.advance(11 * 60 * 1000);
+  throws(() => g.call('apiVerifyCode', e, codeFrom(g, e)), /หมดอายุ/);
+});
+
+test('KBS-32 เพดานส่งรหัส: 5 ฉบับ/ชม. ต่ออีเมล · 30 ฉบับ/นาที ทั้งระบบ · โควตาอีเมลใกล้หมด', () => {
+  let g = fresh({ fakeClock: true });
+  for (let i = 0; i < 5; i++) { assert.equal(g.call('apiRequestCode', EMAIL).sent, true); g.clock.advance(61 * 1000); }
+  throws(() => g.call('apiRequestCode', EMAIL), /ครบ 5 ครั้งใน 1 ชั่วโมง/);
+  g.clock.advance(3600 * 1000);
+  assert.equal(g.call('apiRequestCode', EMAIL).sent, true);
+
+  g = fresh({ fakeClock: true });
+  g.clock.offset = Math.ceil(Date.now() / 60000) * 60000 - Date.now() + 1000; // เริ่มต้นนาที
+  for (let i = 0; i < 30; i++) g.call('apiRequestCode', `flood${i}@x.com`);
+  throws(() => g.call('apiRequestCode', 'real@applicant.com'), /จำนวนมากในขณะนี้/);
+  assert.equal(g.mails.length, 30);
+  g.clock.advance(60 * 1000);
+  assert.equal(g.call('apiRequestCode', 'real@applicant.com').sent, true);
+
+  g = fresh({ mailQuota: 49 });
+  throws(() => g.call('apiRequestCode', EMAIL), /ครบตามโควตา/);
+  assert.equal(g.mails.length, 0);
+});
+
+test('KBS-32 จำเครื่อง 30 วัน / ไม่จำ 12 ชั่วโมง · แคชหายยังใช้ได้ (อ่านจากแท็บ) · แท็บเก็บแค่ hash', () => {
+  const g = fresh({ fakeClock: true });
+  const long = signIn(g, EMAIL, true);
+  g.clock.advance(61 * 1000);
+  const short = signIn(g, EMAIL, false);
+  g.cache.clear(); // CacheService ถูกล้าง/ไล่ออก
+  assert.equal(g.call('apiLogin', long).email, 'owner@example.com');
+  g.clock.advance(13 * 3600 * 1000);
+  throws(() => g.call('apiLogin', short), /หมดเวลาเข้าระบบ/);
+  g.clock.advance(28 * DAY);
+  assert.equal(g.call('apiLogin', long).email, 'owner@example.com');
+  g.clock.advance(2 * DAY);
+  throws(() => g.call('apiLogin', long), /หมดเวลาเข้าระบบ/);
+  const sh = g.sheets.get(g.ctx.SHEET_SESSIONS);
+  assert.ok(sh.hidden, 'แท็บซ่อน');
+  const dump = JSON.stringify(sh.rows);
+  assert.ok(!dump.includes(long) && !dump.includes(short), 'ไม่เก็บ token ตรง ๆ');
+});
+
+test('KBS-32 ออกจากระบบ: เครื่องนี้ / ทุกเครื่อง · แท็บ session ไม่โตไม่สิ้นสุด', () => {
+  const g = fresh({ fakeClock: true });
+  const a = signIn(g, EMAIL);
+  g.clock.advance(61 * 1000);
+  const b = signIn(g, EMAIL);
+  const other = signIn(g, 'other@x.com');
+  g.call('apiLogout', a);
+  throws(() => g.call('apiLogin', a), /หมดเวลาเข้าระบบ/);
+  assert.equal(g.call('apiLogin', b).email, 'owner@example.com');
+  g.clock.advance(61 * 1000);
+  const c = signIn(g, EMAIL);
+  assert.equal(g.call('apiLogoutAll', c).count, 2);
+  for (const t of [b, c]) throws(() => g.call('apiLogin', t), /หมดเวลาเข้าระบบ/);
+  assert.equal(g.call('apiLogin', other).email, 'other@x.com', 'อีเมลอื่นไม่โดน');
+  assert.deepEqual(g.call('apiLogout', 'garbage'), { ok: true });
+  // session หมดอายุถูกลบทิ้งเมื่อแท็บยาวเกิน 300 แถว
+  const sh = g.sheets.get(g.ctx.SHEET_SESSIONS);
+  for (let i = 0; i < 320; i++) g.ctx.createSession_(`u${i}@x.com`, false);
+  g.clock.advance(13 * 3600 * 1000);
+  const keep = g.ctx.createSession_('fresh@x.com', true).token;
+  assert.ok(sh.getLastRow() < 10, 'เหลือ ' + sh.getLastRow() + ' แถว');
+  assert.equal(g.call('apiLogin', other).email, 'other@x.com');
+  assert.equal(g.call('apiLogin', keep).email, 'fresh@x.com');
 });
