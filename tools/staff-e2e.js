@@ -1,0 +1,308 @@
+// ทดสอบอัตโนมัติแบบผู้ใช้จริง (E2E) ของระบบเจ้าหน้าที่ — เปิด http://127.0.0.1:5174/?e2e=1 ระหว่าง npm run staff:preview
+// พิมพ์อีเมล/รหัส คลิกตัวกรอง/ปุ่มบนหน้าเว็บจริง ส่งไปโค้ด staff/*.gs จริงบน Sheet จำลอง (ข้อมูลปลอม 300 คำขอ)
+// ผลลัพธ์อยู่ใน window.E2E_RESULT ด้วย
+(function () {
+  if (!/[?&]e2e=1/.test(location.search)) return;
+
+  var results = [];
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var $ = function (s) { return document.querySelector(s); };
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  function text(s) { var e = $(s); return e ? e.innerText : ''; }
+  function assert(cond, msg) { if (!cond) throw new Error(msg); }
+  function waitFor(fn, label, ms) {
+    var end = Date.now() + (ms || 8000);
+    return new Promise(function (resolve, reject) {
+      (function tick() {
+        var v;
+        try { v = fn(); } catch (e) { v = null; }
+        if (v) return resolve(v);
+        if (Date.now() > end) return reject(new Error('หมดเวลารอ: ' + label));
+        setTimeout(tick, 60);
+      })();
+    });
+  }
+  function click(sel) { var e = typeof sel === 'string' ? $(sel) : sel; assert(e, 'ไม่พบ ' + sel); e.click(); }
+  function type(sel, v) {
+    var e = $(sel); assert(e, 'ไม่พบช่อง ' + sel);
+    e.focus(); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function server(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej)[name].apply(null, args); });
+  }
+  function dev(path, params) { return fetch('/dev/' + path, { method: 'POST', body: new URLSearchParams(params || {}) }); }
+  async function lastCode(email) { return (await (await fetch('/dev/last-code?email=' + encodeURIComponent(email))).json()).code; }
+  function toastText() { var t = $('#toast'); return t && t.style.display !== 'none' ? t.textContent : ''; }
+  function clearToast() { var t = $('#toast'); if (t) t.style.display = 'none'; }
+  function kpi(label) {
+    var box = $$('.s-kpi').filter(function (b) { return b.querySelector('.k').textContent.indexOf(label) === 0; })[0];
+    return box ? box.querySelector('.v').textContent.trim() : '';
+  }
+  var nf = function (n) { return Number(n).toLocaleString('th-TH'); };
+  function noOverflow() {
+    var over = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    assert(over <= 1, 'หน้าเลื่อนแนวนอนได้ ' + over + 'px ที่ความกว้าง ' + innerWidth + 'px');
+  }
+
+  async function toLogin() {
+    if (Staff.S.me) click('#s-logout');
+    else if ($('#s-change')) click('#s-change');
+    await waitFor(function () { return $('#s-email'); }, 'หน้าเข้าสู่ระบบ');
+  }
+  async function askCode(email) {
+    await toLogin();
+    type('#s-email', email);
+    click('#s-email-form button[type="submit"]');
+    await waitFor(function () { return $('#s-code'); }, 'ช่องใส่รหัส');
+  }
+  async function login(email) {
+    await askCode(email);
+    var code = await lastCode(email);
+    assert(code, 'ไม่ได้รับอีเมลรหัสถึง ' + email);
+    type('#s-code', code);
+    click('#s-code-form button[type="submit"]');
+    await waitFor(function () { return $('#s-logout'); }, 'เข้าสู่ระบบ');
+  }
+  async function dashboard() {
+    await waitFor(function () { return $('#s-kpis') && $('#card-trend'); }, 'Dashboard โหลด', 12000);
+  }
+  async function refresh() {
+    var before = Staff.S.token && text('#s-upd');
+    await sleep(10500); // เซิร์ฟเวอร์ใช้ข้อมูลเดิมถ้ากดรีเฟรชถี่กว่า 10 วินาที
+    click('#s-refresh');
+    await waitFor(function () { return !$('#s-refresh') || !$('#s-refresh').disabled; }, 'รีเฟรชเสร็จ', 12000);
+    return before;
+  }
+
+  var T = [];
+  function test(name, fn) { T.push({ name: name, fn: fn }); }
+
+  /* ---------------- เข้าระบบ ---------------- */
+
+  test('อีเมลผิดรูปแบบ: แจ้งเตือนและไม่เรียกเซิร์ฟเวอร์', async function () {
+    await toLogin();
+    type('#s-email', 'not-an-email');
+    click('#s-email-form button[type="submit"]');
+    await waitFor(function () { return /รูปแบบอีเมลไม่ถูกต้อง/.test(text('#s-login-msg')); }, 'ข้อความเตือน');
+    assert($('#s-email'), 'ต้องอยู่หน้าเดิม');
+  });
+
+  test('อีเมลไม่อยู่ในรายชื่อได้ข้อความเดียวกับอีเมลจริง และไม่มีอีเมลรหัส', async function () {
+    await askCode('admin@example.com');
+    var known = text('#s-login-msg');
+    click('#s-change');
+    await waitFor(function () { return $('#s-email'); }, 'กลับไปช่องอีเมล');
+    await askCode('stranger@example.com');
+    assert(text('#s-login-msg') === known, 'ข้อความต่างกัน: "' + text('#s-login-msg') + '" กับ "' + known + '"');
+    assert(/ถ้าอีเมลนี้มีสิทธิ์/.test(known), 'ข้อความไม่ถูกต้อง: ' + known);
+    assert(!(await lastCode('stranger@example.com')), 'ไม่ควรส่งรหัสถึงอีเมลที่ไม่มีสิทธิ์');
+  });
+
+  test('รหัสผิดแจ้งจำนวนครั้งที่เหลือ แล้วใส่รหัสถูกเข้าระบบได้ (ผู้ดูแล)', async function () {
+    await askCode('admin@example.com');
+    var code = await lastCode('admin@example.com');
+    type('#s-code', code === '000000' ? '000001' : '000000');
+    click('#s-code-form button[type="submit"]');
+    await waitFor(function () { return /ใส่ได้อีก 4 ครั้ง/.test(text('#s-login-msg')); }, 'แจ้งรหัสผิด');
+    type('#s-code', 'ab12');
+    assert($('#s-code').value === '12', 'ช่องรหัสรับเฉพาะตัวเลข');
+    type('#s-code', code);
+    click('#s-code-form button[type="submit"]');
+    await dashboard();
+    assert(/ผู้ดูแล/.test(text('.s-user')), 'ต้องแสดงบทบาทผู้ดูแล');
+    assert(/การรับสมัคร/.test(text('.s-nav')), 'ต้องมีเมนูการรับสมัคร');
+  });
+
+  /* ---------------- Dashboard ---------------- */
+
+  test('ตัวเลขหลักตรงกับเซิร์ฟเวอร์ และไม่มีชื่อ/อีเมล/เบอร์โทรผู้สมัครบนหน้า', async function () {
+    await dashboard();
+    var d = await server('apiIntakeDashboard', Staff.S.token);
+    var k = d.filters.all.kpi;
+    assert(kpi('คำขอทั้งหมด') === nf(k.total), 'คำขอทั้งหมด ' + kpi('คำขอทั้งหมด') + ' ≠ ' + k.total);
+    assert(kpi('ส่งแล้ว') === nf(k.submitted), 'ส่งแล้ว');
+    assert(kpi('ร่าง') === nf(k.drafts), 'ร่าง');
+    assert(kpi('อีเมลผู้สมัคร') === nf(k.emails), 'อีเมลผู้สมัคร');
+    assert(/^\d+(\.\d)?%$/.test(kpi('อัตราส่ง')), 'อัตราส่ง ' + kpi('อัตราส่ง'));
+    $$('details').forEach(function (x) { x.open = true; });
+    var main = text('#main');
+    assert(main.indexOf('ทดสอบ') < 0, 'พบชื่อผู้สมัคร (ทดสอบ…) บนหน้า');
+    assert(main.indexOf('@') < 0, 'พบอีเมลบนหน้า');
+    assert(!/0800\d{6}/.test(main), 'พบเบอร์โทรบนหน้า');
+    $$('details').forEach(function (x) { x.open = false; });
+    assert($('#ch-trend svg') && $$('#ch-trend svg circle, #ch-trend svg rect').length > 10, 'กราฟแนวโน้มต้องแสดง');
+    assert(/ปิดรับ/.test(text('#card-trend')), 'ต้องมีเส้นวันปิดรับ');
+    noOverflow();
+  });
+
+  test('แนวโน้ม: สลับรายวัน/สะสม', async function () {
+    var before = $('#ch-trend').innerHTML;
+    click('[data-mode="cum"]');
+    await waitFor(function () { return $('[data-mode="cum"][aria-pressed="true"]'); }, 'ปุ่มสะสมถูกเลือก');
+    assert($('#ch-trend').innerHTML !== before, 'กราฟต้องเปลี่ยน');
+    assert(document.activeElement === $('[data-mode="cum"]'), 'โฟกัสต้องอยู่ที่ปุ่มเดิม');
+    click('[data-mode="daily"]');
+    await waitFor(function () { return $('[data-mode="daily"][aria-pressed="true"]'); }, 'กลับรายวัน');
+  });
+
+  test('ตัวกรองประเภทรางวัล: ตัวเลขเปลี่ยนตามประเภท แต่วันปิดรับยังเป็นของทั้งระบบ', async function () {
+    var d = await server('apiIntakeDashboard', Staff.S.token);
+    click('[data-filter="P"]');
+    await waitFor(function () { return $('[data-filter="P"][aria-pressed="true"]'); }, 'เลือก P');
+    assert(kpi('คำขอทั้งหมด') === nf(d.filters.P.kpi.total), 'คำขอ P ' + kpi('คำขอทั้งหมด') + ' ≠ ' + d.filters.P.kpi.total);
+    assert(kpi('ส่งแล้ว') === nf(d.filters.P.kpi.submitted), 'ส่งแล้ว P');
+    assert(/อีก \d+ วัน|วันนี้/.test(kpi('วันปิดรับ')), 'วันปิดรับ');
+    assert($('[data-score="P"][aria-pressed="true"]') || /เศรษฐกิจฐานราก/.test(text('#card-score')), 'คะแนนต้องเป็นของประเภท P');
+    click('[data-filter="all"]');
+    await waitFor(function () { return kpi('คำขอทั้งหมด') === nf(d.filters.all.kpi.total); }, 'ล้างตัวกรอง');
+  });
+
+  test('พื้นที่: ดูทุกจังหวัด / จังหวัดที่ยังไม่มีผู้ส่ง / เขตสุขภาพ', async function () {
+    var d = await server('apiIntakeDashboard', Staff.S.token);
+    var sent = d.filters.all.provinces.filter(function (p) { return p.submitted > 0; }).length;
+    var rows = function () { return $$('#card-province tbody tr').length; };
+    assert(rows() === 10, 'แสดง 10 อันดับแรก แต่มี ' + rows());
+    click('[data-provall]');
+    await waitFor(function () { return rows() === sent; }, 'แสดงทุกจังหวัด (' + sent + ')');
+    click('[data-provall]');
+    await waitFor(function () { return rows() === 10; }, 'กลับ 10 อันดับ');
+    click('[data-provzero]');
+    await waitFor(function () { return $('#card-province .s-tags'); }, 'รายชื่อจังหวัดที่ยังไม่มีผู้ส่ง');
+    assert($$('#card-province .s-tags > *').length === 77 - sent, 'จำนวนจังหวัดที่ยังไม่มีผู้ส่ง');
+    click('[data-prov="region"]');
+    await waitFor(function () { return $('[data-prov="region"][aria-pressed="true"]') && $('#card-province .s-bars'); }, 'มุมมองเขตสุขภาพ');
+    assert($$('#card-province .s-bar').length >= 10, 'ต้องแสดงหลายเขต');
+    click('[data-prov="province"]');
+  });
+
+  test('คะแนนประเมินตนเอง: สลับประเภท + ตารางแทนกราฟ', async function () {
+    click('[data-score="B"]');
+    await waitFor(function () { return $('[data-score="B"][aria-pressed="true"]'); }, 'เลือก B');
+    assert(/Best of the best/.test(text('#card-score')), 'ต้องแสดงประเภท B');
+    var det = $('#card-score details');
+    det.open = true;
+    assert(det.querySelectorAll('tbody tr').length === 10, 'ตารางช่วงคะแนน 10 ช่วง');
+    det.open = false;
+    click('[data-score="A"]');
+  });
+
+  test('ขั้นที่ร่างค้าง: ผลรวมเท่ากับจำนวนร่าง', async function () {
+    var d = await server('apiIntakeDashboard', Staff.S.token);
+    var f = d.filters.all.funnel;
+    assert(f[0] + f[1] + f[2] + f[3] === d.filters.all.kpi.drafts, 'ผลรวมขั้น ≠ ร่าง');
+    var nums = $$('#card-funnel .s-steps .val').map(function (b) { return b.firstChild.textContent.trim(); });
+    assert(nums.join('|') === f.map(nf).join('|'), 'ตัวเลขบนหน้า ' + nums.join('|') + ' ≠ ' + f.join('|'));
+  });
+
+  test('รีเฟรช: อัปเดตเวลา · รีเฟรชไม่สำเร็จแสดงข้อมูลเดิมพร้อมป้ายเตือน', async function () {
+    await refresh();
+    assert(/อัปเดตเมื่อสักครู่/.test(text('#s-upd')), 'เวลาอัปเดต: ' + text('#s-upd'));
+    clearToast();
+    await dev('fail', { n: 1 });
+    await refresh();
+    await waitFor(function () { return /ข้อมูลอาจไม่เป็นปัจจุบัน/.test(text('#s-upd')); }, 'ป้ายข้อมูลอาจไม่เป็นปัจจุบัน');
+    assert(/รีเฟรชไม่สำเร็จ/.test(toastText()), 'ต้องแจ้งว่ารีเฟรชไม่สำเร็จ');
+    assert($('#s-kpis'), 'ข้อมูลเดิมยังแสดงอยู่');
+    await refresh();
+    await waitFor(function () { return !/ข้อมูลอาจไม่เป็นปัจจุบัน/.test(text('#s-upd')); }, 'ป้ายหายหลังรีเฟรชสำเร็จ');
+  });
+
+  test('ปิดรับสมัคร: แสดงสถานะปิดรับ', async function () {
+    await dev('setting', { key: 'isOpen', value: 'FALSE' });
+    try {
+      await refresh();
+      await waitFor(function () { return /ปิดรับสมัคร/.test(text('.s-head')); }, 'สถานะปิดรับ');
+      assert(/ปิดรับสมัคร/.test(text('#card-files')), 'การ์ดระบบต้องแสดงปิดรับ');
+    } finally {
+      await dev('setting', { key: 'isOpen', value: 'TRUE' });
+    }
+    await refresh();
+    await waitFor(function () { return /เปิดรับสมัคร/.test(text('.s-head')); }, 'กลับเป็นเปิดรับ');
+  });
+
+  test('ยังไม่มีคำขอในระบบ: แสดงข้อความแทนกราฟ ไม่พัง', async function () {
+    await dev('scenario', { name: 'empty' });
+    try {
+      await refresh();
+      await waitFor(function () { return /ยังไม่มีคำขอในระบบ/.test(text('#main')); }, 'ข้อความยังไม่มีคำขอ');
+      assert(kpi('คำขอทั้งหมด') === '0', 'คำขอทั้งหมดต้องเป็น 0');
+      assert(kpi('อัตราส่ง') === '—', 'อัตราส่งต้องเป็น —');
+      assert(!$('#main .s-error'), 'ต้องไม่มีการ์ดที่แสดงผิดพลาด');
+    } finally {
+      await dev('scenario', { name: 'restore' });
+    }
+    await refresh();
+    await waitFor(function () { return kpi('คำขอทั้งหมด') !== '0'; }, 'ข้อมูลกลับมา');
+  });
+
+  test('ไม่มีการ์ดใดแสดงผิดพลาด และไม่มีข้อผิดพลาดใน console', async function () {
+    assert(!$('#main .s-error'), 'มีการ์ดแสดงผิดพลาด: ' + text('#main .s-error'));
+    assert(!window.__e2eErrors.length, 'ข้อผิดพลาด: ' + window.__e2eErrors.join(' | '));
+  });
+
+  /* ---------------- บทบาท + session ---------------- */
+
+  test('ผู้บริหารดู Dashboard ได้', async function () {
+    await login('viewer@example.com');
+    await dashboard();
+    assert(/ผู้บริหาร/.test(text('.s-user')), 'บทบาทผู้บริหาร');
+  });
+
+  test('กรรมการเห็นเฉพาะ "งานของฉัน" และเรียกข้อมูลการรับสมัครตรง ๆ ไม่ได้', async function () {
+    await login('reviewer@example.com');
+    await waitFor(function () { return /งานของฉัน/.test(text('#main h1')); }, 'หน้างานของฉัน');
+    assert(!/การรับสมัคร/.test(text('.s-nav')), 'กรรมการต้องไม่เห็นเมนูการรับสมัคร');
+    Staff.go('intake');
+    await sleep(100);
+    assert(!$('#s-kpis'), 'เปิดหน้าการรับสมัครผ่าน URL/โค้ดไม่ได้');
+    var err = '';
+    try { await server('apiIntakeDashboard', Staff.S.token); } catch (e) { err = e.message; }
+    assert(/ไม่มีสิทธิ์/.test(err), 'เซิร์ฟเวอร์ต้องปฏิเสธ: ' + err);
+  });
+
+  test('ออกจากระบบแล้ว token เดิมใช้ไม่ได้', async function () {
+    await login('admin@example.com');
+    var t = Staff.S.token;
+    click('#s-logout');
+    await waitFor(function () { return $('#s-email'); }, 'หน้าเข้าสู่ระบบ');
+    assert(!sessionStorage.getItem('qa_staff_token'), 'ต้องลบ token ในแท็บ');
+    await sleep(500);
+    var err = '';
+    try { await server('apiMe', t); } catch (e) { err = e.message; }
+    assert(/หมดเวลาเข้าระบบ/.test(err), 'token เดิมต้องใช้ไม่ได้: ' + err);
+  });
+
+  test('session หมดอายุระหว่างใช้งาน: กลับหน้าเข้าสู่ระบบพร้อมแจ้งเตือน', async function () {
+    await login('admin@example.com');
+    await dashboard();
+    await dev('kill-sessions');
+    clearToast();
+    await refresh();
+    await waitFor(function () { return $('#s-email'); }, 'กลับหน้าเข้าสู่ระบบ');
+    assert(/หมดเวลาเข้าระบบ/.test(toastText()), 'ต้องแจ้งหมดเวลาเข้าระบบ');
+    assert(!Staff.S.me, 'ต้องล้างข้อมูลผู้ใช้');
+  });
+
+  /* ---------------- รัน + รายงาน ---------------- */
+  window.__e2eErrors = [];
+  window.addEventListener('error', function (e) { window.__e2eErrors.push(e.message); });
+  async function run() {
+    await waitFor(function () { return window.Staff && $('#app').children.length; }, 'หน้าเว็บโหลด');
+    await dev('clear-otp'); // รันซ้ำได้โดยไม่ติดเพดานขอรหัส 5 ครั้ง/ชั่วโมง
+    for (var i = 0; i < T.length; i++) {
+      var t = T[i], t0 = Date.now();
+      try { await t.fn(); results.push({ name: t.name, ok: true, ms: Date.now() - t0 }); }
+      catch (e) { results.push({ name: t.name, ok: false, error: e.message, ms: Date.now() - t0 }); console.error('E2E ✗', t.name, e); }
+    }
+    var pass = results.filter(function (r) { return r.ok; }).length;
+    window.E2E_RESULT = { pass: pass, fail: results.length - pass, results: results };
+    var box = document.createElement('div');
+    box.id = 'e2e-report';
+    box.style.cssText = 'position:fixed;right:12px;top:12px;z-index:999;background:#fff;border:2px solid ' + (pass === results.length ? '#047857' : '#b42318') + ';border-radius:12px;padding:12px 16px;max-width:520px;max-height:80vh;overflow:auto;font:14px Sarabun,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.2)';
+    box.innerHTML = '<b style="font-size:16px">E2E: ผ่าน ' + pass + '/' + results.length + '</b><ol style="padding-left:20px;margin:8px 0 0">' +
+      results.map(function (r) { return '<li style="color:' + (r.ok ? '#047857' : '#b42318') + '">' + (r.ok ? '✓ ' : '✗ ') + Staff.esc(r.name) + (r.ok ? '' : '<br><small>' + Staff.esc(r.error) + '</small>') + '</li>'; }).join('') + '</ol>';
+    document.body.appendChild(box);
+  }
+  window.addEventListener('load', function () { setTimeout(run, 300); });
+})();

@@ -1,9 +1,10 @@
 // จำลองบริการของ Google Apps Script ที่ระบบใช้ (Sheets, Drive, Mail, Properties, Lock, Utilities)
 // เพื่อทดสอบโค้ดฝั่งเซิร์ฟเวอร์บนเครื่องโดยไม่แตะข้อมูลจริง
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { createHash, randomUUID } from 'node:crypto';
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -91,6 +92,7 @@ class FakeSheet {
     for (let i = this.rows.length; i > 0; i--) if ((this.rows[i - 1] || []).some((v) => v !== '' && v != null)) return i;
     return 0;
   }
+  getLastColumn() { return Math.max(0, ...this.rows.slice(0, this.getLastRow()).map((r) => { let n = r.length; while (n > 0 && (r[n - 1] === '' || r[n - 1] == null)) n--; return n; })); }
   getRange(a, b, c, d) {
     if (typeof a === 'string') {
       const m = /^([A-Z]+):([A-Z]+)$/.exec(a);
@@ -110,12 +112,34 @@ class FakeSheet {
   }
 }
 
+/**
+ * opts.files       ไฟล์ .gs ที่จะโหลด (ค่าเริ่มต้น = src/*.gs ทั้งหมด) — ระบบเจ้าหน้าที่ส่งรายการของตัวเอง
+ * opts.htmlDirs    โฟลเดอร์ที่ HtmlService.createHtmlOutputFromFile หาไฟล์ (ค่าเริ่มต้น = src/)
+ * opts.fakeClock   true = ใช้นาฬิกาที่เลื่อนได้ (g.clock.advance(ms)) ทั้งในโค้ด .gs และ CacheService
+ * opts.activeUser  อีเมลที่ Session.getActiveUser() คืน (ค่าเริ่มต้น '' = ผู้ใช้นิรนาม เหมือนเว็บแอป Execute as Me)
+ * opts.mailQuota   ค่าที่ MailApp.getRemainingDailyQuota() คืน
+ */
 export function makeGas(opts = {}) {
   const sheets = new Map();
   const props = new Map();
   const mails = [];
   const drive = { folders: new Map(), files: new Map(), seq: 0 };
   const lockState = { busy: false };
+  const clock = { offset: 0, advance(ms) { clock.offset += ms; } };
+  const now = () => Date.now() + clock.offset;
+  // CacheService: เก็บค่าได้ไม่เกิน 6 ชั่วโมง (21600 วินาที) และไม่เกิน 100 KB ต่อคีย์ เหมือนของจริง
+  const cache = new Map();
+  const cacheApi = {
+    get: (k) => { const e = cache.get(k); if (!e) return null; if (e.exp <= now()) { cache.delete(k); return null; } return e.v; },
+    put: (k, v, ttl = 600) => {
+      if (String(k).length > 250) throw new Error('CacheService: คีย์ยาวเกิน 250 ตัวอักษร');
+      if (ttl < 1 || ttl > 21600) throw new Error('CacheService: expirationInSeconds ต้องอยู่ระหว่าง 1–21600 (ได้ ' + ttl + ')');
+      if (String(v).length > 100 * 1024) throw new Error('CacheService: ค่ายาวเกิน 100 KB');
+      cache.set(k, { v: String(v), exp: now() + ttl * 1000 });
+    },
+    remove: (k) => { cache.delete(k); }
+  };
+  const digestBytes = (alg, value) => Array.from(createHash(alg).update(typeof value === 'string' ? Buffer.from(value, 'utf8') : Buffer.from(value)).digest()).map((b) => (b > 127 ? b - 256 : b));
 
   const ss = {
     getId: () => 'SS1',
@@ -153,6 +177,11 @@ export function makeGas(opts = {}) {
   }
 
   const globals = {
+    CacheService: { getScriptCache: () => cacheApi },
+    Session: {
+      getActiveUser: () => ({ getEmail: () => opts.activeUser || '' }),
+      getEffectiveUser: () => ({ getEmail: () => opts.effectiveUser || 'owner@example.com' })
+    },
     console: opts.quiet === false ? console : { log() {}, warn() {}, error() {} },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss,
@@ -179,7 +208,7 @@ export function makeGas(opts = {}) {
       getFileById: (id) => { const f = drive.files.get(id); if (!f) throw new Error('no file'); return f; }
     },
     MailApp: {
-      getRemainingDailyQuota: () => 100,
+      getRemainingDailyQuota: () => (opts.mailQuota ?? 100),
       sendEmail: (to, subject, body) => {
         if (opts.mailFails) throw new Error('quota');
         mails.push({ to, subject, body, lockHeld: lockState.busy });
@@ -193,6 +222,10 @@ export function makeGas(opts = {}) {
           mm: p(d.getMinutes()), ss: p(d.getSeconds()), SSS: p(d.getMilliseconds(), 3) };
         return String(fmt || "yyyy-MM-dd'T'HH:mm:ss").replace(/'([^']*)'|yyyy|SSS|MM|dd|HH|mm|ss/g, (m, lit) => (lit !== undefined ? lit : map[m]));
       },
+      getUuid: () => randomUUID(),
+      DigestAlgorithm: { SHA_256: 'sha256', MD5: 'md5' },
+      Charset: { UTF_8: 'utf8' },
+      computeDigest: (alg, value) => digestBytes(alg, value),
       base64Decode: (s) => Array.from(Buffer.from(s, 'base64')),
       base64Encode: (bytes) => Buffer.from(bytes).toString('base64'),
       newBlob: (data, mime, name) => {
@@ -203,7 +236,11 @@ export function makeGas(opts = {}) {
     ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/FAKE/exec' }) },
     HtmlService: {
       XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' },
-      createHtmlOutputFromFile: (n) => ({ getContent: () => readFileSync(join(SRC, n + '.html'), 'utf8') })
+      createHtmlOutputFromFile: (n) => {
+        const dir = (opts.htmlDirs || [SRC]).find((d) => existsSync(join(d, n + '.html')));
+        if (!dir) throw new Error('ไม่พบไฟล์ HTML ' + n);
+        return { getContent: () => readFileSync(join(dir, n + '.html'), 'utf8') };
+      }
     }
   };
 
@@ -214,12 +251,21 @@ export function makeGas(opts = {}) {
     if (x && typeof x === 'object') for (const k of Object.keys(x)) assertSerializable(x[k], path + '.' + k);
   }
 
+  if (opts.fakeClock) {
+    // Date ในโค้ด .gs เดินตาม clock (new Date() / Date.now()) — ใช้ทดสอบรหัสหมดอายุ/เวลาเข้าระบบ
+    const RealDate = Date;
+    globals.Date = class extends RealDate {
+      constructor(...a) { if (a.length) super(...a); else super(now()); }
+      static now() { return now(); }
+    };
+  }
   const ctx = vm.createContext(globals);
-  for (const f of readdirSync(SRC).filter((n) => n.endsWith('.gs')).sort()) {
-    vm.runInContext(readFileSync(join(SRC, f), 'utf8'), ctx, { filename: f });
+  const files = opts.files || readdirSync(SRC).filter((n) => n.endsWith('.gs')).sort().map((n) => join(SRC, n));
+  for (const f of files) {
+    vm.runInContext(readFileSync(f, 'utf8'), ctx, { filename: f.split(/[\\/]/).pop() });
   }
   return {
-    ctx, sheets, props, mails, drive, lockState,
+    ctx, sheets, props, mails, drive, lockState, clock, cache,
     /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ — เคลียร์แคชตั้งค่าเหมือนเริ่ม execution ใหม่ของ Apps Script */
     call(name, ...args) {
       ctx.settingsCache_ = null;
@@ -234,6 +280,7 @@ export function makeGas(opts = {}) {
       return {
         sheets: [...sheets.values()].map((sh) => ({ name: sh.name, rows: sh.rows.map((r) => r.map(enc)), textCols: [...(sh.textCols || [])] })),
         props: [...props.entries()],
+        cache: [...cache.entries()],
         mails,
         drive: {
           seq: drive.seq,
@@ -246,6 +293,7 @@ export function makeGas(opts = {}) {
       const dec = (v) => (v && typeof v === 'object' && '$date' in v ? new Date(v.$date) : v);
       for (const s of st.sheets) { const sh = ss.insertSheet(s.name); sh.rows = s.rows.map((r) => r.map(dec)); sh.textCols = new Set(s.textCols); }
       for (const [k, v] of st.props) props.set(k, v);
+      for (const [k, e] of st.cache || []) cache.set(k, e);
       mails.push(...st.mails);
       drive.seq = st.drive.seq;
       const files = new Map();

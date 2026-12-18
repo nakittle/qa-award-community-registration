@@ -1,0 +1,76 @@
+<script>
+/* ===== เข้าระบบ: อีเมล → รหัส 6 หลักทางอีเมล ===== */
+var Login = (function () {
+  var esc = Staff.esc;
+  var st = { email: '', step: 'email', busy: false, msg: '', err: '' };
+
+  function render() {
+    var body;
+    if (st.step === 'email') {
+      body = '<h1>เข้าสู่ระบบเจ้าหน้าที่</h1>' +
+        '<p>กรอกอีเมลที่ลงทะเบียนเป็นเจ้าหน้าที่ ระบบจะส่งรหัส 6 หลักไปที่อีเมลนั้น</p>' +
+        msgBox() +
+        '<form id="s-email-form" novalidate><div class="field"><label for="s-email">อีเมล</label>' +
+        '<input class="input" id="s-email" type="email" autocomplete="email" inputmode="email" required value="' + esc(st.email) + '" aria-describedby="s-login-msg"></div>' +
+        '<div class="actions"><button class="btn btn-forest" type="submit"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'กำลังส่งรหัส…' : 'ส่งรหัสเข้าระบบ') + '</button></div></form>';
+    } else {
+      body = '<h1>กรอกรหัส 6 หลัก</h1>' +
+        '<p>ส่งไปที่ <b>' + esc(st.email) + '</b></p>' +
+        msgBox() +
+        '<form id="s-code-form" novalidate><div class="field"><label for="s-code">รหัสเข้าระบบ</label>' +
+        '<input class="input code" id="s-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-describedby="s-login-msg"></div>' +
+        '<div class="actions"><button class="btn btn-forest" type="submit"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'กำลังตรวจรหัส…' : 'เข้าสู่ระบบ') + '</button>' +
+        '<div class="row"><button class="link" type="button" id="s-resend">ขอรหัสใหม่</button><button class="link" type="button" id="s-change">เปลี่ยนอีเมล</button></div></div></form>';
+    }
+    document.getElementById('app').innerHTML = Staff.header() +
+      '<main id="main" class="s-main" tabindex="-1"><div class="s-login"><div class="card">' + body + '</div></div></main>';
+    bind();
+  }
+
+  function msgBox() {
+    if (st.err) return '<div class="s-msg err" id="s-login-msg" role="alert">' + esc(st.err) + '</div>';
+    if (st.msg) return '<div class="s-msg" id="s-login-msg" role="status">' + esc(st.msg) + '</div>';
+    return '<div id="s-login-msg"></div>';
+  }
+
+  function bind() {
+    var ef = document.getElementById('s-email-form');
+    if (ef) {
+      ef.addEventListener('submit', function (e) { e.preventDefault(); request(document.getElementById('s-email').value); });
+      document.getElementById('s-email').focus();
+    }
+    var cf = document.getElementById('s-code-form');
+    if (cf) {
+      var inp = document.getElementById('s-code');
+      inp.addEventListener('input', function () { inp.value = inp.value.replace(/\D/g, '').slice(0, 6); });
+      cf.addEventListener('submit', function (e) { e.preventDefault(); verify(inp.value); });
+      document.getElementById('s-resend').addEventListener('click', function () { request(st.email); });
+      document.getElementById('s-change').addEventListener('click', function () { st.step = 'email'; st.msg = st.err = ''; render(); });
+      inp.focus();
+    }
+  }
+
+  function request(email) {
+    email = String(email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { st.err = 'รูปแบบอีเมลไม่ถูกต้อง'; st.msg = ''; st.email = email; render(); return; }
+    st.email = email.toLowerCase(); st.busy = true; st.err = ''; render();
+    Staff.api('apiRequestCode', st.email).then(function (r) {
+      st.busy = false; st.step = 'code'; st.msg = r.message; st.err = ''; render();
+    }).catch(function (e) { st.busy = false; st.err = e.message; render(); });
+  }
+
+  function verify(code) {
+    if (!/^\d{6}$/.test(code)) { st.err = 'กรอกรหัสเป็นตัวเลข 6 หลัก'; st.msg = ''; render(); return; }
+    st.busy = true; st.err = ''; render();
+    Staff.api('apiVerifyCode', st.email, code).then(function (r) {
+      st.busy = false; st.step = 'email'; st.msg = st.err = '';
+      Staff.signedIn(r.token, r.me);
+      Staff.announce('เข้าสู่ระบบแล้ว');
+    }).catch(function (e) { st.busy = false; st.err = e.message; st.msg = ''; render(); });
+  }
+
+  function show() { st.step = 'email'; st.busy = false; st.err = ''; st.msg = ''; Staff.S.view = ''; render(); }
+
+  return { show: show, st: st };
+})();
+</script>

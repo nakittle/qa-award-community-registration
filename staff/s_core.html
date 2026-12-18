@@ -1,0 +1,155 @@
+<script>
+/* ===== ระบบเจ้าหน้าที่: แกนกลาง — เรียก API, session, รูปแบบตัวเลข/วันที่ไทย, หัวเว็บ/เมนู ===== */
+var Staff = (function () {
+  var B = window.BOOT;
+  var TOKEN_KEY = 'qa_staff_token';
+  var S = { token: '', me: null, view: '' };
+  var views = {};
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ → Promise (session หมดอายุ → กลับหน้าเข้าระบบ) */
+  function api(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      var run = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (err) {
+        var e = err instanceof Error ? err : new Error(String(err && err.message || err));
+        if (/หมดเวลาเข้าระบบ/.test(e.message) && S.token) { sessionExpired(); }
+        reject(e);
+      });
+      run[name].apply(run, args);
+    });
+  }
+  /** เรียก API ที่ต้องเข้าระบบ (ส่ง token เป็นอาร์กิวเมนต์แรก) */
+  function call(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return api.apply(null, [name, S.token].concat(args));
+  }
+
+  var toastTimer;
+  function toast(msg, isErr) {
+    var el = document.getElementById('toast');
+    if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.className = 'toast' + (isErr ? ' err' : '');
+    el.textContent = msg;
+    el.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.style.display = 'none'; }, isErr ? 6000 : 3500);
+  }
+  function announce(msg) { var el = document.getElementById('s-live'); if (el) { el.textContent = ''; setTimeout(function () { el.textContent = msg; }, 30); } }
+
+  /* ---------- รูปแบบตัวเลขและวันที่ (แผนหัวข้อ 8.11) ---------- */
+  var NF = new Intl.NumberFormat('th-TH-u-nu-latn');
+  var NF1 = new Intl.NumberFormat('th-TH-u-nu-latn', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  var DF = new Intl.DateTimeFormat('th-TH-u-ca-buddhist-nu-latn', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Bangkok' });
+  var DFS = new Intl.DateTimeFormat('th-TH-u-ca-buddhist-nu-latn', { day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' });
+  var TF = new Intl.DateTimeFormat('th-TH-u-nu-latn', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' });
+  function keyDate(key) { return new Date(key + 'T12:00:00+07:00'); }
+  var fmt = {
+    n: function (v) { return v == null || isNaN(v) ? '—' : NF.format(v); },
+    d1: function (v) { return v == null || isNaN(v) ? '—' : NF1.format(v); },
+    pct: function (a, b) { return !b ? '—' : NF1.format(a / b * 100) + '%'; },
+    mb: function (v) { return NF1.format(v || 0) + ' MB'; },
+    date: function (key) { return key ? DF.format(keyDate(key)) : '—'; },
+    dateShort: function (key) { return key ? DFS.format(keyDate(key)) : ''; },
+    time: function (ms) { return TF.format(new Date(ms)) + ' น.'; },
+    ago: function (ms) {
+      var m = Math.floor((Date.now() - ms) / 60000);
+      if (m < 1) return 'อัปเดตเมื่อสักครู่';
+      if (m < 60) return 'อัปเดต ' + m + ' นาทีที่แล้ว';
+      return 'อัปเดตเมื่อ ' + fmt.time(ms);
+    },
+    addDays: function (key, n) { var p = key.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)).toISOString().slice(0, 10); }
+  };
+
+  /* ---------- session ---------- */
+  function saveToken(t) { S.token = t || ''; try { if (t) sessionStorage.setItem(TOKEN_KEY, t); else sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ } }
+  function storedToken() { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+  function leaveView() { if (S.view && views[S.view] && views[S.view].leave) views[S.view].leave(); S.view = ''; }
+  function sessionExpired() {
+    leaveView();
+    saveToken('');
+    S.me = null;
+    toast('หมดเวลาเข้าระบบ กรุณาเข้าสู่ระบบใหม่', true);
+    Login.show();
+  }
+  function signedIn(token, me) {
+    saveToken(token);
+    S.me = me;
+    go(defaultView());
+  }
+  function logout() {
+    leaveView();
+    var t = S.token;
+    saveToken('');
+    S.me = null;
+    if (t) api('apiLogout', t).catch(function () { /* ignore */ });
+    Login.show();
+  }
+
+  /* ---------- เมนูตามบทบาท ---------- */
+  function menus() {
+    var r = S.me && S.me.role;
+    if (r === 'admin' || r === 'viewer') return [{ id: 'intake', label: 'การรับสมัคร' }];
+    if (r === 'reviewer') return [{ id: 'mywork', label: 'งานของฉัน' }];
+    return [];
+  }
+  function defaultView() { var m = menus(); return m.length ? m[0].id : 'mywork'; }
+
+  function header() {
+    var logo = window.QA_IMG && QA_IMG.fda ? '<img class="logo" src="' + QA_IMG.fda + '" alt="ตราสัญลักษณ์ อย.">' : '';
+    var medal = window.QA_IMG && QA_IMG.award ? '<img class="medal" src="' + QA_IMG.award + '" alt="">' : '';
+    var me = S.me;
+    return '<header class="s-top"><div class="s-wrap">' +
+      '<div class="s-brand">' + logo + medal + '<b>' + esc(B.siteTitle) + '</b><span class="s-badge">ระบบเจ้าหน้าที่</span></div>' +
+      (me ? '<div class="s-user"><div class="who"><b title="' + esc(me.email) + '">' + esc(me.name || me.email) + '</b><small>' + esc(me.roleLabel) + '</small></div>' +
+        '<button class="btn btn-sm" id="s-logout" type="button">ออกจากระบบ</button></div>' : '') +
+      '</div></header>' +
+      (me ? '<nav class="s-nav" aria-label="เมนูหลัก"><div class="s-wrap">' + menus().map(function (m) {
+        return '<button type="button" data-nav="' + m.id + '"' + (S.view === m.id ? ' aria-current="page"' : '') + '>' + esc(m.label) + '</button>';
+      }).join('') + '</div></nav>' : '');
+  }
+
+  function shell(inner) {
+    document.getElementById('app').innerHTML = header() + '<main id="main" class="s-main" tabindex="-1"><div class="s-wrap">' + inner + '</div></main>';
+    var lo = document.getElementById('s-logout');
+    if (lo) lo.addEventListener('click', logout);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function (b) {
+      b.addEventListener('click', function () { go(b.getAttribute('data-nav')); });
+    });
+  }
+
+  function go(view) {
+    if (!S.me) return Login.show();
+    var allowed = menus().map(function (m) { return m.id; });
+    if (allowed.indexOf(view) < 0) view = defaultView();
+    if (S.view && views[S.view] && views[S.view].leave) views[S.view].leave();
+    S.view = view;
+    views[view].show();
+  }
+
+  /** งานของฉัน (กรรมการ) — หน้าให้คะแนนเปิดใช้ในระยะถัดไป */
+  views.mywork = {
+    show: function () {
+      shell('<div class="s-head"><h1>งานของฉัน</h1></div>' +
+        '<section class="s-card"><div class="s-empty">ยังไม่มีงานที่ได้รับมอบหมาย<br>ระบบให้คะแนนจะเปิดใช้เมื่อเริ่มพิจารณาใบสมัคร ผู้ดูแลจะแจ้งให้ทราบ</div></section>');
+    }
+  };
+
+  function start() {
+    var t = storedToken();
+    if (!t) return Login.show();
+    S.token = t;
+    document.getElementById('app').innerHTML = '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังตรวจสอบการเข้าระบบ…</div>';
+    api('apiMe', t).then(function (me) { S.me = me; go(defaultView()); })
+      .catch(function () { saveToken(''); Login.show(); });
+  }
+
+  return { B: B, S: S, api: api, call: call, esc: esc, toast: toast, announce: announce, fmt: fmt, shell: shell, go: go, views: views,
+    start: start, signedIn: signedIn, logout: logout, header: header };
+})();
+</script>

@@ -1,0 +1,421 @@
+// ทดสอบระบบเจ้าหน้าที่ (staff/*.gs + ไฟล์ร่วมจาก src/) บน Google Sheet/Drive/Mail/Cache จำลอง
+// ข้อมูลปลอมจาก tools/seed.mjs — ไม่แตะข้อมูลจริง · รันด้วย npm test
+process.env.TZ = 'Asia/Bangkok';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { makeGas } from './gas-fake.mjs';
+import { makeStaffGas, staffGsFiles, ROOT, SRC, STAFF, DIST, SHARED } from './staff-files.mjs';
+import { seedState } from './seed.mjs';
+
+const END_DAY = '2026-12-18';
+const SEED = seedState({ n: 300, seed: 2570, endDay: END_DAY });
+const STATE = JSON.stringify(SEED.state);
+const M = SEED.manifest;
+const MIN = 60 * 1000, HOUR = 60 * MIN;
+const MSG_SENT = /ถ้าอีเมลนี้มีสิทธิ์/;
+
+/** ระบบเจ้าหน้าที่จำลองพร้อมข้อมูลปลอม 300 คำขอ เวลา = เที่ยงวันของ END_DAY */
+async function staffGas(opts = {}) {
+  const g = await makeStaffGas({ fakeClock: true, ...opts });
+  g.importState(JSON.parse(STATE));
+  g.clock.offset = Date.parse(END_DAY + 'T12:00:00+07:00') - Date.now();
+  return g;
+}
+const throws = (fn, re) => assert.throws(fn, (e) => { assert.match(e.message, re); return true; });
+function lastCode(g, email) {
+  const m = g.mails.filter((x) => x.to === email).pop();
+  return m ? /\b(\d{6})\b/.exec(m.body)[1] : null;
+}
+function login(g, email) {
+  g.call('apiRequestCode', email);
+  return g.call('apiVerifyCode', email, lastCode(g, email)).token;
+}
+function wrong(code) { return String((Number(code) + 1) % 1000000).padStart(6, '0'); }
+function setStaff(g, email, col, value) {
+  const sh = g.sheets.get('เจ้าหน้าที่');
+  const ci = sh.rows[0].indexOf(col);
+  sh.rows.find((r) => r[0] === email)[ci] = value;
+}
+
+/* ---------------- เข้าระบบด้วยรหัสทางอีเมล ---------------- */
+
+test('ขอรหัส: อีเมลในรายชื่อได้รหัส 6 หลักทางอีเมล — อีเมลไม่อยู่ในรายชื่อ/ปิดใช้งานได้ข้อความเดียวกันแต่ไม่มีอีเมล', async () => {
+  const g = await staffGas();
+  const known = g.call('apiRequestCode', ' Admin@Example.com ');
+  assert.equal(g.mails.length, 1);
+  assert.equal(g.mails[0].to, 'admin@example.com');
+  assert.match(g.mails[0].body, /\b\d{6}\b/);
+  assert.equal(g.mails[0].lockHeld, false, 'ส่งอีเมลหลังปลดล็อก');
+  const unknown = g.call('apiRequestCode', 'stranger@example.com');
+  const inactive = g.call('apiRequestCode', 'inactive@example.com');
+  assert.deepEqual(unknown, known);
+  assert.deepEqual(inactive, known);
+  assert.match(known.message, MSG_SENT);
+  assert.equal(g.mails.length, 1, 'ไม่ส่งอีเมลถึงคนที่ไม่มีสิทธิ์');
+  for (const bad of ['', 'abc', 'a@b', null]) throws(() => g.call('apiRequestCode', bad), /รูปแบบอีเมล/);
+});
+
+test('ยืนยันรหัส: ถูกต้อง → session 8 ชั่วโมง · รหัสใช้ได้ครั้งเดียว', async () => {
+  const g = await staffGas();
+  g.call('apiRequestCode', 'admin@example.com');
+  const code = lastCode(g, 'admin@example.com');
+  const r = g.call('apiVerifyCode', 'ADMIN@example.com', ' ' + code + ' ');
+  assert.match(r.token, /^[0-9a-f]{64}$/);
+  assert.deepEqual(r.me, { email: 'admin@example.com', name: 'ทดสอบ ผู้ดูแล', role: 'admin', roleLabel: 'ผู้ดูแล', awards: [] });
+  assert.equal(r.expiresAt - Date.parse(END_DAY + 'T12:00:00+07:00') >= 8 * HOUR - 1000, true);
+  throws(() => g.call('apiVerifyCode', 'admin@example.com', code), /หมดอายุหรือยังไม่ได้ขอรหัส/);
+  assert.equal(g.call('apiMe', r.token).role, 'admin');
+});
+
+test('รหัสหมดอายุใน 10 นาที', async () => {
+  const g = await staffGas();
+  g.call('apiRequestCode', 'admin@example.com');
+  const code = lastCode(g, 'admin@example.com');
+  g.clock.advance(10 * MIN + 1000);
+  throws(() => g.call('apiVerifyCode', 'admin@example.com', code), /หมดอายุ/);
+  // ก่อนครบ 10 นาทียังใช้ได้
+  const g2 = await staffGas();
+  g2.call('apiRequestCode', 'viewer@example.com');
+  g2.clock.advance(9 * MIN + 50 * 1000);
+  assert.ok(g2.call('apiVerifyCode', 'viewer@example.com', lastCode(g2, 'viewer@example.com')).token);
+});
+
+test('ผิดเกิน 5 ครั้ง: รหัสเดิมใช้ไม่ได้อีก ต้องขอรหัสใหม่', async () => {
+  const g = await staffGas();
+  g.call('apiRequestCode', 'admin@example.com');
+  const code = lastCode(g, 'admin@example.com');
+  for (let i = 1; i <= 4; i++) throws(() => g.call('apiVerifyCode', 'admin@example.com', wrong(code)), new RegExp('ใส่ได้อีก ' + (5 - i) + ' ครั้ง'));
+  throws(() => g.call('apiVerifyCode', 'admin@example.com', wrong(code)), /ผิดครบ 5 ครั้ง/);
+  throws(() => g.call('apiVerifyCode', 'admin@example.com', code), /หมดอายุหรือยังไม่ได้ขอรหัส/);
+  throws(() => g.call('apiVerifyCode', 'admin@example.com', 'abc'), /หมดอายุ/);
+  // ขอรหัสใหม่ได้ทันที และรหัสใหม่ใช้ได้
+  g.call('apiRequestCode', 'admin@example.com');
+  assert.equal(g.mails.length, 2);
+  assert.ok(g.call('apiVerifyCode', 'admin@example.com', lastCode(g, 'admin@example.com')).token);
+});
+
+test('อีเมลไม่อยู่ในรายชื่อ: การยืนยันรหัสตอบเหมือนอีเมลจริงทุกขั้น (เดารายชื่อไม่ได้)', async () => {
+  const g = await staffGas();
+  const seq = (email) => {
+    const out = [];
+    try { g.call('apiVerifyCode', email, '000000'); } catch (e) { out.push(e.message); } // ยังไม่ขอรหัส
+    g.call('apiRequestCode', email);
+    for (let i = 0; i < 6; i++) {
+      try { g.call('apiVerifyCode', email, i % 2 ? '12ab' : '000001'); out.push('ok'); } catch (e) { out.push(e.message); }
+    }
+    return out;
+  };
+  const a = seq('viewer@example.com');
+  const b = seq('nobody@example.com');
+  const c = seq('inactive@example.com');
+  assert.deepEqual(b, a);
+  assert.deepEqual(c, a);
+  assert.match(a[1], /ใส่ได้อีก 4 ครั้ง/);
+});
+
+test('ขอรหัสซ้ำภายใน 1 นาทีไม่ส่งซ้ำ · ส่งได้ไม่เกิน 5 ครั้งต่อชั่วโมง · รหัสใหม่แทนรหัสเดิม', async () => {
+  const g = await staffGas();
+  g.call('apiRequestCode', 'admin@example.com');
+  const first = lastCode(g, 'admin@example.com');
+  g.call('apiRequestCode', 'admin@example.com');
+  assert.equal(g.mails.length, 1, 'ภายใน 1 นาทีไม่ส่งซ้ำ');
+  for (let i = 0; i < 6; i++) { g.clock.advance(61 * 1000); g.call('apiRequestCode', 'admin@example.com'); }
+  assert.equal(g.mails.length, 5, 'ไม่เกิน 5 ฉบับต่อชั่วโมง');
+  const latest = lastCode(g, 'admin@example.com');
+  if (latest !== first) throws(() => g.call('apiVerifyCode', 'admin@example.com', first), /รหัสไม่ถูกต้อง/);
+  g.clock.advance(HOUR);
+  g.call('apiRequestCode', 'admin@example.com');
+  assert.equal(g.mails.length, 6, 'ครบชั่วโมงแล้วขอได้อีก');
+});
+
+test('ส่งอีเมลรหัสไม่สำเร็จ (โควตาหมด) ผู้ใช้ยังเห็นข้อความเดิม', async () => {
+  const g = await staffGas({ mailFails: true });
+  assert.match(g.call('apiRequestCode', 'admin@example.com').message, MSG_SENT);
+});
+
+/* ---------------- session + บทบาท ---------------- */
+
+test('session อยู่ได้ 8 ชั่วโมงนับจากเข้าระบบ (แคชเก็บได้ 6 ชั่วโมง จึงต่ออายุทุกครั้งที่ใช้)', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  g.clock.advance(5 * HOUR);
+  assert.equal(g.call('apiMe', t).role, 'admin');
+  g.clock.advance(2 * HOUR + 58 * MIN);
+  assert.equal(g.call('apiMe', t).role, 'admin');
+  g.clock.advance(3 * MIN);
+  throws(() => g.call('apiMe', t), /หมดเวลาเข้าระบบ/);
+  // ไม่ได้ใช้งานเกิน 6 ชั่วโมง แคชหมดอายุ ต้องเข้าระบบใหม่
+  const t2 = login(g, 'viewer@example.com');
+  g.clock.advance(6 * HOUR + MIN);
+  throws(() => g.call('apiMe', t2), /หมดเวลาเข้าระบบ/);
+});
+
+test('ออกจากระบบแล้ว token เดิมใช้ไม่ได้ · token ปลอม/ว่างถูกปฏิเสธ', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  g.call('apiLogout', t);
+  throws(() => g.call('apiMe', t), /หมดเวลาเข้าระบบ/);
+  for (const bad of [undefined, '', 'x', 'a'.repeat(64), t.toUpperCase(), { token: t }]) {
+    throws(() => g.call('apiIntakeDashboard', bad), /หมดเวลาเข้าระบบ/);
+  }
+  assert.deepEqual(g.call('apiLogout', 'garbage'), { ok: true });
+});
+
+test('สิทธิ์: ผู้ดูแลและผู้บริหารดู Dashboard ได้ · กรรมการไม่ได้ (ตรวจที่เซิร์ฟเวอร์)', async () => {
+  const g = await staffGas();
+  const admin = login(g, 'admin@example.com');
+  const viewer = login(g, 'viewer@example.com');
+  const reviewer = login(g, 'reviewer@example.com');
+  assert.equal(g.call('apiIntakeDashboard', admin).filters.all.kpi.total, 300);
+  assert.equal(g.call('apiIntakeDashboard', viewer).filters.all.kpi.total, 300);
+  throws(() => g.call('apiIntakeDashboard', reviewer), /ไม่มีสิทธิ์/);
+  const me = g.call('apiMe', viewer);
+  assert.equal(me.role, 'viewer', 'บทบาทภาษาไทย "ผู้บริหาร" ใช้ได้');
+  assert.deepEqual(g.call('apiMe', reviewer).awards, ['A', 'B']);
+});
+
+test('ปิดใช้งาน/เปลี่ยนบทบาทในแท็บ "เจ้าหน้าที่" มีผลทันทีกับ session ที่เข้าอยู่', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  setStaff(g, 'admin@example.com', 'บทบาท', 'กรรมการ');
+  throws(() => g.call('apiIntakeDashboard', t), /ไม่มีสิทธิ์/);
+  setStaff(g, 'admin@example.com', 'ใช้งานอยู่', false);
+  throws(() => g.call('apiMe', t), /หมดเวลาเข้าระบบ/);
+  g.call('apiRequestCode', 'admin@example.com');
+  assert.equal(g.mails.length, 1, 'ปิดใช้งานแล้วไม่ได้รหัสใหม่');
+});
+
+test('setupStaff: เฉพาะเจ้าของสคริปต์ · สร้างแท็บ + แถวผู้ดูแลแรก · รันซ้ำไม่ซ้ำแถว', async () => {
+  const anon = await makeStaffGas();
+  anon.props.set('SPREADSHEET_ID', 'SS1');
+  throws(() => anon.call('setupStaff'), /เฉพาะเจ้าของสคริปต์/);
+  const none = await makeStaffGas({ activeUser: 'owner@example.com' });
+  throws(() => none.call('setupStaff'), /SPREADSHEET_ID/);
+  const g = await makeStaffGas({ activeUser: 'Owner@Example.com', effectiveUser: 'owner@example.com' });
+  g.props.set('SPREADSHEET_ID', 'SS1');
+  assert.match(g.call('setupStaff'), /owner@example\.com เป็น admin/);
+  g.call('setupStaff');
+  const rows = g.sheets.get('เจ้าหน้าที่').objects();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]['อีเมล'], 'owner@example.com');
+  assert.equal(rows[0]['บทบาท'], 'admin');
+  assert.equal(rows[0]['ใช้งานอยู่'], true);
+  g.call('apiRequestCode', 'owner@example.com');
+  assert.ok(g.call('apiVerifyCode', 'owner@example.com', lastCode(g, 'owner@example.com')).token);
+});
+
+test('ยังไม่ตั้ง SPREADSHEET_ID: ขอรหัสได้ข้อความเดิม (ไม่เปิดเผยสถานะระบบ) แต่ไม่มีใครเข้าระบบได้', async () => {
+  const g = await makeStaffGas();
+  assert.match(g.call('apiRequestCode', 'admin@example.com').message, MSG_SENT);
+  assert.equal(g.mails.length, 0);
+});
+
+/* ---------------- Dashboard การรับสมัคร เทียบกับข้อมูลปลอมที่สร้าง ---------------- */
+
+function expected(list) {
+  const sub = list.filter((m) => m.status === 'submitted');
+  const count = (arr, key) => arr.reduce((o, m) => { const k = key(m); o[k] = (o[k] || 0) + 1; return o; }, {});
+  return { sub, drafts: list.filter((m) => m.status === 'draft'), count };
+}
+
+test('Dashboard: ตัวเลขหลัก ประเภทรางวัล ประเภทผลิตภัณฑ์ ขั้นที่ร่างค้าง ตรงกับข้อมูลที่สร้าง', async () => {
+  const g = await staffGas();
+  const d = g.call('apiIntakeDashboard', login(g, 'admin@example.com'));
+  for (const f of ['all', 'A', 'B', 'P', 'E']) {
+    const list = f === 'all' ? M : M.filter((m) => m.award === f);
+    const { sub, drafts, count } = expected(list);
+    const s = d.filters[f];
+    assert.deepEqual(s.kpi, { total: list.length, submitted: sub.length, drafts: drafts.length, emails: new Set(list.map((m) => m.email)).size }, f);
+    for (const r of s.byAward) {
+      assert.equal(r.submitted, sub.filter((m) => m.award === r.code).length, f + ' award ' + r.code);
+      assert.equal(r.draft, drafts.filter((m) => m.award === r.code).length);
+    }
+    for (const r of s.byProduct) {
+      assert.equal(r.submitted, sub.filter((m) => m.product === r.key).length, f + ' product ' + r.key);
+      assert.equal(r.draft, drafts.filter((m) => m.product === r.key).length, f + ' product ' + r.key);
+    }
+    const stages = count(drafts, (m) => m.stage);
+    assert.deepEqual(s.funnel, [0, 1, 2, 3].map((i) => stages[i] || 0), f + ' funnel');
+    assert.equal(s.funnel.reduce((a, b) => a + b, 0), drafts.length, 'ผลรวมขั้นที่ค้าง = ยอดร่าง');
+  }
+  assert.equal(d.filters.all.kpi.total, 300);
+  assert.ok(d.filters.all.funnel.every((v) => v > 0), 'ข้อมูลปลอมมีร่างค้างครบทุกขั้น');
+  assert.ok(d.filters.all.kpi.emails < 300, 'มีอีเมลที่ยื่นหลายคำขอ');
+});
+
+test('Dashboard: จังหวัด แนวโน้มรายวัน คะแนนประเมินตนเอง ข้อตัดสิทธิ์ และไฟล์ ตรงกับข้อมูลที่สร้าง', async () => {
+  const g = await staffGas();
+  const d = g.call('apiIntakeDashboard', login(g, 'viewer@example.com'));
+  const s = d.filters.all;
+  const { sub, drafts } = expected(M);
+  // จังหวัด (ชื่อที่พิมพ์ว่า "จ.xxx" / "กทม" ถูกจัดเข้าจังหวัดที่ถูกต้อง)
+  const prov = {};
+  for (const m of M) if (m.province) { prov[m.province] = prov[m.province] || { submitted: 0, draft: 0 }; prov[m.province][m.status === 'submitted' ? 'submitted' : 'draft']++; }
+  assert.deepEqual(Object.fromEntries(s.provinces.map((p) => [p.name, { submitted: p.submitted, draft: p.draft }])), prov);
+  assert.deepEqual(s.provinceOther, { submitted: sub.filter((m) => m.provinceOther).length, draft: drafts.filter((m) => m.provinceOther).length });
+  assert.ok(Object.keys(prov).length < 77, 'มีจังหวัดที่ยังไม่มีผู้สมัคร');
+  // แนวโน้มรายวัน
+  const first = M.map((m) => m.created).sort()[0];
+  assert.equal(d.daily.start, first);
+  assert.equal(d.daily.days, (Date.parse(END_DAY) - Date.parse(first)) / 86400000 + 1);
+  const dayIdx = (k) => (Date.parse(k) - Date.parse(first)) / 86400000;
+  const created = new Array(d.daily.days).fill(0), sent = new Array(d.daily.days).fill(0);
+  M.forEach((m) => { created[dayIdx(m.created)]++; if (m.sent) sent[dayIdx(m.sent)]++; });
+  assert.deepEqual(s.daily.created, created);
+  assert.deepEqual(s.daily.submitted, sent);
+  // คะแนนประเมินตนเอง (กึ่งกลางช่วง) แยกประเภท
+  for (const code of ['A', 'B', 'P', 'E']) {
+    const mids = sub.filter((m) => m.award === code).map((m) => m.mid).sort((a, b) => a - b);
+    const bins = new Array(10).fill(0);
+    mids.forEach((v) => bins[Math.min(9, Math.floor(v / 10))]++);
+    const sc = d.filters[code].selfScore;
+    assert.equal(sc.n, mids.length);
+    assert.deepEqual(sc.bins, bins, 'bins ' + code);
+    const med = mids.length % 2 ? mids[(mids.length - 1) / 2] : (mids[mids.length / 2 - 1] + mids[mids.length / 2]) / 2;
+    assert.equal(sc.median, med);
+  }
+  // ข้อที่เข้าข่ายตัดสิทธิ์ (เฉพาะร่าง)
+  const dq = {};
+  drafts.forEach((m) => m.disq.forEach((id) => { dq[m.award + '|' + id] = (dq[m.award + '|' + id] || 0) + 1; }));
+  assert.ok(Object.keys(dq).length > 0);
+  assert.deepEqual(Object.fromEntries(s.disqualify.map((x) => [x.award + '|' + x.item, x.count])), dq);
+  assert.ok(s.disqualify.every((x) => x.title), 'มีชื่อข้อจากเกณฑ์');
+  // ไฟล์และพื้นที่
+  const kb = M.reduce((a, m) => a + m.files.kb, 0);
+  assert.equal(s.files.count, M.reduce((a, m) => a + m.files.count, 0));
+  assert.equal(s.files.mb, Math.round(kb / 1024 * 10) / 10);
+  assert.equal(s.files.appsWithFiles, M.filter((m) => m.files.count).length);
+  for (const k of ['pdf', 'image', 'office']) assert.equal(s.files.kinds[k], M.reduce((a, m) => a + m.files.kinds[k], 0), k);
+});
+
+test('Dashboard: ระบบ — วันปิดรับ/วันคงเหลือ สถานะเปิดรับ โควตาอีเมล (ไม่ขึ้นกับตัวกรอง)', async () => {
+  const g = await staffGas({ mailQuota: 1234 });
+  const t = login(g, 'admin@example.com');
+  let sys = g.call('apiIntakeDashboard', t).system;
+  assert.deepEqual(sys, { open: true, reason: '', closeDate: SEED.closeDate, closeDateInvalid: false, daysLeft: 12, mailQuota: 1234 });
+  g.setSetting('isOpen', 'FALSE');
+  g.clock.advance(3 * MIN); // พ้นแคช 2 นาที
+  sys = g.call('apiIntakeDashboard', t).system;
+  assert.equal(sys.open, false);
+  assert.match(sys.reason, /ปิดรับสมัคร/);
+  g.setSetting('isOpen', 'TRUE');
+  g.setSetting('closeDate', END_DAY);
+  g.clock.advance(11 * 1000); // ปุ่มรีเฟรชคำนวณใหม่เมื่อข้อมูลเก่ากว่า 10 วินาที
+  sys = g.call('apiIntakeDashboard', t, { refresh: true }).system;
+  assert.equal(sys.daysLeft, 0, 'วันนี้วันสุดท้าย');
+  assert.equal(sys.open, true);
+  g.setSetting('closeDate', '17/12/2569');
+  g.clock.advance(3 * MIN);
+  sys = g.call('apiIntakeDashboard', t).system;
+  assert.equal(sys.daysLeft, -1);
+  assert.equal(sys.open, false);
+  g.setSetting('closeDate', '');
+  g.clock.advance(3 * MIN);
+  sys = g.call('apiIntakeDashboard', t).system;
+  assert.equal(sys.daysLeft, null);
+  assert.equal(sys.closeDate, '');
+  assert.equal(sys.closeDateInvalid, false);
+  g.setSetting('closeDate', '31/02/2570');
+  g.clock.advance(3 * MIN);
+  assert.equal(g.call('apiIntakeDashboard', t).system.closeDateInvalid, true, 'วันที่ผิดรูปแบบ');
+});
+
+test('Dashboard ไม่มีชื่อ อีเมล เบอร์โทร ที่อยู่ หรือเลขคำขอของผู้สมัคร', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  const json = JSON.stringify(g.call('apiIntakeDashboard', t));
+  for (const bad of ['ทดสอบ', '@', '0800', 'QA70-', 'TEST-', 'หมู่']) assert.ok(!json.includes(bad), 'พบ ' + bad + ' ในข้อมูล Dashboard');
+  const boot = g.ctx.staffJson_(g.ctx.staffBoot_());
+  for (const bad of ['ทดสอบ', '@', '0800']) assert.ok(!boot.includes(bad), 'พบ ' + bad + ' ในข้อมูลตั้งต้นของหน้าเว็บ');
+  assert.ok(!/<\/?script/i.test(boot));
+});
+
+test('Dashboard เก็บแคช 2 นาที · ปุ่มรีเฟรชคำนวณใหม่ (กดถี่กว่า 10 วินาทีใช้ข้อมูลเดิม)', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  const a = g.call('apiIntakeDashboard', t);
+  assert.equal(a.cached, false);
+  assert.ok(JSON.stringify(a).length < 95 * 1024, 'ข้อมูลเล็กพอเก็บในแคช');
+  g.sheets.get('ใบสมัคร').rows.splice(1, 1); // ข้อมูลเปลี่ยน
+  g.clock.advance(MIN);
+  const b = g.call('apiIntakeDashboard', t);
+  assert.equal(b.cached, true);
+  assert.equal(b.generatedAt, a.generatedAt);
+  assert.equal(b.filters.all.kpi.total, 300);
+  const c = g.call('apiIntakeDashboard', t, { refresh: true });
+  assert.equal(c.cached, false);
+  assert.equal(c.filters.all.kpi.total, 299);
+  g.clock.advance(5000);
+  assert.equal(g.call('apiIntakeDashboard', t, { refresh: true }).cached, true, 'กดรีเฟรชซ้ำภายใน 10 วินาที');
+  g.clock.advance(2 * MIN + 1000);
+  const e = g.call('apiIntakeDashboard', t);
+  assert.equal(e.cached, false, 'แคชหมดอายุหลัง 2 นาที');
+});
+
+test('Dashboard ว่าง (ยังไม่มีคำขอ) ไม่พัง', async () => {
+  const g = await staffGas();
+  for (const n of ['ใบสมัคร', 'ไฟล์แนบ']) g.sheets.get(n).rows.length = 1;
+  const d = g.call('apiIntakeDashboard', login(g, 'admin@example.com'));
+  assert.deepEqual(d.filters.all.kpi, { total: 0, submitted: 0, drafts: 0, emails: 0 });
+  assert.equal(d.daily.days, 0);
+  assert.deepEqual(d.filters.all.funnel, [0, 0, 0, 0]);
+  assert.equal(d.filters.all.selfScore.median, null);
+});
+
+/* ---------------- โครงสร้างโปรเจกต์และกันโค้ดสองชุดไม่ตรงกัน ---------------- */
+
+test('ฟังก์ชันสาธารณะของระบบเจ้าหน้าที่ (เรียกผ่าน google.script.run ได้) มีเฉพาะที่ตรวจสิทธิ์แล้ว', async () => {
+  const g = await makeStaffGas();
+  const src = staffGsFiles().map((f) => readFileSync(f, 'utf8')).join('\n');
+  const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_')).sort();
+  const pure = pub.filter((n) => /^qa[A-Z]/.test(n)); // ฟังก์ชันคำนวณเกณฑ์ (pure) จาก Criteria.gs
+  assert.deepEqual(pub.filter((n) => !pure.includes(n)), ['apiIntakeDashboard', 'apiLogout', 'apiMe', 'apiRequestCode', 'apiVerifyCode', 'doGet', 'include', 'setupStaff']);
+  for (const n of pure) assert.equal(typeof g.ctx[n], 'function');
+  throws(() => g.call('include', '../src/Api'), /ไม่พบไฟล์/);
+  assert.match(g.call('include', 's_css'), /<style>/);
+});
+
+test('ชื่อฟังก์ชัน/ตัวแปรใน staff/ ไม่ซ้ำกับไฟล์ร่วมจาก src/ (Apps Script ใช้ global เดียวกัน)', () => {
+  const decl = (f) => [...readFileSync(f, 'utf8').matchAll(/^(?:function|var) ([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]);
+  const files = staffGsFiles();
+  const seen = {};
+  for (const f of files) for (const n of decl(f)) {
+    assert.ok(!seen[n], n + ' ซ้ำใน ' + f + ' และ ' + seen[n]);
+    seen[n] = f;
+  }
+  assert.ok(!readdirSync(STAFF).some((n) => SHARED.includes(n)));
+});
+
+test('ข้อมูลผู้สมัครที่ต้องกรอก และรายชื่อจังหวัด ตรงกับแอปผู้สมัคร · เขตสุขภาพครบ 77 จังหวัด', async () => {
+  const app = makeGas();
+  const g = await makeStaffGas();
+  assert.deepEqual([...g.ctx.STAFF_REQUIRED_APPLICANT], [...app.ctx.REQUIRED_APPLICANT]);
+  const form = readFileSync(join(SRC, 'js_form.html'), 'utf8');
+  const PROVINCES = new Function('return ' + /var PROVINCES = (\[[\s\S]*?\]);/.exec(form)[1])();
+  const names = g.call('staffProvinces_').map((p) => p.name);
+  assert.equal(names.length, 77);
+  assert.deepEqual([...names].sort(), [...PROVINCES].sort());
+  assert.equal(new Set(names).size, 77);
+  const idx = Object.fromEntries(names.map((n) => [n, 1]));
+  assert.equal(g.ctx.staffProvinceOf_('จังหวัด นนทบุรี', idx), 'นนทบุรี');
+  assert.equal(g.ctx.staffProvinceOf_('กทม.', idx), 'กรุงเทพมหานคร');
+  assert.equal(g.ctx.staffProvinceOf_('นนท์', idx), '');
+});
+
+test('build: staff-dist/ = ไฟล์ staff/ + ไฟล์ร่วมจาก src/ · manifest ใช้ Execute as Me + Anyone', () => {
+  execFileSync(process.execPath, [join(ROOT, 'tools', 'build-staff.mjs')], { stdio: 'pipe' });
+  const out = readdirSync(DIST).sort();
+  for (const n of SHARED) {
+    assert.ok(out.includes(n), n);
+    assert.equal(readFileSync(join(DIST, n), 'utf8'), readFileSync(join(SRC, n), 'utf8'));
+  }
+  assert.ok(out.includes('appsscript.json') && out.includes('s_index.html') && out.includes('StaffAuth.gs'));
+  assert.ok(!out.some((n) => /^(Api|Code|Settings|SelfTest)\.gs$|^js_|^index\.html$/.test(n)), 'ไม่มีโค้ดแอปผู้สมัคร');
+  assert.ok(!existsSync(join(DIST, '.clasp.json')));
+  const mf = JSON.parse(readFileSync(join(DIST, 'appsscript.json'), 'utf8'));
+  assert.deepEqual(mf.webapp, { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' });
+  assert.equal(mf.timeZone, 'Asia/Bangkok');
+});
