@@ -302,6 +302,41 @@ test('ปิดรับสมัคร / หมดเขต: สร้างแ
   assert.equal(g.call('apiSubmit', EMAIL, id, data).scoreLo > 0, true);
 });
 
+test('KBS-35 อ่านค่าตั้งค่าไม่ได้ → ปิดรับไว้ก่อน (ไม่ถือว่าเปิด) · ค่าแสดงผลยังใช้ค่าเริ่มต้น', () => {
+  const blocked = (g, id, data, re) => {
+    throws(() => g.call('apiCreateApp', EMAIL, 'annual'), re);
+    throws(() => g.call('apiSubmit', EMAIL, id, data), re);
+    const w = g.call('apiLogin', EMAIL).window;
+    assert.equal(w.open, false);
+    assert.match(w.reason, re);
+    const boot = g.ctx.bootData_('home');
+    assert.equal(boot.window.open, false);
+    assert.equal(boot.settings.siteTitle, 'อย. ควอลิตี้ อวอร์ด 2570', 'ค่าแสดงผลใช้ค่าเริ่มต้นได้');
+    g.ctx.settingsCache_ = null;
+    assert.ok(g.ctx.selfTest_().some((l) => l.startsWith('✗ ค่าตั้งค่า') && re.test(l)), 'เมนูทดสอบระบบแจ้งปัญหา');
+  };
+  // 1) แท็บ "ตั้งค่า" ถูกลบหรือเปลี่ยนชื่อ
+  let g = fresh();
+  let { id, data } = fullAnnual(g);
+  g.sheets.delete('ตั้งค่า');
+  blocked(g, id, data, /ระบบขัดข้องชั่วคราว/);
+  // 2) Sheet อ่านไม่ได้ชั่วคราว (Google โยน error)
+  g = fresh();
+  ({ id, data } = fullAnnual(g));
+  g.sheets.get('ตั้งค่า').getRange = () => { throw new Error('Service Spreadsheets timed out'); };
+  blocked(g, id, data, /ระบบขัดข้องชั่วคราว/);
+  // 3) แถว isOpen ถูกลบ แต่แถวอื่นยังอยู่
+  g = fresh();
+  ({ id, data } = fullAnnual(g));
+  const st = g.sheets.get('ตั้งค่า');
+  st.rows = st.rows.filter((r) => r[0] !== 'isOpen');
+  blocked(g, id, data, /ตั้งค่าระบบไม่ครบ/);
+  // ใส่แถว isOpen กลับ → เปิดรับตามปกติ
+  g.setSetting('isOpen', 'TRUE');
+  assert.equal(g.call('apiLogin', EMAIL).window.open, true);
+  assert.ok(g.call('apiSubmit', EMAIL, id, data).scoreLo > 0);
+});
+
 test('วันเปิดรับสมัครใช้เป็นวันอ้างอิงนับอายุกิจการ', () => {
   const g = fresh();
   g.setSetting('openDate', '2027-01-01');

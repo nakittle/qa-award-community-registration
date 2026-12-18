@@ -26,17 +26,30 @@ var DEFAULT_SETTINGS = [
 ];
 
 var settingsCache_ = null;
+/**
+ * ค่าที่อ่านได้จริงจากแท็บ "ตั้งค่า" ใน execution นี้ ({key: true}) — null = อ่านแท็บไม่ได้หรือไม่มีแท็บ
+ * ค่าแสดงผลใช้ค่าเริ่มต้นแทนได้ แต่ค่าที่คุมการรับสมัคร (applyWindow_) ต้องมาจากแท็บเท่านั้น (KBS-35)
+ */
+var settingsFound_ = null;
 
 function getSettings_() {
   if (settingsCache_) return settingsCache_;
-  var out = {};
+  var out = {}, found = null;
   DEFAULT_SETTINGS.forEach(function (r) { out[r[0]] = r[1]; });
-  var sh = ss_().getSheetByName(SHEET_SETTINGS);
-  if (sh && sh.getLastRow() > 1) {
-    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
-      if (r[0]) out[String(r[0]).trim()] = String(r[1]).trim();
-    });
+  try {
+    var sh = ss_().getSheetByName(SHEET_SETTINGS);
+    if (sh && sh.getLastRow() > 1) {
+      found = {};
+      sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+        var k = String(r[0]).trim();
+        if (k) { out[k] = String(r[1]).trim(); found[k] = true; }
+      });
+    }
+  } catch (e) {
+    found = null;
+    console.warn('อ่านแท็บตั้งค่าไม่ได้: ' + (e && e.message || e));
   }
+  settingsFound_ = found;
   settingsCache_ = out;
   return out;
 }
@@ -69,10 +82,17 @@ function refDateMs_() {
   return od ? od.getTime() : Date.now();
 }
 
-/** เปิดรับสมัครอยู่หรือไม่ → {open, reason} */
+/**
+ * เปิดรับสมัครอยู่หรือไม่ → {open, reason, settingsError?}
+ * อ่านแท็บ "ตั้งค่า" ไม่ได้ / ไม่มีแท็บ / ไม่มีแถว isOpen → ปิดไว้ก่อน (ไม่ใช้ค่าเริ่มต้น TRUE — KBS-35)
+ */
 function applyWindow_() {
-  if (String(getSetting_('isOpen', 'TRUE')).toUpperCase() !== 'TRUE') return { open: false, reason: 'ขณะนี้ปิดรับสมัคร' };
-  var cd = parseSettingDate_(getSetting_('closeDate', ''));
+  var s;
+  try { s = getSettings_(); } catch (e) { s = null; }
+  if (!s || !settingsFound_) return { open: false, settingsError: true, reason: 'ระบบขัดข้องชั่วคราว (อ่านค่าตั้งค่าไม่ได้) กรุณาลองใหม่ภายหลัง' };
+  if (!settingsFound_.isOpen) return { open: false, settingsError: true, reason: 'ตั้งค่าระบบไม่ครบ (ไม่มีค่า isOpen) กรุณาติดต่อผู้ดูแล' };
+  if (String(s.isOpen).toUpperCase() !== 'TRUE') return { open: false, reason: 'ขณะนี้ปิดรับสมัคร' };
+  var cd = parseSettingDate_(s.closeDate);
   if (cd === null) return { open: false, reason: 'ตั้งค่าวันปิดรับสมัครไม่ถูกต้อง กรุณาติดต่อผู้ดูแล' };
   if (cd) {
     cd.setHours(23, 59, 59);
