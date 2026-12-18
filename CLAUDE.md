@@ -1,0 +1,43 @@
+# CLAUDE.md — QA Award 2570 (ผลิตภัณฑ์สุขภาพชุมชน)
+
+ใช้กับทุก session ที่ทำงานใน repo นี้ (แอปผู้สมัคร + ระบบเจ้าหน้าที่) · ตอบผู้ใช้เป็นภาษาไทย
+
+## โปรเจกต์
+- Google Apps Script 2 โปรเจกต์ ใช้ Google Sheet เดียวกัน
+  - **แอปผู้สมัคร** `src/` → clasp `.clasp.json` (rootDir `src`) · ลิงก์จริงใช้งานแล้ว
+    deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @10, 18 ธ.ค. 69)
+    · Sheet id = `parentId` ใน `.clasp.json`
+  - **ระบบเจ้าหน้าที่** `staff/` + ไฟล์ร่วมจาก `src/` → build เป็น `staff-dist/` → clasp `-P staff` (`staff/.clasp.json` — ยังไม่สร้าง)
+- ไฟล์ร่วม (ทั้งสองโปรเจกต์ใช้): `src/Criteria.gs` `Store.gs` `Config.gs` `Regions.gs` `css.html` `assets.html` — รายการอยู่ที่ `SHARED` ใน `tools/staff-files.mjs`
+- เกณฑ์ทางการ 18.12.69 · รางวัล A ประจำปี / B Best of the best / P เศรษฐกิจฐานราก / E ส่งออก · เลขคำขอ `QA70-A-0001`
+- เอกสารทีม (Obsidian vault) อยู่ใน `docs/` — แผนระบบเจ้าหน้าที่: `docs/แผนระบบเจ้าหน้าที่ (ให้คะแนน + Dashboard).md`
+
+## ข้อห้ามเรื่องข้อมูล (สำคัญที่สุด)
+- หลังเปิดรับสมัคร **ห้ามเปิดดูข้อมูลผู้สมัครจริง** (Sheet/Drive/อีเมล) — debug จากเลขคำขอ + ข้อความ error + ภาพหน้าจอเท่านั้น
+- ห้ามใส่ชื่อ/เบอร์/ที่อยู่/ไฟล์ของผู้สมัครใน Linear, Obsidian, Git, แชท
+- ทดสอบด้วยข้อมูลปลอมบนเครื่อง (Google จำลอง `tools/gas-fake.mjs`) · บนระบบจริงใช้อีเมลทดสอบรูปแบบ `uat-…@example.com` เท่านั้น
+- ห้าม commit `~/.clasprc.json` หรือไฟล์ export (`*.xlsx`, `*.csv`)
+
+## วิธีทำงาน
+- งานอยู่ใน Linear workspace `kbs-app` ทีม `Kbs-app` (`KBS-xx`) · สถานะใช้ภาษาอังกฤษ (Todo / In Progress / Done)
+- 1 issue = 1 branch จาก `origin/main` ล่าสุด (ชื่อมี `kbs-xx`) → PR มีบรรทัด `Fixes KBS-xx` → **Squash merge**
+- **merge / push ขึ้น Apps Script / deploy ต้องได้คำอนุญาตจากผู้ใช้ทุกครั้ง** · deploy จาก `main` เท่านั้น · ห้ามแก้โค้ดใน Apps Script editor
+- ทำงานที่ทำได้ไปก่อน งานที่ต้องให้ผู้ใช้ตัดสินใจ เก็บไว้ถามทีเดียว (ไม่หยุดรอ)
+- แก้เอกสารใน PR เดียวกับโค้ด
+
+## ทดสอบก่อนเปิด PR (ต้องผ่านทั้งหมด)
+- `npm test` — unit test ทั้งแอปผู้สมัครและระบบเจ้าหน้าที่ (node --test, ไม่ต้องติดตั้ง package)
+- แก้ `src/` หรือไฟล์ร่วม → `npm run preview` แล้วเปิด `http://127.0.0.1:5173/?e2e=1` (ผลอยู่ใน `window.E2E_RESULT`)
+- แก้ `staff/` หรือไฟล์ร่วม → `npm run staff:preview` แล้วเปิด `http://127.0.0.1:5174/?e2e=1`
+- ข้อมูลจำลองค้าง/เพี้ยน: POST `/admin/reset` ของ preview นั้น (ล้างเฉพาะ `preview-data*/` ในเครื่อง)
+- ค่าที่ส่งกลับหน้าเว็บผ่าน `google.script.run` ห้ามมี `Date` (หน้าเว็บจะได้ null) — fake จะโยน error ให้
+
+## คำสั่ง
+| งาน | คำสั่ง |
+|---|---|
+| push แอปผู้สมัคร | `npm run push` (เทสต์ก่อน) |
+| deploy แอปผู้สมัคร (ลิงก์เดิม) | `npx clasp deploy -i <deploymentId> -d "<คำอธิบาย>"` |
+| push ระบบเจ้าหน้าที่ | `npm run staff:push` (เทสต์ → build → `clasp -P staff push`) |
+| เปิด editor ระบบเจ้าหน้าที่ | `npm run staff:open` |
+
+clasp 2.5.0 (ติดตั้ง global) ล็อกอินด้วยบัญชีเจ้าของ Sheet แล้ว · Windows: ใช้ PowerShell/Git Bash
