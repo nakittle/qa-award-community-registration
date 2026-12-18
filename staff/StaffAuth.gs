@@ -61,10 +61,18 @@ function sha256_(s) {
   return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8));
 }
 
+/**
+ * flush() ก่อนปลดล็อกเสมอ (เหมือน withLock_ ของแอปผู้สมัคร — KBS-56): Apps Script พักการเขียน Sheet ไว้
+ * ถ้าปลดล็อกก่อน คำสั่งถัดไป (มอบหมาย/บันทึกคะแนนจากอีกหน้าจอ) อาจอ่านแถวเก่าแล้วตัดสินใจผิด · flush ล้มก็ยังปลดล็อก
+ */
 function withStaffLock_(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(10000)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
-  try { return fn(); } finally { lock.releaseLock(); }
+  try {
+    return fn();
+  } finally {
+    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+  }
 }
 
 /** ตั้ง Script Property SPREADSHEET_ID แล้วหรือยัง (ระบบเจ้าหน้าที่ไม่ได้ผูกกับ Sheet จึงต้องเปิดด้วย openById) */

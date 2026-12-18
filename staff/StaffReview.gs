@@ -19,7 +19,10 @@ function staffNow_() {
   return Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss");
 }
 
-/** แท็บตามชื่อ — ถ้ายังไม่มีสร้างพร้อมหัวคอลัมน์ (เรียกภายใน lock หรือจาก setupStaff) */
+/**
+ * แท็บตามชื่อ — ถ้ายังไม่มีสร้างพร้อมหัวคอลัมน์ · มีอยู่แล้วตรวจ/ปรับหัวคอลัมน์ (migrateTabCols_)
+ * เรียกภายใน lock หรือจาก setupStaff
+ */
 function ensureTab_(name, cols) {
   var ss = staffSs_();
   var sh = ss.getSheetByName(name);
@@ -28,8 +31,46 @@ function ensureTab_(name, cols) {
     sh.getRange(1, 1, 1, cols.length).setValues([cols.map(function (c) { return c[1]; })])
       .setFontWeight('bold').setBackground('#e6f2ee');
     sh.setFrozenRows(1);
+  } else {
+    migrateTabCols_(sh, cols);
   }
   return sh;
+}
+
+/**
+ * หัวคอลัมน์ต้องตรงกับ cols ตามลำดับ (โค้ดอ่าน/เขียนตามตำแหน่งคอลัมน์) — KBS-56
+ * แท็บที่สร้างด้วยโค้ดรุ่นก่อน (เช่น "การให้คะแนน" รุ่น KBS-47 ยังไม่มี "ข้อที่ผู้ดูแลแก้" / "ผลรางวัล" และ updatedAt อยู่คอลัมน์ 16)
+ *   → แทรกคอลัมน์ที่ขาดตรงตำแหน่งที่ถูก ข้อมูลเดิมเลื่อนตามหัวคอลัมน์ของตัวเอง ไม่หาย
+ * หัวคอลัมน์ที่ไม่รู้จัก ว่าง หรือสลับลำดับ → หยุดพร้อมบอกผู้ดูแลว่าคอลัมน์ไหน (ไม่เดา ไม่เขียนทับ)
+ * คอลัมน์ที่ผู้ดูแลเพิ่มเองต่อท้าย (หลังคอลัมน์สุดท้ายของระบบ) ไม่แตะ · → true ถ้าแก้หัวคอลัมน์
+ */
+function migrateTabCols_(sh, cols) {
+  var want = cols.map(function (c) { return c[1]; });
+  var width = Math.max(sh.getLastColumn(), want.length);
+  var head = sh.getRange(1, 1, 1, width).getValues()[0].map(function (v) { return String(v == null ? '' : v).trim(); });
+  var restEmpty = function (i) { return head.slice(i).every(function (h) { return !h; }); };
+  // วางแผนบนสำเนาก่อน — หัวคอลัมน์ผิดตรงไหนก็หยุดก่อนแตะ Sheet (ไม่แทรกคอลัมน์ไปครึ่งทางแล้วค่อยพบว่าผิด)
+  var ops = [];
+  for (var i = 0; i < want.length; i++) {
+    if (head[i] === want[i]) continue;
+    if (restEmpty(i)) {
+      ops.push({ insert: false, col: i + 1 }); // คอลัมน์ใหม่ต่อท้าย
+    } else if (head[i] && want.indexOf(head[i], i + 1) > i) {
+      ops.push({ insert: true, col: i + 1 }); // คอลัมน์ใหม่แทรกกลาง: คอลัมน์เดิมตรงนี้เลื่อนไปทางขวาพร้อมข้อมูล
+      head.splice(i, 0, '');
+    } else {
+      throw new Error('แท็บ "' + sh.getName() + '" คอลัมน์ที่ ' + (i + 1) + ' ควรเป็น "' + want[i] + '" แต่พบ "' + (head[i] || '(ว่าง)') +
+        '" — ผู้ดูแลกรุณาแก้หัวคอลัมน์ให้ตรง (อย่าเปลี่ยนชื่อหรือสลับคอลัมน์ของระบบ)');
+    }
+    head[i] = want[i];
+  }
+  ops.forEach(function (op) {
+    if (op.insert) sh.insertColumnBefore(op.col);
+    sh.getRange(1, op.col).setValue(want[op.col - 1]);
+  });
+  var changed = ops.length > 0;
+  if (changed) console.warn('migrateTabCols_: ปรับหัวคอลัมน์แท็บ ' + sh.getName());
+  return changed;
 }
 
 function ensureReviewTabs_() {
@@ -40,12 +81,25 @@ function ensureReviewTabs_() {
   };
 }
 
-/** แท็บทั้ง 3 — อ่านอย่างเดียวไม่ต้องถือ lock ถ้ามีครบแล้ว (สร้างครั้งแรกเท่านั้นที่ต้อง lock) */
+/** ลายเซ็นของหัวคอลัมน์ทั้ง 3 แท็บ — เปลี่ยนเมื่อโค้ดเพิ่มคอลัมน์ (แคช "ตรวจแล้ว" เก่าจะไม่ถูกใช้) */
+function reviewSchemaKey_() {
+  var s = [REVIEW_COLS, REVIEW_LOG_COLS, DOC_REQ_COLS].map(function (cols) { return cols.map(function (c) { return c[1]; }).join('|'); }).join('#');
+  return 'staffTabs:' + sha256_(s).slice(0, 16);
+}
+var REVIEW_SCHEMA_TTL = 300; // วินาที — ตรวจหัวคอลัมน์ใหม่อย่างน้อยทุก 5 นาที (บันทึกอัตโนมัติไม่ต้องอ่านหัวคอลัมน์ทุกครั้ง)
+
+/**
+ * แท็บทั้ง 3 — มีครบและตรวจหัวคอลัมน์แล้วไม่นาน (แคช) → ไม่ต้องถือ lock
+ * ไม่งั้นสร้าง/ตรวจ/ปรับหัวคอลัมน์ภายใน lock (ensureReviewTabs_)
+ */
 function reviewTabs_() {
   var ss = staffSs_();
   var r = ss.getSheetByName(SHEET_REVIEWS), l = ss.getSheetByName(SHEET_REVIEW_LOG), d = ss.getSheetByName(SHEET_DOC_REQ);
-  if (r && l && d && r.getLastRow() > 0 && l.getLastRow() > 0 && d.getLastRow() > 0) return { reviews: r, log: l, docs: d };
-  return withStaffLock_(ensureReviewTabs_);
+  var cache = CacheService.getScriptCache(), key = reviewSchemaKey_();
+  if (r && l && d && r.getLastRow() > 0 && l.getLastRow() > 0 && d.getLastRow() > 0 && cache.get(key)) return { reviews: r, log: l, docs: d };
+  var tabs = withStaffLock_(ensureReviewTabs_);
+  try { cache.put(key, '1', REVIEW_SCHEMA_TTL); } catch (e) { /* แคชเต็ม/ขัดข้อง = ตรวจใหม่ครั้งหน้า */ }
+  return tabs;
 }
 
 /**
@@ -224,7 +278,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
 function apiMyWork(token) {
   var me = requireStaff_(token, ['reviewer', 'admin']);
   var sh = staffSs_().getSheetByName(SHEET_REVIEWS);
-  var rv = sh ? reviewRows_(sh) : { list: [] };
+  var rv = sh ? reviewRows_(reviewTabs_().reviews) : { list: [] }; // ผ่าน reviewTabs_ = หัวคอลัมน์ถูกตรวจ/ปรับแล้ว (KBS-56)
   var mine = rv.list.filter(function (r) { return r.obj.reviewer === me.email; });
   var apps = bag_();
   if (mine.length) submittedApps_().forEach(function (a) { apps[a.id] = a; });
