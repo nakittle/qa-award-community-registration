@@ -52,6 +52,6 @@ function safeJson_(obj) {
 
 /** ฟังก์ชันคำนวณคะแนนชุดเดียวกับเซิร์ฟเวอร์ ส่งไปใช้บนหน้าเว็บ */
 function sharedJs_() {
-  return [qaYearsBetween, qaNum, qaCalcValue, qaLevelOf, qaItemResult, qaGateResult, qaSummary]
+  return [qaYearsBetween, qaNum, qaBadNum, qaCalcValue, qaLevelOf, qaItemResult, qaGateResult, qaSummary]
     .map(function (f) { return f.toString(); }).join('\n');
 }

@@ -138,6 +138,9 @@ function cleanData_(award, data) {
     if (ap[k] != null) cleanAp[k] = String(ap[k]).slice(0, MAXLEN_APPLICANT);
   });
   if (cleanAp.province) cleanAp.province = qaProvinceOf_(cleanAp.province) || cleanAp.province; // "จ.นนทบุรี" → "นนทบุรี"
+  // ประเภทผลิตภัณฑ์/รูปแบบสมุนไพรต้องเป็นค่าในรายการ — ค่าแปลกทำให้ข้ามเกณฑ์ร้อยละและข้อตัดสิทธิ์ได้ (KBS-34)
+  if (cleanAp.productType != null && !inList_(QA_PRODUCT_TYPES, cleanAp.productType)) cleanAp.productType = '';
+  if (cleanAp.herbForm != null && !inList_(QA_HERB_FORMS, cleanAp.herbForm)) cleanAp.herbForm = '';
 
   var items = {};
   award.sections.forEach(function (s) { s.items.forEach(function (it) { items[it.id] = it; }); });
@@ -146,6 +149,10 @@ function cleanData_(award, data) {
     if (items[k]) answers[k] = cleanAnswer_(items[k], d.answers[k]);
   });
   return { applicant: cleanAp, answers: answers, consent: d.consent === true };
+}
+
+function inList_(list, id) {
+  return list.some(function (t) { return t.id === id; });
 }
 
 /** เก็บเฉพาะคำตอบที่เกณฑ์รู้จัก ตัดข้อความยาวเกิน และตัด , ออกจากตัวเลข */
@@ -217,6 +224,7 @@ function submitProblems_(award, clean, sum) {
   else if (!qaProvinceOf_(clean.applicant.province)) out.push('จังหวัดไม่อยู่ในรายการ กรุณาเลือกจังหวัดใหม่ในขั้นที่ 1');
   if (!clean.consent) out.push('กรุณาทำเครื่องหมายรับรองข้อมูลก่อนส่ง');
   if (sum.gates.ok < sum.gates.total) out.push('คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ ' + sum.gates.issues.map(function (g) { return g.id; }).join(', '));
+  if (sum.invalidAnswers.length) out.push('ตัวเลขไม่ถูกต้อง (ต้องเป็นตัวเลขไม่ติดลบ ร้อยละไม่เกิน 100): ข้อ ' + sum.invalidAnswers.join(', '));
   if (sum.unansweredRequired.length) out.push('ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ ' + sum.unansweredRequired.join(', '));
   if (sum.disqualify.length) out.push('มีข้อที่เข้าข่ายตัดสิทธิ์: ข้อ ' + sum.disqualify.join(', '));
   if (sum.missingRequiredFiles.length) out.push('ยังไม่ได้แนบไฟล์ที่จำเป็น: ' + sum.missingRequiredFiles.join(', '));

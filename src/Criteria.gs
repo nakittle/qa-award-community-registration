@@ -889,7 +889,14 @@ function qaYearsBetween(isoDate, refMs) {
 function qaNum(v) {
   if (v === '' || v == null) return null;
   var n = Number(String(v).replace(/[,\s]/g, ''));
-  return isNaN(n) ? null : n;
+  return isFinite(n) ? n : null; // ตัด NaN และ Infinity (เช่น "1e999")
+}
+
+/** ช่องตัวเลขที่กรอกแล้วแต่ใช้ไม่ได้: ไม่ใช่ตัวเลข ติดลบ หรือเกิน max → true (ช่องว่าง = ยังไม่ได้ตอบ ไม่ใช่ invalid) */
+function qaBadNum(v, max) {
+  if (v === '' || v == null) return false;
+  var n = qaNum(v);
+  return n === null || n < 0 || (max != null && n > max);
 }
 
 function qaCalcValue(item, ans, applicant, refMs) {
@@ -922,9 +929,9 @@ function qaLevelOf(item, ans, ctx, pctTable) {
   var a = ans || {};
   var th = pctTable[ctx.productType];
   if (th) {
+    if (qaBadNum(a.pct, 100)) return { levelId: null, pctBased: true, invalid: true };
     var p = qaNum(a.pct);
     if (p === null) return { levelId: null, pctBased: true };
-    if (p < 0 || p > 100) return { levelId: null, pctBased: true, invalid: true };
     for (var i = 0; i < th.length; i++) if (p >= th[i]) return { levelId: item.levels[i].id, pctBased: true };
     return { levelId: null, pctBased: true, below: true };
   }
@@ -939,6 +946,12 @@ function qaItemResult(item, ans, ctx, pctTable) {
     var cid = item.type === 'calc' ? qaCalcValue(item, a, ctx.applicant, ctx.refMs).choice : a.choice;
     var o = opt(cid);
     if (o) { res.lo = res.hi = o.points || 0; res.answered = true; res.disqualify = !!o.disqualify; res.choice = cid; }
+    if (item.type === 'calc') {
+      var ins = item.calc.inputs || [];
+      for (var q = 0; q < ins.length; q++) {
+        if (ins[q].type !== 'date' && qaBadNum(a[ins[q].key])) { res = { lo: 0, hi: 0, answered: false, disqualify: false, choice: null, invalid: true }; break; }
+      }
+    }
   } else if (item.type === 'checks') {
     var sum = 0, list = a.checks || [];
     for (var j = 0; j < list.length; j++) { var oc = opt(list[j]); if (oc) sum += oc.points || 0; }
@@ -975,7 +988,7 @@ function qaGateResult(item, ans, files) {
 function qaSummary(award, data, refMs, pctTable) {
   var d = data || {}, ap = d.applicant || {}, answers = d.answers || {}, files = d.files || {};
   var ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: refMs };
-  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [], unansweredRequired: [] };
+  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [], unansweredRequired: [], invalidAnswers: [] };
   for (var s = 0; s < award.sections.length; s++) {
     var sec = award.sections[s], sr = { id: sec.id, title: sec.short || sec.title, max: sec.max, lo: 0, hi: 0, answered: 0, scored: 0 };
     for (var i = 0; i < sec.items.length; i++) {
@@ -992,7 +1005,8 @@ function qaSummary(award, data, refMs, pctTable) {
       if (r.answered) sr.answered++;
       sr.lo += r.lo; sr.hi += r.hi;
       if (r.disqualify) out.disqualify.push(it.id);
-      if (it.requireAnswer && !r.answered) out.unansweredRequired.push(it.id);
+      if (r.invalid) out.invalidAnswers.push(it.id);
+      if (it.requireAnswer && !r.answered && !r.invalid) out.unansweredRequired.push(it.id);
       var fl = it.files || [];
       for (var f = 0; f < fl.length; f++) if (fl[f].required && !(files[fl[f].key] || []).length) out.missingRequiredFiles.push(it.id + ' ' + fl[f].label);
     }
