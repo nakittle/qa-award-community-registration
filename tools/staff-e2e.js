@@ -31,7 +31,15 @@
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej)[name].apply(null, args); });
   }
-  function dev(path, params) { return fetch('/dev/' + path, { method: 'POST', body: new URLSearchParams(params || {}) }); }
+  // รหัสของการรันครั้งนี้ — ตัวช่วย /dev/* รับคำสั่งเฉพาะจากแท็บที่ถือสิทธิ์รัน E2E (KBS-45)
+  var RUN = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  async function dev(path, params) {
+    var body = new URLSearchParams(params || {});
+    body.set('run', RUN);
+    var r = await fetch('/dev/' + path, { method: 'POST', body: body });
+    if (!r.ok) throw new Error('ตัวช่วย /dev/' + path + ' ถูกปฏิเสธ (' + r.status + ') — มี E2E อีกแท็บรันอยู่หรือไม่');
+    return r;
+  }
   async function lastCode(email) { return (await (await fetch('/dev/last-code?email=' + encodeURIComponent(email))).json()).code; }
   function toastText() { var t = $('#toast'); return t && t.style.display !== 'none' ? t.textContent : ''; }
   function clearToast() { var t = $('#toast'); if (t) t.style.display = 'none'; }
@@ -305,14 +313,55 @@
   /* ---------------- รัน + รายงาน ---------------- */
   window.__e2eErrors = [];
   window.addEventListener('error', function (e) { window.__e2eErrors.push(e.message); });
-  async function run() {
-    await waitFor(function () { return window.Staff && $('#app').children.length; }, 'หน้าเว็บโหลด');
-    await dev('clear-otp'); // รันซ้ำได้โดยไม่ติดเพดานขอรหัส 5 ครั้ง/ชั่วโมง
-    for (var i = 0; i < T.length; i++) {
-      var t = T[i], t0 = Date.now();
-      try { await t.fn(); results.push({ name: t.name, ok: true, ms: Date.now() - t0 }); }
-      catch (e) { results.push({ name: t.name, ok: false, error: e.message, ms: Date.now() - t0 }); console.error('E2E ✗', t.name, e); }
+  /* ---------------- รันได้ทีละแท็บ (KBS-45) ---------------- */
+  var WAIT_MAX_MS = 10 * 60 * 1000;
+  function waitBox(msg) {
+    var b = $('#e2e-wait');
+    if (!msg) { if (b) b.remove(); return; }
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'e2e-wait';
+      b.setAttribute('role', 'status');
+      b.style.cssText = 'position:fixed;right:12px;top:12px;z-index:999;background:#fdf4dc;color:#7a5310;border:2px solid #e0b44c;border-radius:12px;padding:12px 16px;max-width:420px;font:15px Sarabun,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.2)';
+      document.body.appendChild(b);
     }
+    b.textContent = msg;
+  }
+  async function acquire() {
+    var t0 = Date.now();
+    for (;;) {
+      if ((await (await dev('e2e-lock')).json()).ok) { waitBox(''); window.E2E_WAITING = false; return true; }
+      window.E2E_WAITING = true;
+      waitBox('E2E: รอแท็บอื่นที่กำลังรัน E2E อยู่ให้จบก่อน แล้วจะเริ่มเอง (รอมาแล้ว ' + Math.round((Date.now() - t0) / 1000) + ' วินาที)');
+      if (Date.now() - t0 > WAIT_MAX_MS) { waitBox(''); return false; }
+      await sleep(2000);
+    }
+  }
+  function release() { navigator.sendBeacon('/dev/e2e-unlock', new URLSearchParams({ run: RUN })); }
+
+  async function run() {
+    // รอจนหน้านิ่ง: หน้าเข้าสู่ระบบ หรือ Dashboard (กรณีรีโหลดแล้วมี token ค้าง หน้าจะขึ้น "กำลังตรวจสอบการเข้าระบบ…" ก่อน)
+    await waitFor(function () { return window.Staff && ($('#s-email') || (Staff.S.me && $('#s-logout'))); }, 'หน้าเว็บโหลด', 15000);
+    if (!(await acquire())) {
+      results.push({ name: 'รอแท็บอื่นที่กำลังรัน E2E', ok: false, error: 'รอเกิน 10 นาที — ปิดแท็บ E2E อื่นแล้วรีโหลดหน้านี้', ms: WAIT_MAX_MS });
+      return report();
+    }
+    var beat = setInterval(function () { dev('e2e-lock').catch(function () {}); }, 5000);
+    window.addEventListener('pagehide', release);
+    try {
+      await dev('clear-otp'); // รันซ้ำได้โดยไม่ติดเพดานขอรหัส 5 ครั้ง/ชั่วโมง
+      for (var i = 0; i < T.length; i++) {
+        var t = T[i], t0 = Date.now();
+        try { await t.fn(); results.push({ name: t.name, ok: true, ms: Date.now() - t0 }); }
+        catch (e) { results.push({ name: t.name, ok: false, error: e.message, ms: Date.now() - t0 }); console.error('E2E ✗', t.name, e); }
+      }
+    } finally {
+      clearInterval(beat);
+      await dev('e2e-unlock').catch(function () {});
+    }
+    report();
+  }
+  function report() {
     var pass = results.filter(function (r) { return r.ok; }).length;
     window.E2E_RESULT = { pass: pass, fail: results.length - pass, results: results };
     var box = document.createElement('div');
