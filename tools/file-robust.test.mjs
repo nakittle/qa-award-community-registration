@@ -31,7 +31,8 @@ test('KBS-37 flush() ก่อนปลดล็อกทุกครั้ง �
   const real = C.SpreadsheetApp.flush;
   C.SpreadsheetApp.flush = () => { throw new Error('flush failed'); };
   try {
-    throws(() => C.apiSaveApp(tok, id, { applicant: PLACE, answers: {} }, C.apiGetApp(tok, id).updatedAt), /flush failed/);
+    // ข้อผิดพลาดภาษาอังกฤษจาก Google → ผู้สมัครเห็นข้อความไทย + รหัสอ้างอิง (KBS-55)
+    throws(() => C.apiSaveApp(tok, id, { applicant: PLACE, answers: {} }, C.apiGetApp(tok, id).updatedAt), /ระบบขัดข้องชั่วคราว.*รหัสอ้างอิง [0-9A-F]{6}/);
   } finally { C.SpreadsheetApp.flush = real; }
   assert.equal(g.lockState.busy, false, 'ต้องปลดล็อกแม้ flush ล้ม');
 });

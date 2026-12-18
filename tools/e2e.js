@@ -525,11 +525,14 @@
     assert(/ส่งรหัส 6 หลักไปที่/.test(text('#otp-msg')), 'ต้องบอกว่าส่งรหัสไปที่อีเมลไหน');
     assert($('#remember').checked, 'จำเครื่องเป็นค่าเริ่มต้น');
     var code = await lastCode(EMAIL);
+    $('#remember').checked = false; // เครื่องที่ใช้ร่วมกัน: ไม่จำเครื่อง
     $('#otp').value = code === '000000' ? '111111' : '000000';
     click('#code-form button[type="submit"]');
     await waitFor(function () { return /ไม่ถูกต้อง/.test(toastText()); }, 'แจ้งรหัสผิด');
     clearToast();
     assert($('#otp'), 'รหัสผิดแล้วยังอยู่หน้ากรอกรหัส');
+    await sleep(50);
+    assert(!$('#remember').checked, 'KBS-55 รหัสผิดแล้วช่อง "จำเครื่อง" ต้องไม่กลับมาติ๊กเอง');
     click('#change-email');
     await waitFor(function () { return $('#email') && $('#email').value === EMAIL; }, 'กลับไปกรอกอีเมล (อีเมลเดิมยังอยู่)');
     await sleep(50);
@@ -537,6 +540,8 @@
     await waitFor(function () { return $('#otp'); }, 'ช่องรหัส', 15000);
     await sleep(50); // ปุ่มผูก event หลังวาดหน้า (setTimeout 0)
     assert(/เมื่อสักครู่/.test(text('#otp-msg')), 'ขอซ้ำภายใน 1 นาที ต้องใช้รหัสเดิม');
+    assert(!$('#remember').checked, 'KBS-55 เปลี่ยนอีเมล/ขอรหัสใหม่ ต้องคงค่า "ไม่จำเครื่อง"');
+    $('#remember').checked = true;
     $('#otp').value = code.slice(0, 3) + ' ' + code.slice(3);
     click('#code-form button[type="submit"]');
     await waitFor(function () { return $('.choose-grid'); }, 'รายการคำขอ', 15000);
@@ -549,6 +554,53 @@
     assert(!App.S.token && !localStorage.getItem('qa_session'), 'ต้องลบ session ในเครื่อง');
     assert($('#email').value === EMAIL, 'เติมอีเมลเดิมให้');
     clearToast();
+  });
+
+  test('KBS-55 ออกทุกเครื่องไม่สำเร็จต้องไม่บอกว่าสำเร็จ · โหลดรายการล้มไม่ขอซ้ำไม่สิ้นสุด · บันทึกล้มแล้วออกจากฟอร์ม เปิดใหม่กู้ข้อมูลคืน', async function () {
+    await login(EMAIL);
+    var realFetch = window.fetch, failOn = {}, calls = {};
+    window.fetch = function (url) {
+      var m = /\/api\/(\w+)/.exec(String(url)), fn = m && m[1];
+      if (fn) calls[fn] = (calls[fn] || 0) + 1;
+      if (fn && failOn[fn]) return Promise.reject(new TypeError('Failed to fetch'));
+      return realFetch.apply(this, arguments);
+    };
+    try {
+      // 1) ออกจากระบบทุกเครื่องไม่สำเร็จ
+      failOn.apiLogoutAll = true;
+      click('#logout-all');
+      await okModal();
+      await waitFor(function () { return /ออกจากระบบทุกเครื่องไม่สำเร็จ/.test(toastText()); }, 'แจ้งว่าออกทุกเครื่องไม่สำเร็จ');
+      assert(App.S.token && $('#logout-all'), 'ยังต้องอยู่ในระบบเพื่อกดลองใหม่');
+      failOn.apiLogoutAll = false; clearToast();
+      // 2) โหลดรายการคำขอไม่สำเร็จ → ปุ่มลองใหม่ ไม่ขอซ้ำเอง
+      failOn.apiLogin = true; calls.apiLogin = 0;
+      App.S.apps = null; App.go('portal');
+      await waitFor(function () { return $('#load-retry'); }, 'ปุ่มลองโหลดใหม่');
+      await sleep(1500);
+      assert(calls.apiLogin === 1, 'โหลดรายการล้มแล้วต้องไม่ขอซ้ำเอง (ขอไป ' + calls.apiLogin + ' ครั้ง)');
+      failOn.apiLogin = false;
+      click('#load-retry');
+      await waitFor(function () { return $('.choose-grid'); }, 'ลองใหม่แล้วโหลดรายการได้', 15000);
+      // 3) บันทึกไม่สำเร็จ → กลับหน้ารายการ → เปิดคำขอเดิมอีกครั้ง → ข้อมูลที่พิมพ์ยังอยู่ และบันทึกต่อจนสำเร็จ
+      var id = await create('product');
+      await saved();
+      failOn.apiSaveApp = true;
+      type('[data-ap="nameEn"]', 'E2E Unsaved Restore');
+      click('.back-link');
+      await waitFor(function () { return $('.choose-grid'); }, 'กลับรายการ');
+      await waitFor(function () { return /ยังบันทึกไม่สำเร็จ/.test(toastText()); }, 'เตือนว่ายังบันทึกไม่สำเร็จ');
+      clearToast();
+      click('[data-open="' + id + '"]');
+      await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'เปิดคำขออีกครั้ง');
+      assert($('[data-ap="nameEn"]').value === 'E2E Unsaved Restore', 'ข้อมูลที่ยังไม่บันทึกต้องถูกกู้คืน');
+      assert(/กู้ข้อมูล/.test(toastText()), 'ต้องบอกว่ากู้ข้อมูลคืนแล้ว: ' + toastText());
+      failOn.apiSaveApp = false;
+      await waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกต่อจนสำเร็จ', 20000);
+      var r = await server('apiGetApp', tok(EMAIL), id);
+      assert(r.data.applicant.nameEn === 'E2E Unsaved Restore', 'ข้อมูลที่กู้คืนต้องถึงเซิร์ฟเวอร์');
+      await backToList();
+    } finally { window.fetch = realFetch; }
   });
 
   /* ---------------- รัน + รายงาน ---------------- */

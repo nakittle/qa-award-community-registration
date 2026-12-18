@@ -127,7 +127,8 @@ function relocateAppFolder_(obj, appFolder) {
   if (!place || appFolderPlaced_(appFolder, place)) return false;
   var oldEst = parentOf_(appFolder);
   var newEst = establishmentFolder_(place);
-  appFolder.moveTo(newEst);
+  // ย้ายไฟล์ประวัติ/ภาพถ่ายก่อน แล้วค่อยย้ายโฟลเดอร์คำขอเป็นขั้นสุดท้าย (KBS-55):
+  // ถ้าล้มกลางทาง โฟลเดอร์คำขอยังอยู่ที่เดิม ครั้งถัดไปจึงตรวจเจอและย้ายต่อจนครบ (เดิมย้ายโฟลเดอร์ก่อน → ไฟล์ภาพถ่ายค้างที่เดิมถาวร)
   var oldProfile = oldEst ? findChildFolder_(oldEst, PROFILE_FOLDER_NAME) : null;
   if (oldProfile) {
     var newProfile = null;
@@ -138,8 +139,9 @@ function relocateAppFolder_(obj, appFolder) {
       newProfile = newProfile || childFolder_(newEst, PROFILE_FOLDER_NAME);
       f.moveTo(newProfile);
     }
-    trashIfEmpty_(oldProfile);
   }
+  appFolder.moveTo(newEst);
+  if (oldProfile) trashIfEmpty_(oldProfile);
   // โฟลเดอร์คำขอแบบเดิม (อยู่ใต้ ROOT โดยตรง) ไม่มีโฟลเดอร์สถานประกอบการให้ทิ้ง
   var rootId = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
   if (oldEst && oldEst.getId() !== rootId) trashIfEmpty_(oldEst);

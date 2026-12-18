@@ -34,6 +34,8 @@ var Form = (function () {
   var FILE_TYPES_TEXT = 'PDF, JPG, PNG, Word, Excel, PowerPoint';
   var retryN = 0; // จำนวนครั้งที่บันทึกล้มเหลวติดกัน (เน็ตหลุด/ระบบหนาแน่น) — ลองใหม่เองแบบเว้นระยะเพิ่มขึ้น
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
+  // บันทึกไม่สำเร็จแล้วออกจากฟอร์ม/เปิดคำขออื่น → เก็บข้อมูลที่ยังไม่บันทึกไว้ในหน้าเว็บ เปิดคำขอนั้นอีกครั้งจะกู้คืนและบันทึกต่อ (KBS-55)
+  var unsaved = {}; // appId -> {data, base: updatedAt ที่ข้อมูลชุดนี้อ้างอิง}
 
   function locked() { return A && A.status === 'ส่งแล้ว'; }
   /** วันนี้ตามเวลากรุงเทพ (yyyy-mm-dd) — ไม่ใช้เขตเวลาของเครื่องผู้สมัคร (KBS-39) */
@@ -94,15 +96,30 @@ var Form = (function () {
     S.apGate = false;
     S.app = A;
     clearTimeout(saveTimer); dirty = false; retryN = 0; saveState = 'saved'; uploading = {};
+    var u = unsaved[A.id], restored = false;
+    if (u) {
+      delete unsaved[A.id];
+      if (!locked() && String(u.base) === String(A.updatedAt)) { A.data = u.data; restored = true; }
+      else App.toast('ข้อมูลที่ยังไม่ได้บันทึกจากครั้งก่อนใช้ไม่ได้ เพราะคำขอนี้ถูกแก้ไขหรือส่งไปแล้วจากหน้าจออื่น', true);
+    }
     App.go('form');
+    if (restored) {
+      App.toast('กู้ข้อมูลที่ยังไม่ได้บันทึกจากครั้งก่อนกลับมาแล้ว ระบบกำลังบันทึกให้');
+      markDirty();
+    }
   }
 
   /** session หมดอายุระหว่างกรอก: หยุดบันทึกอัตโนมัติ (คำสั่งที่ค้างจะถูกเซิร์ฟเวอร์ปฏิเสธอยู่แล้ว) */
   function reset() { clearTimeout(saveTimer); dirty = false; uploading = {}; A = null; }
+  /** ออกจากระบบ: ทิ้งข้อมูลที่ค้าง (เครื่องอาจใช้ร่วมกับผู้อื่น) */
+  function forget() { unsaved = {}; reset(); }
 
   function leave() {
     S.apps = null;
-    S.flushing = flush().then(function () { return queue; }); // รอทั้งคิว (รวมไฟล์ที่กำลังอัปโหลด)
+    var app = A;
+    S.flushing = flush().then(function () { return queue; }).then(function () { // รอทั้งคิว (รวมไฟล์ที่กำลังอัปโหลด)
+      if (app && unsaved[app.id]) App.toast('คำขอ ' + app.id + ' ยังบันทึกไม่สำเร็จ ระบบจะลองต่อให้ — ถ้ายังไม่สำเร็จ เปิดคำขอนี้อีกครั้งเพื่อบันทึกต่อ (ข้อมูลยังอยู่ในหน้านี้ อย่าปิดหน้าเว็บ)', true);
+    });
     S.app = null;
   }
 
@@ -123,12 +140,16 @@ var Form = (function () {
     var app = A, em = S.token;
     var payload = JSON.parse(JSON.stringify(app.data));
     setSave('saving');
+    var base = app.updatedAt;
     return enqueue(function () { return App.api('apiSaveApp', em, app.id, payload, app.updatedAt); }).then(function (r) {
       app.updatedAt = r.updatedAt;
       retryN = 0;
+      delete unsaved[app.id]; // บันทึกทั้งฟอร์มสำเร็จ (ชุดนี้ใหม่กว่าชุดที่ล้มก่อนหน้า เพราะคิวทำทีละคำสั่ง)
       if (A === app && !dirty) setSave('saved');
     }).catch(function (e) {
-      if (CONFLICT_RE.test(App.errMsg(e))) { if (A === app) dirty = false; reloadLatest(app, em); return; }
+      if (CONFLICT_RE.test(App.errMsg(e))) { delete unsaved[app.id]; if (A === app) dirty = false; reloadLatest(app, em); return; }
+      if (!S.token) return; // session หมดอายุ: App.api พาไปหน้าเข้าสู่ระบบแล้ว
+      unsaved[app.id] = { data: payload, base: base };
       if (A !== app) { App.toast('บันทึกไม่สำเร็จ: ' + App.errMsg(e), true); return; }
       dirty = true; setSave('error');
       // ลองใหม่เอง 2, 4, 8, 16, 30 วินาที… — ผู้ใช้ไม่ต้องพิมพ์ซ้ำ (แก้ข้อมูลระหว่างนั้นจะบันทึกเร็วขึ้นตามปกติ)
@@ -260,7 +281,8 @@ var Form = (function () {
     var a = A.data.answers[item.id] || {};
     var cv = qaCalcValue(item, a, ap(), B.refMs);
     var c = item.calc, txt;
-    if (qaItemResult(item, a, ctx(), B.levelPct).invalid) txt = '<span class="lvl below">ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ</span>';
+    var ir = qaItemResult(item, a, ctx(), B.levelPct);
+    if (ir.invalid) txt = '<span class="lvl below">' + esc(ir.invalidReason || 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ') + '</span>';
     else if (cv.value === null) txt = '<span class="muted">กรอกข้อมูลเพื่อคำนวณ</span>';
     else if (c.kind === 'years') txt = 'คำนวณได้ ' + App.num(Math.floor(cv.value * 10) / 10) + ' ปี';
     else if (c.kind === 'ratio') txt = 'คำนวณได้ร้อยละ ' + App.num(Math.round(cv.value * 1000) / 10);
@@ -394,7 +416,8 @@ var Form = (function () {
     });
     sm.invalidAnswers.forEach(function (id) {
       var it = findItem(id);
-      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ' + (it && it.type === 'level' ? 'ร้อยละต้องอยู่ระหว่าง 0–100' : 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ') });
+      var why = it && it.type === 'level' ? 'ร้อยละต้องอยู่ระหว่าง 0–100' : (qaItemResult(it, A.data.answers[id], ctx(), B.levelPct).invalidReason || 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ');
+      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ' + why });
     });
     if (anyUploading()) out.push({ step: S.step, text: 'กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง' });
     return out;
@@ -658,6 +681,6 @@ var Form = (function () {
     });
   }
 
-  return { open: open, leave: leave, reset: reset, render: render, mount: mount, busy: busy };
+  return { open: open, leave: leave, reset: reset, forget: forget, render: render, mount: mount, busy: busy };
 })();
 </script>

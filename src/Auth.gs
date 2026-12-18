@@ -59,7 +59,7 @@ function newSessionToken_() {
 
 /* ---------------- ขอรหัส / ยืนยันรหัส ---------------- */
 
-function apiRequestCode(email) {
+function apiRequestCode_(email) {
   var e = normEmail_(email);
   var cache = authCache_();
   var code = withLock_(function () {
@@ -113,7 +113,7 @@ function sendOtpMail_(email, code) {
   }
 }
 
-function apiVerifyCode(email, code, remember) {
+function apiVerifyCode_(email, code, remember) {
   var e = normEmail_(email);
   var c = String(code == null ? '' : code).replace(/\s/g, '');
   var cache = authCache_();
@@ -211,7 +211,7 @@ function sessionEmail_(token) {
   return s.e;
 }
 
-function apiLogout(token) {
+function apiLogout_(token) {
   var t = String(token || '');
   if (!/^[0-9a-f]{64}$/.test(t)) return { ok: true };
   var hash = authSha_(t);
@@ -224,7 +224,7 @@ function apiLogout(token) {
 }
 
 /** ออกจากระบบทุกเครื่องของอีเมลนี้ (เช่น ลืมออกจากเครื่องที่ใช้ร่วมกัน) */
-function apiLogoutAll(token) {
+function apiLogoutAll_(token) {
   var e = sessionEmail_(token);
   var n = withLock_(function () {
     return removeSessionRows_(sessionsSheet_(), function (s) { return s.email === e; }).length;
