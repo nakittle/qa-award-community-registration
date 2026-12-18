@@ -119,8 +119,8 @@ function setCell_(sh, row, cols, key, value) {
   sh.getRange(row, colIndex_(cols, key) + 1).setValue(cellSafe_(value));
 }
 
-/** ผู้สมัครกด "ส่งเอกสารเพิ่มเติม" */
-function apiDocReturn(token, id) {
+/** ผู้สมัครกด "ส่งเอกสารเพิ่มเติม" (ทางเข้าสาธารณะ apiDocReturn อยู่ใน Guard.gs) */
+function apiDocReturn_(token, id) {
   var email = sessionEmail_(token);
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
