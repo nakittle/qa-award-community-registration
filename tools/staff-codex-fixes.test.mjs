@@ -15,7 +15,7 @@ const SENT = SEED.manifest.filter((m) => m.status === 'submitted');
 const firstOf = (code) => SENT.find((m) => m.award === code);
 const REVIEWS = 'การให้คะแนน';
 /** แท็บที่ระบบเจ้าหน้าที่เขียนได้ — นอกนั้น (ใบสมัคร ไฟล์แนบ ตั้งค่า ฯลฯ) ต้องอ่านอย่างเดียว */
-const STAFF_TABS = ['เจ้าหน้าที่', REVIEWS, 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม'];
+const STAFF_TABS = ['เจ้าหน้าที่', REVIEWS, 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม', 'ส่งออกผลคะแนน']; // ส่งออกผลคะแนน = แท็บส่งออกของระบบเจ้าหน้าที่ (KBS-30)
 
 async function staffGas() {
   const g = await makeStaffGas({ fakeClock: true });
@@ -285,7 +285,7 @@ test('ตรวจหัวคอลัมน์: หัวคอลัมน์
 
 /* ---------------- ระบบเจ้าหน้าที่อ่านข้อมูลผู้สมัครอย่างเดียว ---------------- */
 
-test('ระบบเจ้าหน้าที่ไม่เขียนแท็บข้อมูลผู้สมัครและไม่แก้ไฟล์ใน Drive (ทุกหน้าที่ใช้: Dashboard มอบหมาย ให้คะแนน ไฟล์ ขอเอกสาร ส่งผล ปลดล็อก ถอนตัว)', async () => {
+test('ระบบเจ้าหน้าที่ไม่เขียนแท็บข้อมูลผู้สมัครและไม่แก้ไฟล์ใน Drive (ทุกหน้าที่ใช้: Dashboard มอบหมาย ให้คะแนน ไฟล์ ขอเอกสาร ส่งผล ปลดล็อก ถอนตัว ติดตามคะแนน ส่งออก)', async () => {
   const g = await staffGas();
   g.sheets.get('เจ้าหน้าที่').rows.push(['other@example.com', 'ทดสอบ กรรมการ อื่น', 'reviewer', '', 'TRUE', '']);
   const snap = () => JSON.stringify({
@@ -315,6 +315,9 @@ test('ระบบเจ้าหน้าที่ไม่เขียนแ�
   g.call('apiReviewWithdraw', reviewer, b.id, 'มีส่วนได้เสีย', ob.review.updatedAt);
   g.call('apiAssign', admin, [{ id: b.id, from: 'reviewer@example.com' }], 'other@example.com', 'แทนคนที่ถอนตัว');
   g.call('apiMyWork', other);
+  for (const t of [admin, reviewer, other]) g.call('apiProgressDashboard', t, { refresh: true });
+  const ex = g.call('apiProgressExport', admin, {});
+  assert.ok(ex.count > 0 && ex.sheet === 'ส่งออกผลคะแนน');
   g.call('apiLogout', reviewer);
   assert.equal(snap(), before, 'แท็บข้อมูลผู้สมัคร/ตั้งค่า และไฟล์ใน Drive ไม่เปลี่ยน');
 });

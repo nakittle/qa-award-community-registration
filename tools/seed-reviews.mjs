@@ -78,7 +78,7 @@ export function seedReviews(g, { seed = 30 } = {}) {
   // กระจายเวลา: มอบหมาย 1–10 วันก่อน · เริ่มหลังมอบหมาย · ใช้เวลาให้คะแนน 15 นาที – 3 วัน
   const sh = g.sheets.get('การให้คะแนน');
   const H = sh.rows[0];
-  const col = (l) => H.indexOf(l);
+  const col = (l) => { const i = H.indexOf(l); if (i < 0) throw new Error('seed-reviews: ไม่พบคอลัมน์ ' + l); return i; };
   for (const row of sh.rows.slice(1)) {
     const asg = Date.now() - R.int(1, 10) * 86400000 - R.int(0, 8) * 3600000;
     row[col('มอบหมายเมื่อ')] = bkkIso(asg);
@@ -93,6 +93,7 @@ export function seedReviews(g, { seed = 30 } = {}) {
   const docs = g.sheets.get('ขอเอกสารเพิ่ม');
   if (docs) {
     const DH = docs.rows[0];
+    for (const l of ['ขอเมื่อ', 'กำหนดส่ง', 'ผู้สมัครส่งกลับเมื่อ', 'สถานะ']) if (DH.indexOf(l) < 0) throw new Error('seed-reviews: ไม่พบคอลัมน์ ' + l);
     docs.rows.slice(1).forEach((row, i) => {
       const asked = addDays(today, -R.int(3, 12));
       row[DH.indexOf('ขอเมื่อ')] = asked + 'T10:00:00';
