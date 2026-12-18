@@ -9,15 +9,15 @@
     "test": "node --test tools/*.test.mjs",
     "assets": "node tools/assets.mjs",
     "push": "npm test && npx clasp push --force",
-    "open": "npx clasp open",
+    "open": "npx clasp open-script",
     "deploy": "npx clasp deploy --description \"update\"",
     "staff:preview": "node tools/serve-staff.mjs",
     "staff:seed": "node tools/seed.mjs",
     "staff:build": "node tools/build-staff.mjs",
     "staff:push": "npm test && node tools/build-staff.mjs && npx clasp -P staff push --force",
-    "staff:open": "npx clasp -P staff open"
+    "staff:open": "npx clasp -P staff open-script"
   },
   "devDependencies": {
-    "@google/clasp": "2.5.0"
+    "@google/clasp": "3.4.1"
   }
 }

@@ -42,7 +42,7 @@ docs/                   ← เกณฑ์ การออกแบบ แผ�
 
 ## เริ่มต้นใช้งาน (ครั้งแรก — เจ้าของระบบทำครั้งเดียว)
 
-ต้องมี [Node.js](https://nodejs.org) · clasp ล็อกเวอร์ชันไว้ที่ 2.5.0 ใน `package.json` (KBS-39 — ขั้นตอน 2 โปรเจกต์อิงพฤติกรรมของ clasp 2.5)
+ต้องมี [Node.js](https://nodejs.org) · clasp ล็อกเวอร์ชันไว้ที่ 3.4.1 ใน `package.json` (KBS-53 — ย้ายจาก 2.5.0 · ใช้ `~/.clasprc.json` เดิมได้ ไม่ต้องล็อกอินใหม่)
 
 ```
 npm install
@@ -50,7 +50,7 @@ npx clasp login
 ```
 
 > `npm test` ไม่ต้อง `npm install` · คำสั่ง push/deploy ใช้ `npx clasp` (เวอร์ชันในโปรเจกต์ ไม่ใช่ตัวที่ติดตั้ง global)
-> `npm audit` แจ้งช่องโหว่ของ clasp ≤ 3.3 ตอน `clone`/`pull` สคริปต์ของคนอื่น — เราใช้แค่ `push`/`deploy` โค้ดของเราเอง จึงยังใช้ 2.5.0 ได้ (ย้ายไป 3.x เป็น breaking change ค่อยทำเป็นงานแยก)
+> `npm audit` ยังแจ้งไลบรารีที่ clasp 3.4.1 ใช้ (zod ระดับสูง, glob/minimatch ระดับกลาง) — เป็นช่องโหว่แบบทำให้ค้าง/กินหน่วยความจำเมื่อได้ข้อมูลอันตราย ซึ่งเราไม่ได้ป้อนให้ (zod ใช้ใน MCP server ของ clasp ที่เราไม่ได้เปิด, glob อ่านแค่ไฟล์ของเรา) · **อย่ารัน `npm audit fix --force`** — มันจะถอยกลับไป clasp 2.5.0 ที่มีช่องโหว่ path traversal
 
 เปิด Apps Script API ที่ https://script.google.com/home/usersettings ก่อน
 
@@ -59,11 +59,11 @@ npx clasp login
    clasp create --type sheets --title "QA Award 2570 ผลิตภัณฑ์สุขภาพชุมชน" --rootDir src
    ```
    จะได้ไฟล์ `.clasp.json` (มี scriptId) — commit ไฟล์นี้เพื่อให้ทีมใช้โปรเจกต์เดียวกัน
-   clasp 2.5 วางไฟล์นี้ไว้ใน `src/` ให้ย้ายมาไว้ที่ราก repo (`mv src/.clasp.json .`) ไม่งั้นจะหาโค้ดไม่เจอ
+   ถ้า `.clasp.json` ไปอยู่ใน `src/` ให้ย้ายมาไว้ที่ราก repo (`mv src/.clasp.json .`) ไม่งั้นจะหาโค้ดไม่เจอ
    ถ้า clasp สร้าง `src/appsscript.json` ทับ ให้ `git checkout src/appsscript.json` คืนค่า
    > ทำแล้วเมื่อ 18 ธ.ค. 2569 (KBS-13) ด้วยบัญชี อย. — ไม่ต้องสร้างใหม่ ใช้ `.clasp.json` ใน repo
 2. **อัปโหลดโค้ด** `npm run push` (รันเทสต์ก่อน แล้ว `clasp push --force` ทับโค้ดบน Apps Script ให้ตรงกับในเครื่อง)
-3. **ตั้งค่า** เปิด Sheet (`clasp open` แล้วเปิด container) → รีเฟรช → เมนู **QA Award > ตั้งค่าระบบ (ครั้งแรก)** → อนุญาตสิทธิ์
+3. **ตั้งค่า** เปิด Sheet (`npx clasp open-container`) → รีเฟรช → เมนู **QA Award > ตั้งค่าระบบ (ครั้งแรก)** → อนุญาตสิทธิ์
    ระบบจะสร้างแท็บ ใบสมัคร / ไฟล์แนบ / ตั้งค่า / เนื้อหาเว็บ และโฟลเดอร์ Drive สำหรับไฟล์แนบ
 4. **กรอกแท็บ "ตั้งค่า"** อย่างน้อย `adminEmails`, `openDate`, `closeDate`, (`logoUrl` ไม่ต้องกรอก ถ้าว่างจะใช้โลโก้ อย. ที่ฝังในระบบ)
 5. **Deploy** ใน Apps Script: Deploy > New deployment > Web app
@@ -117,7 +117,8 @@ repo นี้เป็น private บน GitHub — ผู้ร่วมงา
 ```
 git clone https://github.com/<owner>/qa-award-community-registration.git
 cd qa-award-community-registration
-clasp login        # ใช้บัญชี Google ที่เจ้าของระบบแชร์สิทธิ์ Editor ของ Apps Script ให้แล้ว
+npm install
+npx clasp login    # ใช้บัญชี Google ที่เจ้าของระบบแชร์สิทธิ์ Editor ของ Apps Script ให้แล้ว
 ```
 
 ขั้นตอนทำงาน:

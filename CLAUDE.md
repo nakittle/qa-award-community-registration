@@ -41,4 +41,4 @@
 | push ระบบเจ้าหน้าที่ | `npm run staff:push` (เทสต์ → build → `clasp -P staff push`) |
 | เปิด editor ระบบเจ้าหน้าที่ | `npm run staff:open` |
 
-clasp 2.5.0 ล็อกเวอร์ชันใน `package.json` (`npm install` ครั้งแรก แล้วใช้ `npx clasp`) ล็อกอินด้วยบัญชีเจ้าของ Sheet แล้ว · Windows: ใช้ PowerShell/Git Bash
+clasp 3.4.1 ล็อกเวอร์ชันใน `package.json` (`npm install` ครั้งแรก แล้วใช้ `npx clasp` · 3.x: `open` → `open-script`, `npx clasp list-deployments` ดูเวอร์ชันที่ deploy · ห้าม `npm audit fix --force` — จะถอยไป 2.5.0) ล็อกอินด้วยบัญชีเจ้าของ Sheet แล้ว · Windows: ใช้ PowerShell/Git Bash
