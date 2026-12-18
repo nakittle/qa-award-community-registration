@@ -236,6 +236,24 @@
     await waitFor(function () { return kpi('คำขอทั้งหมด') !== '0'; }, 'ข้อมูลกลับมา');
   });
 
+  test('ข้อมูลแปลกจากผู้สมัคร (KBS-40): Dashboard ไม่พัง แสดงแถบเตือนและกลุ่ม "ไม่อยู่ในรายการ"', async function () {
+    await dev('scenario', { name: 'odd' });
+    try {
+      await refresh();
+      var warn = await waitFor(function () { return $('#main .s-warn'); }, 'แถบเตือนข้อมูลผิดรูปแบบ');
+      assert(/อ่านข้อมูลไม่ได้ 1 คำขอ/.test(warn.innerText), 'ต้องบอกจำนวนคำขอที่อ่านไม่ได้: ' + warn.innerText);
+      assert(/ประเภทรางวัลไม่อยู่ในรายการ 1 แถว/.test(warn.innerText), 'ต้องบอกจำนวนแถวที่ข้าม');
+      assert(!/QA70-/.test(warn.innerText), 'ห้ามแสดงเลขคำขอ');
+      assert(/ไม่อยู่ในรายการ \/ อ่านไม่ได้/.test(text('#card-product')), 'การ์ดประเภทผลิตภัณฑ์ต้องมีกลุ่มไม่อยู่ในรายการ');
+      assert(!$('#main .s-error'), 'ต้องไม่มีการ์ดที่แสดงผิดพลาด');
+      noOverflow();
+    } finally {
+      await dev('scenario', { name: 'restore' });
+    }
+    await refresh();
+    await waitFor(function () { return !$('#main .s-warn'); }, 'แถบเตือนหายเมื่อข้อมูลกลับปกติ');
+  });
+
   test('ไม่มีการ์ดใดแสดงผิดพลาด และไม่มีข้อผิดพลาดใน console', async function () {
     assert(!$('#main .s-error'), 'มีการ์ดแสดงผิดพลาด: ' + text('#main .s-error'));
     assert(!window.__e2eErrors.length, 'ข้อผิดพลาด: ' + window.__e2eErrors.join(' | '));

@@ -139,11 +139,23 @@ var Intake = (function () {
     });
   }
 
+  // กลุ่มที่ไม่ใช่ประเภทจริง อยู่ท้ายสุดเสมอ
+  function tail(key) { return key === 'other' ? 2 : key === 'none' ? 1 : 0; }
+  /** แถบเตือนเมื่อมีคำขอที่อ่านข้อมูลไม่ได้ (KBS-40) — บอกแค่จำนวน เลขคำขออยู่ใน log ของ Apps Script */
+  function dataWarn(s, d) {
+    var msg = [];
+    if (s.unreadable) msg.push('อ่านข้อมูลไม่ได้ ' + fmt.n(s.unreadable) + ' คำขอ — นับรวมในตัวเลขแล้ว (ประเภทผลิตภัณฑ์ = "ไม่อยู่ในรายการ / อ่านไม่ได้" · ร่างนับอยู่ขั้นที่ 1)');
+    if (d.skipped) msg.push('ประเภทรางวัลไม่อยู่ในรายการ ' + fmt.n(d.skipped) + ' แถว — ไม่นับในตัวเลขใดเลย');
+    if (!msg.length) return '';
+    return '<div class="note-amber s-warn" role="status"><b>พบข้อมูลคำขอที่ผิดรูปแบบในแท็บใบสมัคร</b>' + msg.map(esc).join('<br>') +
+      '<br><span class="s-warn-sub">ผู้ดูแลระบบดูเลขคำขอได้จาก log การทำงานของ Apps Script (Executions)</span></div>';
+  }
+
   function productCard(s) {
     var label = {};
     B.productGroups.forEach(function (g) { label[g.key] = g.label; });
     var rows = s.byProduct.filter(function (r) { return r.submitted + r.draft > 0; })
-      .sort(function (a, b) { return (a.key === 'none') - (b.key === 'none') || (b.submitted + b.draft) - (a.submitted + a.draft); });
+      .sort(function (a, b) { return tail(a.key) - tail(b.key) || (b.submitted + b.draft) - (a.submitted + a.draft); });
     return card('product', 's-span-4 s-order-5', 'ประเภทผลิตภัณฑ์', 'ใช้วางแผนกรรมการให้ตรงความเชี่ยวชาญ', '', function () {
       if (!rows.length) return '<div class="s-empty">ยังไม่มีคำขอ</div>';
       return '<ul class="s-legend"><li><span class="sw sw-sub"></span>ส่งแล้ว</li><li><span class="sw sw-draft"></span>ร่าง</li></ul>' +
@@ -269,9 +281,9 @@ var Intake = (function () {
       if (st.filter !== 'all') {
         return out + '<div class="s-card"><div class="s-empty">ไม่พบข้อมูลตามเงื่อนไขนี้<br><button class="btn btn-sm btn-outline" type="button" data-filter="all" style="margin-top:10px">ล้างตัวกรอง</button></div></div>';
       }
-      return out + kpis(s, sys) + '<div class="s-grid"><div class="s-card s-span-8"><div class="s-empty">ยังไม่มีคำขอในระบบ เมื่อผู้สมัครสร้างคำขอ ตัวเลขจะแสดงที่นี่</div></div>' + filesCard(s, sys) + '</div>';
+      return out + dataWarn(s, d) + kpis(s, sys) + '<div class="s-grid"><div class="s-card s-span-8"><div class="s-empty">ยังไม่มีคำขอในระบบ เมื่อผู้สมัครสร้างคำขอ ตัวเลขจะแสดงที่นี่</div></div>' + filesCard(s, sys) + '</div>';
     }
-    return out + kpis(s, sys) +
+    return out + dataWarn(s, d) + kpis(s, sys) +
       '<div class="s-grid">' + trendCard(s) + awardCard(s) + productCard(s) + provinceCard(s) + funnelCard(s) + scoreCard(s) + filesCard(s, sys) + '</div>';
   }
 

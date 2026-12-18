@@ -130,6 +130,16 @@ createServer(async (req, res) => {
           backup = gg.exportState();
           for (const t of ['ใบสมัคร', 'ไฟล์แนบ']) gg.sheets.get(t).rows.length = 1;
         }
+        if (name === 'odd' && !backup) { // ข้อมูลแปลกจากผู้สมัคร (KBS-40) ปนกับข้อมูลปลอม
+          backup = gg.exportState();
+          const row = (id, award, status, applicant) => gg.sheets.get('ใบสมัคร').rows.push(gg.ctx.objToRow_(gg.ctx.APP_COLS, {
+            id, award, status, email: 'odd@example.com', createdAt: '2026-12-10T10:00:00',
+            submittedAt: status === 'ส่งแล้ว' ? '2026-12-11T10:00:00' : '', scoreLo: 60, scoreHi: 70, json: JSON.stringify({ applicant })
+          }));
+          row('QA70-A-9901', 'annual', 'ร่าง', { productType: 'drug' });
+          row('QA70-A-9902', 'annual', 'ส่งแล้ว', { productType: 'food', province: { toString: 1 } });
+          row('QA70-X-9903', 'xyz', 'ร่าง', {});
+        }
         if (name === 'restore' && backup) {
           const keepCache = [...gg.cache.entries()];
           g = await makeStaffGas({ quiet: false });
