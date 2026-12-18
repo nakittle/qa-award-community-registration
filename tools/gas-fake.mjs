@@ -154,27 +154,57 @@ export function makeGas(opts = {}) {
 
   const fileUrl = opts.fileUrl || ((id) => 'https://drive.google.com/file/d/' + id);
   const folderUrl = opts.folderUrl || ((id) => 'https://drive.google.com/drive/folders/' + id);
-  function folder(name, existingId) {
+  // Drive จำลอง: โฟลเดอร์/ไฟล์มี parent ตัวเดียว (เหมือน Drive ปัจจุบัน) · iterator แบบ hasNext/next
+  const iter = (arr) => { let i = 0; return { hasNext: () => i < arr.length, next: () => { if (i >= arr.length) throw new Error('no more'); return arr[i++]; } }; };
+  const parentIter = (pid) => iter(pid && drive.folders.has(pid) ? [drive.folders.get(pid)] : []);
+  function makeFile(fid, blob, parent) {
+    const file = {
+      id: fid, blob, trashed: false, parent,
+      getId: () => fid, getName: () => blob.name, getUrl: () => fileUrl(fid), getMimeType: () => blob.mime,
+      setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed,
+      getParents: () => parentIter(file.parent),
+      moveTo(dest) { file.parent = dest.id; return file; }
+    };
+    drive.files.set(fid, file);
+    return file;
+  }
+  function folder(name, existingId, parent) {
     const id = existingId || 'fold' + ++drive.seq;
     const f = {
-      id, name, files: [], trashed: false,
+      id, name, parent: parent || null, trashed: false,
       getId: () => id,
-      getName: () => name,
+      getName: () => f.name,
+      setName(n) { f.name = n; return f; },
       setTrashed(t) { f.trashed = t; },
+      isTrashed: () => f.trashed,
       getUrl: () => folderUrl(id),
-      createFolder: (n) => folder(n),
+      getParents: () => parentIter(f.parent),
+      moveTo(dest) {
+        for (let p = dest; p; p = drive.folders.get(p.parent)) if (p.id === id) throw new Error('ย้ายโฟลเดอร์ไปไว้ใต้ตัวเองไม่ได้');
+        f.parent = dest.id; return f;
+      },
+      get files() { return [...drive.files.values()].filter((x) => x.parent === id); },
+      folders: () => [...drive.folders.values()].filter((x) => x.parent === id),
+      getFolders: () => iter(f.folders()),
+      getFoldersByName: (n) => iter(f.folders().filter((x) => x.name === n)),
+      getFiles: () => iter(f.files),
+      createFolder: (n) => folder(n, null, id),
       createFile: (blob) => {
         const fid = 'file' + ++drive.seq;
-        const file = { id: fid, blob, trashed: false, getId: () => fid, getUrl: () => fileUrl(fid), setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed, getMimeType: () => blob.mime };
         if (opts.onFile) opts.onFile(fid, blob);
-        drive.files.set(fid, file);
-        f.files.push(file);
-        return file;
+        return makeFile(fid, blob, id);
       }
     };
     drive.folders.set(id, f);
     return f;
   }
+  /** เส้นทางของโฟลเดอร์/ไฟล์จากราก เช่น ['QA Award', 'เขตสุขภาพที่ 04', 'นนทบุรี', ...] (ใช้ในการทดสอบ) */
+  drive.path = (idOrItem) => {
+    const item = typeof idOrItem === 'string' ? drive.folders.get(idOrItem) || drive.files.get(idOrItem) : idOrItem;
+    const out = [item.blob ? item.blob.name : item.name];
+    for (let p = drive.folders.get(item.parent); p; p = drive.folders.get(p.parent)) out.unshift(p.name);
+    return out;
+  };
 
   const globals = {
     CacheService: { getScriptCache: () => cacheApi },
@@ -284,8 +314,8 @@ export function makeGas(opts = {}) {
         mails,
         drive: {
           seq: drive.seq,
-          folders: [...drive.folders.values()].map((f) => ({ id: f.id, name: f.name, trashed: f.trashed, files: f.files.map((x) => x.id) })),
-          files: [...drive.files.values()].map((x) => ({ id: x.id, name: x.blob.name, mime: x.blob.mime, size: x.blob.length, trashed: x.trashed }))
+          folders: [...drive.folders.values()].map((f) => ({ id: f.id, name: f.name, trashed: f.trashed, parent: f.parent })),
+          files: [...drive.files.values()].map((x) => ({ id: x.id, name: x.blob.name, mime: x.blob.mime, size: x.blob.length, trashed: x.trashed, parent: x.parent }))
         }
       };
     },
@@ -296,12 +326,12 @@ export function makeGas(opts = {}) {
       for (const [k, e] of st.cache || []) cache.set(k, e);
       mails.push(...st.mails);
       drive.seq = st.drive.seq;
-      const files = new Map();
+      for (const f of st.drive.folders) { const fo = folder(f.name, f.id, f.parent); fo.trashed = f.trashed; }
       for (const x of st.drive.files) {
-        const file = { id: x.id, blob: { name: x.name, mime: x.mime, length: x.size }, trashed: x.trashed, getId: () => x.id, getUrl: () => fileUrl(x.id), setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed, getMimeType: () => x.mime };
-        files.set(x.id, file); drive.files.set(x.id, file);
+        // สถานะเก่า (ก่อน KBS-31) ไม่มี parent ของไฟล์ — หาจากรายการไฟล์ในโฟลเดอร์
+        const parent = x.parent || (st.drive.folders.find((f) => (f.files || []).includes(x.id)) || {}).id || null;
+        makeFile(x.id, { name: x.name, mime: x.mime, length: x.size }, parent).trashed = x.trashed;
       }
-      for (const f of st.drive.folders) { const fo = folder(f.name, f.id); fo.trashed = f.trashed; fo.files = f.files.map((id) => files.get(id)); }
     },
     setSetting(key, value) {
       const st = sheets.get('ตั้งค่า');

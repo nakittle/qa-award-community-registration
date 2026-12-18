@@ -127,6 +127,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
     let provinceIn = R.pick(provinces);
     if (R.chance(0.03)) provinceIn = provinceIn === 'กรุงเทพมหานคร' ? 'กทม' : 'จ.' + provinceIn; // ผู้สมัครพิมพ์ไม่ตรงรายการ
     if (R.chance(0.01)) provinceIn = 'ทดสอบจังหวัดอื่น';
+    if (provinceIn === 'ทดสอบจังหวัดอื่น') stage = 'applicant'; // จังหวัดนอกรายการส่งไม่ได้ (KBS-31) จึงค้างที่ขั้นข้อมูลผู้สมัคร
 
     let email;
     if (emails.length && R.chance(0.15)) email = R.pick(emails);
@@ -187,8 +188,12 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
       for (const f of it.files || []) if (!f.required && R.chance(0.25)) uploads.push(f.key);
     }
 
+    const data = { applicant: ap, answers, consent: stage === 'submitted' || R.chance(0.5) };
+    // KBS-31: ต้องบันทึกชื่อสถานประกอบการ + จังหวัดในรายการก่อน จึงแนบไฟล์ได้ (หน้าเว็บก็บังคับแบบเดียวกัน)
+    g.call('apiSaveApp', email, id, data);
+    const canUpload = !!g.ctx.qaProvinceOf_(ap.province || '') && !!ap.name;
     const files = { count: 0, kb: 0, kinds: { pdf: 0, image: 0, office: 0, other: 0 } };
-    for (const slot of uploads) {
+    for (const slot of canUpload ? uploads : []) {
       const copies = R.chance(0.15) ? 2 : 1;
       for (let c = 0; c < copies; c++) {
         const fk = R.weighted([[FILE_KINDS[0], 70], [FILE_KINDS[1], 22], [FILE_KINDS[2], 8]]);
@@ -199,7 +204,6 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
       }
     }
 
-    const data = { applicant: ap, answers, consent: stage === 'submitted' || R.chance(0.5) };
     g.call('apiSaveApp', email, id, data);
     let mid = null;
     if (stage === 'submitted') {

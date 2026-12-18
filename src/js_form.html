@@ -16,7 +16,7 @@ var Form = (function () {
     { key: 'name', label: 'ชื่อสถานประกอบการ / กลุ่ม', req: true, full: true },
     { key: 'nameEn', label: 'ชื่อภาษาอังกฤษ', full: true, hint: 'ใช้ทำสไลด์นำเสนอและเกียรติบัตร' },
     { key: 'chairman', label: 'ชื่อประธานกลุ่ม / ผู้รับอนุญาต', req: true },
-    { key: 'province', label: 'จังหวัด', req: true, list: 'provinces' },
+    { key: 'province', label: 'จังหวัด', req: true, select: 'provinces', hint: 'ใช้จัดเก็บไฟล์แนบตามเขตสุขภาพและจังหวัด' },
     { key: 'address', label: 'ที่ตั้งสถานที่ผลิต', req: true, full: true, area: true },
     { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true },
     { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาตครั้งแรก', req: true, type: 'date', hint: 'ใช้คำนวณอายุกิจการ' },
@@ -90,6 +90,7 @@ var Form = (function () {
       .concat(AW.sections.map(function (s) { return { id: s.id, title: s.title }; }))
       .concat([{ id: 'review', title: locked() ? 'สรุปใบสมัคร' : 'ตรวจทานและส่ง' }]);
     S.step = locked() ? steps.length - 1 : 0;
+    S.apGate = false;
     S.app = A;
     clearTimeout(saveTimer); dirty = false; retryN = 0; saveState = 'saved'; uploading = {};
     App.go('form');
@@ -202,7 +203,10 @@ var Form = (function () {
       }).join('') + '</div></div>' : '';
     var fields = APPLICANT_FIELDS.map(function (f) {
       var label = f.label || AW.productLabel;
-      var input = f.area
+      var input = f.select
+        ? '<select class="input" data-ap="' + f.key + '"' + dis() + '><option value="">— เลือกจังหวัด —</option>' +
+          PROVINCES.map(function (p) { return '<option value="' + esc(p) + '"' + (a[f.key] === p ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>'
+        : f.area
         ? '<textarea class="input" rows="2" maxlength="500" data-ap="' + f.key + '"' + dis() + '>' + esc(a[f.key]) + '</textarea>'
         : '<input class="input" type="' + (f.type || 'text') + '" data-ap="' + f.key + '" value="' + esc(a[f.key]) + '"' + (f.list ? ' list="' + f.list + '"' : '') +
           (f.type === 'date' ? ' min="1950-01-01" max="' + todayIso() + '"' : ' maxlength="500"') + dis() + '>';
@@ -210,11 +214,12 @@ var Form = (function () {
         (f.hint ? '<div class="hint">' + esc(f.hint) + '</div>' : '') + '</div>';
     }).join('');
     return '<div class="item"><div class="item-h"><h3>ข้อมูลผู้สมัคร</h3></div>' +
-      '<p class="desc">ข้อมูลนี้ใช้ติดต่อกลับและแสดงในเอกสารนำเสนอคณะทำงาน</p>' +
+      '<p class="desc">ข้อมูลนี้ใช้ติดต่อกลับ แสดงในเอกสารนำเสนอคณะทำงาน และใช้จัดเก็บไฟล์แนบตามจังหวัด — กรุณากรอกให้ครบก่อนไปขั้นถัดไป</p>' +
+      (S.apGate && !locked() && applicantMissing().length ? '<div class="notice red" id="ap-gate">' + esc(applicantMissingText()) + '</div>' : '') +
       '<div class="field"><label>ประเภทผลิตภัณฑ์ <span class="req">*</span></label>' + types + '</div>' +
       '<div class="fgrid">' + herb + fields +
       '<div class="field"><label>อีเมลผู้ประสานงาน</label><input class="input" value="' + esc(S.email) + '" disabled><div class="hint">อีเมลที่ใช้เข้าสู่ระบบ ใช้รับการแจ้งเตือน</div></div>' +
-      '</div><datalist id="provinces">' + PROVINCES.map(function (p) { return '<option value="' + p + '">'; }).join('') + '</datalist></div>';
+      '</div></div>';
   }
 
   /* ---------- ข้อเกณฑ์ ---------- */
@@ -354,12 +359,22 @@ var Form = (function () {
   var AP_LABELS = { productType: 'ประเภทผลิตภัณฑ์', herbForm: 'รูปแบบผลิตภัณฑ์สมุนไพร', name: 'ชื่อสถานประกอบการ', chairman: 'ประธาน/ผู้รับอนุญาต', address: 'ที่ตั้ง', province: 'จังหวัด',
     siteLicense: 'เลขใบอนุญาตสถานที่ผลิต', establishedDate: 'วันที่จัดตั้ง', productName: 'ชื่อผลิตภัณฑ์', productRegNo: 'เลขสารบบ/อนุญาต', coordinator: 'ผู้ประสานงาน', phone: 'โทรศัพท์' };
 
-  function problems() {
-    var a = ap(), sm = summary(), out = [];
-    var miss = Object.keys(AP_LABELS).filter(function (k) {
+  /** ช่องข้อมูลผู้สมัครที่ยังไม่ครบ (จังหวัดต้องเลือกจากรายการ — ใช้จัดโฟลเดอร์ไฟล์แนบ KBS-31) */
+  function applicantMissing() {
+    var a = ap();
+    return Object.keys(AP_LABELS).filter(function (k) {
       if (k === 'herbForm') return a.productType === 'herb' && !a.herbForm;
+      if (k === 'province') return PROVINCES.indexOf(a.province) < 0;
       return !String(a[k] || '').trim();
     });
+  }
+  function applicantMissingText() {
+    return 'กรอกข้อมูลผู้สมัครให้ครบก่อน จึงจะไปขั้นถัดไปและแนบไฟล์ได้: ' + applicantMissing().map(function (k) { return AP_LABELS[k]; }).join(', ');
+  }
+
+  function problems() {
+    var sm = summary(), out = [];
+    var miss = applicantMissing();
     if (miss.length) out.push({ step: 0, text: 'ข้อมูลผู้สมัครยังไม่ครบ: ' + miss.map(function (k) { return AP_LABELS[k]; }).join(', ') });
     sm.gates.issues.forEach(function (g) { out.push({ step: stepOfItem(g.id), text: 'ข้อ ' + g.id + ' — ' + g.reason }); });
     sm.missingRequiredFiles.forEach(function (m) { out.push({ step: stepOfItem(m.split(' ')[0]), text: 'ข้อ ' + m + ' — ยังไม่ได้แนบไฟล์' }); });
@@ -446,6 +461,16 @@ var Form = (function () {
 
   function goStep(i) {
     if (i < 0 || i >= steps.length) return;
+    // ต้องมีข้อมูลผู้สมัครครบก่อน: ระบบใช้ชื่อสถานประกอบการ + จังหวัดสร้างโฟลเดอร์เก็บไฟล์ (เซิร์ฟเวอร์ตรวจซ้ำตอนแนบไฟล์)
+    if (i > 0 && !locked() && applicantMissing().length) {
+      S.apGate = true;
+      if (S.step !== 0) S.step = 0;
+      App.render();
+      App.toast(applicantMissingText(), true);
+      var n = document.getElementById('ap-gate');
+      if (n) window.scrollTo(0, Math.max(0, n.getBoundingClientRect().top + window.pageYOffset - 10));
+      return;
+    }
     flush();
     S.step = i;
     App.render();

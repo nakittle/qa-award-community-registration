@@ -1,0 +1,173 @@
+/**
+ * โครงโฟลเดอร์ไฟล์แนบใน Drive (KBS-31)
+ *
+ *   ROOT_FOLDER_ID
+ *   └─ เขตสุขภาพที่ 01 … 12, เขตสุขภาพที่ 13 กรุงเทพมหานคร
+ *      └─ จังหวัด
+ *         └─ ชื่อสถานประกอบการ           (ในจังหวัดเดียวกันชื่อไม่ซ้ำ — คำขอหลายประเภทของที่เดียวกันอยู่รวมกัน)
+ *            ├─ 00 ข้อมูลสถานประกอบการ (ประวัติ ภาพถ่าย)   ไฟล์ช่อง PROFILE_SLOTS · ชื่อไฟล์ขึ้นต้นด้วยเลขคำขอ
+ *            └─ QA70-A-0042 <ประเภทรางวัล>                  = คอลัมน์ "โฟลเดอร์ไฟล์" ของคำขอ
+ *               └─ 01 คุณสมบัติเบื้องต้น, 02 ด้านสถานที่ผลิต, …   ตามหมวดเกณฑ์
+ *
+ * สร้างเฉพาะโฟลเดอร์ที่ต้องใช้ ตอนแนบไฟล์แรกของหมวดนั้น
+ * ถ้าผู้สมัครแก้ชื่อสถานประกอบการหรือจังหวัดก่อนส่ง ย้ายโฟลเดอร์คำขอ (และไฟล์ประวัติ/ภาพถ่ายของคำขอนั้น) ตามไป
+ */
+
+var PROFILE_FOLDER_NAME = '00 ข้อมูลสถานประกอบการ (ประวัติ ภาพถ่าย)';
+// ช่องแนบไฟล์ประวัติความเป็นมา โลโก้ และภาพถ่ายสถานประกอบการ/ผลิตภัณฑ์ ของแต่ละประเภทรางวัล (B ไม่มีช่องเหล่านี้)
+var PROFILE_SLOTS = {
+  A: ['4.1a', '4.1b', '4.1c', '4.1d'],
+  P: ['3.5a', '3.5b', '3.5c'],
+  E: ['3.10a', '3.10b', '3.10c']
+};
+var FOLDER_INFO_MSG = 'กรุณากรอกชื่อสถานประกอบการและเลือกจังหวัดในขั้นที่ 1 (ข้อมูลผู้สมัคร) ให้ถูกต้อง แล้วบันทึกก่อนแนบไฟล์';
+
+function isProfileSlot_(award, slotKey) {
+  return (PROFILE_SLOTS[award.code] || []).indexOf(slotKey) >= 0;
+}
+
+function regionFolderName_(region) {
+  return 'เขตสุขภาพที่ ' + ('0' + region).slice(-2) + (region === 13 ? ' กรุงเทพมหานคร' : '');
+}
+
+/** ชื่อโฟลเดอร์จากข้อความที่ผู้สมัครพิมพ์: ตัดช่องว่างซ้ำ/อักขระควบคุม และความยาว */
+function folderLabel_(s) {
+  return String(s || '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+}
+
+function appFolderName_(obj, award) {
+  return obj.id + ' ' + award.short;
+}
+
+function sectionFolderName_(award, sectionIdx) {
+  return ('0' + (sectionIdx + 1)).slice(-2) + ' ' + award.sections[sectionIdx].title;
+}
+
+/** โฟลเดอร์ลูกชื่อนี้ (ที่ไม่อยู่ในถังขยะ) — ไม่มีก็สร้าง */
+function childFolder_(parent, name) {
+  var it = parent.getFoldersByName(name);
+  while (it.hasNext()) {
+    var f = it.next();
+    if (!f.isTrashed()) return f;
+  }
+  return parent.createFolder(name);
+}
+
+function findChildFolder_(parent, name) {
+  var it = parent.getFoldersByName(name);
+  while (it.hasNext()) {
+    var f = it.next();
+    if (!f.isTrashed()) return f;
+  }
+  return null;
+}
+
+function parentOf_(item) {
+  var it = item.getParents();
+  return it.hasNext() ? it.next() : null;
+}
+
+/** ข้อมูลที่ใช้วางโฟลเดอร์ — null ถ้ายังกรอกไม่ครบ */
+function placeOf_(obj) {
+  var name = folderLabel_(obj.name);
+  var province = qaProvinceOf_(obj.province);
+  if (!name || !province) return null;
+  return { name: name, province: province, region: qaRegionOf_(province) };
+}
+
+function samePlace_(a, b) {
+  return !!a && !!b && a.name === b.name && a.province === b.province;
+}
+
+function rootFolder_() {
+  var rootId = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
+  if (!rootId) throw new Error('ระบบยังไม่ได้ตั้งค่าโฟลเดอร์เก็บไฟล์ กรุณาติดต่อผู้ดูแล');
+  return DriveApp.getFolderById(rootId);
+}
+
+/** เขต → จังหวัด → สถานประกอบการ (สร้างที่ยังไม่มี) */
+function establishmentFolder_(place) {
+  var region = childFolder_(rootFolder_(), regionFolderName_(place.region));
+  var province = childFolder_(region, place.province);
+  return childFolder_(province, place.name);
+}
+
+/** โฟลเดอร์คำขอใหม่ใต้สถานประกอบการ — คืน Folder */
+function createAppFolder_(obj, award) {
+  var place = placeOf_(obj);
+  if (!place) throw new Error(FOLDER_INFO_MSG);
+  return childFolder_(establishmentFolder_(place), appFolderName_(obj, award));
+}
+
+/** โฟลเดอร์คำขออยู่ถูกที่ไหม (ดูชื่อโฟลเดอร์แม่ = สถานประกอบการ และชั้นถัดไป = จังหวัด) */
+function appFolderPlaced_(appFolder, place) {
+  var est = parentOf_(appFolder);
+  if (!est || est.getName() !== place.name) return false;
+  var prov = parentOf_(est);
+  return !!prov && prov.getName() === place.province;
+}
+
+/** โฟลเดอร์ว่าง (ไม่มีไฟล์/โฟลเดอร์ที่ยังใช้งาน) → ถังขยะ */
+function trashIfEmpty_(folder) {
+  if (!folder) return false;
+  var fi = folder.getFiles();
+  while (fi.hasNext()) if (!fi.next().isTrashed()) return false;
+  var di = folder.getFolders();
+  while (di.hasNext()) if (!di.next().isTrashed()) return false;
+  folder.setTrashed(true);
+  return true;
+}
+
+/**
+ * ย้ายโฟลเดอร์คำขอไปอยู่ใต้สถานประกอบการตามข้อมูลล่าสุด พร้อมไฟล์ประวัติ/ภาพถ่ายของคำขอนี้
+ * แล้วทิ้งโฟลเดอร์สถานประกอบการเดิมถ้าว่าง — คืน true ถ้ามีการย้าย
+ */
+function relocateAppFolder_(obj, appFolder) {
+  var place = placeOf_(obj);
+  if (!place || appFolderPlaced_(appFolder, place)) return false;
+  var oldEst = parentOf_(appFolder);
+  var newEst = establishmentFolder_(place);
+  appFolder.moveTo(newEst);
+  var oldProfile = oldEst ? findChildFolder_(oldEst, PROFILE_FOLDER_NAME) : null;
+  if (oldProfile) {
+    var newProfile = null;
+    var files = oldProfile.getFiles();
+    while (files.hasNext()) {
+      var f = files.next();
+      if (f.isTrashed() || f.getName().indexOf(obj.id + '_') !== 0) continue;
+      newProfile = newProfile || childFolder_(newEst, PROFILE_FOLDER_NAME);
+      f.moveTo(newProfile);
+    }
+    trashIfEmpty_(oldProfile);
+  }
+  // โฟลเดอร์คำขอแบบเดิม (อยู่ใต้ ROOT โดยตรง) ไม่มีโฟลเดอร์สถานประกอบการให้ทิ้ง
+  var rootId = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
+  if (oldEst && oldEst.getId() !== rootId) trashIfEmpty_(oldEst);
+  return true;
+}
+
+/** หลังบันทึก: ถ้าชื่อ/จังหวัดเปลี่ยนและมีโฟลเดอร์แล้ว ย้ายตาม (ทำนอกล็อก · พลาดก็ไม่ให้การบันทึกล้ม — ตอนแนบไฟล์ครั้งถัดไปจะตรวจซ้ำ) */
+function relocateAfterSave_(obj) {
+  var fid = folderIdOf_(obj);
+  if (!fid) return;
+  try {
+    relocateAppFolder_(obj, DriveApp.getFolderById(fid));
+  } catch (err) {
+    console.warn('relocate folder failed ' + obj.id + ': ' + err);
+  }
+}
+
+/**
+ * โฟลเดอร์ที่จะเก็บไฟล์ช่องนี้ (ทำนอกล็อก): ช่องประวัติ/ภาพถ่าย → 00 ข้อมูลสถานประกอบการ, อื่น ๆ → โฟลเดอร์หมวดเกณฑ์
+ * ตรวจก่อนว่าโฟลเดอร์คำขออยู่ถูกที่ (เผื่อย้ายหลังบันทึกไม่สำเร็จ)
+ */
+function slotFolder_(obj, award, slot, appFolderId) {
+  var appFolder = DriveApp.getFolderById(appFolderId);
+  relocateAppFolder_(obj, appFolder);
+  if (isProfileSlot_(award, slot.key)) {
+    var est = parentOf_(appFolder);
+    var rootId = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
+    if (est && est.getId() !== rootId) return childFolder_(est, PROFILE_FOLDER_NAME);
+  }
+  return childFolder_(appFolder, sectionFolderName_(award, slot.section));
+}

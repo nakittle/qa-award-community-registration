@@ -137,6 +137,8 @@ function cleanData_(award, data) {
   APPLICANT_KEYS.forEach(function (k) {
     if (ap[k] != null) cleanAp[k] = String(ap[k]).slice(0, MAXLEN_APPLICANT);
   });
+  if (cleanAp.province) cleanAp.province = qaProvinceOf_(cleanAp.province) || cleanAp.province; // "จ.นนทบุรี" → "นนทบุรี"
+
   var items = {};
   award.sections.forEach(function (s) { s.items.forEach(function (it) { items[it.id] = it; }); });
   var answers = {};
@@ -189,18 +191,21 @@ function applySummary_(obj, award, data, files) {
 }
 
 function apiSaveApp(email, id, data, baseUpdatedAt) {
-  return withLock_(function () {
+  var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แก้ไขไม่ได้');
     checkBase_(hit.obj, baseUpdatedAt);
     var award = award_(hit.obj.award);
     var clean = cleanData_(award, data);
     var obj = hit.obj;
+    var before = placeOf_(obj);
     obj.updatedAt = nowIso_(obj.updatedAt);
     applySummary_(obj, award, clean, filesMap_(id));
     writeApp_(hit.row, obj);
-    return { updatedAt: obj.updatedAt };
+    return { obj: obj, moved: !!folderIdOf_(obj) && !samePlace_(before, placeOf_(obj)) };
   });
+  if (res.moved) relocateAfterSave_(res.obj); // ย้ายโฟลเดอร์ใน Drive หลังปลดล็อก (KBS-31)
+  return { updatedAt: res.obj.updatedAt };
 }
 
 /** รายการที่ยังส่งไม่ได้ (ใช้ตรวจตอนส่ง) */
@@ -209,6 +214,7 @@ function submitProblems_(award, clean, sum) {
   var missing = REQUIRED_APPLICANT.filter(function (k) { return !String(clean.applicant[k] || '').trim(); });
   if (clean.applicant.productType === 'herb' && !clean.applicant.herbForm) missing.push('herbForm');
   if (missing.length) out.push('กรอกข้อมูลผู้สมัครยังไม่ครบ (' + missing.length + ' ช่อง)');
+  else if (!qaProvinceOf_(clean.applicant.province)) out.push('จังหวัดไม่อยู่ในรายการ กรุณาเลือกจังหวัดใหม่ในขั้นที่ 1');
   if (!clean.consent) out.push('กรุณาทำเครื่องหมายรับรองข้อมูลก่อนส่ง');
   if (sum.gates.ok < sum.gates.total) out.push('คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ ' + sum.gates.issues.map(function (g) { return g.id; }).join(', '));
   if (sum.unansweredRequired.length) out.push('ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ ' + sum.unansweredRequired.join(', '));
@@ -279,7 +285,7 @@ function slotInfo_(award, slotKey) {
     var items = award.sections[s].items;
     for (var i = 0; i < items.length; i++) {
       var fl = items[i].files || [];
-      for (var f = 0; f < fl.length; f++) if (fl[f].key === slotKey) return { item: items[i].id, label: fl[f].label };
+      for (var f = 0; f < fl.length; f++) if (fl[f].key === slotKey) return { key: slotKey, item: items[i].id, label: fl[f].label, section: s };
     }
   }
   return null;
@@ -346,18 +352,20 @@ function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
     if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
-    var slot = slotInfo_(award_(hit.obj.award), slotKey);
+    var award = award_(hit.obj.award);
+    var slot = slotInfo_(award, slotKey);
     if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
+    // ต้องรู้ชื่อสถานประกอบการและจังหวัด (ที่บันทึกแล้ว) ก่อน จึงจะวางโฟลเดอร์ได้ถูกที่ (KBS-31)
+    if (!placeOf_(hit.obj)) throw new Error(FOLDER_INFO_MSG);
     var fid = folderIdOf_(hit.obj);
     if (!fid) {
-      var rootId = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
-      if (!rootId) throw new Error('ระบบยังไม่ได้ตั้งค่าโฟลเดอร์เก็บไฟล์ กรุณาติดต่อผู้ดูแล');
-      var folder = DriveApp.getFolderById(rootId).createFolder(hit.obj.id);
+      // สร้างในล็อก: คำขอสองรายการของสถานประกอบการเดียวกันจะได้ไม่สร้างโฟลเดอร์ซ้ำ
+      var folder = createAppFolder_(hit.obj, award);
       fid = folder.getId();
       hit.obj.folder = folder.getUrl();
       writeApp_(hit.row, hit.obj);
     }
-    return { slot: slot, folderId: fid };
+    return { slot: slot, folderId: fid, award: award, obj: { id: hit.obj.id, name: hit.obj.name, province: hit.obj.province } };
   });
 
   var bytes = Utilities.base64Decode(b64);
@@ -367,7 +375,10 @@ function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
   var realMime = storedMime_(mimeType, sniffMime_(bytes));
   if (!realMime) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์ ' + ALLOWED_MIME[mimeType].label + ' จริง (อาจเปลี่ยนนามสกุลไฟล์) กรุณาเปิดแล้วบันทึกไฟล์ใหม่ก่อนแนบ');
   var name = safeName_(fileName);
-  var file = DriveApp.getFolderById(prep.folderId).createFile(Utilities.newBlob(bytes, realMime, slotKey + '_' + name));
+  var target = slotFolder_(prep.obj, prep.award, prep.slot, prep.folderId);
+  // ไฟล์ประวัติ/ภาพถ่ายอยู่รวมกันทุกคำขอของสถานประกอบการ จึงขึ้นต้นด้วยเลขคำขอ
+  var stored = (isProfileSlot_(prep.award, slotKey) ? id + '_' : '') + slotKey + '_' + name;
+  var file = target.createFile(Utilities.newBlob(bytes, realMime, stored));
 
   return withLock_(function () {
     var hit = ownApp_(email, id);

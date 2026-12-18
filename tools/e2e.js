@@ -146,6 +146,22 @@
     assert($$('.step').length === 6, 'ต้องมี 6 ขั้นตอน');
   });
 
+  test('KBS-31 ข้อมูลผู้สมัครยังไม่ครบ: ไปขั้นถัดไป/แนบไฟล์ไม่ได้ · จังหวัดเลือกจากรายการ', async function () {
+    var sel = $('select[data-ap="province"]');
+    assert(sel, 'จังหวัดต้องเป็นรายการให้เลือก');
+    assert(sel.options.length === 78, 'ต้องมี 77 จังหวัด + ตัวเลือกว่าง: ' + sel.options.length);
+    click('[data-nav="1"]');
+    await waitFor(function () { return $('#ap-gate'); }, 'แจ้งให้กรอกข้อมูลผู้สมัครก่อน');
+    assert(/ชื่อสถานประกอบการ/.test(text('#ap-gate')) && /จังหวัด/.test(text('#ap-gate')), 'ต้องบอกช่องที่ขาด: ' + text('#ap-gate'));
+    assert(/ข้อมูลผู้สมัคร/.test(text('.step.on')), 'ต้องยังอยู่ขั้นข้อมูลผู้สมัคร');
+    clearToast();
+    goStepTitled('ตรวจทาน');
+    await sleep(80);
+    assert(/ข้อมูลผู้สมัคร/.test(text('.step.on')), 'กดขั้นตอนข้าม ก็ต้องยังอยู่ขั้นข้อมูลผู้สมัคร');
+    assert(!$('input[data-up]'), 'ยังต้องไม่เห็นช่องแนบไฟล์');
+    clearToast();
+  });
+
   test('ข้อมูลผู้สมัคร: สมุนไพรต้องถามรูปแบบ และบันทึกอัตโนมัติถึงเซิร์ฟเวอร์', async function () {
     await fillApplicant('herb', 'internal');
     await saved();
