@@ -482,6 +482,14 @@ var Form = (function () {
 
   var MIME_BY_EXT = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
 
+  /** ไฟล์ทั้งหมดของคำขอ รวมที่กำลังอัปโหลด (เทียบกับเพดาน B.maxFiles — เซิร์ฟเวอร์ตรวจซ้ำอีกชั้น) */
+  function fileTotal(app) {
+    var n = 0;
+    Object.keys(app.files || {}).forEach(function (k) { n += app.files[k].length; });
+    Object.keys(uploading).forEach(function (k) { n += uploading[k] || 0; });
+    return n;
+  }
+
   function uploadFiles(slotKey, fileList) {
     var app = A, em = S.email, item = null;
     AW.sections.forEach(function (s) { s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.key === slotKey) item = it; }); }); });
@@ -490,6 +498,7 @@ var Form = (function () {
       var mime = MIME_BY_EXT[ext] || file.type;
       if (['application/pdf', 'image/jpeg', 'image/png'].indexOf(mime) < 0) { App.toast(file.name + ': รับเฉพาะ PDF, JPG, PNG', true); return; }
       if (file.size > B.maxFileMb * 1024 * 1024) { App.toast(file.name + ': ไฟล์ใหญ่เกิน ' + B.maxFileMb + ' MB', true); return; }
+      if (B.maxFiles && fileTotal(app) >= B.maxFiles) { App.toast('คำขอนี้แนบไฟล์ครบ ' + B.maxFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว', true); return; }
       uploading[slotKey] = (uploading[slotKey] || 0) + 1;
       rerenderItem(item.id);
       // อ่านไฟล์เมื่อถึงคิวเท่านั้น (ไม่อ่านทุกไฟล์เข้าหน่วยความจำพร้อมกัน — มือถือจะค้าง)
