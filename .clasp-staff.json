@@ -1,3 +1,16 @@
 {
-  "rootDir": "staff-dist"
+  "scriptId": "1PGaNyoe7ETrFsJfbtNssXpbNLJituGtujhcqD8SHTEHuLGoFnrAYNL5o",
+  "rootDir": "staff-dist",
+  "scriptExtensions": [
+    ".js",
+    ".gs"
+  ],
+  "htmlExtensions": [
+    ".html"
+  ],
+  "jsonExtensions": [
+    ".json"
+  ],
+  "filePushOrder": [],
+  "skipSubdirectories": false
 }
