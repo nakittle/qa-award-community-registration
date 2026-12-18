@@ -1,0 +1,418 @@
+/**
+ * ระยะ 2.2 (KBS-48): ให้คะแนนฝั่งเซิร์ฟเวอร์ (แผนหัวข้อ 4, 5)
+ *
+ * คะแนนรายข้อเก็บเป็น JSON ในคอลัมน์ "คะแนนรายข้อ (JSON)" ของแท็บ "การให้คะแนน" — รูปแบบต่อข้อ:
+ *   gate          {pass: true|false, note}        ไม่ผ่านต้องมี note (เหตุผล)
+ *   choice / calc {choice: <option id>, note}     calc: กรรมการเลือกช่วงคะแนนเองหลังตรวจค่าที่ผู้สมัครกรอก
+ *   checks        {checks: [<option id>], note}   รวมคะแนนไม่เกินคะแนนเต็มของข้อ (เหมือน Criteria.gs)
+ *   level         {level: <level id>|'below', score: <จำนวนเต็มในช่วงของระดับ>, note}
+ * คะแนนเต็ม ช่วงระดับ และข้อตัดสิทธิ์ใช้ Criteria.gs ชุดเดียวกับผู้สมัคร (ไม่มีเกณฑ์ 2 ชุด)
+ *
+ * สิทธิ์: กรรมการแก้ได้เฉพาะคำขอที่ได้รับมอบหมาย และก่อนส่งผล · ผู้ดูแลแก้ได้ทั้งก่อนและหลังส่ง (D2) ทุกข้อที่แก้ต้องมีเหตุผล
+ * ทุกการเขียนตรวจ updatedAt ที่หน้าเว็บถือไว้ (สองหน้าจอแก้คำขอเดียวกัน → หน้าจอข้อมูลเก่าถูกปฏิเสธ ไม่เขียนทับ)
+ */
+
+var REVIEW_NOTE_MAX = 2000;
+var REVIEW_COMMENT_MAX = 5000;
+var REVIEW_RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
+var REVIEW_APPLICANT_HIDDEN = ['phone', 'coordinator', 'email']; // กรรมการไม่ติดต่อผู้สมัครเอง (ขอเอกสารผ่านระบบ)
+var MSG_REVIEW_CONFLICT = 'มีการแก้ไขจากอีกหน้าจอ กรุณาโหลดข้อมูลล่าสุดก่อนแก้ต่อ (ระบบไม่ได้บันทึกครั้งนี้)';
+
+/* ---------------- ตรวจและคิดคะแนนรายข้อ (pure) ---------------- */
+
+function reviewItemMap_(award) {
+  var m = bag_();
+  award.sections.forEach(function (s) { s.items.forEach(function (it) { m[it.id] = it; }); });
+  return m;
+}
+
+function reviewOption_(item, id) {
+  var os = item.options || [];
+  for (var i = 0; i < os.length; i++) if (os[i].id === id) return os[i];
+  return null;
+}
+
+/** ค่าที่หน้าเว็บส่งมา → ค่าที่เก็บ (เฉพาะคีย์ที่รู้จัก) หรือ throw ข้อความที่บอกข้อและช่วงที่ถูกต้อง */
+function reviewClean_(item, v) {
+  if (v === null) return null;
+  var tag = 'ข้อ ' + item.id;
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(tag + ': ข้อมูลไม่ถูกต้อง');
+  var note = v.note == null ? '' : String(v.note).trim();
+  if (note.length > REVIEW_NOTE_MAX) throw new Error(tag + ': ความเห็นยาวเกิน ' + REVIEW_NOTE_MAX + ' ตัวอักษร');
+  var out = {};
+  if (item.type === 'gate') {
+    if (typeof v.pass !== 'boolean') throw new Error(tag + ': เลือกผ่านหรือไม่ผ่าน');
+    if (!v.pass && !note) throw new Error(tag + ': ไม่ผ่านคุณสมบัติ ต้องใส่เหตุผล');
+    out.pass = v.pass;
+  } else if (item.type === 'choice' || item.type === 'calc') {
+    if (typeof v.choice !== 'string' || !reviewOption_(item, v.choice)) throw new Error(tag + ': ตัวเลือกไม่ถูกต้อง');
+    out.choice = v.choice;
+  } else if (item.type === 'checks') {
+    if (!Array.isArray(v.checks)) throw new Error(tag + ': ตัวเลือกไม่ถูกต้อง');
+    var seen = bag_(), list = [];
+    v.checks.forEach(function (c) {
+      if (typeof c !== 'string' || !reviewOption_(item, c)) throw new Error(tag + ': ตัวเลือกไม่ถูกต้อง');
+      if (!seen[c]) { seen[c] = true; list.push(c); }
+    });
+    out.checks = list;
+  } else if (item.type === 'level') {
+    if (v.level === 'below') {
+      out.level = 'below'; out.score = 0;
+    } else {
+      var lv = (item.levels || []).filter(function (l) { return l.id === v.level; })[0];
+      if (!lv) throw new Error(tag + ': ระดับไม่ถูกต้อง');
+      var n = typeof v.score === 'number' ? v.score : (typeof v.score === 'string' && v.score.trim() !== '' ? Number(v.score) : NaN);
+      if (!isFinite(n) || Math.floor(n) !== n) throw new Error(tag + ': คะแนนต้องเป็นจำนวนเต็ม');
+      if (n < lv.lo || n > lv.hi) throw new Error(tag + ': ระดับ' + lv.label + ' ให้คะแนนได้ ' + lv.lo + '–' + lv.hi);
+      out.level = lv.id; out.score = n;
+    }
+  } else {
+    throw new Error(tag + ': ข้อนี้ไม่ต้องให้คะแนน');
+  }
+  if (note) out.note = note;
+  return out;
+}
+
+/** คะแนนของข้อจากค่าที่เก็บ → {score, disqualify} */
+function reviewItemScore_(item, v, productType) {
+  if (item.type === 'choice' || item.type === 'calc') {
+    var o = reviewOption_(item, v.choice) || {};
+    return { score: o.points || 0, disqualify: !!o.disqualify };
+  }
+  if (item.type === 'checks') {
+    var sum = 0;
+    (v.checks || []).forEach(function (c) { sum += (reviewOption_(item, c) || {}).points || 0; });
+    return { score: Math.min(sum, item.max), disqualify: false };
+  }
+  if (item.type === 'level') {
+    if (v.level === 'below') return { score: 0, disqualify: (item.belowDisqualify || []).indexOf(productType) >= 0 };
+    return { score: Number(v.score) || 0, disqualify: false };
+  }
+  return { score: 0, disqualify: false };
+}
+
+/** เส้นคะแนนได้รางวัล (D5) จากแท็บตั้งค่า: passScore (A/P/E, ค่าเริ่มต้น 70) · passScoreB (B, ค่าเริ่มต้น 80) */
+function reviewThreshold_(code) {
+  var key = code === 'B' ? 'passScoreB' : 'passScore', def = code === 'B' ? 80 : 70;
+  var n = Number(String(getSetting_(key, def)).trim());
+  return isFinite(n) && n > 0 ? n : def;
+}
+
+/** ผลรางวัล: '' (ยังไม่ครบ) | notQualified | pass | fail */
+function reviewResult_(code, s) {
+  if (!s.complete) return '';
+  if (s.gates.fail.length || s.disqualify.length) return 'notQualified';
+  return s.total >= reviewThreshold_(code) ? 'pass' : 'fail';
+}
+
+/** สรุปคะแนนกรรมการทั้งคำขอ */
+function reviewSummary_(award, items, productType) {
+  var out = { sections: [], total: 0, max: 0, gates: { total: 0, pass: 0, fail: [] }, disqualify: [], missing: [], checked: 0, complete: false, result: '' };
+  award.sections.forEach(function (sec) {
+    var sr = { id: sec.id, title: sec.short || sec.title, max: sec.max, score: 0, scored: 0, answered: 0 };
+    sec.items.forEach(function (it) {
+      var v = items[it.id];
+      if (v) out.checked++;
+      if (it.type === 'gate') {
+        out.gates.total++;
+        if (!v) out.missing.push(it.id);
+        else if (v.pass) out.gates.pass++;
+        else out.gates.fail.push(it.id);
+        return;
+      }
+      sr.scored++;
+      if (!v) { out.missing.push(it.id); return; }
+      sr.answered++;
+      var r = reviewItemScore_(it, v, productType);
+      sr.score += r.score;
+      if (r.disqualify) out.disqualify.push(it.id);
+    });
+    out.total += sr.score; out.max += sec.max;
+    out.sections.push(sr);
+  });
+  out.complete = out.gates.fail.length > 0 || out.missing.length === 0; // ไม่ผ่านคุณสมบัติแม้ 1 ข้อ ข้ามข้ออื่นได้
+  out.result = reviewResult_(award.code, out);
+  return out;
+}
+
+/** คะแนนที่ผู้สมัครประเมินตนเองรายข้อ (คำนวณด้วย Criteria.gs ชุดเดียวกับตอนผู้สมัครกดส่ง) */
+function reviewSelf_(award, data, files) {
+  var ap = data.applicant || {}, answers = data.answers || {};
+  var ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: refDateMs_() };
+  var out = {};
+  award.sections.forEach(function (s) {
+    s.items.forEach(function (it) {
+      if (it.type === 'gate') {
+        var g = qaGateResult(it, answers[it.id], files);
+        out[it.id] = { type: 'gate', ok: !!g.ok, reason: g.reason || '' };
+      } else {
+        var r = qaItemResult(it, answers[it.id], ctx, QA_LEVEL_PCT);
+        out[it.id] = { type: it.type, lo: r.lo, hi: r.hi, answered: !!r.answered, choice: r.choice || null, below: !!r.below, disqualify: !!r.disqualify };
+      }
+    });
+  });
+  return out;
+}
+
+/** ให้ต่ำกว่าที่ผู้สมัครประเมินตนเองต้องมีความเห็น (D10 — ปิดได้: แท็บตั้งค่า reviewNoteBelowSelf = FALSE) */
+function reviewNoteBelowSelfOn_() {
+  var v = getSetting_('reviewNoteBelowSelf', true);
+  return v === true || truthy_(v);
+}
+function reviewCheckNote_(item, v, self, productType) {
+  if (!v || item.type === 'gate' || v.note || !self || !self.answered) return;
+  var sc = reviewItemScore_(item, v, productType).score;
+  if (sc < self.lo) throw new Error('ข้อ ' + item.id + ': ให้ ' + sc + ' คะแนน ต่ำกว่าที่ผู้สมัครประเมินตนเอง (' + (self.lo === self.hi ? self.lo : self.lo + '–' + self.hi) + ') ต้องใส่ความเห็น');
+}
+
+/* ---------------- อ่าน/เขียนแถวการให้คะแนน ---------------- */
+
+/** เวลาแก้ไขล่าสุดแบบมิลลิวินาที ไม่ซ้ำและมากกว่าค่าเดิมเสมอ (ใช้ตรวจการเขียนทับ) */
+function reviewStamp_(prev) {
+  var ms = Date.now();
+  var p = Date.parse(String(prev || '').replace(' ', 'T') + '+07:00');
+  if (isFinite(p) && ms <= p) ms = p + 1;
+  return Utilities.formatDate(new Date(ms), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss.SSS");
+}
+
+function reviewPublic_(o) {
+  var items = readJson_(o.items);
+  return {
+    status: o.statusKey, reviewer: o.reviewer, assignedAt: String(o.assignedAt || ''), startedAt: String(o.startedAt || ''),
+    submittedAt: String(o.submittedAt || ''), items: items && typeof items === 'object' && !Array.isArray(items) ? items : {},
+    comment: String(o.comment || ''), adminEditedAt: String(o.adminEditedAt || ''), adminEditedBy: String(o.adminEditedBy || ''),
+    adminItems: String(o.adminItems || '').split(/[\s,]+/).filter(String), updatedAt: String(o.updatedAt || '')
+  };
+}
+
+function reviewCanEdit_(me, status) {
+  if (me.role === 'admin') return status !== 'withdraw';
+  return status === 'todo' || status === 'doing' || status === 'waiting';
+}
+
+/**
+ * ตรวจสิทธิ์ + อ่านคำขอ → {me, id, tabs, rec, app, data, award, productType}
+ * กรรมการ: เฉพาะคำขอที่ได้รับมอบหมาย · ผู้ดูแล: ทุกคำขอที่มอบหมายแล้ว
+ */
+function reviewAccess_(token, appId, roles) {
+  var me = requireStaff_(token, roles || ['reviewer', 'admin']);
+  var id = String(appId == null ? '' : appId).trim();
+  if (!/^[\w-]{1,40}$/.test(id)) throw new Error('เลขคำขอไม่ถูกต้อง');
+  var tabs = reviewTabs_();
+  var rec = reviewRows_(tabs.reviews).byId[id];
+  if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + id + ' ยังไม่ได้มอบหมายให้กรรมการ');
+  if (me.role === 'reviewer' && rec.obj.reviewer !== me.email) throw new Error('คำขอ ' + id + ' ไม่ได้รับมอบหมายให้คุณ');
+  var found = findApp_(id);
+  if (!found || found.obj.status !== STATUS_SUBMITTED) throw new Error('ไม่พบคำขอ ' + id + ' ที่ส่งแล้ว');
+  var award = intakeAward_(found.obj);
+  if (!award) throw new Error('ประเภทรางวัลของคำขอ ' + id + ' ไม่ถูกต้อง');
+  var data = readJson_(found.obj.json);
+  if (!data || typeof data !== 'object') data = {};
+  var ap = data.applicant && typeof data.applicant === 'object' ? data.applicant : {};
+  return { me: me, id: id, tabs: tabs, rec: rec, app: found.obj, data: data, applicant: ap, award: award, productType: ap.productType };
+}
+
+/** อ่านแถวล่าสุดภายใน lock แล้วตรวจ updatedAt ที่หน้าเว็บถือไว้ */
+function reviewFresh_(ax, base) {
+  var rec = reviewRows_(ax.tabs.reviews).byId[ax.id];
+  if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + ax.id + ' ยังไม่ได้มอบหมายให้กรรมการ');
+  if (ax.me.role === 'reviewer' && rec.obj.reviewer !== ax.me.email) throw new Error('คำขอ ' + ax.id + ' ไม่ได้รับมอบหมายให้คุณแล้ว');
+  if (String(base == null ? '' : base) !== String(rec.obj.updatedAt || '')) throw new Error(MSG_REVIEW_CONFLICT);
+  return rec;
+}
+
+/** เขียนแถว (ตรวจว่าแถวนั้นยังเป็นคำขอเดิม — ผู้ดูแลอาจเรียง/ลบแถวระหว่างนั้น) + คอลัมน์สรุป */
+function reviewWrite_(ax, rec, o, items) {
+  var s = reviewSummary_(ax.award, items, ax.productType);
+  o.items = Object.keys(items).length ? JSON.stringify(items) : '';
+  o.total = s.checked ? s.total : '';
+  o.bySection = s.sections.filter(function (x) { return x.max > 0; }).map(function (x) { return x.title + ' ' + x.score + '/' + x.max; }).join(' · ');
+  o.gates = 'ผ่าน ' + s.gates.pass + '/' + s.gates.total + (s.gates.fail.length ? ' · ไม่ผ่าน ' + s.gates.fail.join(', ') : '');
+  o.disqualify = s.disqualify.join(', ');
+  o.result = REVIEW_RESULT[s.result] || '';
+  var sh = ax.tabs.reviews, row = rec.row;
+  if (String(cellValue_(sh.getRange(row, 1).getValue())).trim() !== ax.id) {
+    var again = reviewRows_(sh).byId[ax.id];
+    if (!again) throw new Error('ไม่พบคำขอ ' + ax.id + ' ในแท็บ "' + SHEET_REVIEWS + '" (แถวอาจถูกลบ)');
+    row = again.row;
+  }
+  var copy = {};
+  REVIEW_COLS.forEach(function (c) { copy[c[0]] = o[c[0]] === undefined || o[c[0]] === null ? '' : o[c[0]]; });
+  sh.getRange(row, 1, 1, REVIEW_COLS.length).setValues([objToRow_(REVIEW_COLS, copy)]);
+  return s;
+}
+
+function reviewState_(ax, o, summary) {
+  o.statusKey = reviewStatusKey_(o.status);
+  var pub = reviewPublic_(o);
+  return { review: pub, summary: summary || reviewSummary_(ax.award, pub.items, ax.productType), canEdit: reviewCanEdit_(ax.me, pub.status) };
+}
+
+function reviewFilesMap_(appId) {
+  var map = {};
+  filesOf_(appId).forEach(function (f) {
+    (map[f.slot] = map[f.slot] || []).push({ id: String(f.fileId || ''), name: String(f.name || ''), sizeKb: finiteIn_(f.sizeKb, 0, Infinity) || 0, uploadedAt: String(f.uploadedAt || '') });
+  });
+  return map;
+}
+
+/* ---------------- API ---------------- */
+
+/** เปิดคำขอเพื่อให้คะแนน: คำตอบผู้สมัคร ไฟล์ต่อช่อง คะแนนประเมินตนเองรายข้อ และคะแนนกรรมการ */
+function apiReviewOpen(token, appId) {
+  var ax = reviewAccess_(token, appId);
+  var ap = {};
+  Object.keys(ax.applicant).forEach(function (k) { if (REVIEW_APPLICANT_HIDDEN.indexOf(k) < 0) ap[k] = ax.applicant[k]; });
+  var files = reviewFilesMap_(ax.id);
+  var st = reviewState_(ax, ax.rec.obj);
+  var thresholds = {};
+  QA_AWARD_ORDER.forEach(function (k) { thresholds[QA_AWARDS[k].code] = reviewThreshold_(QA_AWARDS[k].code); });
+  return {
+    app: { id: ax.id, award: ax.award.code, awardId: ax.award.id, product: intakeProduct_(ax.applicant, ax.app.productType), applicant: ap, submittedAt: dayKey_(ax.app.submittedAt) },
+    answers: ax.data.answers && typeof ax.data.answers === 'object' ? ax.data.answers : {},
+    files: files,
+    self: reviewSelf_(ax.award, ax.data, files),
+    review: st.review, summary: st.summary, canEdit: st.canEdit, role: ax.me.role,
+    thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_()
+  };
+}
+
+/**
+ * บันทึกคะแนน (ร่างอัตโนมัติ) — patch: {items: {id: ค่า | null}, comment?, reasons?: {id|'comment': เหตุผล}}
+ * ผู้ดูแลแก้: ทุกข้อที่เปลี่ยนต้องมี reasons[id] → เก็บค่าเดิม/ค่าใหม่ในประวัติ
+ */
+function apiReviewSave(token, appId, patch, base) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch) || (patch.items !== undefined && (!patch.items || typeof patch.items !== 'object' || Array.isArray(patch.items)))) {
+    throw new Error('ข้อมูลไม่ถูกต้อง');
+  }
+  var ax = reviewAccess_(token, appId);
+  var map = reviewItemMap_(ax.award);
+  var clean = {};
+  Object.keys(patch.items || {}).forEach(function (id) {
+    if (!map[id]) throw new Error('ไม่มีข้อ ' + id + ' ในเกณฑ์ประเภทนี้');
+    clean[id] = reviewClean_(map[id], patch.items[id]);
+  });
+  var comment = patch.comment === undefined ? undefined : String(patch.comment == null ? '' : patch.comment).trim();
+  if (comment !== undefined && comment.length > REVIEW_COMMENT_MAX) throw new Error('ความเห็นรวมยาวเกิน ' + REVIEW_COMMENT_MAX + ' ตัวอักษร');
+  var reasons = patch.reasons && typeof patch.reasons === 'object' ? patch.reasons : {};
+  var self = reviewSelf_(ax.award, ax.data, reviewFilesMap_(ax.id));
+  if (reviewNoteBelowSelfOn_()) Object.keys(clean).forEach(function (id) { reviewCheckNote_(map[id], clean[id], self[id], ax.productType); });
+
+  return withStaffLock_(function () {
+    var rec = reviewFresh_(ax, base);
+    var o = rec.obj, st = o.statusKey, isAdmin = ax.me.role === 'admin';
+    if (!isAdmin && st === 'done') throw new Error('ส่งผลคะแนนแล้ว แก้ไม่ได้ (ให้ผู้ดูแลปลดล็อก)');
+    if (st === 'withdraw') throw new Error(isAdmin ? 'กรรมการขอถอนตัวแล้ว กรุณามอบหมายกรรมการใหม่ก่อน' : 'คุณขอถอนตัวจากคำขอนี้แล้ว แก้ไม่ได้');
+    var items = readJson_(o.items);
+    if (!items || typeof items !== 'object' || Array.isArray(items)) items = {};
+    var now = reviewStamp_(o.updatedAt);
+    var changes = [];
+    Object.keys(clean).forEach(function (id) {
+      var before = items[id] ? JSON.stringify(items[id]) : '';
+      var after = clean[id] ? JSON.stringify(clean[id]) : '';
+      if (before === after) return;
+      changes.push({ id: id, from: before, to: after });
+      if (clean[id]) items[id] = clean[id]; else delete items[id];
+    });
+    if (comment !== undefined && comment !== String(o.comment || '')) {
+      changes.push({ id: 'comment', label: 'ความเห็นรวม', from: String(o.comment || ''), to: comment });
+      o.comment = comment;
+    }
+    if (isAdmin && changes.length) {
+      var miss = changes.filter(function (c) { return !String(reasons[c.id] == null ? '' : reasons[c.id]).trim(); }).map(function (c) { return c.label || c.id; });
+      if (miss.length) throw new Error('ผู้ดูแลแก้คะแนนต้องใส่เหตุผลทุกข้อที่แก้ (ยังไม่มีเหตุผล: ข้อ ' + miss.join(', ') + ')');
+      var adminItems = String(o.adminItems || '').split(/[\s,]+/).filter(String);
+      changes.forEach(function (c) {
+        reviewLog_(ax.tabs.log, ax.me, ax.id, c.label || c.id, c.from, c.to, String(reasons[c.id]).trim().slice(0, REVIEW_REASON_MAX));
+        if (c.id !== 'comment' && adminItems.indexOf(c.id) < 0) adminItems.push(c.id);
+      });
+      o.adminItems = adminItems.join(', ');
+      o.adminEditedAt = now;
+      o.adminEditedBy = ax.me.email;
+    }
+    if (!isAdmin && st === 'todo' && changes.length) { o.status = REVIEW_STATUS.doing; o.startedAt = now; }
+    if (changes.length) o.updatedAt = now;
+    var s = reviewWrite_(ax, rec, o, items);
+    return reviewState_(ax, o, s);
+  });
+}
+
+/** ส่งผลคะแนน: ต้องครบทุกข้อ (หรือไม่ผ่านคุณสมบัติ) → ล็อก */
+function apiReviewSubmit(token, appId, base) {
+  var ax = reviewAccess_(token, appId);
+  var map = reviewItemMap_(ax.award);
+  var self = reviewSelf_(ax.award, ax.data, reviewFilesMap_(ax.id));
+  return withStaffLock_(function () {
+    var rec = reviewFresh_(ax, base);
+    var o = rec.obj, st = o.statusKey;
+    if (st === 'done') throw new Error('ส่งผลคะแนนแล้ว');
+    if (st === 'withdraw') throw new Error('ขอถอนตัวแล้ว ส่งผลไม่ได้');
+    var items = readJson_(o.items);
+    if (!items || typeof items !== 'object' || Array.isArray(items)) items = {};
+    var s = reviewSummary_(ax.award, items, ax.productType);
+    if (!s.complete) throw new Error('ยังให้คะแนนไม่ครบ ' + s.missing.length + ' ข้อ: ข้อ ' + s.missing.join(', '));
+    if (reviewNoteBelowSelfOn_()) Object.keys(items).forEach(function (id) { if (map[id]) reviewCheckNote_(map[id], items[id], self[id], ax.productType); });
+    var now = reviewStamp_(o.updatedAt);
+    o.status = REVIEW_STATUS.done;
+    o.submittedAt = now;
+    if (!o.startedAt) o.startedAt = now;
+    o.updatedAt = now;
+    s = reviewWrite_(ax, rec, o, items);
+    reviewLog_(ax.tabs.log, ax.me, ax.id, 'ส่งผลคะแนน', '', s.total + ' คะแนน · ' + (REVIEW_RESULT[s.result] || ''), '');
+    return reviewState_(ax, o, s);
+  });
+}
+
+/** ผู้ดูแลปลดล็อกผลที่ส่งแล้ว (ต้องมีเหตุผล) → กรรมการแก้ต่อได้ */
+function apiReviewUnlock(token, appId, reason, base) {
+  var why = String(reason == null ? '' : reason).trim().slice(0, REVIEW_REASON_MAX);
+  var ax = reviewAccess_(token, appId, ['admin']);
+  if (!why) throw new Error('กรุณาใส่เหตุผลที่ปลดล็อก');
+  return withStaffLock_(function () {
+    var rec = reviewFresh_(ax, base);
+    var o = rec.obj;
+    if (o.statusKey !== 'done') throw new Error('คำขอนี้ยังไม่ได้ส่งผลคะแนน');
+    var items = readJson_(o.items) || {};
+    o.status = REVIEW_STATUS.doing;
+    o.submittedAt = '';
+    o.updatedAt = reviewStamp_(o.updatedAt);
+    var s = reviewWrite_(ax, rec, o, items);
+    reviewLog_(ax.tabs.log, ax.me, ax.id, 'ปลดล็อก', REVIEW_STATUS.done, REVIEW_STATUS.doing, why);
+    return reviewState_(ax, o, s);
+  });
+}
+
+/** กรรมการขอถอนตัว (มีส่วนได้เสีย) → แจ้งผู้ดูแลทางอีเมลให้มอบหมายคนอื่น */
+function apiReviewWithdraw(token, appId, reason, base) {
+  var why = String(reason == null ? '' : reason).trim().slice(0, REVIEW_REASON_MAX);
+  var ax = reviewAccess_(token, appId, ['reviewer']);
+  if (!why) throw new Error('กรุณาใส่เหตุผลที่ขอถอนตัว');
+  var out = withStaffLock_(function () {
+    var rec = reviewFresh_(ax, base);
+    var o = rec.obj;
+    if (o.statusKey === 'done') throw new Error('ส่งผลคะแนนแล้ว ขอถอนตัวไม่ได้ (ติดต่อผู้ดูแล)');
+    if (o.statusKey === 'withdraw') throw new Error('ขอถอนตัวแล้ว');
+    var prev = o.status;
+    o.status = REVIEW_STATUS.withdraw;
+    o.updatedAt = reviewStamp_(o.updatedAt);
+    var s = reviewWrite_(ax, rec, o, readJson_(o.items) || {});
+    reviewLog_(ax.tabs.log, ax.me, ax.id, 'ขอถอนตัว', prev, REVIEW_STATUS.withdraw, why);
+    return reviewState_(ax, o, s);
+  });
+  reviewMailAdmins_('[' + getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570') + '] กรรมการขอถอนตัว: คำขอ ' + ax.id, [
+    'กรรมการ ' + (ax.me.name || ax.me.email) + ' (' + ax.me.email + ') ขอถอนตัวจากการให้คะแนนคำขอ ' + ax.id,
+    'เหตุผล: ' + why,
+    '',
+    'กรุณาเข้าระบบเจ้าหน้าที่ เมนู "มอบหมายงาน" เพื่อมอบหมายกรรมการคนใหม่'
+  ].join('\n'));
+  return out;
+}
+
+/** อีเมลถึงผู้ดูแลที่ใช้งานอยู่ทุกคน (ส่งหลังปลดล็อก · ส่งไม่สำเร็จไม่ทำให้คำขอล้ม) */
+function reviewMailAdmins_(subject, body) {
+  var to = [];
+  try { to = staffList_().filter(function (s) { return s.active && s.role === 'admin' && s.email; }).map(function (s) { return s.email; }); } catch (e) { to = []; }
+  to.forEach(function (e) {
+    try { MailApp.sendEmail(e, subject, body); } catch (err) { console.warn('mail admin failed: ' + err); }
+  });
+}
