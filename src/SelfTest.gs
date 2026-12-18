@@ -92,6 +92,19 @@ function selfTest_() {
     check('ปฏิเสธไฟล์ผิดชนิด', function () {
       expectError(function () { apiUpload(email, id, '1.1a', 'x.exe', 'application/octet-stream', 'QQ=='); }, /PDF, JPG/);
     });
+    check('ตรวจเนื้อไฟล์จริง (JPG/PNG รับ, Word ที่เปลี่ยนชื่อเป็น .pdf ปฏิเสธ)', function () {
+      // ไบต์แบบมีเครื่องหมาย (-128..127) เหมือนที่ Apps Script ใช้จริง
+      var jpg = Utilities.base64Encode([-1, -40, -1, -32, 0, 16, 74, 70, 73, 70]);
+      var png = Utilities.base64Encode([-119, 80, 78, 71, 13, 10, 26, 10, 0, 0]);
+      var docx = Utilities.base64Encode([80, 75, 3, 4, 20, 0, 6, 0]);
+      var ids = [
+        apiUpload(email, id, '1.1a', 'selftest.jpg', 'image/jpeg', jpg).file.id,
+        apiUpload(email, id, '1.1a', 'selftest.png', 'image/jpeg', png).file.id // PNG ที่ตั้งชื่อผิด → เก็บเป็น PNG
+      ];
+      if (DriveApp.getFileById(ids[1]).getMimeType() !== 'image/png') throw new Error('PNG ไม่ถูกเก็บเป็น image/png');
+      expectError(function () { apiUpload(email, id, '1.1a', 'form.pdf', 'application/pdf', docx); }, /ไม่ใช่ไฟล์ PDF/);
+      ids.forEach(function (f) { apiDeleteFile(email, id, f); });
+    });
     check('ลบไฟล์', function () {
       apiDeleteFile(email, id, fileId);
       if (!DriveApp.getFileById(fileId).isTrashed()) throw new Error('ไฟล์ยังไม่ถูกย้ายไปถังขยะ');

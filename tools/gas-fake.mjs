@@ -141,7 +141,7 @@ export function makeGas(opts = {}) {
       createFolder: (n) => folder(n),
       createFile: (blob) => {
         const fid = 'file' + ++drive.seq;
-        const file = { id: fid, blob, trashed: false, getId: () => fid, getUrl: () => fileUrl(fid), setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed };
+        const file = { id: fid, blob, trashed: false, getId: () => fid, getUrl: () => fileUrl(fid), setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed, getMimeType: () => blob.mime };
         if (opts.onFile) opts.onFile(fid, blob);
         drive.files.set(fid, file);
         f.files.push(file);
@@ -250,7 +250,7 @@ export function makeGas(opts = {}) {
       drive.seq = st.drive.seq;
       const files = new Map();
       for (const x of st.drive.files) {
-        const file = { id: x.id, blob: { name: x.name, mime: x.mime, length: x.size }, trashed: x.trashed, getId: () => x.id, getUrl: () => fileUrl(x.id), setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed };
+        const file = { id: x.id, blob: { name: x.name, mime: x.mime, length: x.size }, trashed: x.trashed, getId: () => x.id, getUrl: () => fileUrl(x.id), setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed, getMimeType: () => x.mime };
         files.set(x.id, file); drive.files.set(x.id, file);
       }
       for (const f of st.drive.folders) { const fo = folder(f.name, f.id); fo.trashed = f.trashed; fo.files = f.files.map((id) => files.get(id)); }
