@@ -28,7 +28,7 @@
 **ทำงานร่วมกับ session หลักโดยไม่ชนกัน**
 - `staff/`, `tools/staff*`, `tools/serve-staff.mjs`, `tools/seed.mjs` = ของ session นี้
 - `src/Api.gs`, `src/js_*.html`, `src/Code.gs`, `src/SelfTest.gs`, `src/Folders.gs` = ของ session หลัก
-- ไฟล์ร่วม (`src/Criteria.gs` `Store.gs` `Config.gs` `Regions.gs` `css.html` `assets.html`) และ `tools/gas-fake.mjs`: แก้ได้ แต่ **PR ต้องเล็ก บอกในคำอธิบาย PR ว่าแตะไฟล์ร่วม** และรันทั้ง `npm test` + E2E ทั้งสองแอป · ก่อนแก้ ตรวจ `gh pr list` ว่าไม่มี PR เปิดค้างที่แก้ไฟล์เดียวกัน
+- ไฟล์ร่วม (`src/Criteria.gs` `Store.gs` `Config.gs` `Regions.gs` `ReviewTabs.gs` `css.html` `assets.html`) และ `tools/gas-fake.mjs`: แก้ได้ แต่ **PR ต้องเล็ก บอกในคำอธิบาย PR ว่าแตะไฟล์ร่วม** และรันทั้ง `npm test` + E2E ทั้งสองแอป · ก่อนแก้ ตรวจ `gh pr list` ว่าไม่มี PR เปิดค้างที่แก้ไฟล์เดียวกัน
 - ระยะ 2 ต้องแก้แอปผู้สมัคร (สถานะ "ตรวจเอกสาร / ขอเอกสารเพิ่มเติม / เสร็จสิ้น" และแนบเอกสารเพิ่มหลังส่ง — แผนหัวข้อ 5.1) → ทำเป็น issue แยก ประสานกับผู้ใช้ก่อนเริ่ม เพราะแตะไฟล์ของ session หลัก
 - deploy แอปผู้สมัครทำได้เฉพาะเมื่อผู้ใช้สั่ง และจาก `main` เท่านั้น
 

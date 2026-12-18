@@ -223,6 +223,8 @@ function reviewFresh_(ax, base) {
 
 /** เขียนแถว (ตรวจว่าแถวนั้นยังเป็นคำขอเดิม — ผู้ดูแลอาจเรียง/ลบแถวระหว่างนั้น) + คอลัมน์สรุป */
 function reviewWrite_(ax, rec, o, items) {
+  // ผู้สมัครส่งเอกสารกลับพร้อมกับที่หน้านี้บันทึก (คนละโปรเจกต์ lock ไม่กันกัน) → ไม่เขียน "รอเอกสารเพิ่ม" ทับ
+  if (o.status === REVIEW_STATUS.waiting && !docReqOpen_(docReqRows_(ax.tabs.docs, ax.id))) o.status = REVIEW_STATUS.doing;
   var s = reviewSummary_(ax.award, items, ax.productType);
   o.items = Object.keys(items).length ? JSON.stringify(items) : '';
   o.total = s.checked ? s.total : '';
@@ -419,7 +421,8 @@ function apiReviewSubmit(token, appId, base) {
     var o = rec.obj, st = o.statusKey;
     if (st === 'done') throw new Error('ส่งผลคะแนนแล้ว');
     if (st === 'withdraw') throw new Error('ขอถอนตัวแล้ว ส่งผลไม่ได้');
-    if (st === 'waiting') throw new Error('ยังรอเอกสารเพิ่มจากผู้สมัคร — ยกเลิกการขอเอกสารก่อนจึงส่งผลได้');
+    // ถือแท็บ "ขอเอกสารเพิ่ม" เป็นหลัก (แอปผู้สมัครอยู่คนละโปรเจกต์ lock ไม่กันกัน — สถานะในแท็บนี้อาจค้าง "รอเอกสารเพิ่ม")
+    if (docReqOpen_(docReqRows_(ax.tabs.docs, ax.id))) throw new Error('ยังรอเอกสารเพิ่มจากผู้สมัคร — ยกเลิกการขอเอกสารก่อนจึงส่งผลได้');
     var items = readJson_(o.items);
     if (!items || typeof items !== 'object' || Array.isArray(items)) items = {};
     var s = reviewSummary_(ax.award, items, ax.productType);

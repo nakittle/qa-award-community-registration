@@ -11,7 +11,7 @@ export const STAFF = join(ROOT, 'staff');
 export const DIST = join(ROOT, 'staff-dist');
 
 /** ไฟล์จาก src/ ที่ระบบเจ้าหน้าที่ใช้ด้วย — ห้ามมีฟังก์ชันสาธารณะที่แก้ข้อมูล (เว็บแอปเจ้าหน้าที่เปิดให้ทุกคนเรียก google.script.run ได้) */
-export const SHARED = ['Criteria.gs', 'Store.gs', 'Config.gs', 'Regions.gs', 'css.html', 'assets.html'];
+export const SHARED = ['Criteria.gs', 'Store.gs', 'Config.gs', 'Regions.gs', 'ReviewTabs.gs', 'css.html', 'assets.html'];
 
 /** ไฟล์ .gs ทั้งหมดตามลำดับที่โหลด: ไฟล์ร่วมก่อน แล้วไฟล์ของ staff/ */
 export function staffGsFiles() {

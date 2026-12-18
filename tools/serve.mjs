@@ -134,6 +134,21 @@ createServer(async (req, res) => {
         const i = sh.rows.findIndex((r) => r[0] === form.get('id'));
         if (i > 0) sh.set(i + 1, 3, 'ร่าง');
       }
+      // จำลองระบบเจ้าหน้าที่ขอเอกสารเพิ่ม (KBS-51): แถว "การให้คะแนน" (รอเอกสารเพิ่ม) + "ขอเอกสารเพิ่ม" (รอผู้สมัคร)
+      if (url.pathname === '/admin/docreq') {
+        const C = gg.ctx;
+        const tab = (name, cols) => gg.sheets.get(name) || (() => { const s = C.ss_().insertSheet(name); s.appendRow(cols.map((c) => c[1])); return s; })();
+        const id = form.get('id'), now = new Date(Date.now() + 7 * 3600e3 - 5000).toISOString().slice(0, 19); // 5 วินาทีก่อน: ไฟล์ที่แนบต่อจากนี้นับเป็น "ส่งเพิ่ม"
+        const rv = tab(C.SHEET_REVIEWS, C.REVIEW_COLS);
+        tab(C.SHEET_REVIEW_LOG, C.REVIEW_LOG_COLS);
+        if (!rv.rows.some((r) => String(r[0]).replace(/^'/, '') === id)) {
+          rv.appendRow(C.objToRow_(C.REVIEW_COLS, { appId: id, reviewer: 'reviewer@example.com', status: C.REVIEW_STATUS.waiting, updatedAt: now }));
+        }
+        tab(C.SHEET_DOC_REQ, C.DOC_REQ_COLS).appendRow(C.objToRow_(C.DOC_REQ_COLS, {
+          appId: id, by: 'reviewer@example.com', at: now, items: form.get('items') || '2.1', message: form.get('message') || 'ขอเอกสารเพิ่มเติม (จำลอง)',
+          due: form.get('due') || '2026-12-31', status: C.DOC_REQ_STATUS.open
+        }));
+      }
       if (url.pathname === '/admin/selftest') { gg.ctx.settingsCache_ = null; gg.lastSelfTest = gg.ctx.selfTest_(); }
       // E2E เข้าระบบซ้ำหลายรอบ: ล้างระยะรอ/เพดานการขอรหัส (เฉพาะข้อมูลจำลองในเครื่อง)
       if (url.pathname === '/admin/clear-otp') { for (const k of [...gg.cache.keys()]) if (k.startsWith('apotp')) gg.cache.delete(k); gg.props.delete('OTP_RATE'); }

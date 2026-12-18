@@ -7,56 +7,10 @@
  *  - "ขอเอกสารเพิ่ม"       1 แถว = การขอ 1 ครั้ง (ใช้ในงาน 2.4)
  *
  * ข้อมูลที่ส่งไปหน้าเว็บไม่มีชื่อ ที่อยู่ เบอร์โทร หรืออีเมลของผู้สมัคร — เฉพาะเลขคำขอ ประเภทรางวัล/ผลิตภัณฑ์ จังหวัด
- * แอปผู้สมัครไม่อ่านแท็บเหล่านี้ (สถานะที่ผู้สมัครเห็นทำในงาน 2.5)
+ * ชื่อแท็บ/คอลัมน์/สถานะอยู่ใน src/ReviewTabs.gs — แอปผู้สมัครอ่านสถานะ และเขียนตอนส่งเอกสารเพิ่มกลับ (KBS-51)
  */
 
-var SHEET_REVIEWS = 'การให้คะแนน';
-var SHEET_REVIEW_LOG = 'ประวัติการให้คะแนน';
-var SHEET_DOC_REQ = 'ขอเอกสารเพิ่ม';
-
-var REVIEW_COLS = [
-  ['appId', 'เลขคำขอ'],
-  ['reviewer', 'อีเมลกรรมการ'],
-  ['assignedAt', 'มอบหมายเมื่อ'],
-  ['assignedBy', 'มอบหมายโดย'],
-  ['status', 'สถานะ'],
-  ['startedAt', 'เริ่มเมื่อ'],
-  ['submittedAt', 'ส่งเมื่อ'],
-  ['total', 'คะแนนรวม'],
-  ['bySection', 'คะแนนรายด้าน'],
-  ['gates', 'ผลคุณสมบัติ'],
-  ['disqualify', 'ข้อตัดสิทธิ์'],
-  ['items', 'คะแนนรายข้อ (JSON)'],
-  ['comment', 'ความเห็นรวม'],
-  ['adminEditedAt', 'ผู้ดูแลแก้ล่าสุดเมื่อ'],
-  ['adminEditedBy', 'ผู้ดูแลแก้ล่าสุดโดย'],
-  ['adminItems', 'ข้อที่ผู้ดูแลแก้'],
-  ['result', 'ผลรางวัล'],
-  ['updatedAt', 'updatedAt']
-];
-var REVIEW_LOG_COLS = [
-  ['at', 'เวลา'],
-  ['by', 'อีเมลผู้แก้'],
-  ['role', 'บทบาท'],
-  ['appId', 'เลขคำขอ'],
-  ['item', 'ข้อ'],
-  ['from', 'ค่าเดิม'],
-  ['to', 'ค่าใหม่'],
-  ['reason', 'เหตุผล']
-];
-var DOC_REQ_COLS = [
-  ['appId', 'เลขคำขอ'],
-  ['by', 'ขอโดย'],
-  ['at', 'ขอเมื่อ'],
-  ['items', 'ข้อที่ขอ'],
-  ['message', 'ข้อความถึงผู้สมัคร'],
-  ['due', 'กำหนดส่ง'],
-  ['returnedAt', 'ผู้สมัครส่งกลับเมื่อ'],
-  ['status', 'สถานะ']
-];
-
-/** สถานะในแท็บ "การให้คะแนน" (เก็บเป็นข้อความไทยให้อ่านใน Sheet ได้) */
-var REVIEW_STATUS = { todo: 'ยังไม่เริ่ม', doing: 'กำลังให้คะแนน', waiting: 'รอเอกสารเพิ่ม', done: 'ส่งผลแล้ว', withdraw: 'ขอถอนตัว' };
+// ชื่อแท็บ คอลัมน์ และสถานะ อยู่ใน src/ReviewTabs.gs (ไฟล์ร่วมกับแอปผู้สมัคร — KBS-51)
 var REVIEW_ASSIGN_MAX = 300; // มอบหมายได้ครั้งละไม่เกินนี้ (กันคำขอเดียวใช้เวลานานเกินโควตา)
 var REVIEW_REASON_MAX = 500;
 
@@ -92,13 +46,6 @@ function reviewTabs_() {
   var r = ss.getSheetByName(SHEET_REVIEWS), l = ss.getSheetByName(SHEET_REVIEW_LOG), d = ss.getSheetByName(SHEET_DOC_REQ);
   if (r && l && d && r.getLastRow() > 0 && l.getLastRow() > 0 && d.getLastRow() > 0) return { reviews: r, log: l, docs: d };
   return withStaffLock_(ensureReviewTabs_);
-}
-
-/** สถานะข้อความไทย → key (อ่านไม่ออก = ยังไม่เริ่ม) */
-function reviewStatusKey_(v) {
-  var s = String(v || '').trim();
-  for (var k in REVIEW_STATUS) if (REVIEW_STATUS[k] === s || k === s) return k;
-  return 'todo';
 }
 
 /**

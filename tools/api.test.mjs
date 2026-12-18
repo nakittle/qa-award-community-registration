@@ -441,7 +441,7 @@ test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ�
   const src = readdirSync(dir).filter((n) => n.endsWith('.gs')).map((n) => readFileSync(new URL(n, dir), 'utf8')).join('\n');
   const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_') && !/^qa[A-Z]/.test(n)).sort();
   // ฟังก์ชันใหม่ที่ไม่ลงท้าย _ ต้องตรวจสิทธิ์เอง แล้วเพิ่มชื่อในรายการนี้
-  assert.deepEqual(pub, ['apiCreateApp', 'apiDeleteFile', 'apiGetApp', 'apiLogin', 'apiLogout', 'apiLogoutAll', 'apiRequestCode', 'apiSaveApp', 'apiSubmit', 'apiUpload', 'apiVerifyCode',
+  assert.deepEqual(pub, ['apiCreateApp', 'apiDeleteFile', 'apiDocReturn', 'apiGetApp', 'apiLogin', 'apiLogout', 'apiLogoutAll', 'apiRequestCode', 'apiSaveApp', 'apiSubmit', 'apiUpload', 'apiVerifyCode',
     'doGet', 'include', 'onOpen', 'runSelfTest', 'setup', 'showWebAppUrl']);
 
   const g = fresh();
