@@ -30,6 +30,8 @@ var REVIEW_COLS = [
   ['comment', 'ความเห็นรวม'],
   ['adminEditedAt', 'ผู้ดูแลแก้ล่าสุดเมื่อ'],
   ['adminEditedBy', 'ผู้ดูแลแก้ล่าสุดโดย'],
+  ['adminItems', 'ข้อที่ผู้ดูแลแก้'],
+  ['result', 'ผลรางวัล'],
   ['updatedAt', 'updatedAt']
 ];
 var REVIEW_LOG_COLS = [
