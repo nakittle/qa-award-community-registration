@@ -364,6 +364,29 @@
   .sc-modal-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; }
   .sc-modal { background: #fff; border-radius: 14px; padding: 20px; width: min(520px, 100%); max-height: 90vh; overflow: auto; box-shadow: 0 20px 50px rgba(0, 0, 0, .25); }
   .sc-modal h2 { margin: 0 0 8px; font-size: 20px; color: var(--navy-900); }
+  .sc-modal.wide { width: min(760px, 100%); }
+  .sc-m-act .grow { flex: 1; }
+  /* ขอเอกสารเพิ่มเติม (KBS-50) */
+  .sc-ask { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; background: var(--amber-bg); border: 1px solid #f0d28a; border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; }
+  .sc-ask-t { flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px; font-size: 15px; color: var(--ink); }
+  .sc-ask-t b:first-child { color: var(--amber-tx); }
+  .sc-ask summary { cursor: pointer; font-size: 14px; color: var(--ink-2); min-height: 24px; }
+  .sc-ask-msg { white-space: pre-wrap; margin: 4px 0 0; font-size: 15px; }
+  .sc-ask-hint { font-size: 14px; color: var(--amber-tx); }
+  .sc-asked { font-size: 14px; color: var(--amber-tx); background: var(--amber-bg); border-radius: 8px; padding: 6px 10px; margin: 0 0 8px; }
+  .sc-extra { display: inline-block; font-size: 12px; font-weight: 700; color: var(--amber-tx); background: var(--amber-bg); border-radius: 999px; padding: 0 8px; vertical-align: 1px; }
+  .sc-ask-items { max-height: min(40vh, 360px); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+  .sc-ask-sec { border: 0; margin: 0 0 6px; padding: 0; min-width: 0; }
+  .sc-ask-sec legend { font-weight: 700; font-size: 14px; color: var(--navy); padding: 4px 0; }
+  .sc-ask-it { display: flex; gap: 8px; align-items: flex-start; min-height: 36px; padding: 4px 0; font-size: 15px; cursor: pointer; }
+  .sc-ask-it input { width: 18px; height: 18px; margin-top: 3px; flex: none; accent-color: var(--emerald); }
+  .sc-ask-due { max-width: 220px; }
+  .sc-hint-s { font-size: 13px; color: var(--ink-3); margin: 4px 0 0; }
+  .sc-mail-to { font-size: 14px; color: var(--ink-2); }
+  .sc-mail { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #f8fafc; max-height: 50vh; overflow: auto; }
+  .sc-mail pre { white-space: pre-wrap; font-family: inherit; font-size: 15px; margin: 8px 0 0; }
+  .sc-rv-h3 { font-size: 16px; margin: 16px 0 6px; color: var(--navy-900); }
+  .sc-ask-list { margin: 0; padding-left: 18px; font-size: 15px; display: flex; flex-direction: column; gap: 4px; }
   .sc-m-act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
   @media (max-width: 1023px) {
     .sc-grid { grid-template-columns: 1fr; }
