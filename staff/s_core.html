@@ -126,7 +126,8 @@ var Staff = (function () {
   /* ---------- เมนูตามบทบาท ---------- */
   function menus() {
     var r = S.me && S.me.role;
-    if (r === 'admin' || r === 'viewer') return [{ id: 'intake', label: 'การรับสมัคร' }];
+    if (r === 'admin') return [{ id: 'intake', label: 'การรับสมัคร' }, { id: 'assign', label: 'มอบหมายงาน' }];
+    if (r === 'viewer') return [{ id: 'intake', label: 'การรับสมัคร' }];
     if (r === 'reviewer') return [{ id: 'mywork', label: 'งานของฉัน' }];
     return [];
   }
@@ -164,13 +165,7 @@ var Staff = (function () {
     views[view].show();
   }
 
-  /** งานของฉัน (กรรมการ) — หน้าให้คะแนนเปิดใช้ในระยะถัดไป */
-  views.mywork = {
-    show: function () {
-      shell('<div class="s-head"><h1>งานของฉัน</h1></div>' +
-        '<section class="s-card"><div class="s-empty">ยังไม่มีงานที่ได้รับมอบหมาย<br>ระบบให้คะแนนจะเปิดใช้เมื่อเริ่มพิจารณาใบสมัคร ผู้ดูแลจะแจ้งให้ทราบ</div></section>');
-    }
-  };
+  // หน้า งานของฉัน / มอบหมายงาน อยู่ใน s_review.html (KBS-47)
 
   function start() {
     var t = storedToken();

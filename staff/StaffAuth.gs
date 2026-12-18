@@ -293,6 +293,7 @@ function setupStaff() {
     sh.appendRow(objToRow_(STAFF_COLS, { email: owner, name: 'ผู้ดูแลระบบ', role: 'admin', awards: '', active: true, note: 'แถวแรก (setupStaff)' }));
     added = true;
   }
+  ensureReviewTabs_(); // แท็บการให้คะแนน / ประวัติ / ขอเอกสารเพิ่ม (ระยะ 2 — KBS-47) ไม่ลบข้อมูลเดิม
   var msg = 'แท็บ "' + SHEET_STAFF + '" พร้อมใช้ · เจ้าหน้าที่ ' + (sh.getLastRow() - 1) + ' คน' + (added ? ' (เพิ่ม ' + owner + ' เป็น admin)' : '');
   console.log(msg);
   return msg;
