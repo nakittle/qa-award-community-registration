@@ -4,7 +4,8 @@ var App = (function () {
   var B = window.BOOT;
   var S = {
     view: 'home',
-    email: '',
+    email: '',   // อีเมลที่ยืนยันแล้ว (แสดงผล)
+    token: '',   // session จากการยืนยันรหัสทางอีเมล — ส่งไปกับทุกคำสั่ง (KBS-32)
     apps: null,
     app: null,
     step: 0,
@@ -17,12 +18,15 @@ var App = (function () {
     });
   }
 
-  /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ → Promise */
+  var SESSION_RE = /หมดเวลาเข้าระบบ/;
+  /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ → Promise · session หมดอายุ/ถูกออกจากระบบทุกเครื่อง → กลับหน้าเข้าสู่ระบบ */
   function api(name) {
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (resolve, reject) {
       var run = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (err) {
-        reject(err instanceof Error ? err : new Error(String(err && err.message || err)));
+        var e = err instanceof Error ? err : new Error(String(err && err.message || err));
+        if (SESSION_RE.test(e.message) && args[0] && args[0] === S.token) sessionLost(e.message);
+        reject(e);
       });
       run[name].apply(run, args);
     });
@@ -66,18 +70,43 @@ var App = (function () {
     });
   }
 
-  /** อีเมลที่เข้าสู่ระบบ: จำถาวรเฉพาะเมื่อผู้ใช้เลือก (เครื่องใช้ร่วมกันใช้ sessionStorage — ปิดแท็บแล้วหาย) */
-  function saveEmail(email, remember) {
+  /**
+   * session ที่ได้จากการยืนยันรหัส {token, email, expiresAt}
+   * จำเครื่อง → localStorage (30 วัน) · ไม่จำ → sessionStorage (ปิดแท็บแล้วหาย, เซิร์ฟเวอร์ให้ 12 ชั่วโมง)
+   */
+  var SESSION_KEY = 'qa_session';
+  function saveSession(s, remember) {
+    S.token = s.token; S.email = s.email;
     try {
-      sessionStorage.setItem('qa_email', email);
-      if (remember) localStorage.setItem('qa_email', email); else localStorage.removeItem('qa_email');
+      var v = JSON.stringify({ token: s.token, email: s.email, expiresAt: s.expiresAt });
+      sessionStorage.setItem(SESSION_KEY, v);
+      if (remember) localStorage.setItem(SESSION_KEY, v); else localStorage.removeItem(SESSION_KEY);
     } catch (e) { /* ignore */ }
   }
-  function clearEmail() {
-    try { sessionStorage.removeItem('qa_email'); localStorage.removeItem('qa_email'); } catch (e) { /* ignore */ }
+  function clearSession() {
+    S.token = ''; S.email = ''; S.apps = null;
+    try {
+      [sessionStorage, localStorage].forEach(function (st) { st.removeItem(SESSION_KEY); st.removeItem('qa_email'); });
+    } catch (e) { /* ignore */ }
   }
-  function storedEmail() {
-    try { return sessionStorage.getItem('qa_email') || localStorage.getItem('qa_email') || ''; } catch (e) { return ''; }
+  function storedSession() {
+    try {
+      var s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY) || 'null');
+      if (s && s.token && s.email && Number(s.expiresAt) > Date.now()) return s;
+    } catch (e) { /* ignore */ }
+    clearSession();
+    return null;
+  }
+  /** เซิร์ฟเวอร์ปฏิเสธ token → ลบ session แล้วพาไปหน้าเข้าสู่ระบบ (ครั้งเดียว แม้มีหลายคำสั่งล้มพร้อมกัน) */
+  function sessionLost(msg) {
+    if (!S.token) return;
+    var email = S.email;
+    clearSession();
+    S.app = null; S.flushing = null;
+    S.auth = { step: 'email', email: email };
+    if (window.Form && Form.reset) Form.reset();
+    toast(msg, true);
+    go('portal');
   }
 
   function errMsg(e) {
@@ -187,13 +216,14 @@ var App = (function () {
 
   function start() {
     S.view = B.page === 'apply' ? 'portal' : 'home';
-    S.email = storedEmail();
+    var s = storedSession();
+    if (s) { S.token = s.token; S.email = s.email; }
     render();
   }
 
   return {
     B: B, S: S, esc: esc, api: api, toast: toast, ask: ask, errMsg: errMsg, thDate: thDate, range: range, num: num,
-    saveEmail: saveEmail, clearEmail: clearEmail,
+    saveSession: saveSession, clearSession: clearSession,
     award: award, logo: logo, go: go, render: render, start: start, scrollToId: scrollToId
   };
 })();

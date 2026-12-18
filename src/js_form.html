@@ -52,7 +52,7 @@ var Form = (function () {
 
   /**
    * คิวเรียกเซิร์ฟเวอร์ทีละคำสั่ง (บันทึก/อัปโหลด/ลบ/ส่ง)
-   * ผู้เรียกต้องจับอีเมลไว้ตอนเข้าคิว (ไม่อ่าน S.email ตอนรัน เพราะผู้ใช้อาจเปลี่ยนอีเมลไปแล้ว)
+   * ผู้เรียกต้องจับ token ไว้ตอนเข้าคิว (em = S.token — ไม่อ่านตอนรัน เพราะผู้ใช้อาจออกจากระบบ/เปลี่ยนอีเมลไปแล้ว)
    */
   function enqueue(fn) {
     pending++;
@@ -96,6 +96,9 @@ var Form = (function () {
     App.go('form');
   }
 
+  /** session หมดอายุระหว่างกรอก: หยุดบันทึกอัตโนมัติ (คำสั่งที่ค้างจะถูกเซิร์ฟเวอร์ปฏิเสธอยู่แล้ว) */
+  function reset() { clearTimeout(saveTimer); dirty = false; uploading = {}; A = null; }
+
   function leave() {
     S.apps = null;
     S.flushing = flush().then(function () { return queue; }); // รอทั้งคิว (รวมไฟล์ที่กำลังอัปโหลด)
@@ -116,7 +119,7 @@ var Form = (function () {
     clearTimeout(saveTimer);
     if (!dirty || !A || locked()) return Promise.resolve();
     dirty = false;
-    var app = A, em = S.email;
+    var app = A, em = S.token;
     var payload = JSON.parse(JSON.stringify(app.data));
     setSave('saving');
     return enqueue(function () { return App.api('apiSaveApp', em, app.id, payload, app.updatedAt); }).then(function (r) {
@@ -526,7 +529,7 @@ var Form = (function () {
   }
 
   function uploadFiles(slotKey, fileList) {
-    var app = A, em = S.email, item = null;
+    var app = A, em = S.token, item = null;
     AW.sections.forEach(function (s) { s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.key === slotKey) item = it; }); }); });
     Array.prototype.forEach.call(fileList, function (file) {
       var ext = String(file.name.split('.').pop() || '').toLowerCase();
@@ -552,7 +555,7 @@ var Form = (function () {
   }
 
   function deleteFile(slotKey, fileId) {
-    var app = A, em = S.email;
+    var app = A, em = S.token;
     var f = (app.files[slotKey] || []).filter(function (x) { return x.id === fileId; })[0];
     if (!f) return;
     App.ask('ลบไฟล์ "' + f.name + '" ?', 'ลบไฟล์').then(function (ok) { if (ok) doDelete(app, em, slotKey, fileId); });
@@ -576,7 +579,7 @@ var Form = (function () {
   function doSubmit() {
     var btn = document.getElementById('submit');
     if (btn) { btn.disabled = true; btn.textContent = 'กำลังส่ง…'; }
-    var app = A, em = S.email;
+    var app = A, em = S.token;
     var wasDirty = dirty;
     clearTimeout(saveTimer); dirty = false; retryN = 0;
     var payload = JSON.parse(JSON.stringify(app.data));
@@ -655,6 +658,6 @@ var Form = (function () {
     });
   }
 
-  return { open: open, leave: leave, render: render, mount: mount, busy: busy };
+  return { open: open, leave: leave, reset: reset, render: render, mount: mount, busy: busy };
 })();
 </script>

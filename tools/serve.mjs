@@ -135,8 +135,17 @@ createServer(async (req, res) => {
         if (i > 0) sh.set(i + 1, 3, 'ร่าง');
       }
       if (url.pathname === '/admin/selftest') { gg.ctx.settingsCache_ = null; gg.lastSelfTest = gg.ctx.selfTest_(); }
+      // E2E เข้าระบบซ้ำหลายรอบ: ล้างระยะรอ/เพดานการขอรหัส (เฉพาะข้อมูลจำลองในเครื่อง)
+      if (url.pathname === '/admin/clear-otp') { for (const k of [...gg.cache.keys()]) if (k.startsWith('apotp')) gg.cache.delete(k); gg.props.delete('OTP_RATE'); }
       if (g) persist();
       res.writeHead(303, { Location: '/admin' }).end();
+      return;
+    }
+    // รหัสเข้าระบบล่าสุดที่ส่งถึงอีเมลนั้น (อ่านจากอีเมลจำลอง — ใช้ใน E2E)
+    if (url.pathname === '/admin/last-code') {
+      const to = String(url.searchParams.get('email') || '').trim().toLowerCase();
+      const m = gas().mails.filter((x) => x.to === to && /รหัสเข้าสู่ระบบ/.test(x.subject)).pop();
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify({ code: m ? /\b(\d{6})\b/.exec(m.body)[1] : '' }));
       return;
     }
     if (url.pathname === '/admin') {
