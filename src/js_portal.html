@@ -121,45 +121,119 @@ var Portal = (function () {
       form + '</div></div></div>';
   }
 
-  /** ส่งแล้ว → สถานะการพิจารณา (KBS-51): ตรวจเอกสาร / ขอเอกสารเพิ่มเติม / เสร็จสิ้น · ผู้สมัครไม่เห็นคะแนน */
+  // apiLogin ให้ stage ที่แถว ส่วน apiGetApp ให้ review.stage
+  function stageOf(a) {
+    if (a.status !== 'ส่งแล้ว') return 'draft';
+    var stage = a.review ? a.review.stage : a.stage;
+    return stage === 'docs' || stage === 'done' ? stage : 'review';
+  }
+
+  var stages = {
+    draft: { label: 'ร่าง', icon: 'pencil', badge: 'draft' },
+    review: { label: 'ตรวจเอกสาร', icon: 'search', badge: 'review' },
+    docs: { label: 'ขอเอกสารเพิ่มเติม', icon: 'alert-circle', badge: 'action' },
+    done: { label: 'เสร็จสิ้น', icon: 'check-circle', badge: 'done' }
+  };
+
   function statusPill(a) {
-    if (a.status !== 'ส่งแล้ว') return '<span class="pill pill-amber">ร่าง</span>';
-    if (a.stage === 'docs') return '<span class="pill pill-amber">ขอเอกสารเพิ่มเติม</span>';
-    return '<span class="pill pill-green">' + (a.stage === 'done' ? 'เสร็จสิ้น' : 'ตรวจเอกสาร') + '</span>';
+    var st = stages[stageOf(a)];
+    return '<span class="badge badge-' + st.badge + '">' + App.icon(st.icon, 16) + st.label + '</span>';
+  }
+
+  function progress(stage) {
+    var current = stage === 'draft' ? 0 : stage === 'done' ? 3 : 2;
+    var labels = ['ร่าง', 'ส่งแล้ว', stages[stage === 'docs' ? 'docs' : 'review'].label, 'เสร็จสิ้น'];
+    return '<ol class="request-progress" aria-label="ความคืบหน้า">' + labels.map(function (label, i) {
+      var done = i < current || stage === 'done', active = !done && i === current;
+      var state = done ? 'ผ่านขั้นตอนแล้ว' : active ? (stage === 'docs' ? 'ต้องดำเนินการ' : 'ปัจจุบัน') : 'รอดำเนินการ';
+      var hint = label + ' · ' + state;
+      return '<li class="' + (done ? 'done' : active ? 'current' : 'pending') + '"' +
+        (active ? ' aria-current="step"' : '') + ' title="' + hint + '">' +
+        App.icon(done ? 'check-circle' : active ? stages[stage].icon : 'clock', 16) +
+        '<span class="sr">' + hint + '</span></li>';
+    }).join('') + '</ol>';
   }
 
   function appRow(a) {
     var aw = App.award(a.award) || { short: a.award };
     var title = a.name || '(ยังไม่ได้กรอกชื่อสถานประกอบการ)';
-    return '<div class="app-row"><div><h3>' + esc(title) + '</h3>' +
-      '<div class="sub">' + esc(a.id) + ' · ' + esc(aw.short) + (a.productName ? ' · ' + esc(a.productName) : '') + '</div>' +
-      '<div class="sub">แก้ไขล่าสุด ' + esc(App.thDate(a.updatedAt, true)) + (a.submittedAt ? ' · ส่งเมื่อ ' + esc(App.thDate(a.submittedAt, true)) : '') + '</div></div>' +
-      '<div class="side">' + statusPill(a) +
-      '<span class="pill pill-gray">ประเมินตนเอง ' + App.range(Number(a.scoreLo || 0), Number(a.scoreHi || 0)) + '/100</span>' +
-      '<button class="btn ' + (a.status === 'ส่งแล้ว' && a.stage !== 'docs' ? 'btn-ghost' : 'btn-forest') + ' btn-sm" data-open="' + esc(a.id) + '">' + (a.stage === 'docs' ? 'ส่งเอกสารเพิ่ม' : a.status === 'ส่งแล้ว' ? 'ดูใบสมัคร' : 'แก้ไขต่อ') + '</button></div></div>';
+    var stage = stageOf(a), docs = stage === 'docs', draft = stage === 'draft';
+    var action = docs ? 'ส่งเอกสารเพิ่ม' : draft ? 'แก้ไขต่อ' : 'ดูใบสมัคร';
+    var scored = a.scoreLo != null && a.scoreLo !== '' && a.scoreHi != null && a.scoreHi !== '';
+    return '<tr class="app-row' + (docs ? ' needs-docs' : '') + '" role="row">' +
+      '<td role="cell" class="request-info"><span class="request-id"><span class="sr">เลขคำขอ </span>' + esc(a.id) + '</span>' +
+      '<strong>' + esc(title) + '</strong><div>' + esc(aw.short) + '</div>' +
+      (a.productName ? '<div>ผลิตภัณฑ์ ' + esc(a.productName) + '</div>' : '') + '</td>' +
+      '<td role="cell" class="request-dates">' +
+      (a.updatedAt ? '<div>แก้ไขล่าสุด <b>' + esc(App.thDate(a.updatedAt, true)) + '</b></div>' : '') +
+      (a.submittedAt ? '<div>ส่งเมื่อ <b>' + esc(App.thDate(a.submittedAt, true)) + '</b></div>' : '') + '</td>' +
+      '<td role="cell" class="request-score"><span>ประเมินตนเอง</span> ' +
+      (scored ? '<b>' + esc(App.range(Number(a.scoreLo), Number(a.scoreHi))) + '</b> / 100' : '—') + '</td>' +
+      '<td role="cell" class="request-stage">' + statusPill(a) + progress(stage) + '</td>' +
+      '<td role="cell" class="request-action"><button class="btn btn-sm ' + (draft || docs ? 'btn-primary' : 'btn-secondary') +
+      '" data-open="' + esc(a.id) + '">' + App.icon(docs ? 'upload' : draft ? 'pencil' : 'eye', 16) + action +
+      '<span class="sr"> ' + esc(a.id) + '</span></button></td></tr>';
+  }
+
+  function appTable(apps) {
+    var headings = ['สถานประกอบการและรางวัล', 'วันที่และเวลา', 'คะแนน', 'สถานะคำขอ', 'ดำเนินการ'];
+    return '<section class="app-list" aria-labelledby="list-title"><h2 id="list-title">รายการคำขอ</h2>' +
+      '<div class="table-scroll"><table class="data-table" role="table"><caption class="sr">รายการคำขอของฉัน</caption>' +
+      '<thead role="rowgroup"><tr role="row">' + headings.map(function (h) {
+        return '<th scope="col" role="columnheader">' + h + '</th>';
+      }).join('') + '</tr></thead><tbody role="rowgroup">' + apps.map(appRow).join('') + '</tbody></table></div></section>';
+  }
+
+  function summaryCard(label, icon, count, attention) {
+    return '<div class="card' + (attention ? ' needs-docs' : '') + '"><dt>' + App.icon(icon) + label +
+      '</dt><dd class="tnum">' + esc(count) + '</dd></div>';
   }
 
   function chooser() {
-    var open = B.window && B.window.open;
-    return '<h2 style="margin:0 0 6px">ยื่นคำขอใหม่</h2>' +
-      (open ? '<p class="muted" style="margin:0 0 14px">เลือกประเภทรางวัล ระบบจะสร้างเลขคำขอให้ทันที</p>' :
-        '<div class="notice red">' + esc(B.window.reason || 'ขณะนี้ปิดรับสมัคร') + '</div>') +
+    var win = B.window || {}, open = win.open;
+    return '<section class="award-chooser" aria-labelledby="choose-title"><h2 id="choose-title" tabindex="-1">ยื่นคำขอใหม่</h2>' +
+      (open ? '<p class="muted">เลือกประเภทรางวัล แล้วยืนยันเพื่อสร้างเลขคำขอ</p>' :
+        win.reason ? '<div class="notice red">' + esc(win.reason) + '</div>' : '') +
       '<div class="choose-grid">' + B.awards.map(function (a) {
-        var hl = S.preAward === a.id; // มาจากปุ่ม "สมัครประเภทนี้" — บอกให้ชัดว่าทำไมกรอบนี้เป็นสีเขียว
-        return '<button class="choose' + (hl ? ' hl' : '') + '" data-new="' + a.id + '"' + (open ? '' : ' disabled') + '>' +
-          '<span>ประเภท ' + esc(a.code) + (hl ? ' <em class="choose-tag">✓ ประเภทที่คุณเลือกไว้</em>' : '') + '</span><b>' + esc(a.title) + '</b><span>' + esc(a.summary) + '</span></button>';
-      }).join('') + '</div>';
+        var hl = S.preAward === a.id;
+        return '<button class="card choose' + (hl ? ' hl' : '') + '" data-new="' + esc(a.id) + '"' + (open ? '' : ' disabled') + '>' +
+          '<span class="choose-code">ประเภท ' + esc(a.code) + (hl ? '<em class="choose-tag">' +
+          App.icon('check', 16) + 'ประเภทที่คุณเลือกไว้</em>' : '') + (open ? App.icon('arrow-right') : '') + '</span>' +
+          '<b>' + esc(a.title) + '</b><span>' + esc(a.summary) + '</span></button>';
+      }).join('') + '</div></section>';
   }
 
   function listView() {
-    var apps = S.apps || [];
-    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
-      '<div><h2 style="margin:0">คำขอของฉัน</h2><div class="muted">' + esc(S.email) + '</div></div>' +
-      '<div class="logout-btns"><button class="btn btn-ghost btn-sm" id="logout">ออกจากระบบ</button>' +
-      '<button class="link-btn" id="logout-all">ออกจากระบบทุกเครื่อง</button></div></div>' +
-      (apps.length ? '<div class="app-list">' + apps.map(appRow).join('') + '</div>' :
-        '<div class="notice blue" style="margin:16px 0 28px">ยังไม่มีคำขอในอีเมลนี้ เลือกประเภทรางวัลด้านล่างเพื่อเริ่มสมัคร</div>') +
-      chooser();
+    var apps = S.apps, counts = { draft: 0, review: 0, docs: 0, done: 0 };
+    var latest, urgent = [], rest = [];
+    apps.forEach(function (a) {
+      var stage = stageOf(a);
+      counts[stage]++;
+      (stage === 'docs' ? urgent : rest).push(a);
+      if (stage === 'draft' && (!latest || a.updatedAt > latest.updatedAt)) latest = a;
+    });
+    var win = B.window || {}, close = B.settings.closeDate;
+    var period = win.open ? 'เปิดรับสมัคร' + (close ? 'ถึง ' + App.thDate(close) : '') : win.reason;
+    var actions = latest ? '<button class="btn btn-gold" data-resume="' + esc(latest.id) + '">' +
+      App.icon('pencil') + 'แก้ไขร่างล่าสุด <span class="tnum">' + esc(latest.id) + '</span></button>' : '';
+    if (win.open && B.awards.length) {
+      actions += '<button class="btn ' + (latest ? 'btn-secondary' : 'btn-gold') + '" id="new-request" aria-controls="choose-title">' +
+        App.icon('plus') + 'ยื่นคำขอใหม่</button>';
+    }
+    var header = '<header class="app-header"><div class="app-header-main">' +
+      '<nav class="breadcrumbs" aria-label="เส้นทางหน้าเว็บ"><ol><li><a href="#" data-go="home">หน้าแรก</a></li>' +
+      '<li aria-current="page">คำขอของฉัน</li></ol></nav><h1>คำขอของฉัน</h1>' +
+      (period && (win.open || apps.length) ? '<p class="application-period">' + App.icon('calendar', 16) + esc(period) + '</p>' : '') +
+      '</div><div class="app-header-actions">' + actions + '</div></header>';
+    if (!apps.length) {
+      return header + '<div class="empty-state">' + App.icon('file-text', 32) + '<h2>ยังไม่มีคำขอในอีเมลนี้</h2>' +
+        (win.open ? '<p>เลือกประเภทรางวัลด้านล่างเพื่อเริ่มสมัคร</p>' : '') + '</div>' + chooser();
+    }
+    var summary = '<dl class="request-summary" aria-label="สรุปคำขอ">' +
+      summaryCard('คำขอทั้งหมด', 'file-text', apps.length) + summaryCard('ร่าง', 'pencil', counts.draft) +
+      summaryCard('ตรวจเอกสาร', 'search', counts.review) + summaryCard('ต้องดำเนินการ', 'alert-circle', counts.docs, counts.docs > 0) + '</dl>';
+    var table = appTable(urgent.concat(rest));
+    return header + summary + (S.preAward ? chooser() + table : table + chooser());
   }
 
   function render() {
@@ -173,7 +247,7 @@ var Portal = (function () {
         '<h1>โหลดรายการคำขอไม่สำเร็จ</h1><p id="load-err">' + esc(loadErr) + '</p>' +
         '<button class="btn btn-primary" id="load-retry">ลองใหม่</button></div>';
     } else if (S.token && S.apps === null) {
-      body = '<div class="portal-loading" role="status" aria-live="polite">กำลังโหลดคำขอ…' +
+      body = '<div class="portal-loading" role="status" aria-live="polite" aria-busy="true">กำลังโหลดคำขอ…' +
         '<div aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-block"></span>' +
         '<span class="skeleton skeleton-block"></span></div></div>';
     } else if (S.token && S.apps) body = listView();
@@ -181,7 +255,7 @@ var Portal = (function () {
     // วาดซ้ำหลายครั้งใน tick เดียว → ผูกปุ่มครั้งเดียวกับหน้าสุดท้าย (กันกดครั้งเดียวแล้วขึ้นกล่องยืนยันซ้อน 2 กล่อง)
     clearTimeout(bindTimer);
     bindTimer = setTimeout(bind, 0);
-    return '<main class="portal"><div class="wrap">' + body + '</div></main>';
+    return '<main class="portal' + (S.token && S.apps ? ' dashboard' : '') + '"><div class="wrap">' + body + '</div></main>';
   }
 
   function openApp(id) {
@@ -232,11 +306,26 @@ var Portal = (function () {
     if (ce) ce.addEventListener('click', function () { S.auth = { step: 'email', email: S.auth.email, remember: S.auth.remember }; App.render(); });
     var lr = document.getElementById('load-retry');
     if (lr) lr.addEventListener('click', function () { loadErr = ''; App.render(); });
-    var lo = document.getElementById('logout');
-    if (lo) lo.addEventListener('click', function () { logout(false); });
-    var la = document.getElementById('logout-all');
+    var resume = document.querySelector('[data-resume]');
+    if (resume) resume.addEventListener('click', function () { openApp(resume.getAttribute('data-resume')); });
+    var start = document.getElementById('new-request');
+    if (start) start.addEventListener('click', function () {
+      var title = document.getElementById('choose-title');
+      title.focus({ preventScroll: true });
+      title.scrollIntoView({ block: 'start' });
+    });
+    var lo = document.getElementById('logout'), la = document.getElementById('logout-all');
+    function startLogout(all) {
+      if (lo.disabled || la.disabled) return;
+      lo.disabled = la.disabled = true;
+      var button = all ? la : lo;
+      button.setAttribute('aria-busy', 'true');
+      button.textContent = 'กำลังออกจากระบบ…';
+      logout(all); // ทั้งออกสำเร็จและออกทุกเครื่องไม่สำเร็จจะวาดหน้าใหม่
+    }
+    if (lo) lo.addEventListener('click', function () { startLogout(false); });
     if (la) la.addEventListener('click', function () {
-      App.ask('ออกจากระบบทุกเครื่องที่ใช้อีเมลนี้ (รวมเครื่องนี้)?\nเครื่องอื่นต้องขอรหัสทางอีเมลใหม่', 'ออกทุกเครื่อง').then(function (ok) { if (ok) logout(true); });
+      App.ask('ออกจากระบบทุกเครื่องที่ใช้อีเมลนี้ (รวมเครื่องนี้)?\nเครื่องอื่นต้องขอรหัสทางอีเมลใหม่', 'ออกทุกเครื่อง').then(function (ok) { if (ok) startLogout(true); });
     });
     document.querySelectorAll('[data-open]').forEach(function (b) {
       b.addEventListener('click', function () { openApp(b.getAttribute('data-open')); });
@@ -246,6 +335,6 @@ var Portal = (function () {
     });
   }
 
-  return { render: render, load: load, logout: logout };
+  return { render: render, load: load, logout: logout, statusPill: statusPill };
 })();
 </script>
