@@ -107,12 +107,13 @@
     assert(!(await lastCode('stranger@example.com')), 'ไม่ควรส่งรหัสถึงอีเมลที่ไม่มีสิทธิ์');
   });
 
-  test('รหัสผิดแจ้งจำนวนครั้งที่เหลือ แล้วใส่รหัสถูกเข้าระบบได้ (ผู้ดูแล)', async function () {
+  test('รหัสผิดแจ้ง "รหัสไม่ถูกต้องหรือหมดอายุ" (ไม่บอกจำนวนครั้งที่เหลือ — KBS-41) แล้วใส่รหัสถูกเข้าระบบได้ (ผู้ดูแล)', async function () {
     await askCode('admin@example.com');
     var code = await lastCode('admin@example.com');
     type('#s-code', code === '000000' ? '000001' : '000000');
     click('#s-code-form button[type="submit"]');
-    await waitFor(function () { return /ใส่ได้อีก 4 ครั้ง/.test(text('#s-login-msg')); }, 'แจ้งรหัสผิด');
+    await waitFor(function () { return /^รหัสไม่ถูกต้องหรือหมดอายุ/.test(text('#s-login-msg')); }, 'แจ้งรหัสผิด');
+    assert(!/ใส่ได้อีก/.test(text('#s-login-msg')), 'ต้องไม่บอกจำนวนครั้งที่เหลือ');
     type('#s-code', 'ab12');
     assert($('#s-code').value === '12', 'ช่องรหัสรับเฉพาะตัวเลข');
     type('#s-code', code);

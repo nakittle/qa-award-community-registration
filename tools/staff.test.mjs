@@ -16,6 +16,7 @@ const STATE = JSON.stringify(SEED.state);
 const M = SEED.manifest;
 const MIN = 60 * 1000, HOUR = 60 * MIN;
 const MSG_SENT = /ถ้าอีเมลนี้มีสิทธิ์/;
+const MSG_BAD = /^รหัสไม่ถูกต้องหรือหมดอายุ/; // ข้อความเดียวทุกกรณีที่ยืนยันรหัสไม่ผ่าน (KBS-41)
 
 /** ระบบเจ้าหน้าที่จำลองพร้อมข้อมูลปลอม 300 คำขอ เวลา = เที่ยงวันของ END_DAY */
 async function staffGas(opts = {}) {
@@ -66,7 +67,7 @@ test('ยืนยันรหัส: ถูกต้อง → session 8 ชั
   assert.match(r.token, /^[0-9a-f]{64}$/);
   assert.deepEqual(r.me, { email: 'admin@example.com', name: 'ทดสอบ ผู้ดูแล', role: 'admin', roleLabel: 'ผู้ดูแล', awards: [] });
   assert.equal(r.expiresAt - Date.parse(END_DAY + 'T12:00:00+07:00') >= 8 * HOUR - 1000, true);
-  throws(() => g.call('apiVerifyCode', 'admin@example.com', code), /หมดอายุหรือยังไม่ได้ขอรหัส/);
+  throws(() => g.call('apiVerifyCode', 'admin@example.com', code), MSG_BAD);
   assert.equal(g.call('apiMe', r.token).role, 'admin');
 });
 
@@ -75,7 +76,7 @@ test('รหัสหมดอายุใน 10 นาที', async () => {
   g.call('apiRequestCode', 'admin@example.com');
   const code = lastCode(g, 'admin@example.com');
   g.clock.advance(10 * MIN + 1000);
-  throws(() => g.call('apiVerifyCode', 'admin@example.com', code), /หมดอายุ/);
+  throws(() => g.call('apiVerifyCode', 'admin@example.com', code), MSG_BAD);
   // ก่อนครบ 10 นาทียังใช้ได้
   const g2 = await staffGas();
   g2.call('apiRequestCode', 'viewer@example.com');
@@ -83,18 +84,23 @@ test('รหัสหมดอายุใน 10 นาที', async () => {
   assert.ok(g2.call('apiVerifyCode', 'viewer@example.com', lastCode(g2, 'viewer@example.com')).token);
 });
 
-test('ผิดเกิน 5 ครั้ง: รหัสเดิมใช้ไม่ได้อีก ต้องขอรหัสใหม่', async () => {
+test('ผิดเกิน 5 ครั้ง: รหัสเดิมใช้ไม่ได้อีก · ขอรหัสใหม่ภายใน 1 นาทีไม่ได้รับอีเมล (KBS-41)', async () => {
   const g = await staffGas();
   g.call('apiRequestCode', 'admin@example.com');
   const code = lastCode(g, 'admin@example.com');
-  for (let i = 1; i <= 4; i++) throws(() => g.call('apiVerifyCode', 'admin@example.com', wrong(code)), new RegExp('ใส่ได้อีก ' + (5 - i) + ' ครั้ง'));
-  throws(() => g.call('apiVerifyCode', 'admin@example.com', wrong(code)), /ผิดครบ 5 ครั้ง/);
-  throws(() => g.call('apiVerifyCode', 'admin@example.com', code), /หมดอายุหรือยังไม่ได้ขอรหัส/);
-  throws(() => g.call('apiVerifyCode', 'admin@example.com', 'abc'), /หมดอายุ/);
-  // ขอรหัสใหม่ได้ทันที และรหัสใหม่ใช้ได้
+  for (let i = 1; i <= 5; i++) throws(() => g.call('apiVerifyCode', 'admin@example.com', wrong(code)), MSG_BAD);
+  throws(() => g.call('apiVerifyCode', 'admin@example.com', code), MSG_BAD, 'ครบ 5 ครั้งแล้วรหัสถูกก็ใช้ไม่ได้');
+  throws(() => g.call('apiVerifyCode', 'admin@example.com', 'abc'), MSG_BAD);
+  // ระยะรอ 1 นาทียังนับจากอีเมลฉบับแรก (เดิมผิดครบแล้วขอใหม่ได้ทันที)
+  assert.match(g.call('apiRequestCode', 'admin@example.com').message, MSG_SENT);
+  assert.equal(g.mails.length, 1, 'ภายใน 1 นาทีไม่ส่งรหัสใหม่');
+  g.clock.advance(61 * 1000);
   g.call('apiRequestCode', 'admin@example.com');
   assert.equal(g.mails.length, 2);
   assert.ok(g.call('apiVerifyCode', 'admin@example.com', lastCode(g, 'admin@example.com')).token);
+  // ใช้รหัสสำเร็จแล้ว ไม่ต้องรอ 1 นาที (ออกจากระบบแล้วเข้าใหม่ได้ทันที)
+  g.call('apiRequestCode', 'admin@example.com');
+  assert.equal(g.mails.length, 3);
 });
 
 test('อีเมลไม่อยู่ในรายชื่อ: การยืนยันรหัสตอบเหมือนอีเมลจริงทุกขั้น (เดารายชื่อไม่ได้)', async () => {
@@ -113,7 +119,50 @@ test('อีเมลไม่อยู่ในรายชื่อ: การ
   const c = seq('inactive@example.com');
   assert.deepEqual(b, a);
   assert.deepEqual(c, a);
-  assert.match(a[1], /ใส่ได้อีก 4 ครั้ง/);
+  assert.ok(a.every((m) => MSG_BAD.test(m)), 'ทุกขั้นได้ข้อความเดียวกัน: ' + a.join(' | '));
+});
+
+test('อีเมลไม่อยู่ในรายชื่อไม่สร้างอะไรในแคช: ขออีเมลมั่ว 2,000 รายการแล้ว session เดิมยังใช้ได้และขอรหัสจริงได้ (KBS-41)', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  g.clock.advance(61 * 1000);
+  const size = g.cache.size;
+  for (let i = 0; i < 2000; i++) {
+    assert.match(g.call('apiRequestCode', 'flood' + i + '@example.com').message, MSG_SENT);
+    if (i % 50 === 0) throws(() => g.call('apiVerifyCode', 'flood' + i + '@example.com', '123456'), MSG_BAD);
+  }
+  assert.equal(g.cache.size, size, 'อีเมลที่ไม่มีสิทธิ์ต้องไม่เพิ่มรายการในแคช');
+  assert.equal(g.call('apiMe', t).role, 'admin', 'session เดิมยังใช้ได้');
+  assert.ok(login(g, 'viewer@example.com'), 'ขอรหัสจริงได้');
+  assert.equal(g.mails.filter((m) => /^flood/.test(m.to)).length, 0);
+});
+
+test('ตัวจำลองแคชไล่รายการเก่าออกเมื่อเกิน 1,000 รายการ เหมือนของจริง', async () => {
+  const g = await staffGas();
+  const c = g.ctx.CacheService.getScriptCache();
+  for (let i = 0; i < 1100; i++) c.put('fill:' + i, 'x', 600);
+  assert.ok(g.cache.size <= 1000);
+  assert.equal(c.get('fill:0'), null, 'รายการเก่าสุดถูกไล่ออก');
+  assert.equal(c.get('fill:1099'), 'x');
+});
+
+test('ขอรหัส: เวลาตอบเท่ากันไม่ว่าอีเมลมีสิทธิ์หรือไม่ (รออย่างน้อย 3 วินาทีก่อนตอบ) (KBS-41)', async () => {
+  const g = await staffGas();
+  const took = (email) => { const t0 = g.clock.offset; g.call('apiRequestCode', email); return g.clock.offset - t0; };
+  const staff = took('admin@example.com'), nobody = took('nobody@example.com'), cooldown = took('admin@example.com');
+  assert.equal(g.mails.length, 1);
+  for (const ms of [staff, nobody, cooldown]) assert.ok(ms >= 2900 && ms <= 3000, 'รอ ' + ms + ' ms');
+});
+
+test('ขอรหัสตอนระบบไม่ว่าง (lock): อีเมลมีสิทธิ์ได้ข้อความเดิมเหมือนอีเมลอื่น ไม่ส่งอีเมล ไม่ล็อกค้าง (KBS-41)', async () => {
+  const g = await staffGas();
+  const real = g.ctx.LockService.getScriptLock;
+  g.ctx.LockService.getScriptLock = () => ({ tryLock: () => false, releaseLock() {} }); // มีงานอื่นถือ lock อยู่
+  assert.deepEqual(g.call('apiRequestCode', 'admin@example.com'), g.call('apiRequestCode', 'nobody@example.com'));
+  assert.equal(g.mails.length, 0);
+  g.ctx.LockService.getScriptLock = real;
+  g.call('apiRequestCode', 'admin@example.com');
+  assert.equal(g.mails.length, 1, 'ว่างแล้วขอได้ตามปกติ');
 });
 
 test('ขอรหัสซ้ำภายใน 1 นาทีไม่ส่งซ้ำ · ส่งได้ไม่เกิน 5 ครั้งต่อชั่วโมง · รหัสใหม่แทนรหัสเดิม', async () => {

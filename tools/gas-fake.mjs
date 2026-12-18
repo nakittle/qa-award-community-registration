@@ -124,11 +124,14 @@ export function makeGas(opts = {}) {
   const sheets = new Map();
   const props = new Map();
   const mails = [];
+  const sleeps = [];
   const drive = { folders: new Map(), files: new Map(), seq: 0 };
   const lockState = { busy: false };
   const clock = { offset: 0, advance(ms) { clock.offset += ms; } };
   const now = () => Date.now() + clock.offset;
   // CacheService: เก็บค่าได้ไม่เกิน 6 ชั่วโมง (21600 วินาที) และไม่เกิน 100 KB ต่อคีย์ เหมือนของจริง
+  // ของจริงเก็บได้ราว 1,000 รายการ เกินแล้วไล่รายการเก่าออก → จำลองด้วยการลบรายการที่หมดอายุ แล้วรายการที่เขียนเก่าสุด
+  const CACHE_MAX_ITEMS = 1000;
   const cache = new Map();
   const cacheApi = {
     get: (k) => { const e = cache.get(k); if (!e) return null; if (e.exp <= now()) { cache.delete(k); return null; } return e.v; },
@@ -136,7 +139,10 @@ export function makeGas(opts = {}) {
       if (String(k).length > 250) throw new Error('CacheService: คีย์ยาวเกิน 250 ตัวอักษร');
       if (ttl < 1 || ttl > 21600) throw new Error('CacheService: expirationInSeconds ต้องอยู่ระหว่าง 1–21600 (ได้ ' + ttl + ')');
       if (String(v).length > 100 * 1024) throw new Error('CacheService: ค่ายาวเกิน 100 KB');
+      cache.delete(k); // เขียนซ้ำ = ใหม่สุด
       cache.set(k, { v: String(v), exp: now() + ttl * 1000 });
+      if (cache.size > CACHE_MAX_ITEMS) for (const [ck, e] of cache) if (e.exp <= now()) cache.delete(ck);
+      for (const ck of cache.keys()) { if (cache.size <= CACHE_MAX_ITEMS) break; cache.delete(ck); }
     },
     remove: (k) => { cache.delete(k); }
   };
@@ -254,6 +260,8 @@ export function makeGas(opts = {}) {
         return String(fmt || "yyyy-MM-dd'T'HH:mm:ss").replace(/'([^']*)'|yyyy|SSS|MM|dd|HH|mm|ss/g, (m, lit) => (lit !== undefined ? lit : map[m]));
       },
       getUuid: () => randomUUID(),
+      // ไม่หยุดรอจริง: บันทึกไว้ และเลื่อนนาฬิกาจำลองถ้าใช้ fakeClock (เทสต์วัดเวลาตอบได้)
+      sleep: (ms) => { sleeps.push(ms); if (opts.fakeClock) clock.advance(ms); },
       DigestAlgorithm: { SHA_256: 'sha256', MD5: 'md5' },
       Charset: { UTF_8: 'utf8' },
       computeDigest: (alg, value) => digestBytes(alg, value),
@@ -296,7 +304,7 @@ export function makeGas(opts = {}) {
     vm.runInContext(readFileSync(f, 'utf8'), ctx, { filename: f.split(/[\\/]/).pop() });
   }
   return {
-    ctx, sheets, props, mails, drive, lockState, clock, cache,
+    ctx, sheets, props, mails, drive, lockState, clock, cache, sleeps,
     /** รัน fn ในฐานะเจ้าของที่เปิดเมนูใน Sheet (ฟังก์ชันเมนูปฏิเสธผู้ใช้เว็บแอป — KBS-33) */
     asOwner(fn) {
       const prev = opts.activeUser;
