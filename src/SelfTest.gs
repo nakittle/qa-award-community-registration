@@ -47,6 +47,7 @@ function selfTest_() {
     String(s.adminEmails || '').split(',').map(function (x) { return x.trim(); }).filter(String).forEach(function (a) { normEmail_(a); });
     if (!s.adminEmails) notes.push('ยังไม่ได้ใส่ adminEmails');
     var w = applyWindow_();
+    if (w.settingsError) throw new Error(w.reason);
     notes.push(w.open ? 'เปิดรับสมัครอยู่' : 'ปิดรับสมัคร: ' + w.reason);
     return notes.join(', ');
   });

@@ -323,6 +323,15 @@ test('Dashboard: ระบบ — วันปิดรับ/วันคงเ
   assert.equal(g.call('apiIntakeDashboard', t).system.closeDateInvalid, true, 'วันที่ผิดรูปแบบ');
 });
 
+test('KBS-35 Dashboard: อ่านแท็บ "ตั้งค่า" ไม่ได้ → ไม่แสดงว่าเปิดรับ', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  g.sheets.delete('ตั้งค่า');
+  const sys = g.call('apiIntakeDashboard', t, { refresh: true }).system;
+  assert.equal(sys.open, false);
+  assert.match(sys.reason, /อ่านค่าตั้งค่าไม่ได้/);
+});
+
 test('Dashboard ไม่มีชื่อ อีเมล เบอร์โทร ที่อยู่ หรือเลขคำขอของผู้สมัคร', async () => {
   const g = await staffGas();
   const t = login(g, 'admin@example.com');

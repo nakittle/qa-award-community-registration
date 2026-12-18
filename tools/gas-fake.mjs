@@ -336,7 +336,8 @@ export function makeGas(opts = {}) {
     setSetting(key, value) {
       const st = sheets.get('ตั้งค่า');
       const i = st.rows.findIndex((r) => r[0] === key);
-      st.set(i + 1, 2, value);
+      if (i < 0) st.rows.push([key, value, '']);
+      else st.set(i + 1, 2, value);
     }
   };
 }

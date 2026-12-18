@@ -28,8 +28,8 @@ function bootData_(page) {
   } catch (err) {
     settings = publicSettings_(DEFAULT_SETTINGS.reduce(function (o, r) { o[r[0]] = r[1]; return o; }, {}));
   }
-  var win = { open: true };
-  try { win = applyWindow_(); } catch (err2) { /* ใช้ค่าเริ่มต้น */ }
+  var win;
+  try { win = applyWindow_(); } catch (err2) { win = { open: false, settingsError: true, reason: 'ระบบขัดข้องชั่วคราว กรุณาลองใหม่ภายหลัง' }; }
   return {
     page: page === 'apply' ? 'apply' : 'home',
     settings: settings,
