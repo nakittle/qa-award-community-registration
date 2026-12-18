@@ -1,7 +1,7 @@
-<!-- ชื่อ PR: สั้น ๆ ว่าทำอะไร · ใช้ branch ที่ copy จาก Linear (เลข QA-xx จะผูกกับ issue ให้เอง) -->
+<!-- ชื่อ PR: สั้น ๆ ว่าทำอะไร · ใช้ branch ที่ copy จาก Linear (เลข KBS-xx จะผูกกับ issue ให้เอง) -->
 
 ## งาน Linear
-Fixes QA-
+Fixes KBS-
 
 ## ทำอะไร / ทำไม
 -

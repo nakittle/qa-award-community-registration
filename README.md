@@ -87,7 +87,7 @@ clasp login
 
 ## ทำงานเป็นทีม (Linear + Git + Obsidian)
 
-- **งาน** อยู่ใน Linear (team `QA`): ยังไม่ได้ทำ → กำลังทำ → เสร็จแล้ว · รายการตั้งต้น [docs/งานของทีม (Linear).md](docs/งานของทีม%20(Linear).md)
+- **งาน** อยู่ใน Linear (workspace `kbs-app`, team `KBS`, project [QA Award 2570 – รอบ 1](https://linear.app/kbs-app/project/qa-award-2570-รอบ-1-landing-ใบสมคร-5e83d0a8cad0)): Todo = ยังไม่ได้ทำ → In Progress = กำลังทำ → Done = เสร็จแล้ว
 - **ความรู้/การตัดสินใจ** อยู่ใน `docs/` — เปิดใน Obsidian ด้วย Open folder as vault → `docs` · หน้าแรก [docs/QA Award 2570 - ภาพรวม.md](docs/QA%20Award%202570%20-%20ภาพรวม.md)
 - วิธีทำงานและกฎกันงานทับกัน: [docs/การทำงานเป็นทีม.md](docs/การทำงานเป็นทีม.md)
 
