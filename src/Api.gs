@@ -8,6 +8,8 @@
 
 var MAX_FILE_BYTES = 10 * 1024 * 1024;
 var MAX_APPS_PER_EMAIL = 20;
+var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 29 ช่อง/ประเภท
+var FILE_LIMIT_MSG = 'คำขอนี้แนบไฟล์ครบ ' + MAX_FILES_PER_APP + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว';
 var MAX_JSON_CHARS = 45000; // 1 เซลล์ใน Google Sheets เก็บได้ไม่เกิน 50,000 ตัวอักษร
 var ALLOWED_MIME = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
 var APPLICANT_KEYS = ['productType', 'herbForm', 'name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense',
@@ -309,6 +311,7 @@ function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
   var prep = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
+    if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
     var slot = slotInfo_(award_(hit.obj.award), slotKey);
     if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
     var fid = folderIdOf_(hit.obj);
@@ -337,6 +340,11 @@ function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
     if (hit.obj.status === STATUS_SUBMITTED) {
       file.setTrashed(true);
       throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
+    }
+    // ตรวจซ้ำ: อีกหน้าจออาจแนบไฟล์พร้อมกันจนเต็มระหว่างที่สร้างไฟล์นี้
+    if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) {
+      file.setTrashed(true);
+      throw new Error(FILE_LIMIT_MSG);
     }
     var rec = {
       appId: id, item: prep.slot.item, slot: slotKey, slotLabel: prep.slot.label, name: name,

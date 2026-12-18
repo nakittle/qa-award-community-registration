@@ -190,6 +190,21 @@
     assert(r.files['1.6a'].length === 2, 'เซิร์ฟเวอร์ต้องมี 2 ไฟล์ในข้อ 1.6');
   });
 
+  test('แนบไฟล์ครบเพดานต่อคำขอ: แจ้งเตือนและไม่อัปโหลดเพิ่ม', async function () {
+    var real = App.B.maxFiles;
+    assert(real === 100, 'เพดานไฟล์ต่อคำขอควรเป็น 100 แต่เป็น ' + real);
+    var have = $$('.file').length;
+    App.B.maxFiles = have; // ลดเพดานชั่วคราว ไม่ต้องอัปโหลดจริง 100 ไฟล์ (เซิร์ฟเวอร์มีทดสอบ 100 ไฟล์แยก)
+    try {
+      clearToast();
+      attach('1.1a', [pdf('over-limit.pdf')]);
+      await waitFor(function () { return /ครบ \d+ ไฟล์/.test(toastText()); }, 'แจ้งไฟล์ครบเพดาน');
+      await sleep(600);
+      assert($$('.file').length === have, 'ต้องไม่มีไฟล์เพิ่ม');
+      assert(!$('.uploading'), 'ต้องไม่เริ่มอัปโหลด');
+    } finally { App.B.maxFiles = real; clearToast(); }
+  });
+
   test('สถานที่ผลิต (สมุนไพรใช้ภายใน): ร้อยละ → ระดับ และอ้างอิงแบบตรวจถูกต้อง', async function () {
     click('[data-nav="1"]');
     await waitFor(function () { return $('[data-pct="2.1"]'); }, 'ขั้นสถานที่ผลิต');

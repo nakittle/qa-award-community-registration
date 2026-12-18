@@ -491,3 +491,19 @@ test('อัปโหลดไฟล์: ตรวจเนื้อไฟล์
   g.call('apiUpload', EMAIL, id, '1.1a', 'photo.jpeg', 'image/jpeg', JPG);
   assert.equal(g.call('apiGetApp', EMAIL, id).files['1.1a'].length, 3);
 });
+
+test('อัปโหลดไฟล์: จำกัด 100 ไฟล์ต่อคำขอ (กัน Drive เต็ม) ลบแล้วแนบใหม่ได้', () => {
+  const g = fresh();
+  const { id } = g.call('apiCreateApp', EMAIL, 'annual');
+  let last;
+  for (let i = 0; i < 100; i++) last = g.call('apiUpload', EMAIL, id, '1.1a', 'f' + i + '.pdf', 'application/pdf', PDF);
+  const before = g.drive.files.size;
+  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'over.pdf', 'application/pdf', PDF), /ครบ 100 ไฟล์/);
+  assert.equal(g.drive.files.size, before, 'ไฟล์ที่ 101 ต้องไม่ถูกสร้างใน Drive');
+  g.call('apiDeleteFile', EMAIL, id, last.file.id);
+  g.call('apiUpload', EMAIL, id, '1.1a', 'again.pdf', 'application/pdf', PDF);
+  assert.equal(g.sheets.get('ใบสมัคร').objects()[0]['จำนวนไฟล์'], 100);
+  // คำขออื่นไม่โดนนับรวม
+  const other = g.call('apiCreateApp', EMAIL, 'best');
+  g.call('apiUpload', EMAIL, other.id, g.ctx.QA_AWARDS.best.sections.flatMap((x) => x.items).flatMap((it) => it.files || [])[0].key, 'x.pdf', 'application/pdf', PDF);
+});

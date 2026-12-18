@@ -33,6 +33,6 @@
 - ขั้นตอน: `stepApplicant` → `stepSection` (ทีละด้าน) → `stepReview`
 - วาดข้อ: `itemHtml`, `optionsHtml`, `fieldsHtml`, `calcHtml`/`calcOut`, `levelHtml`/`levelOut`, `slotHtml` (ไฟล์แนบ), `ptsPill` (คะแนนของข้อ), `panel` (แผงคะแนนด้านขวา)
 - `problems()` รายการที่ยังส่งไม่ได้ (คลิกแล้วพาไปขั้นตอนนั้น)
-- `uploadFiles` ตรวจชนิด/ขนาด แล้วอ่านไฟล์ **เมื่อถึงคิว** (มือถือไม่ค้าง) · `deleteFile` → ยืนยัน → `doDelete`
+- `uploadFiles` ตรวจชนิด/ขนาด/จำนวนไฟล์ครบ `B.maxFiles` (100, นับรวมที่กำลังอัปโหลดด้วย `fileTotal`) แล้วอ่านไฟล์ **เมื่อถึงคิว** (มือถือไม่ค้าง) · `deleteFile` → ยืนยัน → `doDelete`
 - `submit()` → ยืนยัน → `doSubmit` (ปุ่มส่งกดไม่ได้ระหว่างไฟล์กำลังอัปโหลด)
 - ช่องตัวเลขเป็นช่องข้อความ (inputmode ตัวเลข) จึงพิมพ์ 120,000 ได้ · ช่องข้อความมี maxlength ตรงกับเซิร์ฟเวอร์
