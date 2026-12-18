@@ -13,16 +13,9 @@
  *    แล้วส่งอีเมลแจ้งกรรมการ · ไฟล์ที่อัปโหลดหลังการขอเอกสารครั้งแรกขึ้นป้าย "ส่งเพิ่ม" ในหน้าให้คะแนน (StaffScore.gs)
  */
 
-var DOC_REQ_STATUS = { open: 'รอผู้สมัคร', returned: 'ส่งกลับแล้ว', cancel: 'ยกเลิก' };
 var DOC_REQ_MESSAGE_MAX = 2000;
 var DOC_REQ_DAYS_DEFAULT = 7;   // D12 (รอยืนยัน) — เปลี่ยนได้ในแท็บตั้งค่า key docRequestDays
 var DOC_REQ_DAYS_MAX = 60;      // กำหนดส่งไกลสุดนับจากวันนี้
-
-function docReqStatusKey_(v) {
-  var s = String(v || '').trim();
-  for (var k in DOC_REQ_STATUS) if (DOC_REQ_STATUS[k] === s || k === s) return k;
-  return 'open';
-}
 
 /** วันนี้ (กรุงเทพ) แบบ yyyy-MM-dd */
 function docReqToday_() {
@@ -33,20 +26,6 @@ function docReqToday_() {
 function docReqDefaultDays_() {
   var n = Number(String(getSetting_('docRequestDays', '')).trim());
   return isFinite(n) && n >= 1 && n <= DOC_REQ_DAYS_MAX && Math.floor(n) === n ? n : DOC_REQ_DAYS_DEFAULT;
-}
-
-/** แถวทั้งหมดของคำขอนี้ในแท็บ "ขอเอกสารเพิ่ม" (เรียงตามเวลาที่ขอ) */
-function docReqRows_(sh, appId) {
-  var last = sh.getLastRow();
-  if (last < 2) return [];
-  var out = [];
-  sh.getRange(2, 1, last - 1, DOC_REQ_COLS.length).getValues().forEach(function (r, i) {
-    var o = rowToObj_(DOC_REQ_COLS, r);
-    if (String(o.appId || '').trim() !== appId) return;
-    o.statusKey = docReqStatusKey_(o.status);
-    out.push({ row: i + 2, obj: o });
-  });
-  return out;
 }
 
 /** ข้อมูลที่ส่งไปหน้าเว็บ — ผู้ขอแสดงเป็นชื่อเจ้าหน้าที่ (ไม่ส่งอีเมล) */

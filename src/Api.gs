@@ -104,7 +104,7 @@ function checkBase_(obj, baseUpdatedAt) {
 
 function apiLogin(token) {
   var e = sessionEmail_(token);
-  var apps = appsByEmail_(e).map(appSummary_);
+  var apps = withStages_(appsByEmail_(e).map(appSummary_)); // + stage สถานะพิจารณา (DocReturn.gs — KBS-51)
   apps.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
   return { email: e, apps: apps, window: applyWindow_() };
 }
@@ -159,7 +159,7 @@ function apiGetApp(token, id) {
   try { data = JSON.parse(o.json || '{}'); } catch (err) { data = {}; }
   return {
     id: o.id, award: o.award, status: o.status, createdAt: o.createdAt, updatedAt: o.updatedAt,
-    submittedAt: o.submittedAt, data: data, files: filesMap_(o.id)
+    submittedAt: o.submittedAt, data: data, files: filesMap_(o.id), review: appReview_(o)
   };
 }
 
@@ -439,15 +439,18 @@ function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
   var b64 = String(base64 || '');
   if (!b64) throw new Error('ไฟล์ว่างเปล่า');
   if (b64.length * 3 / 4 > MAX_FILE_BYTES + 3) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
-  // ปิดรับสมัครแล้วส่งคำขอไม่ได้อยู่แล้ว จึงไม่รับไฟล์เพิ่ม (KBS-36)
+  // ปิดรับสมัครแล้วส่งคำขอไม่ได้อยู่แล้ว จึงไม่รับไฟล์เพิ่ม (KBS-36) — ยกเว้นไฟล์ที่เจ้าหน้าที่ขอเพิ่ม (ตรวจในล็อก — KBS-51)
   var w = applyWindow_();
-  if (!w.open) throw new Error('แนบไฟล์ไม่ได้: ' + w.reason);
   var incomingKb = Math.max(1, Math.round(b64.length * 3 / 4 / 1024));
   var totalCap = capKb_('maxTotalGb', 500), emailCap = capKb_('maxEmailGb', 5);
 
   var prep = withLock_(function () {
     var hit = ownApp_(email, id);
-    if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
+    var award = award_(hit.obj.award);
+    var slot = slotInfo_(award, slotKey);
+    if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
+    if (hit.obj.status === STATUS_SUBMITTED) docReqUploadCheck_(hit.obj, slot); // ส่งแล้ว: เฉพาะข้อที่ขอเอกสารเพิ่ม
+    else if (!w.open) throw new Error('แนบไฟล์ไม่ได้: ' + w.reason);
     if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
     // เพดานพื้นที่ (KBS-36): ตรวจก่อนสร้างไฟล์ใน Drive
     var used = storageUsedKb_(email);
@@ -455,9 +458,6 @@ function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
     if (used.email + incomingKb > emailCap) {
       throw new Error('ไฟล์แนบจากอีเมลนี้รวมเกิน ' + (emailCap / 1024 / 1024) + ' GB แล้ว (นับรวมไฟล์ที่ลบไปแล้ว) กรุณาย่อขนาดไฟล์ หรือติดต่อผู้ดูแลระบบ');
     }
-    var award = award_(hit.obj.award);
-    var slot = slotInfo_(award, slotKey);
-    if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
     // ต้องรู้ชื่อสถานประกอบการและจังหวัด (ที่บันทึกแล้ว) ก่อน จึงจะวางโฟลเดอร์ได้ถูกที่ (KBS-31)
     if (!placeOf_(hit.obj)) throw new Error(FOLDER_INFO_MSG);
     var fid = folderIdOf_(hit.obj);
@@ -487,7 +487,7 @@ function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
   try {
     result = withLock_(function () {
       var hit = ownApp_(email, id);
-      if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
+      if (hit.obj.status === STATUS_SUBMITTED) docReqUploadCheck_(hit.obj, prep.slot); // เจ้าหน้าที่อาจยกเลิกการขอระหว่างอัปโหลด
       // ตรวจซ้ำ: อีกหน้าจออาจแนบไฟล์พร้อมกันจนเต็มระหว่างที่สร้างไฟล์นี้
       if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
       var rec = {
@@ -529,9 +529,10 @@ function apiDeleteFile(token, id, fileId) {
   var email = sessionEmail_(token);
   return withLock_(function () {
     var hit = ownApp_(email, id);
-    if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว ลบไฟล์ไม่ได้');
     var rec = filesOf_(id).filter(function (f) { return f.fileId === fileId; })[0];
+    if (hit.obj.status === STATUS_SUBMITTED && !rec) throw new Error('คำขอนี้ส่งแล้ว ลบไฟล์ไม่ได้');
     if (!rec) throw new Error('ไม่พบไฟล์');
+    if (hit.obj.status === STATUS_SUBMITTED) docReqDeleteCheck_(hit.obj, rec); // ลบได้เฉพาะไฟล์ที่เพิ่งแนบหลังการขอ (KBS-51)
     var file = null;
     try {
       file = DriveApp.getFileById(fileId);

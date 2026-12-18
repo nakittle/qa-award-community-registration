@@ -36,6 +36,48 @@ var Form = (function () {
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
 
   function locked() { return A && A.status === 'ส่งแล้ว'; }
+
+  /* ---------- เอกสารเพิ่มเติม (KBS-51): ส่งใบสมัครแล้ว คณะทำงานขอเอกสาร → แนบได้เฉพาะข้อที่ขอ ---------- */
+  var STAGE = { review: 'ตรวจเอกสาร', docs: 'ขอเอกสารเพิ่มเติม', done: 'เสร็จสิ้น' };
+  /** การขอที่รอผู้สมัคร {items, message, due, overdue} หรือ null */
+  function docReq() { return locked() && A.review && A.review.stage === 'docs' ? A.review.request : null; }
+  function asked(itemId) { var r = docReq(); return !!r && r.items.indexOf(itemId) >= 0; }
+  function isNewFile(fid) { return !!docReq() && (A.review.newFiles || []).indexOf(fid) >= 0; }
+  function stagePill() {
+    var st = A.review && A.review.stage || 'review';
+    return '<span class="pill ' + (st === 'docs' ? 'pill-amber' : 'pill-green') + '">' + esc(STAGE[st] || 'ส่งแล้ว') + '</span>';
+  }
+  function docBanner() {
+    var r = docReq();
+    if (!r) return '';
+    var n = (A.review.newFiles || []).length;
+    return '<div class="notice amber doc-req" id="doc-req" role="region" aria-label="ขอเอกสารเพิ่มเติม"><b class="doc-req-h">คณะทำงานขอเอกสารเพิ่มเติม</b>' +
+      '<p class="doc-req-msg">' + esc(r.message) + '</p>' +
+      '<p>ข้อที่ขอ: ' + r.items.map(function (id) { return '<a href="#" data-ask-item="' + esc(id) + '">ข้อ ' + esc(id) + '</a>'; }).join(', ') +
+      ' · กำหนดส่ง <b>' + esc(App.thDate(r.due)) + '</b>' + (r.overdue ? ' <span class="pill pill-red">เลยกำหนดแล้ว — ยังส่งได้</span>' : '') + '</p>' +
+      '<p class="muted">แนบไฟล์ได้เฉพาะข้อที่ขอ (แก้คำตอบหรือลบไฟล์เดิมไม่ได้) แล้วกด "ส่งเอกสารเพิ่มเติม" · แนบเพิ่มแล้ว <b id="doc-req-n">' + n + '</b> ไฟล์</p>' +
+      '<button class="btn btn-forest" id="doc-return" type="button"' + (n ? '' : ' disabled') + '>ส่งเอกสารเพิ่มเติม</button></div>';
+  }
+  function refreshDocBanner() { var el = document.getElementById('doc-req'); if (el) el.outerHTML = docBanner(); }
+  function docReturn() {
+    if (anyUploading()) { App.toast('กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง', true); return; }
+    App.ask('ส่งเอกสารเพิ่มเติมของคำขอ ' + A.id + ' ?\nเมื่อส่งแล้วจะแนบไฟล์เพิ่มไม่ได้', 'ส่งเอกสารเพิ่มเติม').then(function (ok) {
+      if (!ok) return;
+      var app = A, em = S.token, btn = document.getElementById('doc-return');
+      if (btn) { btn.disabled = true; btn.textContent = 'กำลังส่ง…'; }
+      enqueue(function () { return App.api('apiDocReturn', em, app.id); }).then(function () {
+        app.review = { stage: 'review', request: null, newFiles: [] };
+        if (A !== app) return;
+        App.render();
+        window.scrollTo(0, 0);
+        App.toast('ส่งเอกสารเพิ่มเติมแล้ว คณะทำงานจะพิจารณาต่อ');
+      }).catch(function (e) {
+        App.toast(App.errMsg(e), true);
+        // เจ้าหน้าที่ยกเลิกการขอ/ส่งไปแล้วจากอีกหน้าจอ → โหลดสถานะล่าสุด
+        if (A === app) App.api('apiGetApp', em, app.id).then(function (r) { if (A === app) { var st = S.step; open(r); S.step = st; App.render(); } }).catch(function () {});
+      });
+    });
+  }
   /** วันนี้ตามเวลากรุงเทพ (yyyy-mm-dd) — ไม่ใช้เขตเวลาของเครื่องผู้สมัคร (KBS-39) */
   function todayIso() { return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); }
   function ap() { return A.data.applicant; }
@@ -91,6 +133,7 @@ var Form = (function () {
       .concat(AW.sections.map(function (s) { return { id: s.id, title: s.title }; }))
       .concat([{ id: 'review', title: locked() ? 'สรุปใบสมัคร' : 'ตรวจทานและส่ง' }]);
     S.step = locked() ? steps.length - 1 : 0;
+    if (docReq()) S.step = stepOfItem(docReq().items[0]); // ขอเอกสารเพิ่ม: เปิดที่ข้อแรกที่ขอ
     S.apGate = false;
     S.app = A;
     clearTimeout(saveTimer); dirty = false; retryN = 0; saveState = 'saved'; uploading = {};
@@ -156,7 +199,7 @@ var Form = (function () {
   /* ---------------- ส่วนประกอบ ---------------- */
 
   function band() {
-    var st = locked() ? '<span class="pill pill-green">ส่งแล้ว</span>' : '<span class="pill pill-amber">ร่าง</span>';
+    var st = locked() ? stagePill() : '<span class="pill pill-amber">ร่าง</span>';
     return '<div class="form-band"><div class="wrap">' +
       '<div class="check"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"/></svg></div>' +
       '<div><p>' + esc(B.settings.siteTitle) + '</p><h1>' + esc(AW.title) + '</h1>' +
@@ -317,18 +360,19 @@ var Form = (function () {
     return html;
   }
 
-  function slotHtml(slot) {
+  function slotHtml(slot, item) {
     var list = A.files[slot.key] || [];
+    var canUp = !locked() || asked(item.id);
     var files = list.length ? list.map(function (f) {
-      return '<div class="file">📄 <span class="fname">' + esc(f.name) + '</span><span class="muted">' + esc(f.sizeKb) + ' KB</span>' +
-        (locked() ? '' : '<button class="x" data-del="' + esc(f.id) + '" data-slot="' + esc(slot.key) + '">ลบ</button>') + '</div>';
+      return '<div class="file">📄 <span class="fname">' + esc(f.name) + (isNewFile(f.id) ? ' <span class="pill pill-amber">ส่งเพิ่ม</span>' : '') + '</span><span class="muted">' + esc(f.sizeKb) + ' KB</span>' +
+        (!locked() || isNewFile(f.id) ? '<button class="x" data-del="' + esc(f.id) + '" data-slot="' + esc(slot.key) + '">ลบ</button>' : '') + '</div>';
     }).join('') : '<div class="empty">ยังไม่มีไฟล์</div>';
     var up = uploading[slot.key] ? '<div class="uploading">กำลังอัปโหลด ' + uploading[slot.key] + ' ไฟล์…</div>' : '';
     return '<div class="slot' + (slot.required ? '' : ' opt-slot') + '" data-slot-box="' + esc(slot.key) + '"><div class="info"><b>' + esc(slot.label) + '</b>' +
       (slot.required ? ' <span class="req">* จำเป็น</span>' : ' <span class="muted" style="font-size:13px">(ถ้ามี)</span>') +
-      (locked() ? '' : '<div class="slot-hint">' + FILE_TYPES_TEXT + ' · ไม่เกิน ' + B.maxFileMb + ' MB ต่อไฟล์</div>') +
+      (canUp ? '<div class="slot-hint">' + FILE_TYPES_TEXT + ' · ไม่เกิน ' + B.maxFileMb + ' MB ต่อไฟล์</div>' : '') +
       '<div class="files">' + files + up + '</div></div>' +
-      (locked() ? '' : '<label class="btn btn-outline btn-sm">แนบไฟล์<input type="file" class="sr" multiple accept="' + ACCEPT + '" data-up="' + esc(slot.key) + '"></label>') +
+      (canUp ? '<label class="btn btn-outline btn-sm">' + (locked() ? 'แนบไฟล์เพิ่ม' : 'แนบไฟล์') + '<input type="file" class="sr" multiple accept="' + ACCEPT + '" data-up="' + esc(slot.key) + '"></label>' : '') +
       '</div>';
   }
 
@@ -346,8 +390,9 @@ var Form = (function () {
     else if (item.type === 'checks') body += optionsHtml(item, true) + '<div class="hint">คะแนนรวมไม่เกิน ' + item.max + ' คะแนน</div>';
     else if (item.type === 'calc') body += calcHtml(item);
     else if (item.type === 'level') body += levelHtml(item);
-    body += (item.files || []).map(slotHtml).join('');
-    return '<div class="item" data-item="' + esc(item.id) + '"><div class="item-h"><h3><span class="no">' + esc(item.id) + '</span>' + esc(item.title) + (item.requireAnswer ? ' <span class="req" title="ต้องตอบก่อนส่ง">*</span>' : '') + '</h3>' +
+    if (asked(item.id)) body += '<div class="notice amber asked">คณะทำงานขอเอกสารเพิ่มในข้อนี้ — แนบไฟล์เพิ่มด้านล่าง</div>';
+    body += (item.files || []).map(function (sl) { return slotHtml(sl, item); }).join('');
+    return '<div class="item' + (asked(item.id) ? ' item-asked' : '') + '" data-item="' + esc(item.id) + '"><div class="item-h"><h3><span class="no">' + esc(item.id) + '</span>' + esc(item.title) + (item.requireAnswer ? ' <span class="req" title="ต้องตอบก่อนส่ง">*</span>' : '') + '</h3>' +
       '<span data-pts="' + esc(item.id) + '">' + ptsPill(item) + '</span></div>' +
       (item.desc ? '<p class="desc">' + esc(item.desc) + '</p>' : '<div style="height:10px"></div>') + body + '</div>';
   }
@@ -420,7 +465,8 @@ var Form = (function () {
     }).join('');
     var head = locked()
       ? '<div class="item success"><div class="big-check"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"/></svg></div>' +
-        '<h2 style="margin:0 0 6px">ส่งใบสมัครเรียบร้อยแล้ว</h2><p class="muted" style="margin:0">เลขคำขอ <b>' + esc(A.id) + '</b> · ส่งเมื่อ ' + esc(App.thDate(A.submittedAt, true)) + '<br>ระบบส่งอีเมลยืนยันไปที่ ' + esc(S.email) + ' หากต้องการแก้ไขโปรดติดต่อผู้ดูแลระบบ</p></div>'
+        '<h2 style="margin:0 0 6px">ส่งใบสมัครเรียบร้อยแล้ว</h2><p class="muted" style="margin:0">เลขคำขอ <b>' + esc(A.id) + '</b> · ส่งเมื่อ ' + esc(App.thDate(A.submittedAt, true)) + '<br>ระบบส่งอีเมลยืนยันไปที่ ' + esc(S.email) + ' หากต้องการแก้ไขโปรดติดต่อผู้ดูแลระบบ</p>' +
+        '<p class="stage-line">สถานะการพิจารณา: ' + stagePill() + (A.review && A.review.stage === 'done' ? ' <span class="muted">คณะทำงานพิจารณาเสร็จแล้ว รอประกาศผลอย่างเป็นทางการ</span>' : '') + '</p></div>'
       : '';
     var html = head + '<div class="item"><div class="item-h"><h3>สรุปคะแนนประเมินตนเอง</h3><span class="pill pill-green">' + App.range(sm.lo, sm.hi) + ' / ' + sm.max + '</span></div>' +
       '<table class="score-table"><thead><tr><th>ด้าน</th><th class="n">คะแนนที่ได้</th><th class="n">เต็ม</th></tr></thead><tbody>' + rows +
@@ -459,8 +505,8 @@ var Form = (function () {
       (S.step > 0 ? '<button class="btn btn-ghost" data-nav="-1">← ย้อนกลับ</button>' : '<span></span>') +
       (S.step < steps.length - 1 ? '<button class="btn btn-forest" data-nav="1">' + (locked() ? 'ถัดไป →' : 'บันทึกและถัดไป →') + '</button>' : '') +
       '</div>';
-    return band() + '<div class="wrap">' + stepper() +
-      '<div class="form-grid"><div id="step-body">' + (locked() && S.step < steps.length - 1 ? '<div class="notice blue">ใบสมัครนี้ส่งแล้ว แสดงแบบอ่านอย่างเดียว</div>' : '') + stepBody() + nav + '</div>' +
+    return band() + '<div class="wrap">' + stepper() + docBanner() +
+      '<div class="form-grid"><div id="step-body">' + (!docReq() && locked() && S.step < steps.length - 1 ? '<div class="notice blue">ใบสมัครนี้ส่งแล้ว แสดงแบบอ่านอย่างเดียว</div>' : '') + stepBody() + nav + '</div>' +
       '<aside class="panel" id="panel">' + panel() + '</aside></div></div>';
   }
 
@@ -546,6 +592,7 @@ var Form = (function () {
         return readB64(file).then(function (b64) { return App.api('apiUpload', em, app.id, slotKey, file.name, mime, b64); });
       }).then(function (r) {
         (app.files[slotKey] = app.files[slotKey] || []).push(r.file); // ไม่รับเวอร์ชันใหม่จากการแนบไฟล์ (KBS-37)
+        if (app.review && app.review.stage === 'docs') { app.review.newFiles = (app.review.newFiles || []).concat([r.file.id]); if (A === app) refreshDocBanner(); }
       }).catch(function (e) {
         App.toast(file.name + ': ' + App.errMsg(e), true);
       }).then(function () {
@@ -565,6 +612,7 @@ var Form = (function () {
   function doDelete(app, em, slotKey, fileId) {
     enqueue(function () { return App.api('apiDeleteFile', em, app.id, fileId); }).then(function () {
       app.files[slotKey] = (app.files[slotKey] || []).filter(function (x) { return x.id !== fileId; });
+      if (app.review && app.review.newFiles) { app.review.newFiles = app.review.newFiles.filter(function (x) { return x !== fileId; }); if (A === app) refreshDocBanner(); }
       if (A === app) { var it = null; AW.sections.forEach(function (s) { s.items.forEach(function (i) { (i.files || []).forEach(function (fl) { if (fl.key === slotKey) it = i; }); }); }); rerenderItem(it.id); }
     }).catch(function (e) { App.toast(App.errMsg(e), true); });
   }
@@ -618,13 +666,17 @@ var Form = (function () {
       if (sl) { ev.preventDefault(); goStep(Number(sl.getAttribute('data-step-link'))); return; }
       var del = t.closest('[data-del]');
       if (del) { deleteFile(del.getAttribute('data-slot'), del.getAttribute('data-del')); return; }
+      var ai = t.closest('[data-ask-item]');
+      if (ai) { ev.preventDefault(); var id = ai.getAttribute('data-ask-item'); goStep(stepOfItem(id)); setTimeout(function () { var el = document.querySelector('[data-item="' + id + '"]'); if (el) el.scrollIntoView({ block: 'start' }); }, 0); return; }
+      if (t.id === 'doc-return') { docReturn(); return; }
       if (t.id === 'submit') submit();
     });
 
     root.addEventListener('change', function (ev) {
-      if (S.view !== 'form' || locked()) return;
+      if (S.view !== 'form') return;
       var t = ev.target;
-      if (t.hasAttribute('data-up')) { uploadFiles(t.getAttribute('data-up'), t.files); t.value = ''; return; }
+      if (t.hasAttribute('data-up') && (!locked() || docReq())) { uploadFiles(t.getAttribute('data-up'), t.files); t.value = ''; return; }
+      if (locked()) return;
       if (t.id === 'consent') { A.data.consent = t.checked; markDirty(); App.render(); return; }
       if (t.hasAttribute('data-ap') && t.type === 'radio') {
         ap()[t.getAttribute('data-ap')] = t.value;

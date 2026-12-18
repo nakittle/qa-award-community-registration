@@ -96,8 +96,11 @@ var Portal = (function () {
       '<p class="muted" style="font-size:13px;margin:14px 0 0">ระบบไม่ใช้รหัสผ่าน ยืนยันด้วยรหัสทางอีเมล แล้วจำเครื่องไว้ได้ 30 วัน</p></div>';
   }
 
-  function statusPill(st) {
-    return st === 'ส่งแล้ว' ? '<span class="pill pill-green">ส่งแล้ว</span>' : '<span class="pill pill-amber">ร่าง</span>';
+  /** ส่งแล้ว → สถานะการพิจารณา (KBS-51): ตรวจเอกสาร / ขอเอกสารเพิ่มเติม / เสร็จสิ้น · ผู้สมัครไม่เห็นคะแนน */
+  function statusPill(a) {
+    if (a.status !== 'ส่งแล้ว') return '<span class="pill pill-amber">ร่าง</span>';
+    if (a.stage === 'docs') return '<span class="pill pill-amber">ขอเอกสารเพิ่มเติม</span>';
+    return '<span class="pill pill-green">' + (a.stage === 'done' ? 'เสร็จสิ้น' : 'ตรวจเอกสาร') + '</span>';
   }
 
   function appRow(a) {
@@ -106,9 +109,9 @@ var Portal = (function () {
     return '<div class="app-row"><div><h3>' + esc(title) + '</h3>' +
       '<div class="sub">' + esc(a.id) + ' · ' + esc(aw.short) + (a.productName ? ' · ' + esc(a.productName) : '') + '</div>' +
       '<div class="sub">แก้ไขล่าสุด ' + esc(App.thDate(a.updatedAt, true)) + (a.submittedAt ? ' · ส่งเมื่อ ' + esc(App.thDate(a.submittedAt, true)) : '') + '</div></div>' +
-      '<div class="side">' + statusPill(a.status) +
+      '<div class="side">' + statusPill(a) +
       '<span class="pill pill-gray">ประเมินตนเอง ' + App.range(Number(a.scoreLo || 0), Number(a.scoreHi || 0)) + '/100</span>' +
-      '<button class="btn ' + (a.status === 'ส่งแล้ว' ? 'btn-ghost' : 'btn-forest') + ' btn-sm" data-open="' + esc(a.id) + '">' + (a.status === 'ส่งแล้ว' ? 'ดูใบสมัคร' : 'แก้ไขต่อ') + '</button></div></div>';
+      '<button class="btn ' + (a.status === 'ส่งแล้ว' && a.stage !== 'docs' ? 'btn-ghost' : 'btn-forest') + ' btn-sm" data-open="' + esc(a.id) + '">' + (a.stage === 'docs' ? 'ส่งเอกสารเพิ่ม' : a.status === 'ส่งแล้ว' ? 'ดูใบสมัคร' : 'แก้ไขต่อ') + '</button></div></div>';
   }
 
   function chooser() {

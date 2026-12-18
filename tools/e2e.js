@@ -352,8 +352,46 @@
     assert($$('#step-body input').every(function (i) { return i.disabled; }), 'ช่องกรอกต้องปิด');
     await backToList();
     var row = $('[data-open="' + annualId + '"]').closest('.app-row').innerText;
-    assert(/ส่งแล้ว/.test(row), 'รายการต้องแสดงส่งแล้ว');
+    assert(/ตรวจเอกสาร/.test(row), 'รายการต้องแสดงสถานะพิจารณา "ตรวจเอกสาร" (KBS-51)');
     assert(/ดูใบสมัคร/.test(row), 'ปุ่มต้องเป็นดูใบสมัคร');
+  });
+
+  test('KBS-51 ขอเอกสารเพิ่มเติม: แถบเหลือง · แนบเฉพาะข้อที่ขอ · ลบได้เฉพาะไฟล์ใหม่ · ส่งกลับแล้วเป็นตรวจเอกสาร', async function () {
+    // จำลองระบบเจ้าหน้าที่ขอเอกสาร (แท็บ "ขอเอกสารเพิ่ม" ใน Sheet เดียวกัน)
+    await fetch('/admin/docreq', { method: 'POST', body: new URLSearchParams({ id: annualId, items: '1.2, 2.1', message: 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม', due: '2026-12-31' }) });
+    await login(EMAIL);
+    var row = $('[data-open="' + annualId + '"]').closest('.app-row').innerText;
+    assert(/ขอเอกสารเพิ่มเติม/.test(row) && /ส่งเอกสารเพิ่ม/.test(row), 'รายการต้องแสดงขอเอกสารเพิ่มเติม: ' + row);
+    click('[data-open="' + annualId + '"]');
+    await waitFor(function () { return $('#doc-req') && $('[data-item="1.2"].item-asked'); }, 'แถบขอเอกสาร + เปิดที่ข้อแรกที่ขอ', 12000);
+    assert(/ขอภาพถ่ายพื้นที่บรรจุ/.test(text('#doc-req')) && /31 ธ\.ค\. 2569/.test(text('#doc-req')), 'แถบต้องมีข้อความและกำหนดส่ง');
+    assert(/ขอเอกสารเพิ่มเติม/.test(text('.form-band')), 'หัวต้องแสดงสถานะขอเอกสารเพิ่มเติม');
+    assert($('#doc-return').disabled, 'ยังไม่แนบไฟล์ ปุ่มส่งต้องกดไม่ได้');
+    var ups = $$('[data-up]').map(function (i) { return i.closest('[data-item]').getAttribute('data-item'); });
+    assert(ups.length && ups.every(function (id) { return id === '1.2'; }), 'แนบได้เฉพาะข้อที่ขอ: ' + ups);
+    assert(!$('[data-del]'), 'ไฟล์เดิมลบไม่ได้');
+    assert($$('#step-body input:not([type="file"])').every(function (i) { return i.disabled; }), 'แก้คำตอบไม่ได้');
+    attach($('[data-item="1.2"] [data-up]').getAttribute('data-up'), [pdf('extra-1.pdf'), pdf('extra-2.pdf')]);
+    await waitFor(function () { return !$('.uploading') && text('#doc-req-n') === '2'; }, 'แนบเพิ่ม 2 ไฟล์', 20000);
+    assert(!$('#doc-return').disabled, 'แนบแล้วปุ่มส่งต้องกดได้');
+    assert($$('[data-item="1.2"] [data-del]').length === 2 && /ส่งเพิ่ม/.test(text('[data-item="1.2"]')), 'ไฟล์ใหม่มีป้ายส่งเพิ่มและลบได้');
+    click($$('[data-item="1.2"] [data-del]')[0]);
+    await okModal();
+    await waitFor(function () { return text('#doc-req-n') === '1'; }, 'ลบไฟล์ใหม่');
+    click('[data-ask-item="2.1"]');
+    await waitFor(function () { return $('[data-item="2.1"] [data-up]'); }, 'ลิงก์ไปข้อ 2.1');
+    assert(/ขอเอกสารเพิ่มเติม/.test(text('#doc-req')), 'ทุกขั้นตอนมีแถบขอเอกสาร');
+    assert(document.documentElement.scrollWidth <= window.innerWidth + 1, 'หน้าไม่ล้นแนวนอน');
+    click('#doc-return');
+    await okModal();
+    await waitFor(function () { return !$('#doc-req') && /ตรวจเอกสาร/.test(text('.form-band')); }, 'ส่งเอกสารเพิ่มแล้ว', 12000);
+    assert(/ส่งเอกสารเพิ่มเติมแล้ว/.test(toastText()), 'ต้องแจ้งว่าส่งแล้ว');
+    assert(!$('[data-up]') && !$('[data-del]'), 'ส่งแล้วแนบ/ลบไม่ได้');
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
+    assert(r.review.stage === 'review' && !r.review.request, 'เซิร์ฟเวอร์ต้องกลับเป็นตรวจเอกสาร');
+    clearToast();
+    await backToList();
+    assert(/ตรวจเอกสาร/.test($('[data-open="' + annualId + '"]').closest('.app-row').innerText), 'รายการกลับเป็นตรวจเอกสาร');
   });
 
   test('Best of the best: ใบอนุญาตไม่ถึง 2 ปี → ตัดสิทธิ์ ส่งไม่ได้', async function () {
