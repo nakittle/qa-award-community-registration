@@ -103,6 +103,6 @@ function applyWindow_() {
   var cd = parseSettingDate_(s.closeDate);
   if (cd === null) return { open: false, reason: 'ตั้งค่าวันปิดรับสมัครไม่ถูกต้อง กรุณาติดต่อผู้ดูแล' };
   // รับถึง 23:59:59 ของวันปิดรับ (เวลากรุงเทพ)
-  if (cd && Date.now() > cd.getTime() + 86400000 - 1000) return { open: false, reason: 'หมดเขตรับสมัครแล้ว' };
+  if (cd && Date.now() >= cd.getTime() + 86400000) return { open: false, reason: 'หมดเขตรับสมัครแล้ว' };
   return { open: true };
 }

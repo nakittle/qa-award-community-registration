@@ -347,7 +347,7 @@ var Form = (function () {
     else if (item.type === 'calc') body += calcHtml(item);
     else if (item.type === 'level') body += levelHtml(item);
     body += (item.files || []).map(slotHtml).join('');
-    return '<div class="item" data-item="' + esc(item.id) + '"><div class="item-h"><h3><span class="no">' + esc(item.id) + '</span>' + esc(item.title) + '</h3>' +
+    return '<div class="item" data-item="' + esc(item.id) + '"><div class="item-h"><h3><span class="no">' + esc(item.id) + '</span>' + esc(item.title) + (item.requireAnswer ? ' <span class="req" title="ต้องตอบก่อนส่ง">*</span>' : '') + '</h3>' +
       '<span data-pts="' + esc(item.id) + '">' + ptsPill(item) + '</span></div>' +
       (item.desc ? '<p class="desc">' + esc(item.desc) + '</p>' : '<div style="height:10px"></div>') + body + '</div>';
   }
@@ -384,7 +384,8 @@ var Form = (function () {
     sm.gates.issues.forEach(function (g) { out.push({ step: stepOfItem(g.id), text: 'ข้อ ' + g.id + ' — ' + g.reason }); });
     sm.missingRequiredFiles.forEach(function (m) { out.push({ step: stepOfItem(m.split(' ')[0]), text: 'ข้อ ' + m + ' — ยังไม่ได้แนบไฟล์' }); });
     sm.unansweredRequired.forEach(function (id) {
-      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ข้อนี้ต้องตอบ (ไม่มีข้อมูลถือว่าถูกตัดสิทธิ์)' });
+      var it = findItem(id);
+      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ข้อนี้ต้องตอบ (' + ((it && it.requireNote) || 'ไม่มีข้อมูลถือว่าถูกตัดสิทธิ์') + ')' });
     });
     sm.disqualify.forEach(function (id) {
       if (sm.gates.issues.some(function (g) { return g.id === id; })) return;

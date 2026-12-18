@@ -16,7 +16,8 @@
  *          kind: years (จากวันที่) · ratio (passed ÷ total) · product (price × qty) · value (ตัวเลขเดียว)
  *
  * ธงเพิ่มเติม
- *  requireAnswer    ต้องตอบก่อนส่ง (เกณฑ์ระบุว่า "ไม่มีข้อมูล = ตัดสิทธิ์")
+ *  requireAnswer    ต้องตอบก่อนส่ง (เกณฑ์ระบุว่า "ไม่มีข้อมูล = ตัดสิทธิ์" หรือผู้จัดกำหนดให้บังคับ เช่น 2.1–2.5 ประจำปี)
+ *  requireNote      ข้อความแจ้งเมื่อยังไม่ตอบ (ไม่ใส่ = "ไม่มีข้อมูลถือว่าถูกตัดสิทธิ์")
  *  belowDisqualify  ประเภทผลิตภัณฑ์ที่ร้อยละต่ำกว่าระดับพอใช้แล้วถูกตัดสิทธิ์ (เช่น อาหารต้อง ≥ 80 ทุกหมวด)
  */
 
@@ -104,6 +105,7 @@ function qaSiteItem_(n, title, desc) {
     id: '2.' + n, type: 'level', title: title, max: 12, desc: desc,
     levels: QA_LEVELS_ANNUAL, refs: QA_SITE_REFS[n],
     belowDisqualify: ['food'], // อาหาร: แต่ละหมวดต้องไม่น้อยกว่าร้อยละ 80 (คุณสมบัติข้อ 1.2)
+    requireAnswer: true, requireNote: 'ต้องเลือกระดับหรือกรอกร้อยละผลตรวจก่อนส่ง', // KBS-52
     files: [qaFile_('2.' + n + 'a', 'ภาพถ่ายประกอบ (คณะทำงานพิจารณาภาพประกอบด้วย)', false)]
   };
 }
