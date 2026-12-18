@@ -41,6 +41,24 @@
     return r;
   }
   async function lastCode(email) { return (await (await fetch('/dev/last-code?email=' + encodeURIComponent(email))).json()).code; }
+  /** กล่องยืนยันในหน้าเว็บ (Staff.modal): รอให้ขึ้น ตรวจข้อความ แล้วกด ok = ยืนยัน / ไม่ใช่ = ยกเลิก */
+  async function dialog(re, ok) {
+    var box = await waitFor(function () { return $('.sc-modal'); }, 'กล่องยืนยันในหน้า ' + re);
+    assert(box.getAttribute('role') === 'dialog' && re.test(box.innerText), 'ข้อความในกล่องยืนยัน: ' + box.innerText);
+    assert(box.contains(document.activeElement), 'โฟกัสต้องอยู่ในกล่องยืนยัน');
+    click('.sc-modal [data-m="' + (ok ? 1 : 0) + '"]');
+    await waitFor(function () { return !$('.sc-modal'); }, 'กล่องยืนยันปิด');
+  }
+  /** คำสั่งถัดไปล้มด้วยข้อความดิบแบบของจริง: เน็ตหลุดแล้ว google.script.run ส่งมาเป็นข้อความล้วน ไม่ใช่ Error (ทดสอบบน /exec — KBS-62) */
+  function failOnce(raw) {
+    var real = google.script.run, fail;
+    var run = new Proxy({}, { get: function (_, name) {
+      if (name === 'withSuccessHandler') return function () { return run; };
+      if (name === 'withFailureHandler') return function (f) { fail = f; return run; };
+      return function () { google.script.run = real; setTimeout(function () { fail(raw); }, 30); };
+    } });
+    google.script.run = run;
+  }
   function toastText() { var t = $('#toast'); return t && t.style.display !== 'none' ? t.textContent : ''; }
   function clearToast() { var t = $('#toast'); if (t) t.style.display = 'none'; }
   function kpi(label) {
@@ -78,16 +96,27 @@
   }
   async function refresh() {
     var before = Staff.S.token && text('#s-upd');
-    await sleep(10500); // เซิร์ฟเวอร์ใช้ข้อมูลเดิมถ้ากดรีเฟรชถี่กว่า 10 วินาที
+    await dev('age-cache'); // แทนการรอ 10 วินาทีจริง (กติการีเฟรชถี่อยู่ใน staff.test.mjs)
     click('#s-refresh');
     await waitFor(function () { return !$('#s-refresh') || !$('#s-refresh').disabled; }, 'รีเฟรชเสร็จ', 12000);
     return before;
   }
 
-  var T = [];
-  function test(name, fn) { T.push({ name: name, fn: fn }); }
+  // กลุ่มที่ไม่ขึ้นต่อกัน: ?e2e=1&part=review หรือ &part=intake,progress,session (ไม่ใส่ = ทั้งหมด)
+  // รันพร้อมกันได้ถ้าเปิด preview คนละพอร์ต คนละโฟลเดอร์ข้อมูล (PORT + PREVIEW_DATA)
+  var T = [], group = '';
+  function part(name) { group = name; }
+  function test(name, fn) { T.push({ name: name, fn: fn, part: group }); }
+  function picked() {
+    var want = new URLSearchParams(location.search).get('part');
+    if (!want) return T;
+    want = want.split(',');
+    want.forEach(function (w) { if (!T.some(function (t) { return t.part === w; })) throw new Error('ไม่มีกลุ่ม E2E ชื่อ ' + w); });
+    return T.filter(function (t) { return t.part === '*' || want.indexOf(t.part) >= 0; });
+  }
 
   /* ---------------- เข้าระบบ ---------------- */
+  part('intake');
 
   test('อีเมลผิดรูปแบบ: แจ้งเตือนและไม่เรียกเซิร์ฟเวอร์', async function () {
     await toLogin();
@@ -235,6 +264,15 @@
     await refresh();
     await waitFor(function () { return /ข้อมูลอาจไม่เป็นปัจจุบัน/.test(text('#s-upd')); }, 'ป้ายข้อมูลอาจไม่เป็นปัจจุบัน');
     assert(/รีเฟรชไม่สำเร็จ/.test(toastText()), 'ต้องแจ้งว่ารีเฟรชไม่สำเร็จ');
+    clearToast();
+    failOnce('NetworkError: การเชื่อมต่อล้มเหลวเนื่องจาก HTTP 0');
+    click('#s-refresh');
+    await waitFor(function () { return /เชื่อมต่ออินเทอร์เน็ตไม่ได้/.test(toastText()); }, 'แจ้งว่าเน็ตหลุดเป็นภาษาที่เข้าใจได้');
+    assert(!/NetworkError|HTTP/.test(toastText()), 'ต้องไม่แสดงข้อความดิบ: ' + toastText());
+    clearToast();
+    failOnce('Exception: Service invoked too many times in a short time: Spreadsheets.');
+    click('#s-refresh');
+    await waitFor(function () { return /ระบบกำลังทำงานหนัก/.test(toastText()); }, 'แจ้งว่าระบบหนาแน่นเป็นภาษาไทย');
     assert($('#s-kpis'), 'ข้อมูลเดิมยังแสดงอยู่');
     await refresh();
     await waitFor(function () { return !/ข้อมูลอาจไม่เป็นปัจจุบัน/.test(text('#s-upd')); }, 'ป้ายหายหลังรีเฟรชสำเร็จ');
@@ -330,6 +368,7 @@
     assert(!/0800\d{6}/.test(main), 'พบเบอร์โทรบนหน้า');
   }
 
+  part('review');
   test('ผู้ดูแลมอบหมายงาน: กรองประเภท A เลือก 2 รายการ มอบหมายให้กรรมการ · ไม่มีข้อมูลผู้สมัครบนหน้า', async function () {
     await dev('reviews-clear');
     await login('admin@example.com');
@@ -384,6 +423,41 @@
     click('#r-go');
     await waitFor(function () { return /ข้าม 1 รายการ/.test(text('.r-result')); }, 'ผลการมอบหมาย', 12000);
     assert(/หน้าจออื่น/.test(text('.r-result')), 'ต้องบอกว่ามีการมอบหมายจากหน้าจออื่น: ' + text('.r-result'));
+  });
+
+  test('เปลี่ยนกรรมการของคำขอที่มอบหมายแล้ว: ยืนยันในหน้า ยกเลิกแล้วไม่เปลี่ยน (KBS-62)', async function () {
+    var prev = (await (await dev('staff-role', { email: 'viewer@example.com', role: 'reviewer' })).json()).prev; // กรรมการคนที่สอง
+    var row = function (id) { return assignRows().filter(function (r) { return r.querySelector('.r-id').textContent === id; })[0]; };
+    var give = async function (id, email) {
+      var c = row(id).querySelector('[data-pick]');
+      if (!c.checked) { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }
+      await waitFor(function () { return $('#r-rev'); }, 'แถบมอบหมาย');
+      $('#r-rev').value = email;
+      $('#r-rev').dispatchEvent(new Event('change', { bubbles: true }));
+      click('#r-go');
+    };
+    var given = function () { return waitFor(function () { return /มอบหมายสำเร็จ 1 รายการ/.test(text('.r-result')) && !$('#r-reload').disabled; }, 'ผลการมอบหมาย', 12000); };
+    try {
+      if ($('#r-clear')) click('#r-clear'); // รายการที่ถูกข้ามในกรณีก่อนหน้ายังเลือกค้างไว้
+      $('#r-f-status').value = 'assigned';
+      $('#r-f-status').dispatchEvent(new Event('change', { bubbles: true }));
+      click('#r-reload');
+      await waitFor(function () { return !$('#r-reload').disabled; }, 'โหลดรายการและรายชื่อกรรมการใหม่', 12000);
+      var id = assignRows()[0].querySelector('.r-id').textContent;
+      await give(id, 'viewer@example.com');
+      await dialog(/เปลี่ยนกรรมการ/, false);
+      assert(/ทดสอบ กรรมการ/.test(row(id).innerText) && !$('#r-go').disabled, 'ยกเลิกแล้วต้องไม่เปลี่ยนกรรมการ');
+      await give(id, 'viewer@example.com');
+      await dialog(/เปลี่ยนกรรมการ[\s\S]*ทดสอบ ผู้บริหาร/, true);
+      await given();
+      assert(/ทดสอบ ผู้บริหาร/.test(row(id).innerText), 'ยืนยันแล้วต้องเปลี่ยนกรรมการ: ' + row(id).innerText);
+      click('#r-result-x');
+      await give(id, 'reviewer@example.com'); // คืนให้กรรมการคนเดิม (กรณีถัดไปใช้งาน 3 รายการ)
+      await dialog(/เปลี่ยนกรรมการ/, true);
+      await given();
+    } finally {
+      await dev('staff-role', { email: 'viewer@example.com', role: prev });
+    }
   });
 
   test('กรรมการเห็นงานที่ได้รับมอบหมายใน "งานของฉัน" กรองตามสถานะได้', async function () {
@@ -467,6 +541,34 @@
     assert($('[data-f="sc-' + g.id + ':pass"]').checked, 'ค่าที่บันทึกต้องยังอยู่หลังเปิดใหม่');
   });
 
+  test('ล้างคะแนน: ถามยืนยันในหน้า ยกเลิกแล้วค่ายังอยู่ · ยืนยันแล้วล้างบนเซิร์ฟเวอร์ (KBS-62)', async function () {
+    var g = await toItem(function (x) { return x.it.type === 'gate' && scoreOpen().data.review.items[x.it.id]; });
+    var saved = async function () { return (await server('apiReviewOpen', Staff.S.token, scoreId)).review.items[g.id]; };
+    click('[data-clear]');
+    await dialog(/ล้างคะแนนข้อ/, false);
+    assert($('[data-f="sc-' + g.id + ':pass"]').checked && (await saved()), 'ยกเลิกแล้วค่าต้องยังอยู่');
+    click('[data-clear]');
+    await dialog(/ล้างคะแนนข้อ/, true);
+    await waitFor(function () { return /ยังไม่ให้คะแนน/.test(text('.sc-now')); }, 'กลับเป็นยังไม่ให้คะแนน');
+    await savedOk();
+    assert(!(await saved()), 'ยืนยันแล้วต้องล้างค่าบนเซิร์ฟเวอร์');
+  });
+
+  test('ออกจากหน้าทั้งที่มีข้อที่ยังบันทึกไม่ได้: ถามยืนยันในหน้า (KBS-62)', async function () {
+    var g = await toItem(function (x) { return x.it.type === 'gate' && !scoreOpen().data.review.items[x.it.id]; });
+    click('[data-f="sc-' + g.id + ':fail"]'); // ไม่ผ่านคุณสมบัติต้องมีเหตุผล จึงยังบันทึกไม่ได้
+    await waitFor(function () { return text('#sc-err'); }, 'แจ้งให้ใส่เหตุผล');
+    click('#sc-back');
+    await dialog(/ยังไม่ได้บันทึก/, false);
+    assert(Staff.S.view === 'score' && $('[data-f="sc-' + g.id + ':fail"]').checked, 'ยกเลิกแล้วต้องอยู่หน้าเดิมและค่าที่เลือกยังอยู่');
+    click('#sc-back');
+    await dialog(/ยังไม่ได้บันทึก/, true);
+    await waitFor(function () { return Staff.S.view === 'mywork' && !Review.W.loading && $$('.r-item').length === 3; }, 'กลับงานของฉัน', 12000);
+    click($$('.r-item [data-open]').filter(function (b) { return b.getAttribute('data-open') === scoreId; })[0]);
+    await scoreReady();
+    assert(!scoreOpen().data.review.items[g.id], 'ค่าที่ไม่ผ่านการตรวจต้องไม่ถูกบันทึก');
+  });
+
   test('ให้คะแนนต่ำกว่าที่ผู้สมัครประเมิน (D10): ไม่ใส่ความเห็นก็บันทึก ใส่แล้วเก็บไว้ · แท็บตั้งค่าบังคับได้', async function () {
     var lv = await toItem(function (x) { var s = scoreOpen().data.self[x.it.id]; return x.it.type === 'level' && s && s.answered && s.lo > 0 && !scoreOpen().data.review.items[x.it.id]; });
     // เลือกระดับหนึ่งก่อน: ปุ่มคะแนนในช่วงต้องขึ้น แล้วเปลี่ยนเป็น "ต่ำกว่าเกณฑ์" (0 คะแนน)
@@ -506,17 +608,35 @@
     await reopen();
   });
 
-  test('ดูไฟล์หลักฐานผ่านเว็บแอป: แสดงตัวอย่าง PDF/รูปในหน้า ไม่มีลิงก์ Drive', async function () {
-    var withFile = Score.flat().findIndex(function (x) { return (x.it.files || []).some(function (s) { return (scoreOpen().data.files[s.key] || []).length; }); });
-    assert(withFile >= 0, 'ข้อมูลจำลองต้องมีไฟล์แนบ');
-    Score.goItem(withFile);
-    await waitFor(function () { return $('[data-pv]'); }, 'ปุ่มดูตัวอย่าง');
-    click('[data-pv]');
-    await waitFor(function () { return $('#sc-pv img.sc-pv-img, #sc-pv iframe.sc-pv-pdf') || $('#sc-pv .sc-file-msg.err'); }, 'ตัวอย่างไฟล์', 12000);
-    assert(!$('#sc-pv .sc-file-msg.err'), 'เปิดไฟล์ไม่ได้: ' + text('#sc-pv'));
-    var src = ($('#sc-pv img') || $('#sc-pv iframe')).getAttribute('src');
-    assert(/^blob:/.test(src), 'ไฟล์ต้องมาจากเว็บแอปเป็น blob: ' + src);
-    noPersonal();
+  // หน้า E2E ติดข้อจำกัดเดียวกับหน้า /exec จริง: เบราว์เซอร์ไม่แสดง PDF ในกรอบของ Apps Script → ต้องมีทางเปิดในแท็บใหม่ที่เห็นชัด
+  test('ดูไฟล์หลักฐานผ่านเว็บแอป: รูปแสดงในหน้า · PDF มีปุ่มเปิดในแท็บใหม่แทนช่องที่ถูกบล็อก (KBS-62) · ไม่มีลิงก์ Drive', async function () {
+    var open = async function (re) {
+      var hit = null;
+      Score.flat().forEach(function (x, i) {
+        (x.it.files || []).forEach(function (s) {
+          (scoreOpen().data.files[s.key] || []).forEach(function (f) { if (!hit && re.test(f.name)) hit = { i: i, id: f.id }; });
+        });
+      });
+      assert(hit, 'ข้อมูลจำลองต้องมีไฟล์ ' + re);
+      Score.goItem(hit.i);
+      var b = await waitFor(function () { return $('[data-pv="' + hit.id + '"]'); }, 'ปุ่มดูตัวอย่าง');
+      b.focus();
+      click(b);
+      await waitFor(function () { return $('#sc-pv a[href^="blob:"]') || $('#sc-pv .sc-file-msg.err'); }, 'โหลดไฟล์', 12000);
+      assert(!$('#sc-pv .sc-file-msg.err'), 'เปิดไฟล์ไม่ได้: ' + text('#sc-pv'));
+      noPersonal();
+      return $('#sc-pv a[href^="blob:"]');
+    };
+    var a = await open(/\.pdf$/);
+    assert(a.target === '_blank' && /noopener/.test(a.rel) && /เปิด PDF ในแท็บใหม่/.test(a.innerText), 'ปุ่มเปิด PDF: ' + a.outerHTML);
+    assert(document.activeElement === a, 'โหลดเสร็จแล้วโฟกัสต้องไปที่ปุ่มเปิด PDF (กด Enter ได้เลย)');
+    var head = new Uint8Array(await (await fetch(a.href)).arrayBuffer()).slice(0, 5);
+    assert(String.fromCharCode.apply(null, head) === '%PDF-', 'ไฟล์ที่เปิดต้องเป็น PDF ตัวจริง');
+    var why = $('#sc-pv .sc-pv-no');
+    assert(why && why.getClientRects().length && /แสดง PDF/.test(why.innerText), 'เบราว์เซอร์ไม่แสดง PDF ในหน้า ต้องมีข้อความบอกทางแทนช่องว่าง');
+    assert($('#sc-pv').getBoundingClientRect().height < 200, 'ไม่มี PDF ให้เห็นแล้วต้องไม่กินที่ว่างเปล่า');
+    a = await open(/\.jpg$/);
+    await waitFor(function () { var im = $('#sc-pv img.sc-pv-img'); return im && im.complete && im.naturalWidth > 0 && /^blob:/.test(im.src); }, 'รูปแสดงในหน้า', 12000);
     // ช่องที่ไม่มีไฟล์ใช้ข้อความที่แยกกัน
     $$('.sc-file-msg').forEach(function (m) { assert(/ไม่มีไฟล์แนบ|ขาดไฟล์จำเป็น|ไม่มีช่องแนบไฟล์|ไม่สามารถแสดงตัวอย่าง/.test(m.innerText), 'ข้อความไฟล์ไม่ตรงแบบ: ' + m.innerText); });
     click('[data-pv-close]');
@@ -536,8 +656,11 @@
     await waitFor(function () { return $('.sc-conflict'); }, 'คำเตือนแก้ไขจากอีกหน้าจอ', 12000);
     assert(/อีกหน้าจอ/.test(text('#sc-save')), 'แถบสถานะต้องบอกว่ายังไม่บันทึก');
     assert($('#sc-score input').disabled, 'ช่องคะแนนต้องล็อกจนกว่าจะโหลดใหม่');
-    var oc = window.confirm; window.confirm = function () { return true; };
-    try { click('#sc-reload'); } finally { window.confirm = oc; }
+    click('#sc-reload');
+    await dialog(/จะหายไป/, false);
+    assert($('.sc-conflict'), 'ยกเลิกแล้วต้องยังไม่โหลดใหม่');
+    click('#sc-reload');
+    await dialog(/จะหายไป/, true);
     await waitFor(function () { return !$('.sc-conflict') && scoreOpen().data.review.items[b.id]; }, 'โหลดข้อมูลล่าสุด', 12000);
     assert(!scoreOpen().data.review.items[a.id], 'ค่าที่ชนต้องไม่ถูกบันทึก');
   });
@@ -670,6 +793,21 @@
     assert(st.review.status === 'doing' && st.docReqs[0].status === 'cancel', 'สถานะต้องกลับเป็นกำลังให้คะแนน');
   });
 
+  test('session หมดอายุขณะเปิดกล่องยืนยัน: กล่องปิดเอง ไม่ค้างทับหน้าเข้าสู่ระบบ (KBS-62)', async function () {
+    click('[data-ask]');
+    await waitFor(function () { return $('.sc-modal #sc-ask-msg'); }, 'กล่องขอเอกสาร');
+    if (!$('[name="sc-ask-item"]:checked')) click('[name="sc-ask-item"]');
+    $('#sc-ask-msg').value = 'ขอภาพถ่ายเพิ่มเติม';
+    await dev('kill-sessions');
+    clearToast();
+    click(modalBtn('1'));
+    await waitFor(function () { return $('#s-email'); }, 'กลับหน้าเข้าสู่ระบบ', 12000);
+    await sleep(200);
+    assert(!$('.sc-modal'), 'กล่องยังค้างทับหน้าเข้าสู่ระบบ: ' + text('.sc-modal'));
+    assert(/^หมดเวลาเข้าระบบ/.test(toastText()), 'ต้องแจ้งหมดเวลาเข้าระบบ: ' + toastText());
+    assert(document.activeElement && document.activeElement !== document.body, 'โฟกัสต้องไม่หลุดหลังกล่องปิด');
+  });
+
   /* ---------------- ติดตามการให้คะแนน (KBS-30) ---------------- */
   async function progressPage() {
     click('[data-nav="progress"]');
@@ -682,6 +820,7 @@
   }
   function cardErrors() { return $$('#main .s-error').map(function (e) { return e.textContent; }); }
 
+  part('progress');
   test('ติดตามการให้คะแนน (ผู้ดูแล): ตัวเลขตรงกับเซิร์ฟเวอร์ ครบทุกการ์ด ไม่มีข้อมูลติดต่อผู้สมัคร', async function () {
     await dev('seed-reviews');
     await login('admin@example.com');
@@ -779,6 +918,7 @@
 
   /* ---------------- บทบาท + session ---------------- */
 
+  part('session');
   test('ผู้บริหารดู Dashboard ได้', async function () {
     await login('viewer@example.com');
     await dashboard();
@@ -853,7 +993,26 @@
     }
   });
 
+  // ต้องเป็นกรณีสุดท้าย รันทุกกลุ่ม
+  part('*');
+  test('ตลอดการรัน: ไม่มีข้อความดิบ "Error:" บนหน้าจอ และไม่ใช้กล่อง confirm/alert ของเบราว์เซอร์ (KBS-62)', async function () {
+    assert(!rawErrors.length, 'ข้อความดิบบนหน้าจอ: ' + rawErrors.join(' | '));
+    assert(!nativeDialogs.length, 'กล่องของเบราว์เซอร์: ' + nativeDialogs.join(' | '));
+  });
+
   /* ---------------- รัน + รายงาน ---------------- */
+  // ของจริงส่งข้อความผิดพลาดมาเป็น "Error: …" และเบราว์เซอร์กำลังเลิกรองรับ confirm()/alert() ในกรอบของ Apps Script
+  var rawErrors = [], nativeDialogs = [];
+  ['alert', 'confirm', 'prompt'].forEach(function (k) { window[k] = function (m) { nativeDialogs.push(k + '(' + m + ')'); return false; }; });
+  function watchRawErrors() {
+    var see = function (s) { var m = /(?:\w*Error|Exception): .{0,60}/.exec(s || ''); if (m && rawErrors.indexOf(m[0]) < 0) rawErrors.push(m[0]); };
+    new MutationObserver(function (list) {
+      list.forEach(function (x) {
+        if (x.type === 'characterData') see(x.target.data);
+        else Array.prototype.forEach.call(x.addedNodes, function (n) { see(n.textContent); });
+      });
+    }).observe(document.body, { childList: true, characterData: true, subtree: true });
+  }
   window.__e2eErrors = [];
   window.addEventListener('error', function (e) { window.__e2eErrors.push(e.message); });
   /* ---------------- รันได้ทีละแท็บ (KBS-45) ---------------- */
@@ -885,16 +1044,19 @@
   async function run() {
     // รอจนหน้านิ่ง: หน้าเข้าสู่ระบบ หรือ Dashboard (กรณีรีโหลดแล้วมี token ค้าง หน้าจะขึ้น "กำลังตรวจสอบการเข้าระบบ…" ก่อน)
     await waitFor(function () { return window.Staff && ($('#s-email') || (Staff.S.me && $('#s-logout'))); }, 'หน้าเว็บโหลด', 15000);
+    var list;
+    try { list = picked(); } catch (e) { results.push({ name: 'เลือกกลุ่ม E2E', ok: false, error: e.message, ms: 0 }); return report(); }
     if (!(await acquire())) {
       results.push({ name: 'รอแท็บอื่นที่กำลังรัน E2E', ok: false, error: 'รอเกิน 10 นาที — ปิดแท็บ E2E อื่นแล้วรีโหลดหน้านี้', ms: WAIT_MAX_MS });
       return report();
     }
+    watchRawErrors();
     var beat = setInterval(function () { dev('e2e-lock').catch(function () {}); }, 5000);
     window.addEventListener('pagehide', release);
     try {
       await dev('clear-otp'); // รันซ้ำได้โดยไม่ติดเพดานขอรหัส 5 ครั้ง/ชั่วโมง
-      for (var i = 0; i < T.length; i++) {
-        var t = T[i], t0 = Date.now();
+      for (var i = 0; i < list.length; i++) {
+        var t = list[i], t0 = Date.now();
         try { await t.fn(); results.push({ name: t.name, ok: true, ms: Date.now() - t0 }); }
         catch (e) { results.push({ name: t.name, ok: false, error: e.message, ms: Date.now() - t0 }); console.error('E2E ✗', t.name, e); }
       }

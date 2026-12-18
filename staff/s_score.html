@@ -4,7 +4,7 @@
  * ไฟล์หลักฐานโหลดผ่านเว็บแอป (apiReviewFile) เป็น blob ในหน้า — ไม่มีลิงก์ Drive ไม่เปิดแชร์ไฟล์
  */
 var Score = (function () {
-  var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B;
+  var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B, modal = Staff.modal;
   var SAVE_DELAY = 700, TEXT_DELAY = 1200;
   var CONFLICT = /มีการแก้ไขจากอีกหน้าจอ/;
   var P = blank();
@@ -238,7 +238,13 @@ var Score = (function () {
   function showFile(itemId, fid) {
     P.shown[itemId] = fid;
     drawEvidence();
-    loadFile(fid).then(function () { if (P.shown[itemId] === fid) drawEvidence(); });
+    loadFile(fid).then(function () {
+      if (P.shown[itemId] !== fid) return;
+      drawEvidence();
+      // ปุ่มที่กดถูกวาดใหม่ระหว่างโหลด โฟกัสจึงหลุด → ไปที่ปุ่มเปิดไฟล์ (ถ้าผู้ใช้ไปพิมพ์ช่องอื่นแล้วไม่แย่งโฟกัส)
+      var a = document.querySelector('#sc-pv a');
+      if (a && document.activeElement === document.body) a.focus();
+    });
   }
   function downloadFile(fid) {
     loadFile(fid).then(function (f) {
@@ -254,16 +260,18 @@ var Score = (function () {
     if (!fid) return '';
     var f = P.files[fid] || { state: 'loading' };
     var meta = fileMeta(fid);
+    var pdf = f.state === 'ok' && f.mime === 'application/pdf';
     var head = '<div class="sc-pv-h"><b>' + esc(meta ? meta.name : '') + '</b><span class="grow"></span>' +
-      (f.state === 'ok' ? '<a class="btn btn-sm btn-ghost" href="' + f.url + '" target="_blank" rel="noopener">เปิดในแท็บใหม่ ↗</a>' : '') +
+      (f.state === 'ok' ? '<a class="btn btn-sm ' + (pdf ? 'btn-primary' : 'btn-ghost') + '" href="' + f.url + '" target="_blank" rel="noopener">เปิด' + (pdf ? ' PDF ' : '') + 'ในแท็บใหม่ ↗</a>' : '') +
       '<button class="btn btn-sm btn-ghost" type="button" data-pv-close="1">ปิดตัวอย่าง</button></div>';
     var body;
     if (f.state === 'loading') body = '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดไฟล์…</div>';
     else if (f.state === 'err') body = '<div class="sc-file-msg err" role="alert"><b>เปิดไฟล์ไม่ได้</b><br>' + esc(f.msg) + '</div>';
     else if (!f.preview) body = '<div class="sc-file-msg">ไม่สามารถแสดงตัวอย่างไฟล์ชนิดนี้ในหน้านี้ — กด "ดาวน์โหลด" เพื่อเปิดในเครื่อง</div>';
     else if (/^image\//.test(f.mime)) body = '<img class="sc-pv-img" src="' + f.url + '" alt="ตัวอย่าง ' + esc(meta ? meta.name : '') + '">';
-    else body = '<iframe class="sc-pv-pdf" src="' + f.url + '" title="ตัวอย่าง ' + esc(meta ? meta.name : '') + '"></iframe>' +
-      '<p class="sc-pv-note">ถ้าไม่เห็นเอกสาร กด "เปิดในแท็บใหม่" หรือ "ดาวน์โหลด"</p>';
+    // กรอบของ Apps Script ไม่ให้เบราว์เซอร์แสดง PDF ในหน้า (Chrome/Edge — KBS-62) → <object> จะแสดงข้อความข้างในแทน
+    else body = '<object class="sc-pv-pdf" type="application/pdf" data="' + f.url + '" aria-label="ตัวอย่าง ' + esc(meta ? meta.name : '') + '">' +
+      '<p class="sc-pv-no">เบราว์เซอร์ไม่แสดง PDF ในหน้านี้ — กด "เปิด PDF ในแท็บใหม่" แล้วอ่านคู่กับหน้านี้ได้</p></object>';
     return '<div class="sc-pv" id="sc-pv">' + head + body + '</div>';
   }
   function fileMeta(fid) {
@@ -604,8 +612,9 @@ var Score = (function () {
     on('[data-retry]', 'click', load);
     on('#sc-retry', 'click', function () { P.save = { st: 'idle' }; schedule(0); });
     on('#sc-reload', 'click', function () {
-      if ((hasPending() || Object.keys(P.local).length) && !confirm('ค่าที่ยังไม่ได้บันทึกบนหน้านี้จะหายไป โหลดข้อมูลล่าสุด?')) return;
-      reloadFresh();
+      if (!hasPending() && !Object.keys(P.local).length) return reloadFresh();
+      modal({ title: 'โหลดข้อมูลล่าสุด?', body: '<p>ค่าที่ยังไม่ได้บันทึกบนหน้านี้จะหายไป</p>', ok: 'โหลดข้อมูลล่าสุด', danger: true })
+        .then(function (r) { if (r) reloadFresh(); });
     });
     on('[data-sec]', 'click', function (b) {
       var v = b.getAttribute('data-sec');
@@ -673,9 +682,11 @@ var Score = (function () {
         markErr(it);
       });
       on('[data-clear]', 'click', function () {
-        if (!confirm('ล้างคะแนนข้อ ' + it.id + ' (กลับเป็น "ยังไม่ให้คะแนน")?')) return;
-        setValue(it, null);
-        drawPanel();
+        modal({ title: 'ล้างคะแนนข้อ ' + it.id + '?', body: '<p>ข้อนี้จะกลับเป็น "ยังไม่ให้คะแนน"</p>', ok: 'ล้างคะแนน', danger: true }).then(function (r) {
+          if (!r || P.conflict || !P.data.canEdit) return; // ระหว่างเปิดกล่อง บันทึกอัตโนมัติอาจพบว่ามีคนแก้จากอีกหน้าจอ
+          setValue(it, null);
+          drawPanel();
+        });
       });
     }
     on('#sc-comment', 'input', function (t) {
@@ -700,44 +711,6 @@ var Score = (function () {
     on('#sc-unlock', 'click', unlock);
     on('[data-ask]', 'click', function () { askDocs(); });
     on('#sc-ask-cancel', 'click', cancelAsk);
-  }
-
-  /* ---------------- กล่องยืนยัน ---------------- */
-  function modal(o) {
-    return new Promise(function (resolve) {
-      var prev = document.activeElement;
-      var box = document.createElement('div');
-      box.className = 'sc-modal-bg';
-      box.innerHTML = '<div class="sc-modal' + (o.wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="sc-m-h"><h2 id="sc-m-h">' + esc(o.title) + '</h2><div class="sc-m-body">' + o.body + '</div>' +
-        (o.reason ? '<label class="sc-note-l" for="sc-m-why">' + esc(o.reason) + ' *</label><textarea id="sc-m-why" class="sc-note" rows="3" maxlength="500"></textarea>' : '') +
-        '<div class="sc-err" id="sc-m-err" role="alert"></div>' +
-        '<div class="sc-m-act">' + (o.back ? '<button class="btn btn-ghost" type="button" data-m="back">' + esc(o.back) + '</button><span class="grow"></span>' : '') +
-        '<button class="btn btn-ghost" type="button" data-m="0">ยกเลิก</button><button class="btn ' + (o.danger ? 'btn-danger' : 'btn-primary') + '" type="button" data-m="1">' + esc(o.ok) + '</button></div></div>';
-      document.body.appendChild(box);
-      var close = function (v) { document.removeEventListener('keydown', key, true); box.remove(); if (prev && prev.focus) prev.focus(); resolve(v); };
-      var key = function (e) {
-        if (e.key === 'Escape') { e.preventDefault(); close(null); }
-        if (e.key === 'Tab') { var f = box.querySelectorAll('button:not(:disabled), textarea, input, summary'); var first = f[0], last = f[f.length - 1]; if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } }
-      };
-      document.addEventListener('keydown', key, true);
-      box.querySelector('[data-m="0"]').addEventListener('click', function () { close(null); });
-      if (o.back) box.querySelector('[data-m="back"]').addEventListener('click', function () { close({ back: true }); });
-      var okBtn = box.querySelector('[data-m="1"]'), err = box.querySelector('#sc-m-err');
-      okBtn.addEventListener('click', function () {
-        var why = o.reason ? box.querySelector('#sc-m-why').value.trim() : '';
-        if (o.reason && !why) { err.textContent = 'กรุณาใส่' + o.reason; box.querySelector('#sc-m-why').focus(); return; }
-        if (!o.onOk) return close({ why: why });
-        // ตรวจ/เรียกเซิร์ฟเวอร์ก่อนปิด — ผิดพลาดแสดงในกล่อง ไม่ปิด
-        err.textContent = '';
-        okBtn.disabled = true; okBtn.setAttribute('aria-busy', 'true');
-        Promise.resolve().then(function () { return o.onOk(box); }).then(function (v) { close({ why: why, value: v }); }, function (e) {
-          okBtn.disabled = false; okBtn.removeAttribute('aria-busy');
-          err.textContent = e && e.message || String(e);
-          if (e && e.focus) { var t = box.querySelector(e.focus); if (t) t.focus(); }
-        });
-      });
-      (box.querySelector(o.focus || '#sc-m-why') || okBtn).focus();
-    });
   }
 
   /** บันทึกค่าที่ค้างให้หมดก่อนทำขั้นตอนสำคัญ */
@@ -930,8 +903,9 @@ var Score = (function () {
   }
   function back() {
     var to = P.from;
-    if (blocked().length && !confirm('ข้อ ' + blocked().join(', ') + ' ยังไม่ได้บันทึก (' + itemErr(blocked()[0]) + ') ออกจากหน้านี้?')) return;
-    Staff.go(to);
+    if (!blocked().length) return Staff.go(to);
+    modal({ title: 'ออกจากหน้านี้?', body: '<p>ข้อ ' + esc(blocked().join(', ')) + ' ยังไม่ได้บันทึก: ' + esc(itemErr(blocked()[0])) + '</p><p>ถ้าออกตอนนี้ ค่าที่ยังไม่ได้บันทึกจะหายไป</p>', ok: 'ออกจากหน้านี้', danger: true })
+      .then(function (r) { if (r) Staff.go(to); });
   }
   /** ออกจากหน้า: ส่งค่าที่ค้าง (ไม่รอผล) */
   function leave() {

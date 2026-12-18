@@ -232,7 +232,11 @@ var Review = (function () {
     if (!rev) { Staff.toast('กรุณาเลือกกรรมการ', true); var s = document.getElementById('r-rev'); if (s) s.focus(); return; }
     if (document.getElementById('r-why') && !why) { Staff.toast('กรุณาใส่เหตุผลที่เปลี่ยนกรรมการ', true); document.getElementById('r-why').focus(); return; }
     var changing = sel.filter(function (a) { return a.reviewer && a.reviewer !== rev; }).length;
-    if (changing && !confirm('เปลี่ยนกรรมการของ ' + changing + ' รายการที่มอบหมายไว้แล้ว เป็น ' + revName(rev) + ' ?')) return;
+    if (!changing) return assign(sel, rev, why);
+    Staff.modal({ title: 'เปลี่ยนกรรมการ ' + changing + ' รายการ?', body: '<p>รายการที่มอบหมายไว้แล้วจะเปลี่ยนเป็น <b>' + esc(revName(rev)) + '</b></p>', ok: 'เปลี่ยนกรรมการ' })
+      .then(function (r) { if (r) assign(sel, rev, why); });
+  }
+  function assign(sel, rev, why) {
     A.busy = true; redrawBar();
     var my = A.req;
     Staff.call('apiAssign', sel.map(function (a) { return { id: a.id, from: a.reviewer }; }), rev, why).then(function (r) {
