@@ -4,7 +4,8 @@
  * สิทธิ์ (ตรวจฝั่งเซิร์ฟเวอร์ทุกครั้ง — หน้าเว็บได้เฉพาะข้อมูลที่บทบาทนั้นเห็นได้):
  *  - ผู้ดูแล (admin)    ทุกส่วน: รายกรรมการ รอเอกสารเพิ่ม ใกล้เส้นรางวัล ประเมินตนเองเทียบกรรมการ ข้อที่ถูกลดคะแนน ผลเบื้องต้น ความเคลื่อนไหว · ส่งออก
  *  - ผู้บริหาร (viewer) ตัวเลขรวม ความคืบหน้า ผลวิเคราะห์ และผลเบื้องต้น — ไม่มีกรรมการรายคน/รายการรอเอกสาร/ความเคลื่อนไหว
- *                       ชื่อสถานประกอบการเห็นเฉพาะคำขอที่ส่งผลคะแนนแล้ว (D9)
+ *                       ชื่อสถานประกอบการเห็นเฉพาะคำขอที่ส่งผลคะแนนแล้ว (D9 — รายคำขอ)
+ *                       คำขอที่ยังไม่เสร็จสิ้นส่งแค่ ประเภทรางวัล/ผลิตภัณฑ์/จังหวัด/สถานะ (ไว้นับและกรอง)
  *  - กรรมการ (reviewer) เฉพาะคำขอที่ได้รับมอบหมาย: ตัวเลข ความคืบหน้า และเอกสารที่ขอ — ไม่มีคะแนน/อันดับของคำขออื่น
  * ไม่มีอีเมล เบอร์โทร ที่อยู่ของผู้สมัครในข้อมูลที่ส่งไปหน้าเว็บหรือไฟล์ส่งออก
  *
@@ -252,10 +253,12 @@ function progressFor_(full, me) {
   }
   if (me.role === 'viewer') {
     out.apps = full.apps.map(function (a) {
-      var c = { id: a.id, award: a.award, product: a.product, province: a.province, sent: a.sent, st: a.st, self: a.self };
-      if (a.st !== 'none') c.asg = a.asg;
+      // ยังไม่เสร็จสิ้น: ส่งเฉพาะที่ใช้นับ/กรอง — ไม่มีเลขคำขอ วันที่ หรือคะแนนประเมินตนเองรายคำขอ (D9)
+      var c = { award: a.award, product: a.product, province: a.province, st: a.st };
       if (a.doc) c.doc = { k: a.doc.k }; // นับรอเอกสารได้ ไม่เห็นรายการ
-      if (a.st === 'done') { c.total = a.total; c.result = a.result; c.name = a.name; c.secs = a.secs; c.cut = a.cut; c.cmp = a.cmp; }
+      if (a.st === 'done') {
+        c.id = a.id; c.name = a.name; c.self = a.self; c.total = a.total; c.result = a.result; c.secs = a.secs; c.cut = a.cut;
+      }
       return c;
     });
     out.itemTitles = full.itemTitles;

@@ -137,7 +137,7 @@ var Progress = (function () {
 
   function kpis(c) {
     var d = P.data.due, due;
-    if (!d || d.daysLeft == null) due = { v: '—', s: d && d.dueInvalid ? 'ตั้งค่าวันครบกำหนดไม่ถูกต้อง' : 'ยังไม่กำหนดวันส่งผล (D8)' };
+    if (!d || d.daysLeft == null) due = { v: '—', s: d && d.dueInvalid ? 'ตั้งค่าวันครบกำหนดไม่ถูกต้อง' : 'ยังไม่กำหนดวันส่งผล' };
     else if (d.daysLeft > 0) due = { v: 'อีก ' + fmt.n(d.daysLeft) + ' วัน', s: 'ส่งผลภายใน ' + fmt.date(d.due) };
     else if (d.daysLeft === 0) due = { v: 'วันนี้', s: 'ครบกำหนดส่งผล' };
     else due = { v: 'เลยกำหนด', s: 'ครบกำหนด ' + fmt.date(d.due) + ' (' + fmt.n(-d.daysLeft) + ' วัน)' };

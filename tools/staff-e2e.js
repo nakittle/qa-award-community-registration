@@ -706,6 +706,9 @@
     ['rev', 'act', 'near'].forEach(function (c) { assert(!$('#card-' + c), 'ผู้บริหารต้องไม่เห็นการ์ด ' + c); });
     assert(!$('[data-open]') && !$('#p-export'), 'ผู้บริหารต้องไม่มีปุ่มเปิดคำขอ/ส่งออก');
     assert(!/ทดสอบ กรรมการ/.test(text('#main')), 'ผู้บริหารต้องไม่เห็นชื่อกรรมการ');
+    var pending = Progress.P.data.apps.filter(function (a) { return a.st !== 'done'; });
+    assert(pending.length && pending.every(function (a) { return !('id' in a) && !('self' in a) && !('name' in a); }),
+      'คำขอที่ยังไม่เสร็จสิ้นต้องไม่มีเลขคำขอ/ชื่อ/คะแนนประเมินตนเองส่งมาที่หน้าเว็บ (D9)');
     assert(!cardErrors().length, 'การ์ดแสดงผิดพลาด: ' + cardErrors().join(' | '));
     var err = '';
     try { await server('apiProgressExport', Staff.S.token, {}); } catch (e) { err = e.message; }

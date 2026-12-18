@@ -118,6 +118,11 @@ test('สิทธิ์: ผู้บริหารเห็นตัวเล
   }
   assert.match(v.apps.find((a) => a.id === A[0].id).name, /วิสาหกิจ/);
   assert.equal(JSON.stringify(v).includes('@example.com'), false, 'ไม่มีอีเมลกรรมการ/ผู้สมัคร');
+  // ยังไม่เสร็จสิ้น: เฉพาะที่ใช้นับ/กรอง — เลขคำขอ วันที่ คะแนนประเมินตนเองรายคำขอ ต้องไม่ไปถึงเบราว์เซอร์ของผู้บริหาร (D9)
+  const pending = v.apps.filter((a) => a.st !== 'done');
+  assert.ok(pending.length > 10);
+  for (const a of pending) assert.deepEqual(Object.keys(a).filter((k) => k !== 'doc').sort(), ['award', 'product', 'province', 'st']);
+  assert.equal(typeof v.apps.find((a) => a.id === A[0].id).self, 'number', 'เสร็จสิ้นแล้วเห็นคะแนนประเมินตนเองเทียบกรรมการได้');
 
   const r = g.call('apiProgressDashboard', rev, {});
   assert.equal(r.role, 'reviewer');
