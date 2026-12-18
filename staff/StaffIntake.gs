@@ -13,7 +13,8 @@ var INTAKE_ROLES = ['admin', 'viewer'];
 var INTAKE_CACHE_KEY = 'intake:v1';
 var INTAKE_CACHE_S = 120;
 var INTAKE_REFRESH_MIN_MS = 10 * 1000; // กดรีเฟรชถี่กว่านี้ ใช้ข้อมูลเดิม
-var INTAKE_MAX_DAYS = 366;
+var INTAKE_MAX_DAYS = 366;        // กราฟแนวโน้มย้อนหลังไม่เกิน 1 ปี (ก่อนนั้นส่งเป็นยอดยกมา daily.before)
+var INTAKE_CACHE_MAX_BYTES = 95 * 1024; // CacheService เก็บได้ 100 KB ต่อค่า นับเป็นไบต์ UTF-8 (ภาษาไทย 3 ไบต์/ตัว)
 var SCORE_BINS = 10; // ช่วงละ 10 คะแนน: 0–9, 10–19, …, 90–100
 
 function apiIntakeDashboard(token, opts) {
@@ -27,12 +28,26 @@ function apiIntakeDashboard(token, opts) {
   }
   var data = intakeStats_();
   var json = JSON.stringify(data);
+  var bytes = utf8Bytes_(json);
   try {
-    if (json.length < 95 * 1024) cache.put(INTAKE_CACHE_KEY, json, INTAKE_CACHE_S);
-    else console.warn('intake dashboard ใหญ่เกินแคช: ' + json.length);
+    if (bytes < INTAKE_CACHE_MAX_BYTES) cache.put(INTAKE_CACHE_KEY, json, INTAKE_CACHE_S);
+    else console.warn('intake dashboard ใหญ่เกินแคช: ' + bytes + ' ไบต์ (คำนวณใหม่ทุกครั้งที่เปิด)');
   } catch (err) { console.warn('cache put: ' + err); }
   data.cached = false;
   return data;
+}
+
+/** ขนาดข้อความเป็นไบต์ UTF-8 (เพดาน CacheService นับเป็นไบต์) */
+function utf8Bytes_(s) {
+  var n = 0;
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) { n += 4; i++; } // อีโมจิ ฯลฯ (surrogate pair)
+    else n += 3;
+  }
+  return n;
 }
 
 /* ---------------- อ่านข้อมูล ---------------- */
@@ -232,6 +247,7 @@ function intakeSystem_(today) {
 function intakeSubset_(facts, start, days) {
   var created = [], sent = [];
   for (var i = 0; i < days; i++) { created.push(0); sent.push(0); }
+  var before = { created: 0, submitted: 0 }; // ก่อนวันแรกของกราฟ (ข้อมูลเก่ากว่า 1 ปี) → ยอดยกมาของเส้นสะสม
   var emails = bag_(), nEmails = 0;
   var byAward = bag_(), byProduct = bag_(), prov = bag_(), provOther = { submitted: 0, draft: 0 };
   var funnel = [0, 0, 0, 0];
@@ -249,8 +265,10 @@ function intakeSubset_(facts, start, days) {
     if (f.email && !emails[f.email]) { emails[f.email] = 1; nEmails++; }
     var ci = f.created ? daysBetween_(start, f.created) : -1;
     if (ci >= 0 && ci < days) created[ci]++;
+    else if (f.created && ci < 0) before.created++;
     var si = f.sent ? daysBetween_(start, f.sent) : -1;
     if (si >= 0 && si < days) sent[si]++;
+    else if (f.sent && si < 0) before.submitted++;
     byAward[f.award][st]++;
     (byProduct[f.product] || byProduct.other)[st]++;
     if (f.unreadable) unreadable++;
@@ -280,7 +298,7 @@ function intakeSubset_(facts, start, days) {
 
   return {
     kpi: { total: facts.length, submitted: submitted, drafts: facts.length - submitted, emails: nEmails },
-    daily: { created: created, submitted: sent },
+    daily: { created: created, submitted: sent, before: before },
     byAward: QA_AWARD_ORDER.map(function (id) { var c = QA_AWARDS[id].code; return { code: c, submitted: byAward[c].submitted, draft: byAward[c].draft }; }),
     byProduct: STAFF_PRODUCT_GROUPS.map(function (g) { return { key: g.key, submitted: byProduct[g.key].submitted, draft: byProduct[g.key].draft }; }),
     provinces: Object.keys(prov).map(function (p) { return { name: p, submitted: prov[p].submitted, draft: prov[p].draft }; }),

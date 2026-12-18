@@ -140,7 +140,8 @@ export function makeGas(opts = {}) {
     put: (k, v, ttl = 600) => {
       if (String(k).length > 250) throw new Error('CacheService: คีย์ยาวเกิน 250 ตัวอักษร');
       if (ttl < 1 || ttl > 21600) throw new Error('CacheService: expirationInSeconds ต้องอยู่ระหว่าง 1–21600 (ได้ ' + ttl + ')');
-      if (String(v).length > 100 * 1024) throw new Error('CacheService: ค่ายาวเกิน 100 KB');
+      // เพดานนับเป็นไบต์ (UTF-8) ไม่ใช่จำนวนตัวอักษร — ภาษาไทยใช้ 3 ไบต์/ตัว (KBS-44)
+      if (Buffer.byteLength(String(v), 'utf8') > 100 * 1024) throw new Error('CacheService: ค่ายาวเกิน 100 KB');
       cache.delete(k); // เขียนซ้ำ = ใหม่สุด
       cache.set(k, { v: String(v), exp: now() + ttl * 1000 });
       if (cache.size > CACHE_MAX_ITEMS) for (const [ck, e] of cache) if (e.exp <= now()) cache.delete(ck);

@@ -263,6 +263,27 @@
     await waitFor(function () { return !$('#main .s-warn'); }, 'แถบเตือนหายเมื่อข้อมูลกลับปกติ');
   });
 
+  test('ข้อมูลเก่ากว่า 1 ปี (KBS-44): กราฟสะสมรวมยอดยกมา แถวสุดท้ายเท่ากับตัวเลขรวม', async function () {
+    await dev('scenario', { name: 'old' });
+    try {
+      await refresh();
+      await waitFor(function () { return /แสดงย้อนหลัง 1 ปี/.test(text('#card-trend')); }, 'บรรทัดแจ้งยอดยกมา');
+      assert(/สร้าง 5 · ส่ง 2/.test(text('#card-trend')), 'ต้องบอกยอดยกมา: ' + text('#card-trend .s-chart-note'));
+      click('[data-mode="cum"]');
+      await waitFor(function () { return $('[data-mode="cum"][aria-pressed="true"]'); }, 'โหมดสะสม');
+      var rows = $$('#card-trend tbody tr'), last = rows[rows.length - 1].querySelectorAll('td');
+      var k = Staff.S && Intake.st.data.filters.all.kpi;
+      assert(last[2].textContent.trim() === nf(k.total), 'สร้างสะสมวันสุดท้าย ' + last[2].textContent + ' ≠ ' + k.total);
+      assert(last[3].textContent.trim() === nf(k.submitted), 'ส่งสะสมวันสุดท้าย ' + last[3].textContent + ' ≠ ' + k.submitted);
+      assert(!$('#main .s-error'), 'ต้องไม่มีการ์ดที่แสดงผิดพลาด');
+      click('[data-mode="daily"]');
+    } finally {
+      await dev('scenario', { name: 'restore' });
+    }
+    await refresh();
+    await waitFor(function () { return !/แสดงย้อนหลัง 1 ปี/.test(text('#card-trend')); }, 'บรรทัดแจ้งหายเมื่อข้อมูลกลับปกติ');
+  });
+
   test('ไม่มีการ์ดใดแสดงผิดพลาด และไม่มีข้อผิดพลาดใน console', async function () {
     assert(!$('#main .s-error'), 'มีการ์ดแสดงผิดพลาด: ' + text('#main .s-error'));
     assert(!window.__e2eErrors.length, 'ข้อผิดพลาด: ' + window.__e2eErrors.join(' | '));
