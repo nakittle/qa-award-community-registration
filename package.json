@@ -7,7 +7,7 @@
   "scripts": {
     "preview": "node tools/serve.mjs",
     "test": "node --test tools/*.test.mjs",
-    "push": "npm test && clasp push",
+    "push": "npm test && clasp push --force",
     "open": "clasp open",
     "deploy": "clasp deploy --description \"update\""
   }
