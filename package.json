@@ -10,6 +10,11 @@
     "assets": "node tools/assets.mjs",
     "push": "npm test && clasp push --force",
     "open": "clasp open",
-    "deploy": "clasp deploy --description \"update\""
+    "deploy": "clasp deploy --description \"update\"",
+    "staff:preview": "node tools/serve-staff.mjs",
+    "staff:seed": "node tools/seed.mjs",
+    "staff:build": "node tools/build-staff.mjs",
+    "staff:push": "npm test && node tools/build-staff.mjs && clasp -P staff push --force",
+    "staff:open": "clasp -P staff open"
   }
 }

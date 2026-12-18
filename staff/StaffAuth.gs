@@ -1,0 +1,259 @@
+/**
+ * เข้าระบบเจ้าหน้าที่: อีเมล + รหัส 6 หลักทางอีเมล (D1 — ใช้บัญชีนอก thailandfda.com ได้)
+ *
+ * เว็บแอปรันในนามเจ้าของ (Execute as: Me · Access: Anyone) จึงใช้ Session.getActiveUser() ระบุตัวผู้ใช้ไม่ได้
+ * ทุกฟังก์ชันสาธารณะ (ชื่อไม่ลงท้าย _) ถูกเรียกผ่าน google.script.run ได้โดยไม่ต้องเข้าระบบ
+ * → ฟังก์ชันที่คืนข้อมูลต้องเรียก requireStaff_(token, roles) ก่อนเสมอ
+ *
+ *  1. apiRequestCode(email)  ถ้าอีเมลอยู่ในแท็บ "เจ้าหน้าที่" และใช้งานอยู่ → ส่งรหัสทางอีเมล (ใช้ได้ 10 นาที ผิดได้ 5 ครั้ง)
+ *                            อีเมลที่ไม่มีสิทธิ์ได้ข้อความเดียวกันและพฤติกรรมเดียวกัน (กันการเดารายชื่อเจ้าหน้าที่)
+ *  2. apiVerifyCode(email, code) → token ของ session 8 ชั่วโมง (เก็บใน CacheService)
+ *  3. ฟังก์ชันอื่นรับ token แล้วตรวจสิทธิ์ตามบทบาทจากแท็บ "เจ้าหน้าที่" ทุกครั้ง (ปิดใช้งาน/เปลี่ยนบทบาทแล้วมีผลทันที)
+ */
+
+var SHEET_STAFF = 'เจ้าหน้าที่';
+var STAFF_COLS = [
+  ['email', 'อีเมล'],
+  ['name', 'ชื่อ'],
+  ['role', 'บทบาท'],
+  ['awards', 'ประเภทรางวัลที่ดูแล'],
+  ['active', 'ใช้งานอยู่'],
+  ['note', 'หมายเหตุ']
+];
+var STAFF_ROLES = { admin: 'ผู้ดูแล', reviewer: 'กรรมการ', viewer: 'ผู้บริหาร' };
+var STAFF_ROLE_ALIASES = { 'ผู้ดูแล': 'admin', 'ผู้ดูแลระบบ': 'admin', 'กรรมการ': 'reviewer', 'ผู้บริหาร': 'viewer' };
+
+var OTP_TTL_S = 600;            // รหัสใช้ได้ 10 นาที
+var OTP_MAX_TRIES = 5;          // ผิดได้ 5 ครั้ง แล้วต้องขอรหัสใหม่
+var OTP_COOLDOWN_MS = 60 * 1000; // ขอรหัสซ้ำได้ทุก 1 นาที
+var OTP_MAX_PER_HOUR = 5;       // ส่งรหัสถึงอีเมลเดียวกันได้ไม่เกิน 5 ครั้ง/ชั่วโมง (กันส่งอีเมลรบกวน/ใช้โควตา)
+var SESSION_MS = 8 * 60 * 60 * 1000; // session 8 ชั่วโมงนับจากเข้าระบบ
+var CACHE_MAX_S = 21600;        // CacheService เก็บได้นานสุด 6 ชั่วโมง → ต่ออายุทุกครั้งที่ใช้งาน (ไม่เกิน 8 ชั่วโมงจากเข้าระบบ)
+
+var MSG_CODE_SENT = 'ถ้าอีเมลนี้มีสิทธิ์เข้าระบบเจ้าหน้าที่ จะได้รับรหัส 6 หลักภายใน 1–2 นาที (ตรวจกล่องสแปมด้วย) รหัสใช้ได้ 10 นาที';
+var MSG_CODE_EXPIRED = 'รหัสหมดอายุหรือยังไม่ได้ขอรหัส กรุณากด "ขอรหัสใหม่"';
+var MSG_CODE_LOCKED = 'ใส่รหัสผิดครบ ' + OTP_MAX_TRIES + ' ครั้ง กรุณากด "ขอรหัสใหม่"';
+var MSG_SESSION = 'หมดเวลาเข้าระบบ กรุณาเข้าสู่ระบบใหม่';
+var MSG_FORBIDDEN = 'บัญชีนี้ไม่มีสิทธิ์ดูข้อมูลส่วนนี้';
+
+function staffEmail_(email) {
+  var e = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) || e.length > 200) throw new Error('รูปแบบอีเมลไม่ถูกต้อง');
+  return e;
+}
+
+function staffCache_() { return CacheService.getScriptCache(); }
+
+function readJson_(s) {
+  if (!s) return null;
+  try { return JSON.parse(s); } catch (e) { return null; }
+}
+
+function hex_(bytes) {
+  return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+function sha256_(s) {
+  return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8));
+}
+
+function withStaffLock_(fn) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+/** ตั้ง Script Property SPREADSHEET_ID แล้วหรือยัง (ระบบเจ้าหน้าที่ไม่ได้ผูกกับ Sheet จึงต้องเปิดด้วย openById) */
+function staffSs_() {
+  if (!PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID')) {
+    throw new Error('ระบบเจ้าหน้าที่ยังไม่ได้ตั้งค่า: ให้ผู้ดูแลใส่ Script Property ชื่อ SPREADSHEET_ID (รหัส Google Sheet ของระบบรับสมัคร)');
+  }
+  return ss_();
+}
+
+function truthy_(v) {
+  return v === true || /^(true|ใช่|y|yes|1|✓)$/i.test(String(v == null ? '' : v).trim());
+}
+
+/** รายชื่อเจ้าหน้าที่ทั้งหมดจากแท็บ "เจ้าหน้าที่" — อ่านตามชื่อหัวคอลัมน์ (ผู้ดูแลสลับคอลัมน์ได้) */
+function staffList_() {
+  var sh = staffSs_().getSheetByName(SHEET_STAFF);
+  if (!sh) throw new Error('ไม่พบแท็บ "' + SHEET_STAFF + '" กรุณาให้เจ้าของระบบรัน setupStaff ครั้งแรก');
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+  var width = Math.max(STAFF_COLS.length, sh.getLastColumn());
+  var head = sh.getRange(1, 1, 1, width).getValues()[0].map(function (h) { return String(cellValue_(h)).trim(); });
+  var idx = {};
+  STAFF_COLS.forEach(function (c, i) {
+    var at = head.indexOf(c[1]);
+    idx[c[0]] = at >= 0 ? at : i;
+  });
+  return sh.getRange(2, 1, last - 1, width).getValues().map(function (r) {
+    var v = function (k) { return cellValue_(r[idx[k]]); };
+    var role = String(v('role') || '').trim();
+    role = STAFF_ROLES[role.toLowerCase()] ? role.toLowerCase() : (STAFF_ROLE_ALIASES[role] || '');
+    return {
+      email: String(v('email') || '').trim().toLowerCase(),
+      name: String(v('name') || '').trim(),
+      role: role,
+      awards: String(v('awards') || '').toUpperCase().split(/[\s,]+/).filter(function (a) { return /^[ABPE]$/.test(a); }),
+      active: truthy_(v('active'))
+    };
+  });
+}
+
+/** เจ้าหน้าที่ที่ใช้งานอยู่และมีบทบาทถูกต้อง หรือ null */
+function findStaff_(email) {
+  var list = staffList_();
+  for (var i = 0; i < list.length; i++) {
+    var s = list[i];
+    if (s.email === email) return s.active && s.role ? s : null;
+  }
+  return null;
+}
+
+function publicMe_(s) {
+  return { email: s.email, name: s.name, role: s.role, roleLabel: STAFF_ROLES[s.role], awards: s.awards };
+}
+
+function otpKey_(e) { return 'otp:' + sha256_(e).slice(0, 40); }
+function otpCountKey_(e) { return 'otpn:' + sha256_(e).slice(0, 40); }
+function codeHash_(e, code) { return sha256_(e + ':' + code); }
+
+/** รหัส 6 หลักจาก UUID (สุ่มด้วย SecureRandom ของ Google) */
+function newCode_() {
+  var n = parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 8), 16) % 1000000;
+  return ('00000' + n).slice(-6);
+}
+
+function newToken_() {
+  return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').toLowerCase();
+}
+
+/* ---------------- ขอรหัส / ยืนยันรหัส ---------------- */
+
+function apiRequestCode(email) {
+  var e = staffEmail_(email);
+  var cache = staffCache_();
+  var plan = withStaffLock_(function () {
+    var now = Date.now();
+    var prev = readJson_(cache.get(otpKey_(e)));
+    if (prev && now - prev.sentAt < OTP_COOLDOWN_MS) return null; // เพิ่งขอไป รอสักครู่ (ใช้รหัสเดิม)
+    var cnt = readJson_(cache.get(otpCountKey_(e)));
+    if (!cnt || now - cnt.since >= 3600000) cnt = { n: 0, since: now };
+    if (cnt.n >= OTP_MAX_PER_HOUR) return null;
+    var staff = null;
+    try { staff = findStaff_(e); } catch (err) { console.warn('staff list: ' + err.message); }
+    var code = staff ? newCode_() : null;
+    // อีเมลที่ไม่มีสิทธิ์ก็มีระเบียนรหัส (hash ที่ไม่มีวันตรง) เพื่อให้การยืนยันรหัสตอบเหมือนกันทุกกรณี
+    cache.put(otpKey_(e), JSON.stringify({ h: code ? codeHash_(e, code) : '-', exp: now + OTP_TTL_S * 1000, tries: 0, sentAt: now }), OTP_TTL_S);
+    cnt.n++;
+    cache.put(otpCountKey_(e), JSON.stringify(cnt), Math.max(1, Math.ceil((cnt.since + 3600000 - now) / 1000)));
+    return code ? { code: code } : null;
+  });
+  if (plan) sendCodeMail_(e, plan.code); // ส่งอีเมลหลังปลดล็อก
+  return { ok: true, message: MSG_CODE_SENT };
+}
+
+function sendCodeMail_(email, code) {
+  var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570');
+  var body = [
+    'รหัสเข้าระบบเจ้าหน้าที่ ' + title,
+    '',
+    '    ' + code,
+    '',
+    'รหัสนี้ใช้ได้ 10 นาที และใช้ได้ครั้งเดียว',
+    'ถ้าคุณไม่ได้ขอรหัสนี้ ไม่ต้องทำอะไร และอย่าส่งรหัสให้ผู้อื่น',
+    '',
+    title + ' — ' + getSetting_('orgName', '')
+  ].join('\n');
+  try {
+    MailApp.sendEmail(email, '[' + title + '] รหัสเข้าระบบเจ้าหน้าที่', body);
+  } catch (err) {
+    console.warn('send code mail failed: ' + err); // ไม่แจ้งผู้ใช้ต่างจากปกติ (กันการเดารายชื่อ)
+  }
+}
+
+function apiVerifyCode(email, code) {
+  var e = staffEmail_(email);
+  var c = String(code == null ? '' : code).replace(/\s/g, '');
+  var cache = staffCache_();
+  withStaffLock_(function () {
+    var now = Date.now();
+    var rec = readJson_(cache.get(otpKey_(e)));
+    if (!rec || rec.exp <= now) { cache.remove(otpKey_(e)); throw new Error(MSG_CODE_EXPIRED); }
+    if (rec.tries >= OTP_MAX_TRIES) { cache.remove(otpKey_(e)); throw new Error(MSG_CODE_LOCKED); }
+    if (!/^\d{6}$/.test(c) || rec.h !== codeHash_(e, c)) {
+      rec.tries++;
+      if (rec.tries >= OTP_MAX_TRIES) { cache.remove(otpKey_(e)); throw new Error(MSG_CODE_LOCKED); }
+      cache.put(otpKey_(e), JSON.stringify(rec), Math.max(1, Math.ceil((rec.exp - now) / 1000)));
+      throw new Error('รหัสไม่ถูกต้อง (ใส่ได้อีก ' + (OTP_MAX_TRIES - rec.tries) + ' ครั้ง)');
+    }
+    cache.remove(otpKey_(e)); // รหัสใช้ได้ครั้งเดียว
+  });
+  var staff = findStaff_(e);
+  if (!staff) throw new Error(MSG_CODE_EXPIRED); // ถูกปิดใช้งานระหว่างนั้น
+  var now = Date.now();
+  var token = newToken_();
+  cache.put('sess:' + token, JSON.stringify({ email: e, iat: now, exp: now + SESSION_MS }), Math.min(CACHE_MAX_S, SESSION_MS / 1000));
+  return { token: token, me: publicMe_(staff), expiresAt: now + SESSION_MS };
+}
+
+/* ---------------- session + สิทธิ์ ---------------- */
+
+/**
+ * ตรวจ session และบทบาท → ข้อมูลเจ้าหน้าที่ (บทบาทล่าสุดจากแท็บ "เจ้าหน้าที่")
+ * roles: รายการบทบาทที่อนุญาต (ไม่ส่ง = ทุกบทบาทที่เข้าระบบได้)
+ */
+function requireStaff_(token, roles) {
+  var t = String(token || '');
+  if (!/^[0-9a-f]{64}$/.test(t)) throw new Error(MSG_SESSION);
+  var cache = staffCache_();
+  var key = 'sess:' + t;
+  var s = readJson_(cache.get(key));
+  var now = Date.now();
+  if (!s || s.exp <= now) { cache.remove(key); throw new Error(MSG_SESSION); }
+  var staff = findStaff_(s.email);
+  if (!staff) { cache.remove(key); throw new Error(MSG_SESSION); }
+  if (roles && roles.indexOf(staff.role) < 0) throw new Error(MSG_FORBIDDEN);
+  cache.put(key, JSON.stringify(s), Math.max(1, Math.min(CACHE_MAX_S, Math.ceil((s.exp - now) / 1000))));
+  return staff;
+}
+
+function apiMe(token) {
+  return publicMe_(requireStaff_(token));
+}
+
+function apiLogout(token) {
+  var t = String(token || '');
+  if (/^[0-9a-f]{64}$/.test(t)) staffCache_().remove('sess:' + t);
+  return { ok: true };
+}
+
+/* ---------------- ตั้งค่าครั้งแรก (เจ้าของสคริปต์รันจาก Apps Script editor) ---------------- */
+
+/**
+ * สร้างแท็บ "เจ้าหน้าที่" (ถ้ายังไม่มี) และใส่แถวแรกเป็นเจ้าของสคริปต์ บทบาท admin — รันซ้ำได้ ไม่ลบข้อมูลเดิม
+ * ฟังก์ชันนี้เรียกผ่าน google.script.run ได้ จึงยอมให้เฉพาะเจ้าของสคริปต์ (ผู้ใช้นิรนามได้อีเมลว่าง)
+ */
+function setupStaff() {
+  var me = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
+  var owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  if (!me || me !== owner) throw new Error('setupStaff ใช้ได้เฉพาะเจ้าของสคริปต์ โดยรันจากหน้า Apps Script editor');
+  var ss = staffSs_();
+  var sh = ss.getSheetByName(SHEET_STAFF);
+  if (!sh) sh = ss.insertSheet(SHEET_STAFF);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, STAFF_COLS.length).setValues([STAFF_COLS.map(function (c) { return c[1]; })])
+      .setFontWeight('bold').setBackground('#e6f2ee');
+    sh.setFrozenRows(1);
+  }
+  var added = false;
+  if (sh.getLastRow() < 2) {
+    sh.appendRow(objToRow_(STAFF_COLS, { email: owner, name: 'ผู้ดูแลระบบ', role: 'admin', awards: '', active: true, note: 'แถวแรก (setupStaff)' }));
+    added = true;
+  }
+  var msg = 'แท็บ "' + SHEET_STAFF + '" พร้อมใช้ · เจ้าหน้าที่ ' + (sh.getLastRow() - 1) + ' คน' + (added ? ' (เพิ่ม ' + owner + ' เป็น admin)' : '');
+  console.log(msg);
+  return msg;
+}

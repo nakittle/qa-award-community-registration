@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <?!= include('css') ?>
+  <?!= include('s_css') ?>
+</head>
+<body class="staff">
+  <a class="s-skip" href="#main">ข้ามไปเนื้อหาหลัก</a>
+  <div id="app"><div class="loading"><div class="spinner"></div>กำลังโหลด…</div></div>
+  <div id="s-live" class="sr" aria-live="polite"></div>
+  <script>window.BOOT = <?!= boot ?>;</script>
+  <?!= include('assets') ?>
+  <?!= include('s_core') ?>
+  <?!= include('s_charts') ?>
+  <?!= include('s_login') ?>
+  <?!= include('s_intake') ?>
+  <script>Staff.start();</script>
+</body>
+</html>

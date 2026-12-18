@@ -1,0 +1,172 @@
+// เซิร์ฟเวอร์ preview ของระบบเจ้าหน้าที่: รันโค้ด staff/*.gs + ไฟล์ร่วมจาก src/ บน Google Sheet/Drive/Mail จำลอง
+//   http://127.0.0.1:5174/          หน้าเว็บเจ้าหน้าที่ (เหมือน /exec)
+//   http://127.0.0.1:5174/?e2e=1    ทดสอบแบบผู้ใช้จริงอัตโนมัติ (tools/staff-e2e.js)
+//   http://127.0.0.1:5174/admin     หลังบ้านจำลอง: รหัสที่ส่งทางอีเมล, รายชื่อเจ้าหน้าที่, ตั้งค่า, ล้าง/สร้างข้อมูลปลอมใหม่
+// ข้อมูลปลอมจาก tools/seed.mjs (300 คำขอ ชื่อขึ้นต้น "ทดสอบ") เก็บใน preview-data-staff/ (ไม่ขึ้น git)
+// เจ้าหน้าที่ทดสอบ: admin@example.com · viewer@example.com · reviewer@example.com · inactive@example.com (ปิดใช้งาน)
+process.env.TZ = 'Asia/Bangkok';
+import { createServer } from 'node:http';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROOT, SRC, STAFF, SHARED, makeStaffGas } from './staff-files.mjs';
+import { seedState, STAFF_SEED } from './seed.mjs';
+
+const DATA = join(ROOT, 'preview-data-staff');
+const STATE = join(DATA, 'state.json');
+const port = Number(process.env.PORT || 5174);
+const LATENCY = Number(process.env.LATENCY ?? 300);
+mkdirSync(DATA, { recursive: true });
+
+let g = null, loadedAt = 0, backup = null, failNext = 0;
+function mtime() {
+  const own = readdirSync(STAFF).map((f) => statSync(join(STAFF, f)).mtimeMs);
+  return Math.max(...own, ...SHARED.map((f) => statSync(join(SRC, f)).mtimeMs));
+}
+async function gas() {
+  if (g && mtime() <= loadedAt) return g;
+  const prev = g ? g.exportState() : null;
+  loadedAt = mtime();
+  g = await makeStaffGas({ quiet: false });
+  if (prev) g.importState(prev);
+  else if (existsSync(STATE)) g.importState(JSON.parse(readFileSync(STATE, 'utf8')));
+  else { console.log('สร้างข้อมูลปลอม 300 คำขอ…'); g.importState(seedState().state); persist(); }
+  return g;
+}
+function persist() { writeFileSync(STATE, JSON.stringify(g.exportState())); }
+
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** ประกอบหน้าเว็บแบบเดียวกับ doGet + HtmlService template */
+async function renderPage(e2e) {
+  const ctx = (await gas()).ctx;
+  ctx.settingsCache_ = null;
+  const include = (n) => readFileSync(existsSync(join(STAFF, n + '.html')) ? join(STAFF, n + '.html') : join(SRC, n + '.html'), 'utf8');
+  let html = include('s_index')
+    .replace(/<\?!= include\('([\w-]+)'\) \?>/g, (_, n) => include(n))
+    .replace('<?!= boot ?>', () => ctx.staffJson_(ctx.staffBoot_()));
+  if (/<\?/.test(html)) throw new Error('มี scriptlet ที่ไม่ได้แทนค่า');
+  let extra = `<script>${readFileSync(join(ROOT, 'tools', 'gsr-shim.js'), 'utf8')}</script>`;
+  if (e2e) extra += `<script>${readFileSync(join(ROOT, 'tools', 'staff-e2e.js'), 'utf8')}</script>`;
+  return html.replace('<script>window.BOOT', () => extra + '\n<script>window.BOOT');
+}
+
+function lastCode(email) {
+  const m = g.mails.filter((x) => x.to === email).pop();
+  const hit = m && /\b(\d{6})\b/.exec(m.body);
+  return hit ? hit[1] : '';
+}
+
+async function adminPage() {
+  const gg = await gas();
+  const st = gg.exportState();
+  const staffSheet = st.sheets.find((s) => s.name === 'เจ้าหน้าที่');
+  const staffRows = staffSheet ? staffSheet.rows.slice(1).map((r) => `<tr>${r.slice(0, 6).map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('') : '';
+  const settings = st.sheets.find((s) => s.name === 'ตั้งค่า').rows.slice(1).filter((r) => ['isOpen', 'closeDate', 'openDate'].includes(r[0]));
+  const apps = st.sheets.find((s) => s.name === 'ใบสมัคร').rows.length - 1;
+  const mails = st.mails.slice().reverse().slice(0, 20).map((m) => `<div class="mail"><b>ถึง:</b> ${esc(m.to)}<br><b>เรื่อง:</b> ${esc(m.subject)}<pre>${esc(m.body)}</pre></div>`).join('') || '<p>ยังไม่มีอีเมล</p>';
+  const sessions = st.cache.filter(([k]) => k.startsWith('sess:')).length;
+  return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>หลังบ้านจำลอง — ระบบเจ้าหน้าที่</title><style>
+  body{font-family:Sarabun,system-ui,sans-serif;margin:0;padding:20px;background:#f8fafc;color:#0f172a;max-width:1100px}h1{margin:0 0 4px}.muted{color:#64748b}
+  section{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin:12px 0}h2{font-size:18px;margin:0 0 8px}
+  table{border-collapse:collapse;font-size:14px}th,td{border:1px solid #e2e8f0;padding:4px 8px;text-align:left}
+  form{display:inline-flex;gap:6px;margin:4px 8px 4px 0}input,select,button{font:inherit;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px}button{background:#0f6b55;color:#fff;border:0;cursor:pointer}button.red{background:#b42318}
+  .mail{border-top:1px solid #e2e8f0;padding:8px 0}pre{white-space:pre-wrap;font-family:inherit;margin:4px 0 0}a.btn{background:#047857;color:#fff;padding:6px 12px;border-radius:8px;text-decoration:none;margin-right:6px}
+  </style></head><body>
+  <h1>หลังบ้านจำลอง — ระบบเจ้าหน้าที่ (เฉพาะบนเครื่อง)</h1><p class="muted">ข้อมูลปลอมทั้งหมด (ชื่อขึ้นต้น "ทดสอบ") เก็บใน preview-data-staff/ ไม่ขึ้น git · คำขอ ${apps} รายการ · session ที่ใช้อยู่ ${sessions}</p>
+  <p><a class="btn" href="/" target="_blank">เปิดหน้าเว็บเจ้าหน้าที่</a><a class="btn" href="/?e2e=1" target="_blank">รันทดสอบอัตโนมัติ (E2E)</a></p>
+  <section><h2>เข้าระบบ: รหัสที่ส่งทางอีเมลล่าสุด</h2>${STAFF_SEED.map((s) => `<div>${esc(s.email)} → <b>${esc(lastCode(s.email)) || '—'}</b></div>`).join('')}</section>
+  <section><h2>แท็บ "เจ้าหน้าที่"</h2><table><tr><th>อีเมล</th><th>ชื่อ</th><th>บทบาท</th><th>ประเภทรางวัล</th><th>ใช้งานอยู่</th><th>หมายเหตุ</th></tr>${staffRows}</table></section>
+  <section><h2>ตั้งค่า</h2>${settings.map((r) => `<div><code>${esc(r[0])}</code> = ${esc(r[1])}</div>`).join('')}
+  <form method="post" action="/admin/setting"><select name="key"><option>isOpen</option><option>closeDate</option><option>openDate</option></select><input name="value" placeholder="เช่น FALSE หรือ 2027-01-31"><button>บันทึก</button></form>
+  <form method="post" action="/admin/clear-cache"><button>ล้างแคช Dashboard</button></form>
+  <form method="post" action="/admin/reset" onsubmit="return confirm('สร้างข้อมูลปลอมชุดใหม่ (ใช้เวลา ~10 วินาที)?')"><button class="red">ล้างและสร้างข้อมูลปลอมใหม่</button></form></section>
+  <section><h2>อีเมลที่ระบบส่ง (20 ฉบับล่าสุด)</h2>${mails}</section>
+  </body></html>`;
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const json = (res, obj) => res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(obj));
+
+createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
+      const name = url.pathname.slice(5);
+      const body = await readBody(req);
+      await sleep(LATENCY);
+      const gg = await gas();
+      let out;
+      try {
+        if (failNext > 0) { failNext--; throw new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (จำลอง)'); }
+        // เหมือน google.script.run: เรียกได้ทุกฟังก์ชันที่ชื่อไม่ลงท้าย _
+        if (!/^[A-Za-z]\w*[^_]$/.test(name) || typeof gg.ctx[name] !== 'function') throw new Error('ไม่มีฟังก์ชัน ' + name);
+        out = { ok: true, result: gg.call(name, ...JSON.parse(body)) };
+      } catch (e) {
+        out = { ok: false, error: e.message };
+      }
+      persist();
+      return json(res, out);
+    }
+    // ---- ตัวช่วยสำหรับ E2E (มีเฉพาะบนเครื่อง ไม่มีในระบบจริง) ----
+    if (url.pathname === '/dev/last-code') { await gas(); return json(res, { code: lastCode(url.searchParams.get('email')) }); }
+    if (req.method === 'POST' && url.pathname.startsWith('/dev/')) {
+      const gg = await gas();
+      const form = new URLSearchParams(await readBody(req));
+      if (url.pathname === '/dev/fail') failNext = Number(form.get('n') || 1);
+      if (url.pathname === '/dev/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); }
+      if (url.pathname === '/dev/clear-otp') for (const k of [...gg.cache.keys()]) if (/^otpn?:/.test(k)) gg.cache.delete(k);
+      if (url.pathname === '/dev/kill-sessions') for (const k of [...gg.cache.keys()]) if (k.startsWith('sess:')) gg.cache.delete(k);
+      if (url.pathname === '/dev/scenario') {
+        const name = form.get('name');
+        if (name === 'empty' && !backup) {
+          backup = gg.exportState();
+          for (const t of ['ใบสมัคร', 'ไฟล์แนบ']) gg.sheets.get(t).rows.length = 1;
+        }
+        if (name === 'restore' && backup) {
+          const keepCache = [...gg.cache.entries()];
+          g = await makeStaffGas({ quiet: false });
+          g.importState(backup); backup = null;
+          for (const [k, e] of keepCache) g.cache.set(k, e);
+        }
+        g.cache.delete('intake:v1');
+      }
+      persist();
+      return json(res, { ok: true });
+    }
+    if (req.method === 'POST' && url.pathname.startsWith('/admin/')) {
+      const form = new URLSearchParams(await readBody(req));
+      const gg = await gas();
+      if (url.pathname === '/admin/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); }
+      if (url.pathname === '/admin/clear-cache') gg.cache.delete('intake:v1');
+      if (url.pathname === '/admin/reset') { rmSync(STATE, { force: true }); g = null; backup = null; await gas(); }
+      persist();
+      res.writeHead(303, { Location: '/admin' }).end();
+      return;
+    }
+    if (url.pathname === '/admin') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(await adminPage());
+      return;
+    }
+    if (url.pathname === '/' || url.pathname === '/exec') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(await renderPage(url.searchParams.get('e2e') === '1'));
+      return;
+    }
+    res.writeHead(404).end('not found');
+  } catch (e) {
+    console.error(e);
+    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end(String(e.stack || e));
+  }
+}).listen(port, '127.0.0.1', async () => {
+  await gas();
+  console.log(`ระบบเจ้าหน้าที่ (preview): http://127.0.0.1:${port}/`);
+  console.log(`หลังบ้านจำลอง:            http://127.0.0.1:${port}/admin`);
+  console.log('เข้าระบบด้วย admin@example.com — ดูรหัสที่ /admin');
+});

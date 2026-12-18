@@ -1,0 +1,82 @@
+/**
+ * ค่าตั้งค่าระบบ (แท็บ "ตั้งค่า") และช่วงเวลารับสมัคร — อ่านอย่างเดียว
+ * ใช้ร่วมกัน 2 โปรเจกต์: แอปผู้สมัคร (src/) และระบบเจ้าหน้าที่ (staff/ — tools/build-staff.mjs คัดลอกไฟล์นี้ไป)
+ * ห้ามมีฟังก์ชันชื่อไม่ลงท้าย _ ในไฟล์นี้ (ระบบเจ้าหน้าที่เปิดให้ทุกคนเรียกผ่าน google.script.run)
+ * ค่าเริ่มต้นใน DEFAULT_SETTINGS ถูกเขียนลง Sheet ครั้งแรกโดย setup() ใน Settings.gs
+ */
+
+var DEFAULT_SETTINGS = [
+  ['siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570', 'ชื่อระบบที่แสดงบนหัวเว็บ'],
+  ['siteSubtitle', 'รางวัลผลิตภัณฑ์สุขภาพชุมชน', 'ข้อความรองใต้ชื่อระบบ'],
+  ['orgName', 'สำนักงานคณะกรรมการอาหารและยา', 'ชื่อหน่วยงานผู้จัด'],
+  ['awardYear', '2570', 'ปี พ.ศ. ของรางวัล (ใช้ทำเลขคำขอ เช่น QA70-A-0001)'],
+  ['isOpen', 'TRUE', 'เปิดรับสมัคร (TRUE/FALSE)'],
+  ['openDate', '', 'วันที่เปิดรับสมัคร เช่น 2027-01-15 หรือ 15/01/2570 — ใช้นับอายุกิจการ/ใบอนุญาต (ว่างไว้ = ใช้วันปัจจุบัน)'],
+  ['closeDate', '', 'วันสุดท้ายที่รับใบสมัคร (รับถึง 23:59 น.) เช่น 2027-03-31 หรือ 31/03/2570 — ว่างไว้ = ไม่จำกัด'],
+  ['adminEmails', '', 'อีเมลผู้ดูแลที่จะได้รับแจ้งเมื่อมีผู้ส่งใบสมัคร (คั่นด้วย ,)'],
+  ['logoUrl', '', 'URL รูปโลโก้หัว/ท้ายเว็บ (ว่างไว้ = ใช้โลโก้ อย. ที่ฝังในระบบ)'],
+  ['heroTitle', 'อย. ควอลิตี้ อวอร์ด', 'หัวข้อใหญ่บนแบนเนอร์'],
+  ['heroTagline', 'คุณภาพ ปลอดภัย ใส่ใจสังคม', 'ข้อความรองบนแบนเนอร์'],
+  ['heroNote', 'รางวัลสำหรับผู้ประกอบการผลิตภัณฑ์สุขภาพชุมชน ประจำปี พ.ศ. 2570', 'คำอธิบายใต้แบนเนอร์'],
+  ['contactAddress', '88/24 ถ.ติวานนท์ ต.ตลาดขวัญ อ.เมืองนนทบุรี จ.นนทบุรี 11000', 'ที่อยู่ติดต่อ (ส่วนท้ายเว็บ)'],
+  ['contactPhone', '0 2590 7000', 'โทรศัพท์ติดต่อ'],
+  ['contactEmail', '', 'อีเมลติดต่อสอบถาม'],
+  ['contactLine', '', 'LINE / ช่องทางอื่น'],
+  ['footerNote', 'ผลการตัดสินของคณะทำงานถือเป็นที่สิ้นสุด', 'ข้อความท้ายเว็บ']
+];
+
+var settingsCache_ = null;
+
+function getSettings_() {
+  if (settingsCache_) return settingsCache_;
+  var out = {};
+  DEFAULT_SETTINGS.forEach(function (r) { out[r[0]] = r[1]; });
+  var sh = ss_().getSheetByName(SHEET_SETTINGS);
+  if (sh && sh.getLastRow() > 1) {
+    sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+      if (r[0]) out[String(r[0]).trim()] = String(r[1]).trim();
+    });
+  }
+  settingsCache_ = out;
+  return out;
+}
+
+function getSetting_(key, fallback) {
+  try {
+    var v = getSettings_()[key];
+    return v === undefined || v === '' ? fallback : v;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+/** อ่านวันที่จากค่าตั้งค่า: ปปปป-ดด-วว หรือ วว/ดด/ปปปป (ปี พ.ศ. หรือ ค.ศ.) → Date | null | undefined(ว่าง) */
+function parseSettingDate_(v) {
+  v = String(v || '').trim();
+  if (!v) return undefined;
+  var y, mo, d, m;
+  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v))) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
+  else return null;
+  if (y > 2400) y -= 543;
+  var dt = new Date(y, mo - 1, d);
+  return dt.getMonth() === mo - 1 && dt.getDate() === d ? dt : null;
+}
+
+/** วันอ้างอิงสำหรับนับปี (ms) */
+function refDateMs_() {
+  var od = parseSettingDate_(getSetting_('openDate', ''));
+  return od ? od.getTime() : Date.now();
+}
+
+/** เปิดรับสมัครอยู่หรือไม่ → {open, reason} */
+function applyWindow_() {
+  if (String(getSetting_('isOpen', 'TRUE')).toUpperCase() !== 'TRUE') return { open: false, reason: 'ขณะนี้ปิดรับสมัคร' };
+  var cd = parseSettingDate_(getSetting_('closeDate', ''));
+  if (cd === null) return { open: false, reason: 'ตั้งค่าวันปิดรับสมัครไม่ถูกต้อง กรุณาติดต่อผู้ดูแล' };
+  if (cd) {
+    cd.setHours(23, 59, 59);
+    if (Date.now() > cd.getTime()) return { open: false, reason: 'หมดเขตรับสมัครแล้ว' };
+  }
+  return { open: true };
+}
