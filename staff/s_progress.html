@@ -1,0 +1,483 @@
+<script>
+/* ===== ระยะ 3 (KBS-30): ติดตามการให้คะแนน (แผนหัวข้อ 6.2, 8.6, 8.8, 8.12) =====
+ * ลำดับ: ทันกำหนดไหม → งานค้างที่ใคร → รอเอกสารอะไร → ผลเบื้องต้น
+ * ข้อมูลที่ได้ตัดตามบทบาทแล้วที่เซิร์ฟเวอร์ (StaffProgress.gs) — หน้านี้ซ่อนส่วนที่ไม่มีข้อมูลเท่านั้น
+ * ใช้เลขคำขอเป็นตัวระบุ ชื่อสถานประกอบการแสดงเฉพาะคำขอที่ส่งผลแล้ว (D9) ไม่มีข้อมูลติดต่อ
+ */
+var Progress = (function () {
+  var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B;
+  var AWARD_CHIP = { A: 'ประจำปี', B: 'Best of the best', P: 'เศรษฐกิจฐานราก', E: 'ส่งออก' };
+  var ST = {
+    none: ['ยังไม่มอบหมาย', 'st-none'], todo: ['ยังไม่เริ่ม', 'st-todo'], doing: ['กำลังให้คะแนน', 'st-doing'],
+    waiting: ['รอเอกสารเพิ่ม', 'st-wait'], done: ['ส่งผลแล้ว', 'st-done'], withdraw: ['ขอถอนตัว', 'st-wd']
+  };
+  var DOC = { open: ['รอผู้สมัคร', 'st-wait'], overdue: ['เลยกำหนด', 'st-wd'], returned: ['ส่งกลับแล้ว รอกรรมการเปิด', 'st-doing'] };
+  var RES = { pass: ['ผ่านเกณฑ์', 'st-done'], fail: ['ไม่ผ่านเกณฑ์', 'st-none'], notQualified: ['ไม่ผ่านคุณสมบัติ', 'st-wd'] };
+  var STALE_MS = (B.cacheSeconds || 120) * 1000;
+  var productLabel = {};
+  B.productGroups.forEach(function (p) { productLabel[p.key] = p.label; });
+
+  function blankF() { return { award: 'all', product: 'all', province: 'all' }; }
+  var P = { data: null, loading: false, error: '', stale: false, req: 0, tick: null, f: blankF(), aw: '', docTab: 'all', exp: null };
+  Staff.onReset(function () { P.req++; P.data = null; P.loading = false; P.error = ''; P.stale = false; P.f = blankF(); P.aw = ''; P.docTab = 'all'; P.exp = null; });
+
+  /* ---------------- ช่วยแสดงผล ---------------- */
+  function code(c) { return '<span class="s-code ' + esc(c) + '" aria-hidden="true">' + esc(c) + '</span>'; }
+  function awardLabel(c) { return code(c) + esc(AWARD_CHIP[c] || c); }
+  function pill(map, k) { var s = map[k] || ['—', 'st-none']; return '<span class="pill r-pill ' + s[1] + '">' + esc(s[0]) + '</span>'; }
+  function role() { return P.data ? P.data.role : (Staff.S.me && Staff.S.me.role); }
+  function isAdmin() { return role() === 'admin'; }
+  function isReviewer() { return role() === 'reviewer'; }
+  function dayDiff(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000); }
+  function minsBetween(a, b) { var x = Date.parse(a + ':00+07:00'), y = Date.parse(b + ':00+07:00'); return isFinite(x) && isFinite(y) && y >= x ? (y - x) / 60000 : null; }
+  function dur(m) {
+    if (m == null) return '—';
+    if (m < 60) return fmt.n(Math.round(m)) + ' นาที';
+    if (m < 1440) return fmt.d1(m / 60) + ' ชม.';
+    return fmt.d1(m / 1440) + ' วัน';
+  }
+  function whenMin(s) { return s ? fmt.date(s.slice(0, 10)) + ' ' + s.slice(11, 16) + ' น.' : '—'; }
+  function signed(v) { return (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt.d1(Math.abs(v)); }
+  function overdue() { var d = P.data.due; return d && d.daysLeft != null && d.daysLeft < 0; }
+  function open(a) { return a.st === 'todo' || a.st === 'doing' || a.st === 'waiting'; }
+
+  function card(id, cls, title, sub, controls, body) {
+    var inner;
+    try { inner = body(); }
+    catch (e) {
+      console.error('card ' + id, e);
+      inner = '<div class="s-error" role="alert"><span>แสดงส่วนนี้ไม่สำเร็จ</span><button class="btn btn-sm btn-ghost" type="button" data-retry="1">ลองอีกครั้ง</button></div>';
+    }
+    return '<section class="s-card ' + cls + '" id="card-' + id + '" aria-labelledby="h-' + id + '"><div class="s-card-h"><div class="grow"><h2 id="h-' + id + '">' + esc(title) + '</h2>' +
+      (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (controls || '') + '</div>' + inner + '</section>';
+  }
+  function table(head, rows, cls) {
+    return '<div class="scroll"><table class="s-tbl ' + (cls || '') + '"><thead><tr>' + head.map(function (h) {
+      return '<th scope="col"' + (h.n ? ' class="n"' : '') + '>' + esc(h.t || h) + '</th>';
+    }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  }
+  function td(v, n) { return '<td' + (n ? ' class="n"' : '') + '>' + v + '</td>'; }
+  function openBtn(id) { return isAdmin() || isReviewer() ? '<button class="btn btn-sm btn-outline" type="button" data-open="' + esc(id) + '" aria-label="เปิดคำขอ ' + esc(id) + '">เปิด</button>' : ''; }
+
+  /* ---------------- ข้อมูลตามตัวกรอง ---------------- */
+  function apps() {
+    var f = P.f;
+    return P.data.apps.filter(function (a) {
+      return (f.award === 'all' || a.award === f.award) && (f.product === 'all' || a.product === f.product) && (f.province === 'all' || a.province === f.province);
+    });
+  }
+  function filtered() { return P.f.award !== 'all' || P.f.product !== 'all' || P.f.province !== 'all'; }
+  function filterText() {
+    var f = P.f, out = [];
+    out.push('รางวัล ' + (f.award === 'all' ? 'ทั้งหมด' : f.award + ' ' + AWARD_CHIP[f.award]));
+    out.push('ผลิตภัณฑ์ ' + (f.product === 'all' ? 'ทั้งหมด' : productLabel[f.product] || f.product));
+    out.push('จังหวัด ' + (f.province === 'all' ? 'ทั้งหมด' : f.province));
+    return out.join(' · ');
+  }
+  function count(list) {
+    var c = { n: list.length, none: 0, todo: 0, doing: 0, waiting: 0, done: 0, withdraw: 0, docOpen: 0, docLate: 0, docBack: 0 };
+    list.forEach(function (a) {
+      c[a.st] = (c[a.st] || 0) + 1;
+      if (a.doc) { if (a.doc.k === 'open') c.docOpen++; else if (a.doc.k === 'overdue') c.docLate++; else c.docBack++; }
+    });
+    c.assigned = c.n - c.none;
+    return c;
+  }
+
+  /* ---------------- ส่วนบน ---------------- */
+  function updHtml() {
+    var d = P.data;
+    return (d ? '<span id="p-ago">' + esc(fmt.ago(d.generatedAt)) + '</span>' : '') +
+      (P.stale ? '<span class="pill pill-stale">! ข้อมูลอาจไม่เป็นปัจจุบัน</span>' : '') +
+      '<button class="btn btn-sm btn-ghost" type="button" id="p-refresh"' + (P.loading ? ' disabled aria-busy="true"' : '') + ' aria-label="รีเฟรชข้อมูล">' + (P.loading ? 'กำลังอัปเดต…' : '↻ รีเฟรช') + '</button>' +
+      (d ? '<button class="btn btn-sm btn-ghost" type="button" id="p-print">พิมพ์ / PDF</button>' : '') +
+      (d && isAdmin() ? '<button class="btn btn-sm btn-outline" type="button" id="p-export">ส่งออกเป็นแท็บใน Sheet</button>' : '');
+  }
+  function head() {
+    var t = isReviewer() ? 'ความคืบหน้าของฉัน' : 'ติดตามการให้คะแนน';
+    return '<div class="s-head"><h1>' + t + '</h1>' + (isReviewer() ? '' : '<span class="pill pill-stale">ผลเบื้องต้น</span>') +
+      '<span class="grow"></span><div class="s-upd" id="p-upd" aria-live="polite">' + updHtml() + '</div></div>';
+  }
+  function printHead() {
+    var d = P.data;
+    return '<p class="p-print">ผลเบื้องต้น (ยังไม่ประกาศ) · ' + esc(filterText()) + ' · ข้อมูล ณ ' + esc(fmt.date(d.today)) + ' ' + esc(fmt.time(d.generatedAt)) + '</p>';
+  }
+  function exportPanel() {
+    var e = P.exp;
+    if (!e) return '';
+    var n = apps().length;
+    if (e.state === 'ask') {
+      return '<div class="s-card p-exp" role="region" aria-label="ส่งออกผล"><p><b>ส่งออก ' + fmt.n(n) + ' คำขอ</b> ตามตัวกรองนี้ (' + esc(filterText()) + ') ไปที่แท็บ "ส่งออกผลคะแนน" ใน Google Sheet — เขียนทับข้อมูลเดิมในแท็บนั้น</p>' +
+        '<p class="muted">มีเลขคำขอ ประเภท จังหวัด ชื่อสถานประกอบการ (เฉพาะรายที่ส่งผลแล้ว) กรรมการ คะแนน และผลเบื้องต้น · ไม่มีอีเมล เบอร์โทร หรือที่อยู่</p>' +
+        '<div class="p-exp-act"><button class="btn btn-forest btn-sm" type="button" id="p-exp-go"' + (n ? '' : ' disabled') + '>ยืนยันส่งออก</button><button class="btn btn-ghost btn-sm" type="button" id="p-exp-x">ยกเลิก</button></div></div>';
+    }
+    if (e.state === 'busy') return '<div class="s-card p-exp" aria-busy="true"><p>กำลังส่งออก…</p></div>';
+    if (e.state === 'err') return '<div class="s-error p-exp" role="alert"><span>ส่งออกไม่สำเร็จ: ' + esc(e.msg) + '</span><button class="btn btn-sm btn-ghost" type="button" id="p-exp-x">ปิด</button></div>';
+    return '<div class="s-card p-exp" role="status"><p><b>ส่งออกแล้ว ' + fmt.n(e.count) + ' คำขอ</b> ไปที่แท็บ "' + esc(e.sheet) + '"</p><div class="p-exp-act">' +
+      (e.url ? '<a class="btn btn-forest btn-sm" href="' + esc(e.url) + '" target="_blank" rel="noopener">เปิดแท็บใน Google Sheet</a>' : '') +
+      '<button class="btn btn-ghost btn-sm" type="button" id="p-exp-x">ปิด</button></div><p class="muted">ต้องมีสิทธิ์เปิด Google Sheet ของระบบ</p></div>';
+  }
+  function filters() {
+    var aw = [['all', 'ทั้งหมด']].concat(B.awards.map(function (a) { return [a.code, '<span class="code">' + esc(a.code) + '</span> ' + esc(AWARD_CHIP[a.code])]; }));
+    var prods = {}, provs = {};
+    P.data.apps.forEach(function (a) { prods[a.product] = true; if (a.province) provs[a.province] = true; });
+    var sel = function (id, label, cur, opts) {
+      return '<label class="p-sel">' + esc(label) + '<select id="' + id + '"><option value="all">ทั้งหมด</option>' + opts.map(function (o) {
+        return '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+      }).join('') + '</select></label>';
+    };
+    return '<div class="s-filters p-filters" role="group" aria-label="ตัวกรอง"><span class="lbl">ประเภทรางวัล</span>' + aw.map(function (it) {
+      return '<button type="button" class="s-chip" data-f-award="' + it[0] + '" aria-pressed="' + (P.f.award === it[0]) + '">' + it[1] + '</button>';
+    }).join('') + '<div class="r-frow p-frow">' +
+      sel('p-f-product', 'ประเภทผลิตภัณฑ์', P.f.product, B.productGroups.filter(function (p) { return prods[p.key] || P.f.product === p.key; }).map(function (p) { return [p.key, p.label]; })) +
+      sel('p-f-province', 'จังหวัด', P.f.province, Object.keys(provs).sort(function (a, b) { return a.localeCompare(b, 'th'); }).map(function (p) { return [p, p]; })) +
+      (filtered() ? '<button class="btn btn-sm btn-ghost p-clear" type="button" data-clear="1">ล้างตัวกรอง</button>' : '') + '</div>' +
+      '<span class="note">ตัวกรองไม่มีผลกับวันครบกำหนดส่งผล (ทั้งระบบ)' + (isReviewer() ? ' · แสดงเฉพาะคำขอที่ได้รับมอบหมายให้คุณ' : '') + '</span></div>';
+  }
+
+  function kpis(c) {
+    var d = P.data.due, due;
+    if (!d || d.daysLeft == null) due = { v: '—', s: d && d.dueInvalid ? 'ตั้งค่าวันครบกำหนดไม่ถูกต้อง' : 'ยังไม่กำหนดวันส่งผล (D8)' };
+    else if (d.daysLeft > 0) due = { v: 'อีก ' + fmt.n(d.daysLeft) + ' วัน', s: 'ส่งผลภายใน ' + fmt.date(d.due) };
+    else if (d.daysLeft === 0) due = { v: 'วันนี้', s: 'ครบกำหนดส่งผล' };
+    else due = { v: 'เลยกำหนด', s: 'ครบกำหนด ' + fmt.date(d.due) + ' (' + fmt.n(-d.daysLeft) + ' วัน)' };
+    var box = function (label, v, sub, extra, attrs) {
+      return '<div class="s-kpi' + (extra || '') + '"' + (attrs || '') + '><div class="k">' + label + '</div><div class="v tnum">' + v + '</div><div class="s">' + sub + '</div></div>';
+    };
+    var dueBox = box('ถึงกำหนด <span class="pill pill-sys">ทั้งระบบ</span>', esc(due.v), esc(due.s), d && d.daysLeft != null && d.daysLeft < 0 ? ' p-late' : '');
+    if (isReviewer()) {
+      return '<div class="s-kpis" id="p-kpis">' +
+        box('ได้รับมอบหมาย', fmt.n(c.n), 'คำขอ') +
+        box('ส่งผลแล้ว', fmt.n(c.done), c.n ? fmt.pct(c.done, c.n) + ' ของงานที่ได้รับ' : 'ยังไม่มีงาน', ' accent') +
+        box('กำลังให้คะแนน', fmt.n(c.doing + c.waiting), 'รอเอกสารเพิ่ม ' + fmt.n(c.waiting)) +
+        box('ยังไม่เริ่ม', fmt.n(c.todo), c.withdraw ? 'ขอถอนตัว ' + fmt.n(c.withdraw) : 'คำขอ') +
+        box('เอกสารที่ขอ', fmt.n(c.docOpen + c.docLate + c.docBack), 'เลยกำหนด ' + fmt.n(c.docLate) + ' · ส่งกลับแล้ว ' + fmt.n(c.docBack)) +
+        dueBox + '</div>';
+    }
+    return '<div class="s-kpis" id="p-kpis">' +
+      box('ส่งแล้ว', fmt.n(c.n), 'คำขอที่ส่งใบสมัครแล้ว') +
+      box('มอบหมายแล้ว', fmt.n(c.assigned) + '<small>/' + fmt.n(c.n) + '</small>', c.none ? 'ยังขาด ' + fmt.n(c.none) + ' คำขอ' : 'ครบทุกคำขอ') +
+      box('ครบแล้ว', fmt.n(c.done), c.n ? fmt.pct(c.done, c.n) + ' ของคำขอที่ส่งแล้ว' : '—', ' accent') +
+      box('กำลังทำ', fmt.n(c.doing + c.waiting), 'รอเอกสารเพิ่ม ' + fmt.n(c.waiting)) +
+      box('ยังไม่เริ่ม', fmt.n(c.todo), c.withdraw ? 'ขอถอนตัว ' + fmt.n(c.withdraw) + ' (ต้องมอบหมายใหม่)' : 'มอบหมายแล้วแต่ยังไม่เปิด') +
+      dueBox + '</div>';
+  }
+
+  /* ---------------- การ์ด ---------------- */
+  function reviewerCard(list) {
+    var d = P.data;
+    return card('rev', 's-span-8 s-order-4', 'ความคืบหน้ารายกรรมการ', 'นับเป็นงานที่มอบหมาย · เวลาเฉลี่ย = เริ่มให้คะแนน → ส่งผล', '', function () {
+      var rows = d.reviewers.map(function (r, i) {
+        var mine = list.filter(function (a) { return a.rv === i; });
+        var c = count(mine), mins = [], last = '';
+        mine.forEach(function (a) {
+          if (a.st === 'done' && a.t0 && a.t1) { var m = minsBetween(a.t0, a.t1); if (m != null) mins.push(m); }
+          if (a.upd && a.upd > last) last = a.upd;
+        });
+        var avg = mins.length ? mins.reduce(function (s, x) { return s + x; }, 0) / mins.length : null;
+        var late = overdue() ? mine.filter(open).length : 0;
+        return { r: r, c: c, avg: avg, last: last, late: late };
+      }).filter(function (x) { return x.c.n > 0 || x.r.active; });
+      if (!rows.length) return '<div class="s-empty">ยังไม่มีกรรมการหรืองานที่มอบหมาย</div>';
+      rows.sort(function (a, b) { return (b.late - a.late) || ((b.c.n - b.c.done) - (a.c.n - a.c.done)) || a.r.name.localeCompare(b.r.name, 'th'); });
+      return table(['กรรมการ', { t: 'ได้รับ', n: 1 }, { t: 'เสร็จ', n: 1 }, { t: 'ทำอยู่', n: 1 }, { t: 'ยังไม่เริ่ม', n: 1 }, 'ความคืบหน้า', { t: 'เวลาเฉลี่ย', n: 1 }, 'ทำล่าสุด', { t: 'เกินกำหนด', n: 1 }], rows.map(function (x) {
+        var pct = x.c.n ? x.c.done / x.c.n * 100 : 0;
+        return '<tr><th scope="row" class="p-name">' + esc(x.r.name) + (x.r.active ? '' : ' <span class="pill r-pill st-none">ไม่ใช้งาน</span>') + '</th>' +
+          td(fmt.n(x.c.n), 1) + td(fmt.n(x.c.done), 1) + td(fmt.n(x.c.doing + x.c.waiting), 1) + td(fmt.n(x.c.todo), 1) +
+          '<td><div class="p-meter" role="img" aria-label="เสร็จ ' + x.c.done + ' จาก ' + x.c.n + '"><i style="width:' + pct + '%"></i></div><small class="r-muted">' + fmt.pct(x.c.done, x.c.n) + '</small></td>' +
+          td(dur(x.avg), 1) + td(esc(whenMin(x.last))) + td(x.late ? '<b class="p-red">' + fmt.n(x.late) + '</b>' : '0', 1) + '</tr>';
+      }), 'p-tbl');
+    });
+  }
+
+  function awardCard(list) {
+    return card('aw', (isReviewer() ? 's-span-6' : 's-span-4') + ' s-order-4', 'ความคืบหน้าตามรางวัล', 'ส่งผลแล้ว / ' + (isReviewer() ? 'ได้รับมอบหมาย' : 'ส่งใบสมัครแล้ว'), '', function () {
+      var rows = B.awards.map(function (a) {
+        var mine = list.filter(function (x) { return x.award === a.code; });
+        return { code: a.code, n: mine.length, done: mine.filter(function (x) { return x.st === 'done'; }).length };
+      }).filter(function (r) { return r.n > 0; });
+      if (!rows.length) return '<div class="s-empty">ไม่มีคำขอ</div>';
+      return '<div class="s-bars stack">' + rows.map(function (r) {
+        return '<div class="s-bar"><div class="lb">' + awardLabel(r.code) + '<small>' + fmt.n(r.done) + ' / ' + fmt.n(r.n) + ' คำขอ</small></div>' +
+          '<div class="val">' + fmt.pct(r.done, r.n) + '</div><div class="track" style="grid-column:1/-1" role="img" aria-label="' + esc('ประเภท ' + r.code + ' ส่งผลแล้ว ' + r.done + ' จาก ' + r.n) + '">' +
+          '<i class="seg-sub" style="width:' + (r.done / r.n * 100) + '%"></i></div></div>';
+      }).join('') + '</div>';
+    });
+  }
+
+  function docCard(list) {
+    var all = list.filter(function (a) { return a.doc; });
+    var tabs = [['all', 'ทั้งหมด ' + all.length], ['overdue', 'เลยกำหนด ' + all.filter(function (a) { return a.doc.k === 'overdue'; }).length], ['returned', 'ส่งกลับแล้ว ' + all.filter(function (a) { return a.doc.k === 'returned'; }).length]];
+    var seg = '<div class="s-seg" role="group" aria-label="สถานะเอกสาร">' + tabs.map(function (t) {
+      return '<button type="button" data-doctab="' + t[0] + '" aria-pressed="' + (P.docTab === t[0]) + '">' + esc(t[1]) + '</button>';
+    }).join('') + '</div>';
+    return card('doc', 's-span-12 s-order-2', 'รอเอกสารเพิ่ม', fmt.n(all.length) + ' คำขอ · เรียงตามกำหนดส่ง' + (isReviewer() ? ' (เฉพาะที่คุณขอ)' : ''), seg, function () {
+      var rows = all.filter(function (a) { return P.docTab === 'all' || a.doc.k === P.docTab; });
+      if (!rows.length) return '<div class="s-empty">' + (all.length ? 'ไม่มีรายการในกลุ่มนี้' : 'ไม่มีคำขอที่รอเอกสารเพิ่ม') + '</div>';
+      rows.sort(function (a, b) { return ({ overdue: 0, returned: 1, open: 2 }[a.doc.k] - { overdue: 0, returned: 1, open: 2 }[b.doc.k]) || String(a.doc.due).localeCompare(String(b.doc.due)); });
+      var head = ['เลขคำขอ', 'รางวัล'].concat(isAdmin() ? ['กรรมการ'] : []).concat(['ขอเมื่อ', 'กำหนดส่ง', { t: 'รอมาแล้ว', n: 1 }, 'สถานะ', '']);
+      return table(head, rows.map(function (a) {
+        var waited = a.doc.at ? dayDiff(a.doc.at, a.doc.k === 'returned' && a.doc.back ? a.doc.back : P.data.today) : null;
+        return '<tr><th scope="row" class="r-id">' + esc(a.id) + '</th>' + td(awardLabel(a.award)) +
+          (isAdmin() ? td(esc(P.data.reviewers[a.rv] ? P.data.reviewers[a.rv].name : '—')) : '') +
+          td(esc(fmt.date(a.doc.at))) + td(esc(fmt.date(a.doc.due))) + td(waited == null ? '—' : fmt.n(waited) + ' วัน', 1) +
+          td(pill(DOC, a.doc.k) + (a.doc.k === 'returned' ? '<small class="r-muted"> ' + esc(fmt.date(a.doc.back)) + '</small>' : '')) + td(openBtn(a.id)) + '</tr>';
+      }), 'p-tbl');
+    });
+  }
+
+  function nearCard(list) {
+    var th = P.data.thresholds, near = P.data.near;
+    var rows = list.filter(function (a) { return a.st === 'done' && a.total != null && a.result !== 'notQualified' && Math.abs(a.total - th[a.award]) <= near; })
+      .sort(function (a, b) { return Math.abs(a.total - th[a.award]) - Math.abs(b.total - th[b.award]); });
+    return card('near', 's-span-12 s-order-3', 'ใกล้เส้นรางวัล (±' + near + ' คะแนน)', fmt.n(rows.length) + ' คำขอที่ส่งผลแล้ว · ผู้ดูแลทบทวนก่อนยืนยัน (แก้คะแนนได้ ต้องใส่เหตุผล)', '', function () {
+      if (!rows.length) return '<div class="s-empty">ไม่มีคำขอที่คะแนนห่างเส้นรางวัลไม่เกิน ' + near + ' คะแนน</div>';
+      return table(['เลขคำขอ', 'รางวัล', 'คะแนน', { t: 'เส้น', n: 1 }, { t: 'ส่วนต่าง', n: 1 }, ''], rows.map(function (a) {
+        var diff = a.total - th[a.award];
+        return '<tr><th scope="row" class="r-id">' + esc(a.id) + '</th>' + td(awardLabel(a.award)) +
+          '<td>' + scoreBar(a.total, th[a.award]) + '</td>' + td(fmt.n(th[a.award]), 1) +
+          td('<b class="' + (diff >= 0 ? 'p-up' : 'p-red') + '">' + signed(diff) + '</b>', 1) +
+          td('<button class="btn btn-sm btn-outline" type="button" data-open="' + esc(a.id) + '">ทบทวน</button>') + '</tr>';
+      }), 'p-tbl');
+    });
+  }
+  function scoreBar(total, line) {
+    return '<div class="p-score" role="img" aria-label="' + esc(fmt.d1(total) + ' คะแนน เส้นรางวัล ' + line) + '"><div class="p-track"><i style="width:' + Math.min(100, total) + '%"></i>' +
+      '<b class="p-line" style="left:' + line + '%" title="เกณฑ์ ' + line + ' คะแนน"></b></div><span class="tnum">' + fmt.d1(total) + '</span></div>';
+  }
+
+  /* ผลวิเคราะห์ตามประเภทรางวัล (ผู้ดูแล/ผู้บริหาร) */
+  function analysisAward(list) {
+    var done = list.filter(function (a) { return a.st === 'done' && a.total != null; });
+    var have = B.awards.map(function (a) { return a.code; }).filter(function (c) { return done.some(function (a) { return a.award === c; }); });
+    if (P.f.award !== 'all') return P.f.award;
+    if (P.aw && have.indexOf(P.aw) >= 0) return P.aw;
+    return have[0] || B.awards[0].code;
+  }
+  /** หัวส่วนผลวิเคราะห์: คะแนนเทียบกันได้เฉพาะในประเภทรางวัลเดียวกัน จึงเลือกทีละประเภท (ใช้กับ 3 การ์ดด้านล่าง) */
+  function analysisHead(cur) {
+    var seg = P.f.award !== 'all' ? '' : '<div class="s-seg" role="group" aria-label="ประเภทรางวัลของผลวิเคราะห์">' + B.awards.map(function (a) {
+      return '<button type="button" data-aw="' + a.code + '" aria-pressed="' + (cur === a.code) + '">' + esc(a.code) + ' ' + esc(AWARD_CHIP[a.code]) + '</button>';
+    }).join('') + '</div>';
+    return '<div class="s-span-12 s-order-5 p-ahead"><h2>ผลวิเคราะห์คะแนน · ' + esc(aw2(cur)) + '</h2>' + seg + '</div>';
+  }
+  function aw2(c) { return c + ' ' + AWARD_CHIP[c]; }
+
+  function rankCard(list, aw) {
+    var th = P.data.thresholds[aw];
+    var done = list.filter(function (a) { return a.award === aw && a.st === 'done' && a.total != null; });
+    var ok = done.filter(function (a) { return a.result !== 'notQualified'; }).sort(function (a, b) { return b.total - a.total || (a.id < b.id ? -1 : 1); });
+    var nq = done.filter(function (a) { return a.result === 'notQualified'; });
+    var pass = ok.filter(function (a) { return a.result === 'pass'; }).length;
+    return card('rank', 's-span-8 s-order-5', 'ผลเบื้องต้น · ' + aw + ' ' + AWARD_CHIP[aw],
+      'เส้นรางวัล ' + th + ' คะแนน · ผ่านเกณฑ์ ' + fmt.n(pass) + ' จาก ' + fmt.n(done.length) + ' คำขอที่ส่งผลแล้ว' + (nq.length ? ' · ไม่ผ่านคุณสมบัติ ' + fmt.n(nq.length) : ''), '', function () {
+        if (!done.length) return '<div class="s-empty">ยังไม่มีคำขอประเภทนี้ที่ส่งผลคะแนน</div>';
+        var row = function (a, i) {
+          return '<tr><td class="n">' + (i == null ? '—' : fmt.n(i + 1)) + '</td><th scope="row" class="r-id">' + esc(a.id) + (a.name ? '<small class="p-sub">' + esc(a.name) + '</small>' : '') + '</th>' +
+            '<td>' + scoreBar(a.total, th) + '</td>' + td(pill(RES, a.result)) + '</tr>';
+        };
+        return '<p class="p-legend"><span class="p-line-key"></span>เส้นประ = เกณฑ์ ' + th + ' คะแนน · ใช้คำว่า "ผลเบื้องต้น" จนกว่าจะประกาศ</p>' +
+          table([{ t: 'อันดับ', n: 1 }, 'คำขอ', 'คะแนน (เต็ม 100)', 'ผล'], ok.map(row).concat(nq.length ? ['<tr class="p-group"><td colspan="4">ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร</td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); })), 'p-tbl p-rank');
+      });
+  }
+
+  function cutCard(list, aw) {
+    var done = list.filter(function (a) { return a.award === aw && a.st === 'done' && a.cut; });
+    var tally = {};
+    done.forEach(function (a) { a.cut.forEach(function (id) { tally[id] = (tally[id] || 0) + 1; }); });
+    var rows = Object.keys(tally).map(function (id) { return { id: id, n: tally[id] }; }).sort(function (a, b) { return b.n - a.n || a.id.localeCompare(b.id, undefined, { numeric: true }); }).slice(0, 10);
+    var titles = P.data.itemTitles || {};
+    return card('cut', 's-span-4 s-order-5', 'ข้อที่กรรมการลดคะแนนบ่อย · ' + aw, 'ให้ต่ำกว่าที่ผู้สมัครประเมินตนเอง · จาก ' + fmt.n(done.length) + ' คำขอที่ส่งผลแล้ว', '', function () {
+      if (!rows.length) return '<div class="s-empty">' + (done.length ? 'ยังไม่มีข้อที่กรรมการให้ต่ำกว่าที่ผู้สมัครประเมิน' : 'ยังไม่มีคำขอที่ส่งผลคะแนน') + '</div>';
+      return '<div class="s-bars stack">' + rows.map(function (r) {
+        return '<div class="s-bar"><div class="lb"><b>ข้อ ' + esc(r.id) + '</b> ' + esc(String(titles[aw + ':' + r.id] || '').slice(0, 70)) + '</div><div class="val">' + fmt.n(r.n) + '<small>/' + fmt.n(done.length) + '</small></div>' +
+          '<div class="track" style="grid-column:1/-1;height:10px" role="img" aria-label="' + esc('ข้อ ' + r.id + ' ถูกลด ' + r.n + ' จาก ' + done.length + ' คำขอ') + '"><i class="seg-one" style="width:' + (r.n / done.length * 100) + '%"></i></div></div>';
+      }).join('') + '</div>';
+    });
+  }
+
+  function selfCard(list, aw) {
+    var done = list.filter(function (a) { return a.award === aw && a.st === 'done' && a.total != null && a.self != null; });
+    var secs = (P.data.sections || {})[aw] || [];
+    return card('self', 's-span-8 s-order-5', 'ประเมินตนเองเทียบกรรมการ · ' + aw, 'ส่วนต่าง = กรรมการ − ประเมินตนเอง (กึ่งกลางช่วง) · ' + fmt.n(done.length) + ' คำขอ', '', function () {
+      if (!done.length) return '<div class="s-empty">ยังไม่มีคำขอประเภทนี้ที่ส่งผลคะแนน</div>';
+      var top = done.slice().sort(function (a, b) { return Math.abs(b.total - b.self) - Math.abs(a.total - a.self) || (a.id < b.id ? -1 : 1); }).slice(0, 15);
+      var avg = done.reduce(function (s, a) { return s + (a.total - a.self); }, 0) / done.length;
+      var secAvg = secs.map(function (s, i) {
+        var xs = done.filter(function (a) { return a.secs && a.secs[i]; });
+        return { title: s.title, max: s.max, n: xs.length, v: xs.length ? xs.reduce(function (t, a) { return t + (a.secs[i][1] - a.secs[i][0]); }, 0) / xs.length : null };
+      });
+      return '<ul class="s-legend"><li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="#fff" stroke="var(--chart-created)" stroke-width="2"/></svg>ประเมินตนเอง</li>' +
+        '<li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="var(--chart-submitted)"/></svg>กรรมการ</li><li class="muted">ต่างมากที่สุด ' + top.length + ' รายการ · เฉลี่ยทุกคำขอ ' + signed(avg) + ' คะแนน</li></ul>' +
+        '<div class="s-chart" id="ch-dumb" data-rows="' + esc(JSON.stringify(top.map(function (a) { return [a.id, a.self, a.total]; }))) + '"></div>' +
+        '<h3>ส่วนต่างเฉลี่ยรายด้าน</h3><div class="p-div">' + secAvg.map(function (s) {
+          var w = s.v == null ? 0 : Math.min(50, Math.abs(s.v) / s.max * 100);
+          return '<div class="p-div-row"><span class="lb">' + esc(s.title) + ' <small class="r-muted">(เต็ม ' + s.max + ')</small></span>' +
+            '<span class="p-div-track" role="img" aria-label="' + esc(s.title + ' ' + (s.v == null ? 'ไม่มีข้อมูล' : signed(s.v) + ' คะแนน')) + '"><i class="' + (s.v < 0 ? 'neg' : 'pos') + '" style="width:' + w + '%"></i></span>' +
+            '<b class="tnum ' + (s.v < 0 ? 'p-red' : 'p-up') + '">' + (s.v == null ? '—' : signed(s.v)) + '</b></div>';
+        }).join('') + '</div>' +
+        '<div class="s-foot"><details class="s-table"><summary>ดูข้อมูลแบบตาราง</summary>' + table(['เลขคำขอ', { t: 'ประเมินตนเอง', n: 1 }, { t: 'กรรมการ', n: 1 }, { t: 'ส่วนต่าง', n: 1 }], done.map(function (a) {
+          return '<tr><th scope="row" class="r-id">' + esc(a.id) + '</th>' + td(fmt.d1(a.self), 1) + td(fmt.d1(a.total), 1) + td(signed(a.total - a.self), 1) + '</tr>';
+        })) + '</details></div>';
+    });
+  }
+  function drawDumbbell() {
+    var el = document.getElementById('ch-dumb');
+    if (!el) return;
+    var rows = JSON.parse(el.getAttribute('data-rows'));
+    Charts.responsive(el, function (W) {
+      var L = Math.min(130, W * 0.32), R = 14, T = 24, RH = 28, H = T + rows.length * RH + 8;
+      var x = function (v) { return L + Math.max(0, Math.min(100, v)) / 100 * (W - L - R); };
+      var g = '<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-labelledby="ch-dumb-t ch-dumb-d"><title id="ch-dumb-t">ประเมินตนเองเทียบคะแนนกรรมการ</title>' +
+        '<desc id="ch-dumb-d">กราฟจุดคู่ ' + rows.length + ' คำขอที่ต่างกันมากที่สุด แกนคะแนน 0 ถึง 100</desc>';
+      [0, 25, 50, 75, 100].forEach(function (t) {
+        g += '<line x1="' + x(t) + '" x2="' + x(t) + '" y1="' + (T - 6) + '" y2="' + (H - 6) + '" stroke="var(--chart-grid)"/><text x="' + x(t) + '" y="' + (T - 10) + '" text-anchor="middle">' + t + '</text>';
+      });
+      rows.forEach(function (r, i) {
+        var y = T + i * RH + RH / 2;
+        g += '<text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + esc(r[0]) + '</text>' +
+          '<line x1="' + x(r[1]) + '" x2="' + x(r[2]) + '" y1="' + y + '" y2="' + y + '" stroke="#94a3b8" stroke-width="2"/>' +
+          '<circle cx="' + x(r[1]) + '" cy="' + y + '" r="5.5" fill="#fff" stroke="var(--chart-created)" stroke-width="2"><title>' + esc(r[0] + ' ประเมินตนเอง ' + r[1]) + '</title></circle>' +
+          '<circle cx="' + x(r[2]) + '" cy="' + y + '" r="6" fill="var(--chart-submitted)"><title>' + esc(r[0] + ' กรรมการ ' + r[2]) + '</title></circle>';
+      });
+      el.innerHTML = g + '</svg>';
+    });
+  }
+
+  function activityCard() {
+    var list = P.data.activity || [];
+    return card('act', 's-span-4 s-order-5', 'ความเคลื่อนไหวล่าสุด', 'จากแท็บประวัติการให้คะแนน', '', function () {
+      if (!list.length) return '<div class="s-empty">ยังไม่มีความเคลื่อนไหว</div>';
+      return '<ol class="p-act">' + list.map(function (x) {
+        return '<li><time>' + esc(whenMin(x.at)) + '</time><div><b>' + esc(x.what) + '</b> · ' + esc(x.appId) + (x.detail ? ' · ' + esc(x.detail) : '') + '<small>' + esc(x.who) + '</small></div></li>';
+      }).join('') + '</ol>';
+    });
+  }
+
+  /* ---------------- ประกอบหน้า ---------------- */
+  function skeleton() {
+    var k = '';
+    for (var i = 0; i < 6; i++) k += '<div class="s-kpi s-skel" style="border:0"></div>';
+    return head() + '<div aria-busy="true"><p class="muted">กำลังโหลดข้อมูล…</p><div class="s-kpis">' + k + '</div><div class="s-grid"><div class="s-span-8 s-skel" style="height:320px"></div><div class="s-span-4 s-skel" style="height:320px"></div></div></div>';
+  }
+  function page() {
+    if (!P.data) {
+      if (P.error) return head() + '<div class="s-error" role="alert"><span>โหลดข้อมูลไม่สำเร็จ: ' + esc(P.error) + '</span><button class="btn btn-sm btn-ghost" type="button" data-reload="1">ลองอีกครั้ง</button></div>';
+      return skeleton();
+    }
+    var d = P.data;
+    var out = head() + printHead() + exportPanel();
+    if (!d.apps.length) {
+      return out + '<div class="s-card"><div class="s-empty">' + (isReviewer() ? 'ยังไม่มีคำขอที่ได้รับมอบหมายให้คุณ' : 'ยังไม่มีคำขอที่ส่งแล้ว เมื่อผู้สมัครส่งใบสมัคร ตัวเลขจะแสดงที่นี่') + '</div></div>';
+    }
+    out += filters();
+    var list = apps();
+    if (!list.length) return out + '<div class="s-card"><div class="s-empty">ไม่พบข้อมูลตามเงื่อนไขนี้<br><button class="btn btn-sm btn-outline" type="button" data-clear="1" style="margin-top:10px">ล้างตัวกรอง</button></div></div>';
+    var warn = d.unreadable && !isReviewer() ? '<div class="notice s-warn" role="note">อ่านคะแนนของ ' + fmt.n(d.unreadable) + ' คำขอไม่ได้ จึงไม่อยู่ในผลวิเคราะห์ (ดูเลขคำขอใน log ของ Apps Script)</div>' : '';
+    out += warn + kpis(count(list)) + '<div class="s-grid">';
+    if (isReviewer()) return out + docCard(list) + awardCard(list) + '</div>';
+    var aw = analysisAward(list);
+    if (isAdmin()) out += reviewerCard(list) + awardCard(list) + docCard(list) + nearCard(list);
+    else out += awardCard(list).replace('s-span-4', 's-span-12');
+    out += analysisHead(aw) + selfCard(list, aw) + cutCard(list, aw) + rankCard(list, aw) + (isAdmin() ? activityCard() : '');
+    return out + '</div>';
+  }
+
+  function render(focusSel) {
+    Charts.disconnectAll();
+    Staff.shell(page());
+    drawDumbbell();
+    bind();
+    if (focusSel) { var f = document.querySelector(focusSel); if (f) f.focus(); }
+  }
+
+  function bind() {
+    var root = document.getElementById('main');
+    root.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.id === 'p-refresh') return load(true);
+      if (b.id === 'p-print') return window.print();
+      if (b.id === 'p-export') { P.exp = { state: 'ask' }; render('#p-exp-go'); return; }
+      if (b.id === 'p-exp-x') { P.exp = null; render('#p-export'); return; }
+      if (b.id === 'p-exp-go') return doExport();
+      if (b.hasAttribute('data-reload')) return load(false);
+      if (b.hasAttribute('data-retry')) return render();
+      if (b.hasAttribute('data-clear')) { P.f = blankF(); return render('[data-f-award="all"]'); }
+      var v;
+      if ((v = b.getAttribute('data-f-award'))) { P.f.award = v; return render('[data-f-award="' + v + '"]'); }
+      if ((v = b.getAttribute('data-doctab'))) { P.docTab = v; return render('[data-doctab="' + v + '"]'); }
+      if ((v = b.getAttribute('data-aw'))) { P.aw = v; return render('[data-aw="' + v + '"]'); }
+      if ((v = b.getAttribute('data-open'))) return Staff.go('score', { id: v, from: 'progress' });
+    });
+    ['product', 'province'].forEach(function (k) {
+      var s = document.getElementById('p-f-' + k);
+      if (s) s.addEventListener('change', function () { P.f[k] = s.value; render('#p-f-' + k); });
+    });
+  }
+
+  function doExport() {
+    var f = { award: P.f.award, product: P.f.product, province: P.f.province };
+    P.exp = { state: 'busy' };
+    render();
+    var req = P.req;
+    Staff.call('apiProgressExport', f).then(function (r) {
+      if (req !== P.req) return;
+      P.exp = { state: 'done', count: r.count, sheet: r.sheet, url: r.url };
+      render('.p-exp a, #p-exp-x');
+      Staff.announce('ส่งออกแล้ว ' + r.count + ' คำขอ');
+    }).catch(function (e) {
+      if (e.stale || req !== P.req) return;
+      P.exp = { state: 'err', msg: e.message };
+      render('#p-exp-x');
+    });
+  }
+
+  function setUpd() { var u = document.getElementById('p-upd'); if (u) u.innerHTML = updHtml(); }
+  function load(refresh) {
+    if (P.loading) return;
+    P.loading = true;
+    var id = ++P.req;
+    setUpd();
+    Staff.call('apiProgressDashboard', { refresh: !!refresh }).then(function (d) {
+      if (id !== P.req) return;
+      P.loading = false; P.data = d; P.error = ''; P.stale = false;
+      render(refresh ? '#p-refresh' : null);
+      if (refresh) Staff.announce('อัปเดตข้อมูลแล้ว');
+    }).catch(function (e) {
+      if (e.stale || id !== P.req) return;
+      P.loading = false;
+      if (Staff.S.view !== 'progress') return;
+      if (P.data) { P.stale = true; setUpd(); Staff.toast('รีเฟรชไม่สำเร็จ: ' + e.message, true); }
+      else { P.error = e.message; render(); }
+    });
+  }
+  function onVisible() {
+    if (document.visibilityState === 'visible' && Staff.S.view === 'progress' && P.data && Date.now() - P.data.generatedAt > STALE_MS) load(false);
+  }
+
+  Staff.views.progress = {
+    show: function () {
+      // บทบาทเปลี่ยนตั้งแต่โหลดครั้งก่อน → ข้อมูลเก่าเป็นของอีกบทบาท ทิ้ง
+      if (P.data && Staff.S.me && P.data.role !== Staff.S.me.role) { P.data = null; P.f = blankF(); }
+      render();
+      if (!P.data || Date.now() - P.data.generatedAt > STALE_MS) load(false);
+      clearInterval(P.tick);
+      P.tick = setInterval(function () {
+        var a = document.getElementById('p-ago');
+        if (a && P.data) a.textContent = fmt.ago(P.data.generatedAt);
+        onVisible();
+      }, 30000);
+      document.addEventListener('visibilitychange', onVisible);
+    },
+    leave: function () {
+      P.req++; P.loading = false; P.exp = null;
+      clearInterval(P.tick);
+      document.removeEventListener('visibilitychange', onVisible);
+      Charts.disconnectAll();
+    }
+  };
+
+  return { P: P, load: load, render: render };
+})();
+</script>

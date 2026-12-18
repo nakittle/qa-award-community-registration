@@ -128,6 +128,7 @@ function reviewLog_(sh, by, appId, item, from, to, reason) {
     at: staffNow_(), by: by.email, role: STAFF_ROLES[by.role] || by.role, appId: appId, item: item,
     from: from == null ? '' : String(from), to: to == null ? '' : String(to), reason: reason || ''
   }));
+  progressCacheClear_(); // มอบหมาย/ส่งผล/ปลดล็อก/ขอเอกสาร ฯลฯ → Dashboard ติดตามคะแนนเห็นทันที (KBS-30)
 }
 
 /** จำนวนข้อที่กรรมการต้องตรวจในรางวัลนี้ (คุณสมบัติ + ข้อคะแนน) */

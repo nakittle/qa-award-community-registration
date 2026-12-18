@@ -128,9 +128,9 @@ var Staff = (function () {
   /* ---------- เมนูตามบทบาท ---------- */
   function menus() {
     var r = S.me && S.me.role;
-    if (r === 'admin') return [{ id: 'intake', label: 'การรับสมัคร' }, { id: 'assign', label: 'มอบหมายงาน' }];
-    if (r === 'viewer') return [{ id: 'intake', label: 'การรับสมัคร' }];
-    if (r === 'reviewer') return [{ id: 'mywork', label: 'งานของฉัน' }];
+    if (r === 'admin') return [{ id: 'intake', label: 'การรับสมัคร' }, { id: 'assign', label: 'มอบหมายงาน' }, { id: 'progress', label: 'ติดตามการให้คะแนน' }];
+    if (r === 'viewer') return [{ id: 'intake', label: 'การรับสมัคร' }, { id: 'progress', label: 'ติดตามการให้คะแนน' }];
+    if (r === 'reviewer') return [{ id: 'mywork', label: 'งานของฉัน' }, { id: 'progress', label: 'ความคืบหน้าของฉัน' }];
     return [];
   }
   function defaultView() { var m = menus(); return m.length ? m[0].id : 'mywork'; }
@@ -169,7 +169,7 @@ var Staff = (function () {
     views[view].show(arg);
   }
 
-  // หน้า งานของฉัน / มอบหมายงาน อยู่ใน s_review.html (KBS-47) · หน้าให้คะแนนอยู่ใน s_score.html (KBS-49)
+  // หน้า งานของฉัน / มอบหมายงาน อยู่ใน s_review.html (KBS-47) · หน้าให้คะแนนอยู่ใน s_score.html (KBS-49) · ติดตามการให้คะแนนอยู่ใน s_progress.html (KBS-30)
 
   function start() {
     var t = storedToken();
