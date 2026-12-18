@@ -29,10 +29,12 @@ var Form = (function () {
   var A = null;       // ใบสมัครที่เปิดอยู่ {id, award, status, data, files}
   var AW = null;      // เกณฑ์ของรางวัล
   var steps = [];     // [{id, title}]
-  var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve();
+  var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0;
+  var CONFLICT_RE = /หน้าจออื่น/;
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
 
   function locked() { return A && A.status === 'ส่งแล้ว'; }
+  function todayIso() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function ap() { return A.data.applicant; }
   function ans(id) { return (A.data.answers[id] = A.data.answers[id] || {}); }
   function ctx() { var a = ap(); return { productType: a.productType, herbForm: a.herbForm, applicant: a, refMs: B.refMs }; }
@@ -46,11 +48,31 @@ var Form = (function () {
   function refKey() { var a = ap(); return a.productType === 'herb' ? (a.herbForm ? 'herb_' + a.herbForm : null) : a.productType; }
   function typeLabel(id) { for (var i = 0; i < B.productTypes.length; i++) if (B.productTypes[i].id === id) return B.productTypes[i].label; return ''; }
 
-  /** คิวเรียกเซิร์ฟเวอร์ทีละคำสั่ง (บันทึก/อัปโหลด/ลบ) */
+  /**
+   * คิวเรียกเซิร์ฟเวอร์ทีละคำสั่ง (บันทึก/อัปโหลด/ลบ/ส่ง)
+   * ผู้เรียกต้องจับอีเมลไว้ตอนเข้าคิว (ไม่อ่าน S.email ตอนรัน เพราะผู้ใช้อาจเปลี่ยนอีเมลไปแล้ว)
+   */
   function enqueue(fn) {
+    pending++;
     var p = queue.then(fn);
-    queue = p.catch(function () { /* ให้คิวเดินต่อ */ });
+    queue = p.then(done, done);
+    function done() { pending--; }
     return p;
+  }
+  function busy() { return dirty || pending > 0; }
+  function anyUploading() { return Object.keys(uploading).some(function (k) { return uploading[k] > 0; }); }
+
+  /** อีกหน้าจอแก้ใบสมัครนี้ไปแล้ว → โหลดฉบับล่าสุดจากเซิร์ฟเวอร์ */
+  function reloadLatest(app, em) {
+    if (A !== app) return;
+    App.toast('ใบสมัครนี้ถูกแก้ไขจากหน้าจออื่น ระบบโหลดข้อมูลล่าสุดแล้ว', true);
+    App.api('apiGetApp', em, app.id).then(function (r) {
+      if (A !== app) return;
+      var step = S.step;
+      open(r);
+      S.step = Math.min(step, steps.length - 1);
+      App.render();
+    }).catch(function (e) { App.toast(App.errMsg(e), true); });
   }
 
   /* ---------------- เปิด / ออก ---------------- */
@@ -73,7 +95,7 @@ var Form = (function () {
 
   function leave() {
     S.apps = null;
-    S.flushing = flush();
+    S.flushing = flush().then(function () { return queue; }); // รอทั้งคิว (รวมไฟล์ที่กำลังอัปโหลด)
     S.app = null;
   }
 
@@ -91,13 +113,14 @@ var Form = (function () {
     clearTimeout(saveTimer);
     if (!dirty || !A || locked()) return Promise.resolve();
     dirty = false;
-    var app = A;
+    var app = A, em = S.email;
     var payload = JSON.parse(JSON.stringify(app.data));
     setSave('saving');
-    return enqueue(function () { return App.api('apiSaveApp', S.email, app.id, payload); }).then(function (r) {
+    return enqueue(function () { return App.api('apiSaveApp', em, app.id, payload, app.updatedAt); }).then(function (r) {
       app.updatedAt = r.updatedAt;
       if (A === app && !dirty) setSave('saved');
     }).catch(function (e) {
+      if (CONFLICT_RE.test(App.errMsg(e))) { if (A === app) dirty = false; reloadLatest(app, em); return; }
       if (A === app) { dirty = true; setSave('error'); }
       App.toast('บันทึกไม่สำเร็จ: ' + App.errMsg(e), true);
     });
@@ -114,7 +137,7 @@ var Form = (function () {
   }
 
   window.addEventListener('beforeunload', function (e) {
-    if (S.view === 'form' && (dirty || saveState === 'saving')) { flush(); e.preventDefault(); e.returnValue = ''; }
+    if (busy()) { flush(); e.preventDefault(); e.returnValue = ''; }
   });
 
   /* ---------------- ส่วนประกอบ ---------------- */
@@ -172,8 +195,9 @@ var Form = (function () {
     var fields = APPLICANT_FIELDS.map(function (f) {
       var label = f.label || AW.productLabel;
       var input = f.area
-        ? '<textarea class="input" rows="2" data-ap="' + f.key + '"' + dis() + '>' + esc(a[f.key]) + '</textarea>'
-        : '<input class="input" type="' + (f.type || 'text') + '" data-ap="' + f.key + '" value="' + esc(a[f.key]) + '"' + (f.list ? ' list="' + f.list + '"' : '') + dis() + '>';
+        ? '<textarea class="input" rows="2" maxlength="500" data-ap="' + f.key + '"' + dis() + '>' + esc(a[f.key]) + '</textarea>'
+        : '<input class="input" type="' + (f.type || 'text') + '" data-ap="' + f.key + '" value="' + esc(a[f.key]) + '"' + (f.list ? ' list="' + f.list + '"' : '') +
+          (f.type === 'date' ? ' min="1950-01-01" max="' + todayIso() + '"' : ' maxlength="500"') + dis() + '>';
       return '<div class="field' + (f.full ? ' full' : '') + '"><label>' + esc(label) + (f.req ? ' <span class="req">*</span>' : '') + '</label>' + input +
         (f.hint ? '<div class="hint">' + esc(f.hint) + '</div>' : '') + '</div>';
     }).join('');
@@ -211,7 +235,7 @@ var Form = (function () {
   function fieldsHtml(item) {
     var a = A.data.answers[item.id] || {};
     return (item.fields || []).map(function (f) {
-      return '<div class="field" style="margin-bottom:10px"><label>' + esc(f.label) + '</label><input class="input" data-field="' + esc(item.id) + '" data-key="' + esc(f.key) + '" value="' + esc(a[f.key]) + '"' + dis() + '></div>';
+      return '<div class="field" style="margin-bottom:10px"><label>' + esc(f.label) + '</label><input class="input" maxlength="300" data-field="' + esc(item.id) + '" data-key="' + esc(f.key) + '" value="' + esc(a[f.key]) + '"' + dis() + '></div>';
     }).join('');
   }
 
@@ -236,8 +260,8 @@ var Form = (function () {
       inputs = '<div class="hint" style="margin-bottom:8px">วันที่จัดตั้ง: <b>' + (ap().establishedDate ? esc(App.thDate(ap().establishedDate)) : 'ยังไม่ได้กรอก (ขั้นตอนข้อมูลผู้สมัคร)') + '</b></div>';
     } else {
       inputs = '<div class="inline-row">' + c.inputs.map(function (inp) {
-        var t = inp.type === 'date' ? 'date' : 'number';
-        return '<div class="field"><label>' + esc(inp.label) + '</label><input class="input" type="' + t + '"' + (t === 'number' ? ' min="0" step="any"' : '') +
+        var attrs = inp.type === 'date' ? ' type="date" min="1950-01-01" max="' + todayIso() + '"' : ' type="text" inputmode="decimal" maxlength="20" placeholder="เช่น 120000"';
+        return '<div class="field"><label>' + esc(inp.label) + '</label><input class="input"' + attrs +
           ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '" value="' + esc(a[inp.key]) + '"' + dis() + '></div>';
       }).join('') + '</div>';
     }
@@ -246,7 +270,8 @@ var Form = (function () {
 
   function levelOut(item) {
     var r = qaItemResult(item, A.data.answers[item.id], ctx(), B.levelPct);
-    if (r.below) return '<span class="lvl below">ต่ำกว่าระดับพอใช้ — 0 คะแนน</span>';
+    if (r.below) return '<span class="lvl below">' + (r.disqualify ? 'ต่ำกว่าเกณฑ์ขั้นต่ำ — ตัดสิทธิ์' : 'ต่ำกว่าระดับพอใช้ — 0 คะแนน') + '</span>';
+    if (r.invalid) return '<span class="lvl below">ร้อยละต้องอยู่ระหว่าง 0–100</span>';
     if (!r.answered) return '<span class="lvl none">ยังไม่ได้ประเมิน</span>';
     var lv = item.levels.filter(function (l) { return l.id === r.choice; })[0];
     return '<span class="lvl ' + lv.id + '">ระดับ' + esc(lv.label) + ' — ' + App.range(lv.lo, lv.hi) + ' คะแนน</span>';
@@ -261,7 +286,7 @@ var Form = (function () {
     var html = ref ? '<div class="ref">อ้างอิง: ' + esc(ref) + '</div>' : (pt === 'herb' ? '<div class="notice amber">เลือกรูปแบบผลิตภัณฑ์สมุนไพร (ใช้ภายนอก/ภายใน) ในขั้นตอนข้อมูลผู้สมัคร</div>' : '');
     var th = B.levelPct[pt];
     if (th) {
-      html += '<div class="inline-row"><div class="field"><label>ร้อยละคะแนนจากผลตรวจ</label><input class="input" type="number" min="0" max="100" step="any" data-pct="' + esc(item.id) + '" value="' + esc(a.pct) + '"' + dis() + '></div>' +
+      html += '<div class="inline-row"><div class="field"><label>ร้อยละคะแนนจากผลตรวจ</label><input class="input" type="text" inputmode="decimal" maxlength="10" placeholder="0–100" data-pct="' + esc(item.id) + '" value="' + esc(a.pct) + '"' + dis() + '></div>' +
         '<div data-level-out="' + esc(item.id) + '" style="padding-top:26px">' + levelOut(item) + '</div></div>' +
         '<div class="hint">' + item.levels.map(function (l, i) { return esc(l.label) + ' ≥ ร้อยละ ' + th[i] + ' (' + App.range(l.lo, l.hi) + ' คะแนน)'; }).join(' · ') + '</div>';
     } else {
@@ -276,7 +301,7 @@ var Form = (function () {
   function slotHtml(slot) {
     var list = A.files[slot.key] || [];
     var files = list.length ? list.map(function (f) {
-      return '<div class="file">📄 <a href="' + esc(f.url) + '" target="_blank" rel="noopener">' + esc(f.name) + '</a><span class="muted">' + esc(f.sizeKb) + ' KB</span>' +
+      return '<div class="file">📄 <span class="fname">' + esc(f.name) + '</span><span class="muted">' + esc(f.sizeKb) + ' KB</span>' +
         (locked() ? '' : '<button class="x" data-del="' + esc(f.id) + '" data-slot="' + esc(slot.key) + '">ลบ</button>') + '</div>';
     }).join('') : '<div class="empty">ยังไม่มีไฟล์</div>';
     var up = uploading[slot.key] ? '<div class="uploading">กำลังอัปโหลด ' + uploading[slot.key] + ' ไฟล์…</div>' : '';
@@ -291,6 +316,10 @@ var Form = (function () {
     var pt = ap().productType;
     var body = '';
     if (item.byType) body += '<div class="bytype">' + (pt ? '<b>' + esc(typeLabel(pt)) + ':</b> ' + esc(item.byType[pt]) : 'เลือกประเภทผลิตภัณฑ์ในขั้นตอนข้อมูลผู้สมัคร เพื่อดูเอกสารที่ต้องใช้') + '</div>';
+    if (item.warnYears && ap().establishedDate) {
+      var yrs = qaYearsBetween(ap().establishedDate, B.refMs);
+      if (yrs !== null && yrs < item.warnYears) body += '<div class="notice amber">วันที่จัดตั้งที่กรอกไว้ (' + esc(App.thDate(ap().establishedDate)) + ') ยังไม่ถึง ' + item.warnYears + ' ปี — โปรดตรวจสอบคุณสมบัติข้อนี้</div>';
+    }
     body += fieldsHtml(item);
     if (item.type === 'gate' && item.options) body += optionsHtml(item, false);
     else if (item.type === 'choice') body += optionsHtml(item, false);
@@ -324,9 +353,20 @@ var Form = (function () {
     if (miss.length) out.push({ step: 0, text: 'ข้อมูลผู้สมัครยังไม่ครบ: ' + miss.map(function (k) { return AP_LABELS[k]; }).join(', ') });
     sm.gates.issues.forEach(function (g) { out.push({ step: stepOfItem(g.id), text: 'ข้อ ' + g.id + ' — ' + g.reason }); });
     sm.missingRequiredFiles.forEach(function (m) { out.push({ step: stepOfItem(m.split(' ')[0]), text: 'ข้อ ' + m + ' — ยังไม่ได้แนบไฟล์' }); });
-    sm.disqualify.forEach(function (id) {
-      if (!sm.gates.issues.some(function (g) { return g.id === id; })) out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — เลือกตัวเลือกที่ทำให้ถูกตัดสิทธิ์' });
+    sm.unansweredRequired.forEach(function (id) {
+      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ข้อนี้ต้องตอบ (ไม่มีข้อมูลถือว่าถูกตัดสิทธิ์)' });
     });
+    sm.disqualify.forEach(function (id) {
+      if (sm.gates.issues.some(function (g) { return g.id === id; })) return;
+      var it = findItem(id);
+      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ' + (it && it.type === 'level' ? 'ร้อยละต่ำกว่าเกณฑ์ขั้นต่ำ จึงถูกตัดสิทธิ์' : 'เลือกตัวเลือกที่ทำให้ถูกตัดสิทธิ์') });
+    });
+    AW.sections.forEach(function (sec) {
+      sec.items.forEach(function (it) {
+        if (it.type === 'level' && qaItemResult(it, A.data.answers[it.id], ctx(), B.levelPct).invalid) out.push({ step: stepOfItem(it.id), text: 'ข้อ ' + it.id + ' — ร้อยละต้องอยู่ระหว่าง 0–100' });
+      });
+    });
+    if (anyUploading()) out.push({ step: S.step, text: 'กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง' });
     return out;
   }
   function stepOfItem(id) {
@@ -342,7 +382,7 @@ var Form = (function () {
         if (it.type === 'gate') return;
         var r = qaItemResult(it, A.data.answers[it.id], ctx(), B.levelPct);
         if (!r.answered) unanswered.push(it.id);
-        if (r.below) below.push(it.id);
+        if (r.below && !r.disqualify) below.push(it.id);
       });
     });
     var rows = sm.sections.map(function (s) {
@@ -435,7 +475,7 @@ var Form = (function () {
   var MIME_BY_EXT = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
 
   function uploadFiles(slotKey, fileList) {
-    var app = A, item = null;
+    var app = A, em = S.email, item = null;
     AW.sections.forEach(function (s) { s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.key === slotKey) item = it; }); }); });
     Array.prototype.forEach.call(fileList, function (file) {
       var ext = String(file.name.split('.').pop() || '').toLowerCase();
@@ -444,10 +484,12 @@ var Form = (function () {
       if (file.size > B.maxFileMb * 1024 * 1024) { App.toast(file.name + ': ไฟล์ใหญ่เกิน ' + B.maxFileMb + ' MB', true); return; }
       uploading[slotKey] = (uploading[slotKey] || 0) + 1;
       rerenderItem(item.id);
-      readB64(file).then(function (b64) {
-        return enqueue(function () { return App.api('apiUpload', S.email, app.id, slotKey, file.name, mime, b64); });
+      // อ่านไฟล์เมื่อถึงคิวเท่านั้น (ไม่อ่านทุกไฟล์เข้าหน่วยความจำพร้อมกัน — มือถือจะค้าง)
+      enqueue(function () {
+        return readB64(file).then(function (b64) { return App.api('apiUpload', em, app.id, slotKey, file.name, mime, b64); });
       }).then(function (r) {
         (app.files[slotKey] = app.files[slotKey] || []).push(r.file);
+        if (r.updatedAt) app.updatedAt = r.updatedAt;
       }).catch(function (e) {
         App.toast(file.name + ': ' + App.errMsg(e), true);
       }).then(function () {
@@ -458,10 +500,15 @@ var Form = (function () {
   }
 
   function deleteFile(slotKey, fileId) {
-    var app = A;
+    var app = A, em = S.email;
     var f = (app.files[slotKey] || []).filter(function (x) { return x.id === fileId; })[0];
-    if (!f || !confirm('ลบไฟล์ "' + f.name + '" ?')) return;
-    enqueue(function () { return App.api('apiDeleteFile', S.email, app.id, fileId); }).then(function () {
+    if (!f) return;
+    App.ask('ลบไฟล์ "' + f.name + '" ?', 'ลบไฟล์').then(function (ok) { if (ok) doDelete(app, em, slotKey, fileId); });
+  }
+
+  function doDelete(app, em, slotKey, fileId) {
+    enqueue(function () { return App.api('apiDeleteFile', em, app.id, fileId); }).then(function (r) {
+      if (r && r.updatedAt) app.updatedAt = r.updatedAt;
       app.files[slotKey] = (app.files[slotKey] || []).filter(function (x) { return x.id !== fileId; });
       if (A === app) { var it = null; AW.sections.forEach(function (s) { s.items.forEach(function (i) { (i.files || []).forEach(function (fl) { if (fl.key === slotKey) it = i; }); }); }); rerenderItem(it.id); }
     }).catch(function (e) { App.toast(App.errMsg(e), true); });
@@ -470,22 +517,31 @@ var Form = (function () {
   /* ---------------- ส่ง ---------------- */
 
   function submit() {
+    if (anyUploading()) { App.toast('กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง', true); return; }
+    App.ask('ยืนยันส่งใบสมัคร ' + A.id + ' ?\nเมื่อส่งแล้วจะแก้ไขไม่ได้', 'ส่งใบสมัคร').then(function (ok) { if (ok) doSubmit(); });
+  }
+
+  function doSubmit() {
     var btn = document.getElementById('submit');
-    if (!confirm('ยืนยันส่งใบสมัคร ' + A.id + ' ?\nเมื่อส่งแล้วจะแก้ไขไม่ได้')) return;
-    btn.disabled = true; btn.textContent = 'กำลังส่ง…';
-    var app = A;
+    if (btn) { btn.disabled = true; btn.textContent = 'กำลังส่ง…'; }
+    var app = A, em = S.email;
+    var wasDirty = dirty;
     clearTimeout(saveTimer); dirty = false;
     var payload = JSON.parse(JSON.stringify(app.data));
-    enqueue(function () { return App.api('apiSubmit', S.email, app.id, payload); }).then(function (r) {
+    enqueue(function () { return App.api('apiSubmit', em, app.id, payload, app.updatedAt); }).then(function (r) {
       app.status = 'ส่งแล้ว';
       app.submittedAt = r.submittedAt;
+      app.updatedAt = r.updatedAt;
       steps[steps.length - 1].title = 'สรุปใบสมัคร';
       App.render();
       window.scrollTo(0, 0);
       App.toast('ส่งใบสมัครเรียบร้อย');
     }).catch(function (e) {
+      if (CONFLICT_RE.test(App.errMsg(e))) { reloadLatest(app, em); return; }
       App.toast(App.errMsg(e), true);
-      btn.disabled = false; btn.textContent = 'ส่งใบสมัคร';
+      if (A === app && wasDirty) markDirty(); // ข้อมูลที่แก้ล่าสุดยังไม่ถูกบันทึก
+      var b = document.getElementById('submit');
+      if (b) { b.disabled = false; b.textContent = 'ส่งใบสมัคร'; }
     });
   }
 
@@ -547,6 +603,6 @@ var Form = (function () {
     });
   }
 
-  return { open: open, leave: leave, render: render, mount: mount };
+  return { open: open, leave: leave, render: render, mount: mount, busy: busy };
 })();
 </script>

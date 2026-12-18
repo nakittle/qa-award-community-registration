@@ -62,12 +62,12 @@ function setup() {
   ensureSheet_(ss, SHEET_FILES, FILE_COLS.map(function (c) { return c[1]; }));
 
   var st = ensureSheet_(ss, SHEET_SETTINGS, ['key', 'ค่า', 'คำอธิบาย']);
-  if (st.getLastRow() < 2) st.getRange(2, 1, DEFAULT_SETTINGS.length, 3).setValues(DEFAULT_SETTINGS);
   st.getRange('B:B').setNumberFormat('@');
+  if (st.getLastRow() < 2) st.getRange(2, 1, DEFAULT_SETTINGS.length, 3).setValues(DEFAULT_SETTINGS);
 
   var ct = ensureSheet_(ss, SHEET_CONTENT, CONTENT_HEADERS);
-  if (ct.getLastRow() < 2) ct.getRange(2, 1, DEFAULT_CONTENT.length, CONTENT_HEADERS.length).setValues(DEFAULT_CONTENT);
   ct.getRange('E:E').setNumberFormat('@');
+  if (ct.getLastRow() < 2) ct.getRange(2, 1, DEFAULT_CONTENT.length, CONTENT_HEADERS.length).setValues(DEFAULT_CONTENT);
   ct.getRange(2, 1, 500, 1).setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInList(CONTENT_TYPES, true).build());
 
@@ -75,9 +75,8 @@ function setup() {
     var folder = DriveApp.createFolder('QA Award ' + getSetting_('awardYear', '2570') + ' — ไฟล์แนบผู้สมัคร');
     props.setProperty('ROOT_FOLDER_ID', folder.getId());
   }
-  var sheetApps = ss.getSheetByName(SHEET_APPS);
-  sheetApps.getRange('A:A').setNumberFormat('@');
-  sheetApps.setFrozenColumns(1);
+  ss.getSheetByName(SHEET_APPS).setFrozenColumns(1);
+  // ไม่ตั้งรูปแบบ "ข้อความธรรมดา" ให้แท็บใบสมัคร/ไฟล์แนบ — โค้ดเก็บค่าเป็นข้อความด้วย ' นำหน้าอยู่แล้ว
 
   SpreadsheetApp.getUi().alert('ตั้งค่าเรียบร้อย\n\nขั้นต่อไป: Deploy > New deployment > Web app\n(Execute as: Me, Who has access: Anyone)');
 }

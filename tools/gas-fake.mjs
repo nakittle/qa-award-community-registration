@@ -24,13 +24,22 @@ class FakeRange {
     }
     return out;
   }
-  getDisplayValues() { return this.getValues().map((r) => r.map((v) => (v === '' || v == null ? '' : String(v)))); }
+  getDisplayValues() {
+    const fmt = (v) => {
+      if (v === '' || v == null) return '';
+      if (Object.prototype.toString.call(v) === '[object Date]') return `${v.getDate()}/${v.getMonth() + 1}/${v.getFullYear()}`;
+      if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+      return String(v);
+    };
+    return this.getValues().map((r) => r.map(fmt));
+  }
   setValues(vals) {
     if (vals.length !== this.nr || vals.some((r) => r.length !== this.nc)) throw new Error('setValues: ขนาดข้อมูลไม่ตรงกับช่วง');
     vals.forEach((r, i) => r.forEach((v, j) => this.sheet.set(this.row + i, this.col + j, v)));
     return this;
   }
   setValue(v) { this.sheet.set(this.row, this.col, v); return this; }
+  getValue() { return this.sheet.get(this.row, this.col); }
   getRow() { return this.row; }
   createTextFinder(text) {
     const range = this;
@@ -48,7 +57,10 @@ class FakeRange {
   }
   setFontWeight() { return this; }
   setBackground() { return this; }
-  setNumberFormat() { return this; }
+  setNumberFormat(f) {
+    if (f === '@') { this.sheet.textCols = this.sheet.textCols || new Set(); for (let c = 0; c < this.nc; c++) this.sheet.textCols.add(this.col + c); }
+    return this;
+  }
   setDataValidation() { return this; }
 }
 
@@ -57,11 +69,22 @@ class FakeSheet {
   get(r, c) { const row = this.rows[r - 1]; return row && row[c - 1] !== undefined ? row[c - 1] : ''; }
   set(r, c, v) {
     while (this.rows.length < r) this.rows.push([]);
-    // Sheets เก็บ "'..." เป็นข้อความโดยตัด ' ทิ้ง; ข้อความที่ขึ้นต้นด้วย = จะกลายเป็นสูตร
-    if (typeof v === 'string' && v.startsWith("'")) v = v.slice(1);
-    else if (typeof v === 'string' && v.startsWith('=')) this.formulas = (this.formulas || 0) + 1;
-    this.rows[r - 1][c - 1] = v;
+    if (typeof v === 'string' && v.length > 50000) throw new Error('Your input contains more than the maximum of 50000 characters in a single cell.');
+    // คอลัมน์รูปแบบ "ข้อความธรรมดา": Sheets เก็บค่าตามจริง รวมถึง ' นำหน้า
+    this.rows[r - 1][c - 1] = this.textCols && this.textCols.has(c) ? v : this.parse(v);
     this.writes++;
+  }
+  /** จำลองการแปลงค่าอัตโนมัติของ Google Sheets (เหมือนพิมพ์ลงเซลล์) */
+  parse(v) {
+    if (typeof v !== 'string') return v;
+    if (v.startsWith("'")) return v.slice(1);
+    if (v.startsWith('=')) { this.formulas = (this.formulas || 0) + 1; return v; }
+    if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
+    if (/^(TRUE|FALSE)$/i.test(v)) return v.toUpperCase() === 'TRUE';
+    let m;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(v))) return new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+    if ((m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/.exec(v))) return new Date(m[3] ? +m[3] : 2026, m[2] - 1, +m[1]);
+    return v;
   }
   getName() { return this.name; }
   getLastRow() {
@@ -105,18 +128,21 @@ export function makeGas(opts = {}) {
   };
   const dv = { requireValueInList() { return this; }, build() { return {}; } };
 
-  function folder(name) {
-    const id = 'fold' + ++drive.seq;
+  const fileUrl = opts.fileUrl || ((id) => 'https://drive.google.com/file/d/' + id);
+  const folderUrl = opts.folderUrl || ((id) => 'https://drive.google.com/drive/folders/' + id);
+  function folder(name, existingId) {
+    const id = existingId || 'fold' + ++drive.seq;
     const f = {
       id, name, files: [], trashed: false,
       getId: () => id,
       getName: () => name,
       setTrashed(t) { f.trashed = t; },
-      getUrl: () => 'https://drive.google.com/drive/folders/' + id,
+      getUrl: () => folderUrl(id),
       createFolder: (n) => folder(n),
       createFile: (blob) => {
         const fid = 'file' + ++drive.seq;
-        const file = { id: fid, blob, trashed: false, getId: () => fid, getUrl: () => 'https://drive.google.com/file/d/' + fid, setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed };
+        const file = { id: fid, blob, trashed: false, getId: () => fid, getUrl: () => fileUrl(fid), setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed };
+        if (opts.onFile) opts.onFile(fid, blob);
         drive.files.set(fid, file);
         f.files.push(file);
         return file;
@@ -156,13 +182,16 @@ export function makeGas(opts = {}) {
       getRemainingDailyQuota: () => 100,
       sendEmail: (to, subject, body) => {
         if (opts.mailFails) throw new Error('quota');
-        mails.push({ to, subject, body });
+        mails.push({ to, subject, body, lockHeld: lockState.busy });
       }
     },
     Utilities: {
-      formatDate: (d) => {
-        const p = (n) => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+      formatDate: (d, tz, fmt) => {
+        if (Object.prototype.toString.call(d) !== '[object Date]') throw new Error('formatDate: ต้องเป็น Date');
+        const p = (n, w = 2) => String(n).padStart(w, '0');
+        const map = { yyyy: d.getFullYear(), MM: p(d.getMonth() + 1), dd: p(d.getDate()), HH: p(d.getHours()),
+          mm: p(d.getMinutes()), ss: p(d.getSeconds()), SSS: p(d.getMilliseconds(), 3) };
+        return String(fmt || "yyyy-MM-dd'T'HH:mm:ss").replace(/'([^']*)'|yyyy|SSS|MM|dd|HH|mm|ss/g, (m, lit) => (lit !== undefined ? lit : map[m]));
       },
       base64Decode: (s) => Array.from(Buffer.from(s, 'base64')),
       base64Encode: (bytes) => Buffer.from(bytes).toString('base64'),
@@ -178,6 +207,13 @@ export function makeGas(opts = {}) {
     }
   };
 
+  const isDate = (x) => Object.prototype.toString.call(x) === '[object Date]';
+  /** google.script.run ส่ง Date กลับหน้าเว็บไม่ได้ (หน้าเว็บจะได้ null) — ให้ fail ดัง ๆ ในการทดสอบ */
+  function assertSerializable(x, path) {
+    if (isDate(x)) throw new Error('google.script.run: มี Date ใน return value ที่ ' + path + ' (หน้าเว็บจะได้ null)');
+    if (x && typeof x === 'object') for (const k of Object.keys(x)) assertSerializable(x[k], path + '.' + k);
+  }
+
   const ctx = vm.createContext(globals);
   for (const f of readdirSync(SRC).filter((n) => n.endsWith('.gs')).sort()) {
     vm.runInContext(readFileSync(join(SRC, f), 'utf8'), ctx, { filename: f });
@@ -187,7 +223,37 @@ export function makeGas(opts = {}) {
     /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ — เคลียร์แคชตั้งค่าเหมือนเริ่ม execution ใหม่ของ Apps Script */
     call(name, ...args) {
       ctx.settingsCache_ = null;
-      return JSON.parse(JSON.stringify(ctx[name](...args) ?? null));
+      lockState.busy = false; // แต่ละ execution เริ่มใหม่ (ล็อกค้างจากครั้งก่อนไม่มีใน Apps Script จริง)
+      const r = ctx[name](...JSON.parse(JSON.stringify(args)));
+      assertSerializable(r, name);
+      return JSON.parse(JSON.stringify(r ?? null));
+    },
+    /** บันทึก/โหลดสถานะ (ใช้กับเซิร์ฟเวอร์ preview) — ไม่รวมเนื้อไฟล์ */
+    exportState() {
+      const enc = (v) => (isDate(v) ? { $date: v.getTime() } : v);
+      return {
+        sheets: [...sheets.values()].map((sh) => ({ name: sh.name, rows: sh.rows.map((r) => r.map(enc)), textCols: [...(sh.textCols || [])] })),
+        props: [...props.entries()],
+        mails,
+        drive: {
+          seq: drive.seq,
+          folders: [...drive.folders.values()].map((f) => ({ id: f.id, name: f.name, trashed: f.trashed, files: f.files.map((x) => x.id) })),
+          files: [...drive.files.values()].map((x) => ({ id: x.id, name: x.blob.name, mime: x.blob.mime, size: x.blob.length, trashed: x.trashed }))
+        }
+      };
+    },
+    importState(st) {
+      const dec = (v) => (v && typeof v === 'object' && '$date' in v ? new Date(v.$date) : v);
+      for (const s of st.sheets) { const sh = ss.insertSheet(s.name); sh.rows = s.rows.map((r) => r.map(dec)); sh.textCols = new Set(s.textCols); }
+      for (const [k, v] of st.props) props.set(k, v);
+      mails.push(...st.mails);
+      drive.seq = st.drive.seq;
+      const files = new Map();
+      for (const x of st.drive.files) {
+        const file = { id: x.id, blob: { name: x.name, mime: x.mime, length: x.size }, trashed: x.trashed, getId: () => x.id, getUrl: () => fileUrl(x.id), setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed };
+        files.set(x.id, file); drive.files.set(x.id, file);
+      }
+      for (const f of st.drive.folders) { const fo = folder(f.name, f.id); fo.trashed = f.trashed; fo.files = f.files.map((id) => files.get(id)); }
     },
     setSetting(key, value) {
       const st = sheets.get('ตั้งค่า');

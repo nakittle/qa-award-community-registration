@@ -2,12 +2,22 @@
  * ฟังก์ชันที่หน้าเว็บเรียกผ่าน google.script.run
  * ทุกฟังก์ชันรับอีเมลผู้สมัคร และตรวจว่าใบสมัครเป็นของอีเมลนั้นก่อนอ่าน/เขียน
  * (ไม่มี OTP ตามที่ตกลง — ใครรู้อีเมลก็เข้าถึงคำขอของอีเมลนั้นได้)
+ *
+ * ค่าที่ส่งกลับหน้าเว็บต้องเป็น string/number/boolean/object/array เท่านั้น (ห้าม Date — google.script.run จะคืน null)
  */
 
 var MAX_FILE_BYTES = 10 * 1024 * 1024;
+var MAX_APPS_PER_EMAIL = 20;
+var MAX_JSON_CHARS = 45000; // 1 เซลล์ใน Google Sheets เก็บได้ไม่เกิน 50,000 ตัวอักษร
 var ALLOWED_MIME = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
+var APPLICANT_KEYS = ['productType', 'herbForm', 'name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense',
+  'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
 var REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'province', 'siteLicense',
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
+var MAXLEN_APPLICANT = 500;
+var MAXLEN_ANSWER = 300;
+var NUMERIC_ANSWER_KEYS = ['pct', 'total', 'passed', 'price', 'qty'];
+var CONFLICT_MSG = 'ใบสมัครนี้ถูกแก้ไขจากหน้าจออื่น ระบบจะโหลดข้อมูลล่าสุด';
 
 function normEmail_(email) {
   var e = String(email || '').trim().toLowerCase();
@@ -22,15 +32,26 @@ function ownApp_(email, id) {
   return hit;
 }
 
-/** อ่าน-แก้-เขียนแถวเดียวกันพร้อมกันไม่ได้ (บันทึกอัตโนมัติ + อัปโหลดไฟล์) จึงล็อกไว้ */
+/** อ่าน-แก้-เขียนแถวเดียวกันพร้อมกันไม่ได้ จึงล็อกเฉพาะช่วงที่อ่าน/เขียน Sheet (งาน Drive/อีเมลทำนอกล็อก) */
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
   try { return fn(); } finally { lock.releaseLock(); }
 }
 
-function nowIso_() {
-  return Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss");
+/**
+ * เวลาแบบมีมิลลิวินาที — ใช้เป็นเลขเวอร์ชันของใบสมัครด้วย
+ * ส่ง prev มาเพื่อรับประกันว่าค่าใหม่มากกว่าค่าเดิมเสมอ (กรณีบันทึกสองครั้งในมิลลิวินาทีเดียวกัน)
+ */
+function nowIso_(prev) {
+  var d = new Date();
+  var fmt = "yyyy-MM-dd'T'HH:mm:ss.SSS";
+  var s = Utilities.formatDate(d, 'Asia/Bangkok', fmt);
+  while (prev && s <= String(prev)) {
+    d = new Date(d.getTime() + 1);
+    s = Utilities.formatDate(d, 'Asia/Bangkok', fmt);
+  }
+  return s;
 }
 
 function award_(id) {
@@ -44,6 +65,11 @@ function appSummary_(o) {
     id: o.id, award: o.award, status: o.status, name: o.name, productName: o.productName,
     updatedAt: o.updatedAt, submittedAt: o.submittedAt, scoreLo: o.scoreLo, scoreHi: o.scoreHi
   };
+}
+
+/** ตรวจว่าหน้าเว็บแก้จากเวอร์ชันล่าสุด (กันสองหน้าจอเขียนทับกัน) */
+function checkBase_(obj, baseUpdatedAt) {
+  if (baseUpdatedAt != null && String(baseUpdatedAt) !== String(obj.updatedAt)) throw new Error(CONFLICT_MSG);
 }
 
 /* ---------------- เข้าสู่ระบบ / รายการคำขอ ---------------- */
@@ -60,10 +86,8 @@ function apiCreateApp(email, awardId) {
   var award = award_(awardId);
   var w = applyWindow_();
   if (!w.open) throw new Error(w.reason);
-
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
+  return withLock_(function () {
+    if (appsByEmail_(e).length >= MAX_APPS_PER_EMAIL) throw new Error('อีเมลนี้มีคำขอครบ ' + MAX_APPS_PER_EMAIL + ' รายการแล้ว กรุณาติดต่อผู้ดูแล');
     var props = PropertiesService.getScriptProperties();
     var key = 'SEQ_' + award.code;
     var n = Number(props.getProperty(key) || '0') + 1;
@@ -71,20 +95,16 @@ function apiCreateApp(email, awardId) {
     var yy = String(getSetting_('awardYear', '2570')).slice(-2);
     var id = 'QA' + yy + '-' + award.code + '-' + ('000' + n).slice(-4);
     var now = nowIso_();
-    var data = { applicant: { email: e }, answers: {}, consent: false };
     appendApp_({
       id: id, award: award.id, status: STATUS_DRAFT, email: e, createdAt: now, updatedAt: now,
-      gates: '0/0', scoreLo: 0, scoreHi: 0, fileCount: 0, json: JSON.stringify(data)
+      gates: '0/0', scoreLo: 0, scoreHi: 0, fileCount: 0, json: JSON.stringify({ applicant: {}, answers: {}, consent: false })
     });
     return { id: id };
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 function apiGetApp(email, id) {
-  var hit = ownApp_(email, id);
-  var o = hit.obj;
+  var o = ownApp_(email, id).obj;
   var data = {};
   try { data = JSON.parse(o.json || '{}'); } catch (err) { data = {}; }
   return {
@@ -99,9 +119,8 @@ function cleanData_(award, data) {
   var d = data || {};
   var ap = d.applicant || {};
   var cleanAp = {};
-  ['productType', 'herbForm', 'name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense',
-    'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'].forEach(function (k) {
-    if (ap[k] !== undefined) cleanAp[k] = String(ap[k]).slice(0, 500);
+  APPLICANT_KEYS.forEach(function (k) {
+    if (ap[k] != null) cleanAp[k] = String(ap[k]).slice(0, MAXLEN_APPLICANT);
   });
   var items = {};
   award.sections.forEach(function (s) { s.items.forEach(function (it) { items[it.id] = it; }); });
@@ -109,12 +128,10 @@ function cleanData_(award, data) {
   Object.keys(d.answers || {}).forEach(function (k) {
     if (items[k]) answers[k] = cleanAnswer_(items[k], d.answers[k]);
   });
-  return { applicant: cleanAp, answers: answers, consent: !!d.consent };
+  return { applicant: cleanAp, answers: answers, consent: d.consent === true };
 }
 
-var MAX_JSON_CHARS = 45000; // 1 เซลล์ใน Google Sheets เก็บได้ไม่เกิน 50,000 ตัวอักษร
-
-/** เก็บเฉพาะคำตอบที่เกณฑ์รู้จัก และตัดข้อความยาวเกิน */
+/** เก็บเฉพาะคำตอบที่เกณฑ์รู้จัก ตัดข้อความยาวเกิน และตัด , ออกจากตัวเลข */
 function cleanAnswer_(item, a) {
   a = a || {};
   var out = {};
@@ -126,14 +143,16 @@ function cleanAnswer_(item, a) {
   var keys = (item.fields || []).concat((item.calc && item.calc.inputs) || []).map(function (f) { return f.key; });
   if (item.type === 'level') keys.push('pct');
   keys.forEach(function (k) {
-    if (a[k] != null && a[k] !== '') out[k] = String(a[k]).slice(0, 300);
+    if (a[k] == null || a[k] === '') return;
+    var v = String(a[k]).slice(0, MAXLEN_ANSWER);
+    if (NUMERIC_ANSWER_KEYS.indexOf(k) >= 0) v = v.replace(/[,\s]/g, '');
+    out[k] = v;
   });
   return out;
 }
 
 function applySummary_(obj, award, data, files) {
-  var withFiles = { applicant: data.applicant, answers: data.answers, files: files };
-  var sum = qaSummary(award, withFiles, refDateMs_(), QA_LEVEL_PCT);
+  var sum = qaSummary(award, { applicant: data.applicant, answers: data.answers, files: files }, refDateMs_(), QA_LEVEL_PCT);
   var ap = data.applicant;
   obj.productType = (QA_PRODUCT_TYPES.filter(function (t) { return t.id === ap.productType; })[0] || {}).label || '';
   ['name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense', 'establishedDate', 'productName',
@@ -154,47 +173,55 @@ function applySummary_(obj, award, data, files) {
   return sum;
 }
 
-function apiSaveApp(email, id, data) {
+function apiSaveApp(email, id, data, baseUpdatedAt) {
   return withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แก้ไขไม่ได้');
+    checkBase_(hit.obj, baseUpdatedAt);
     var award = award_(hit.obj.award);
     var clean = cleanData_(award, data);
     var obj = hit.obj;
-    obj.updatedAt = nowIso_();
+    obj.updatedAt = nowIso_(obj.updatedAt);
     applySummary_(obj, award, clean, filesMap_(id));
     writeApp_(hit.row, obj);
     return { updatedAt: obj.updatedAt };
   });
 }
 
-function apiSubmit(email, id, data) {
-  return withLock_(function () {
+/** รายการที่ยังส่งไม่ได้ (ใช้ตรวจตอนส่ง) */
+function submitProblems_(award, clean, sum) {
+  var out = [];
+  var missing = REQUIRED_APPLICANT.filter(function (k) { return !String(clean.applicant[k] || '').trim(); });
+  if (clean.applicant.productType === 'herb' && !clean.applicant.herbForm) missing.push('herbForm');
+  if (missing.length) out.push('กรอกข้อมูลผู้สมัครยังไม่ครบ (' + missing.length + ' ช่อง)');
+  if (!clean.consent) out.push('กรุณาทำเครื่องหมายรับรองข้อมูลก่อนส่ง');
+  if (sum.gates.ok < sum.gates.total) out.push('คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ ' + sum.gates.issues.map(function (g) { return g.id; }).join(', '));
+  if (sum.unansweredRequired.length) out.push('ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ ' + sum.unansweredRequired.join(', '));
+  if (sum.disqualify.length) out.push('มีข้อที่เข้าข่ายตัดสิทธิ์: ข้อ ' + sum.disqualify.join(', '));
+  if (sum.missingRequiredFiles.length) out.push('ยังไม่ได้แนบไฟล์ที่จำเป็น: ' + sum.missingRequiredFiles.join(', '));
+  return out;
+}
+
+function apiSubmit(email, id, data, baseUpdatedAt) {
+  var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว');
     var w = applyWindow_();
     if (!w.open) throw new Error(w.reason);
+    checkBase_(hit.obj, baseUpdatedAt);
     var award = award_(hit.obj.award);
     var clean = cleanData_(award, data);
-    var files = filesMap_(id);
-
-    var missing = REQUIRED_APPLICANT.filter(function (k) { return !String(clean.applicant[k] || '').trim(); });
-    if (clean.applicant.productType === 'herb' && !clean.applicant.herbForm) missing.push('herbForm');
-    if (missing.length) throw new Error('กรอกข้อมูลผู้สมัครยังไม่ครบ (' + missing.length + ' ช่อง)');
-    if (!clean.consent) throw new Error('กรุณาทำเครื่องหมายรับรองข้อมูลก่อนส่ง');
-
     var obj = hit.obj;
-    var sum = applySummary_(obj, award, clean, files);
-    if (sum.gates.ok < sum.gates.total) throw new Error('คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ ' + sum.gates.issues.map(function (g) { return g.id; }).join(', '));
-    if (sum.disqualify.length) throw new Error('มีข้อที่เข้าข่ายตัดสิทธิ์: ข้อ ' + sum.disqualify.join(', '));
-    if (sum.missingRequiredFiles.length) throw new Error('ยังไม่ได้แนบไฟล์ที่จำเป็น: ' + sum.missingRequiredFiles.join(', '));
-
+    var sum = applySummary_(obj, award, clean, filesMap_(id));
+    var problems = submitProblems_(award, clean, sum);
+    if (problems.length) throw new Error(problems[0]);
     obj.status = STATUS_SUBMITTED;
-    obj.updatedAt = obj.submittedAt = nowIso_();
+    obj.updatedAt = obj.submittedAt = nowIso_(obj.updatedAt);
     writeApp_(hit.row, obj);
-    notifySubmitted_(obj, award, sum);
-    return { submittedAt: obj.submittedAt, scoreLo: sum.lo, scoreHi: sum.hi };
+    return { obj: obj, award: award, sum: sum };
   });
+  notifySubmitted_(res.obj, res.award, res.sum); // ส่งอีเมลหลังปลดล็อก
+  return { submittedAt: res.obj.submittedAt, updatedAt: res.obj.updatedAt, scoreLo: res.sum.lo, scoreHi: res.sum.hi };
 }
 
 function notifySubmitted_(obj, award, sum) {
@@ -243,64 +270,81 @@ function slotInfo_(award, slotKey) {
   return null;
 }
 
-function appFolder_(obj) {
+function folderIdOf_(obj) {
   var m = /folders\/([\w-]+)/.exec(String(obj.folder || ''));
-  if (m) {
-    try { return DriveApp.getFolderById(m[1]); } catch (err) { /* สร้างใหม่ด้านล่าง */ }
-  }
-  var rootId = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
-  if (!rootId) throw new Error('ระบบยังไม่ได้ตั้งค่าโฟลเดอร์เก็บไฟล์ กรุณาติดต่อผู้ดูแล');
-  var folder = DriveApp.getFolderById(rootId).createFolder(obj.id + ' ' + String(obj.name || '').slice(0, 60));
-  obj.folder = folder.getUrl();
-  return folder;
+  return m ? m[1] : null;
 }
 
 function safeName_(name) {
   return String(name || 'file').replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, '_').slice(0, 120);
 }
 
+/**
+ * แนบไฟล์ 3 ช่วง: (1) ล็อก ตรวจสิทธิ์ + เตรียมโฟลเดอร์ (2) สร้างไฟล์ใน Drive นอกล็อก (ใช้เวลานาน)
+ * (3) ล็อก บันทึกแถวไฟล์ — ถ้าคำขอถูกส่งไปแล้วระหว่างนั้น ย้ายไฟล์ไปถังขยะ
+ */
 function apiUpload(email, id, slotKey, fileName, mimeType, base64) {
-  return withLock_(function () {
+  if (!ALLOWED_MIME[mimeType]) throw new Error('รับเฉพาะไฟล์ PDF, JPG หรือ PNG');
+  var b64 = String(base64 || '');
+  if (!b64) throw new Error('ไฟล์ว่างเปล่า');
+  if (b64.length * 3 / 4 > MAX_FILE_BYTES + 3) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
+
+  var prep = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
-    var award = award_(hit.obj.award);
-    var slot = slotInfo_(award, slotKey);
+    var slot = slotInfo_(award_(hit.obj.award), slotKey);
     if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
-    if (!ALLOWED_MIME[mimeType]) throw new Error('รับเฉพาะไฟล์ PDF, JPG หรือ PNG');
-    var bytes = Utilities.base64Decode(String(base64 || ''));
-    if (!bytes.length) throw new Error('ไฟล์ว่างเปล่า');
-    if (bytes.length > MAX_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
+    var fid = folderIdOf_(hit.obj);
+    if (!fid) {
+      var rootId = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
+      if (!rootId) throw new Error('ระบบยังไม่ได้ตั้งค่าโฟลเดอร์เก็บไฟล์ กรุณาติดต่อผู้ดูแล');
+      var folder = DriveApp.getFolderById(rootId).createFolder(hit.obj.id);
+      fid = folder.getId();
+      hit.obj.folder = folder.getUrl();
+      writeApp_(hit.row, hit.obj);
+    }
+    return { slot: slot, folderId: fid };
+  });
 
-    var obj = hit.obj;
-    var folder = appFolder_(obj);
-    var name = slotKey + '_' + safeName_(fileName);
-    var file = folder.createFile(Utilities.newBlob(bytes, mimeType, name));
+  var bytes = Utilities.base64Decode(b64);
+  if (!bytes.length) throw new Error('ไฟล์ว่างเปล่า');
+  if (bytes.length > MAX_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
+  var name = safeName_(fileName);
+  var file = DriveApp.getFolderById(prep.folderId).createFile(Utilities.newBlob(bytes, mimeType, slotKey + '_' + name));
+
+  return withLock_(function () {
+    var hit = ownApp_(email, id);
+    if (hit.obj.status === STATUS_SUBMITTED) {
+      file.setTrashed(true);
+      throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
+    }
     var rec = {
-      appId: id, item: slot.item, slot: slotKey, slotLabel: slot.label, name: safeName_(fileName),
-      sizeKb: Math.round(bytes.length / 1024), url: file.getUrl(), fileId: file.getId(),
-      uploadedAt: nowIso_(), state: 'ใช้งาน'
+      appId: id, item: prep.slot.item, slot: slotKey, slotLabel: prep.slot.label, name: name,
+      sizeKb: Math.max(1, Math.round(bytes.length / 1024)), url: file.getUrl(), fileId: file.getId(),
+      uploadedAt: nowIso_(hit.obj.updatedAt), state: 'ใช้งาน'
     };
     sheet_(SHEET_FILES).appendRow(objToRow_(FILE_COLS, rec));
-
+    var obj = hit.obj;
     obj.fileCount = Number(obj.fileCount || 0) + 1;
     obj.updatedAt = rec.uploadedAt;
     writeApp_(hit.row, obj);
-    return { slot: slotKey, file: { id: rec.fileId, name: rec.name, sizeKb: rec.sizeKb, url: rec.url } };
+    return { slot: slotKey, updatedAt: obj.updatedAt, file: { id: rec.fileId, name: rec.name, sizeKb: rec.sizeKb } };
   });
 }
 
 function apiDeleteFile(email, id, fileId) {
-  return withLock_(function () {
+  var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว ลบไฟล์ไม่ได้');
     var rec = filesOf_(id).filter(function (f) { return f.fileId === fileId; })[0];
     if (!rec) throw new Error('ไม่พบไฟล์');
-    try { DriveApp.getFileById(fileId).setTrashed(true); } catch (err) { console.warn(err); }
-    sheet_(SHEET_FILES).getRange(rec.row, colIndex_(FILE_COLS, 'state') + 1).setValue('ลบแล้ว');
+    markFileDeleted_(rec);
     var obj = hit.obj;
     obj.fileCount = Math.max(0, Number(obj.fileCount || 0) - 1);
-    obj.updatedAt = nowIso_();
+    obj.updatedAt = nowIso_(obj.updatedAt);
     writeApp_(hit.row, obj);
-    return { ok: true };
+    return { updatedAt: obj.updatedAt };
   });
+  try { DriveApp.getFileById(fileId).setTrashed(true); } catch (err) { console.warn(err); }
+  return { ok: true, updatedAt: res.updatedAt };
 }

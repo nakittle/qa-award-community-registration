@@ -21,12 +21,6 @@ var App = (function () {
   function api(name) {
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (resolve, reject) {
-      if (window.MOCK_API) {
-        setTimeout(function () {
-          try { resolve(window.MOCK_API[name].apply(null, args)); } catch (e) { reject(e); }
-        }, 250);
-        return;
-      }
       var run = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (err) {
         reject(err instanceof Error ? err : new Error(String(err && err.message || err)));
       });
@@ -44,6 +38,48 @@ var App = (function () {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.style.display = 'none'; }, isErr ? 6000 : 3000);
   }
+  /** กล่องยืนยันในหน้าเว็บ (ใช้แทน confirm() ซึ่งอาจถูกบล็อกเมื่อฝังใน Google Sites) → Promise<boolean> */
+  function ask(msg, okLabel) {
+    return new Promise(function (resolve) {
+      var prev = document.activeElement;
+      var wrap = document.createElement('div');
+      wrap.className = 'modal-back';
+      wrap.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-msg">' +
+        '<p id="modal-msg">' + esc(msg).replace(/\n/g, '<br>') + '</p><div class="modal-actions">' +
+        '<button class="btn btn-ghost" data-ans="0">ยกเลิก</button>' +
+        '<button class="btn btn-forest" data-ans="1">' + esc(okLabel || 'ยืนยัน') + '</button></div></div>';
+      function done(v) {
+        document.removeEventListener('keydown', onKey, true);
+        wrap.remove();
+        if (prev && prev.focus) try { prev.focus(); } catch (e) { /* ignore */ }
+        resolve(v);
+      }
+      function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); done(false); } }
+      wrap.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-ans]');
+        if (b) done(b.getAttribute('data-ans') === '1');
+        else if (e.target === wrap) done(false);
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(wrap);
+      wrap.querySelector('[data-ans="1"]').focus();
+    });
+  }
+
+  /** อีเมลที่เข้าสู่ระบบ: จำถาวรเฉพาะเมื่อผู้ใช้เลือก (เครื่องใช้ร่วมกันใช้ sessionStorage — ปิดแท็บแล้วหาย) */
+  function saveEmail(email, remember) {
+    try {
+      sessionStorage.setItem('qa_email', email);
+      if (remember) localStorage.setItem('qa_email', email); else localStorage.removeItem('qa_email');
+    } catch (e) { /* ignore */ }
+  }
+  function clearEmail() {
+    try { sessionStorage.removeItem('qa_email'); localStorage.removeItem('qa_email'); } catch (e) { /* ignore */ }
+  }
+  function storedEmail() {
+    try { return sessionStorage.getItem('qa_email') || localStorage.getItem('qa_email') || ''; } catch (e) { return ''; }
+  }
+
   function errMsg(e) {
     var m = String(e && e.message || e || 'เกิดข้อผิดพลาด');
     return m.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, '');
@@ -54,7 +90,8 @@ var App = (function () {
   function thDate(iso, withTime) {
     var m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(iso || ''));
     if (!m) return String(iso || '');
-    var s = Number(m[3]) + ' ' + TH_MONTHS[Number(m[2]) - 1] + ' ' + (Number(m[1]) + 543);
+    var y = Number(m[1]);
+    var s = Number(m[3]) + ' ' + TH_MONTHS[Number(m[2]) - 1] + ' ' + (y > 2400 ? y : y + 543);
     if (withTime && m[4]) s += ' ' + m[4] + ':' + m[5];
     return s;
   }
@@ -146,12 +183,13 @@ var App = (function () {
 
   function start() {
     S.view = B.page === 'apply' ? 'portal' : 'home';
-    try { S.email = localStorage.getItem('qa_email') || ''; } catch (e) { S.email = ''; }
+    S.email = storedEmail();
     render();
   }
 
   return {
-    B: B, S: S, esc: esc, api: api, toast: toast, errMsg: errMsg, thDate: thDate, range: range, num: num,
+    B: B, S: S, esc: esc, api: api, toast: toast, ask: ask, errMsg: errMsg, thDate: thDate, range: range, num: num,
+    saveEmail: saveEmail, clearEmail: clearEmail,
     award: award, logo: logo, go: go, render: render, start: start, scrollToId: scrollToId
   };
 })();

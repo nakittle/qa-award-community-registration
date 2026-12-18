@@ -1,0 +1,378 @@
+// ทดสอบอัตโนมัติแบบผู้ใช้จริง (E2E) — เปิด http://127.0.0.1:5173/?e2e=1 ระหว่าง npm run preview
+// คลิก/พิมพ์/แนบไฟล์ผ่านหน้าเว็บจริง ส่งไปโค้ด Api.gs จริงบน Sheet จำลอง แล้วแสดงผลผ่าน/ไม่ผ่าน
+// ผลลัพธ์อยู่ใน window.E2E_RESULT ด้วย
+(function () {
+  if (!/[?&]e2e=1/.test(location.search)) return;
+
+  var results = [];
+  var RUN = Date.now().toString(36);
+  var productId = null;
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var $ = function (s) { return document.querySelector(s); };
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  function text(s) { var e = $(s); return e ? e.innerText : ''; }
+  function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+  function waitFor(fn, label, ms) {
+    var end = Date.now() + (ms || 8000);
+    return new Promise(function (resolve, reject) {
+      (function tick() {
+        var v;
+        try { v = fn(); } catch (e) { v = null; }
+        if (v) return resolve(v);
+        if (Date.now() > end) return reject(new Error('หมดเวลารอ: ' + label));
+        setTimeout(tick, 60);
+      })();
+    });
+  }
+  function click(sel) { var e = typeof sel === 'string' ? $(sel) : sel; assert(e, 'ไม่พบ ' + sel); e.click(); }
+  function type(sel, v) {
+    var e = $(sel); assert(e, 'ไม่พบช่อง ' + sel);
+    e.focus(); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function attach(slot, files) {
+    var inp = $('input[data-up="' + slot + '"]'); assert(inp, 'ไม่พบช่องแนบไฟล์ ' + slot);
+    var dt = new DataTransfer();
+    files.forEach(function (f) { dt.items.add(f); });
+    inp.files = dt.files;
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function pdf(name) { return new File(['%PDF-1.4\n% e2e ' + name + '\n'], name, { type: 'application/pdf' }); }
+  function server(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (res, rej) { google.script.run.withSuccessHandler(res).withFailureHandler(rej)[name].apply(null, args); });
+  }
+  function toastText() { var t = $('#toast'); return t && t.style.display !== 'none' ? t.textContent : ''; }
+  function clearToast() { var t = $('#toast'); if (t) t.style.display = 'none'; }
+  function pill(id) { return text('[data-pts="' + id + '"]'); }
+  function saved() { return waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกอัตโนมัติ'); }
+  function goStepTitled(t) {
+    var b = $$('.step').filter(function (x) { return x.textContent.indexOf(t) >= 0; })[0];
+    assert(b, 'ไม่พบขั้นตอน ' + t); b.click();
+  }
+  async function login(email) {
+    App.S.email = ''; App.S.apps = null; App.go('portal');
+    await waitFor(function () { return $('#email'); }, 'ช่องอีเมล');
+    await sleep(50);
+    $('#email').value = email;
+    click('#login-form button[type="submit"]');
+    await waitFor(function () { return $('.choose-grid'); }, 'รายการคำขอ');
+  }
+  async function okModal() {
+    await waitFor(function () { return $('.modal [data-ans="1"]'); }, 'กล่องยืนยัน');
+    click('.modal [data-ans="1"]');
+  }
+  async function create(award) {
+    click('[data-new="' + award + '"]');
+    await okModal();
+    await waitFor(function () { return $('.form-band') && $('#step-body'); }, 'เปิดใบสมัคร');
+    return $('.form-band .pill').textContent;
+  }
+  async function backToList() {
+    click('.back-link');
+    await waitFor(function () { return $('.choose-grid'); }, 'กลับรายการ');
+  }
+  var APPLICANT = {
+    name: 'วิสาหกิจชุมชน E2E', nameEn: 'E2E Group', chairman: 'นายทดสอบ ระบบ', province: 'นนทบุรี', address: '99 ม.1 ต.ทดสอบ',
+    siteLicense: '12-1-00001', establishedDate: '2010-05-01', productName: 'น้ำพริกเผา', productRegNo: '12-1-00001-2-0001',
+    coordinator: 'นางสาวประสาน งาน', phone: '0812345678'
+  };
+  async function fillApplicant(productType, herbForm) {
+    click('input[data-ap="productType"][value="' + productType + '"]');
+    if (herbForm) { await waitFor(function () { return $('input[data-ap="herbForm"]'); }, 'ตัวเลือกสมุนไพร'); click('input[data-ap="herbForm"][value="' + herbForm + '"]'); }
+    Object.keys(APPLICANT).forEach(function (k) { type('[data-ap="' + k + '"]', APPLICANT[k]); });
+  }
+  async function attachRequired() {
+    var slots = $$('.slot').filter(function (s) { return /จำเป็น/.test(s.textContent); }).map(function (s) { return s.getAttribute('data-slot-box'); });
+    slots.forEach(function (s) { attach(s, [pdf(s + '.pdf')]); });
+    await waitFor(function () { return !$('.uploading'); }, 'อัปโหลดเสร็จ', 20000);
+    return slots;
+  }
+
+  /* ---------------- กรณีทดสอบ ---------------- */
+  var T = [];
+  function test(name, fn) { T.push({ name: name, fn: fn }); }
+
+  test('หน้าแรกแสดงครบ และปุ่มดูเกณฑ์ทำงาน', async function () {
+    App.go('home');
+    assert($$('.award-card').length === 3, 'ต้องมีการ์ดรางวัล 3 ใบ');
+    assert($$('.menu-card').length === 6, 'ต้องมีเมนู 6 อัน');
+    assert($$('.faq details').length > 0, 'ต้องมี FAQ');
+    var b = $('[data-crit="annual"]'); b.click();
+    assert(!$('#crit-annual').classList.contains('hidden'), 'กดดูเกณฑ์แล้วต้องแสดง');
+    assert(/คุณสมบัติ/.test(text('#crit-annual')), 'เกณฑ์ต้องมีหัวข้อคุณสมบัติ');
+  });
+
+  test('อีเมลผิดรูปแบบถูกปฏิเสธ', async function () {
+    App.S.email = ''; App.S.apps = null; App.go('portal');
+    await waitFor(function () { return $('#email'); }, 'ช่องอีเมล');
+    await sleep(50);
+    $('#email').value = 'a@b';
+    click('#login-form button[type="submit"]');
+    await waitFor(function () { return /รูปแบบอีเมล/.test(toastText()); }, 'ข้อความแจ้งอีเมลผิด');
+    await waitFor(function () { return $('#email'); }, 'กลับมาหน้ากรอกอีเมล');
+    clearToast();
+  });
+
+  var EMAIL = 'e2e-' + RUN + '@example.com';
+  var annualId;
+
+  test('เข้าระบบใหม่ → ยังไม่มีคำขอ เลือกได้ 3 ประเภท', async function () {
+    await login(EMAIL.toUpperCase());
+    assert(App.S.email === EMAIL, 'อีเมลต้องเป็นตัวพิมพ์เล็ก');
+    assert($$('[data-new]').length === 3, 'ต้องมีปุ่มสร้าง 3 ประเภท');
+    assert(!$('.app-list'), 'ยังไม่ควรมีรายการ');
+  });
+
+  test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {
+    annualId = await create('annual');
+    assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);
+    assert($$('.step').length === 6, 'ต้องมี 6 ขั้นตอน');
+  });
+
+  test('ข้อมูลผู้สมัคร: สมุนไพรต้องถามรูปแบบ และบันทึกอัตโนมัติถึงเซิร์ฟเวอร์', async function () {
+    await fillApplicant('herb', 'internal');
+    await saved();
+    var r = await server('apiGetApp', EMAIL, annualId);
+    assert(r.data.applicant.name === APPLICANT.name, 'ชื่อไม่ถูกบันทึก');
+    assert(r.data.applicant.phone === '0812345678', 'เบอร์โทรเพี้ยน: ' + r.data.applicant.phone);
+    assert(r.data.applicant.herbForm === 'internal', 'รูปแบบสมุนไพรไม่ถูกบันทึก');
+  });
+
+  test('แนบไฟล์: ปฏิเสธชนิดผิดและไฟล์ใหญ่เกิน 10 MB', async function () {
+    click('[data-nav="1"]');
+    await waitFor(function () { return $('input[data-up="1.1a"]'); }, 'ขั้นคุณสมบัติ');
+    attach('1.1a', [new File(['MZ'], 'virus.exe', { type: 'application/x-msdownload' })]);
+    await waitFor(function () { return /PDF, JPG, PNG/.test(toastText()); }, 'แจ้งชนิดไฟล์ผิด');
+    clearToast();
+    attach('1.1a', [new File([new Uint8Array(10 * 1024 * 1024 + 10)], 'big.pdf', { type: 'application/pdf' })]);
+    await waitFor(function () { return /ใหญ่เกิน/.test(toastText()); }, 'แจ้งไฟล์ใหญ่');
+    clearToast();
+    assert(/ยังไม่มีไฟล์/.test(text('[data-slot-box="1.1a"]')), 'ไม่ควรมีไฟล์ถูกแนบ');
+  });
+
+  test('คุณสมบัติ: แนบครบ + เลือกประเภทผู้ประกอบการ → ผ่านทุกข้อ, ลบไฟล์ → ไม่ผ่าน', async function () {
+    click('input[data-opt="1.1"][value="community"]');
+    var slots = await attachRequired();
+    assert(slots.length === 8, 'ควรมีไฟล์จำเป็น 8 ช่อง แต่พบ ' + slots.length);
+    ['1.1', '1.2', '1.3', '1.4', '1.5', '1.6'].forEach(function (id) { assert(pill(id) === 'ผ่าน', 'ข้อ ' + id + ' ยังไม่ผ่าน: ' + pill(id)); });
+    assert(/6\/6/.test(text('#panel')), 'แผงคะแนนต้องแสดงคุณสมบัติ 6/6');
+    click('[data-slot-box="1.6a"] [data-del]');
+    await okModal();
+    await waitFor(function () { return pill('1.6') === 'ยังไม่ครบ'; }, 'ลบไฟล์แล้วข้อ 1.6 ไม่ผ่าน');
+    attach('1.6a', [pdf('1.6a-new.pdf'), new File(['\x89PNG'], 'ภาพ.png', { type: 'image/png' })]);
+    await waitFor(function () { return pill('1.6') === 'ผ่าน' && $$('[data-slot-box="1.6a"] .file').length === 2; }, 'แนบใหม่ 2 ไฟล์');
+    var r = await server('apiGetApp', EMAIL, annualId);
+    assert(r.files['1.6a'].length === 2, 'เซิร์ฟเวอร์ต้องมี 2 ไฟล์ในข้อ 1.6');
+  });
+
+  test('สถานที่ผลิต (สมุนไพรใช้ภายใน): ร้อยละ → ระดับ และอ้างอิงแบบตรวจถูกต้อง', async function () {
+    click('[data-nav="1"]');
+    await waitFor(function () { return $('[data-pct="2.1"]'); }, 'ขั้นสถานที่ผลิต');
+    assert(/F-HB3-77/.test(text('[data-item="2.1"]')), 'ต้องอ้างอิงแบบ F-HB3-77');
+    type('[data-pct="2.1"]', '85'); type('[data-pct="2.2"]', '75'); type('[data-pct="2.3"]', '60'); type('[data-pct="2.4"]', '59.9'); type('[data-pct="2.5"]', '100');
+    assert(/ดีมาก/.test(text('[data-level-out="2.1"]')), '85 ต้องเป็นดีมาก');
+    assert(/ระดับดี /.test(text('[data-level-out="2.2"]')), '75 ต้องเป็นดี');
+    assert(/พอใช้/.test(text('[data-level-out="2.3"]')), '60 ต้องเป็นพอใช้');
+    assert(/ต่ำกว่า/.test(text('[data-level-out="2.4"]')), '59.9 ต้องต่ำกว่าเกณฑ์');
+    assert(pill('2.4') === '0 / 12', 'ข้อ 2.4 ต้องได้ 0');
+    assert(/37–42/.test(text('#panel')), 'คะแนนรวมต้องเป็น 37–42 แต่แผงแสดง ' + text('#panel').split('\n')[1]);
+  });
+
+  test('ด้านผลิตภัณฑ์: checks ไม่เกินคะแนนเต็ม และข้อคำนวณ', async function () {
+    click('[data-nav="1"]');
+    await waitFor(function () { return $('[data-item="3.4"]'); }, 'ขั้นผลิตภัณฑ์');
+    $$('input[data-opt="3.4"]').forEach(function (i) { i.click(); });
+    assert(pill('3.4') === '6 / 6', 'ข้อ 3.4 ต้องได้ 6/6 แต่ได้ ' + pill('3.4'));
+    type('[data-calc="3.3"][data-key="total"]', '3'); type('[data-calc="3.3"][data-key="passed"]', '2');
+    assert(/66\.7/.test(text('[data-calc-out="3.3"]')), 'ต้องคำนวณร้อยละ 66.7');
+    assert(pill('3.3') === '2 / 3', 'ข้อ 3.3 ต้องได้ 2');
+    type('[data-calc="3.3"][data-key="passed"]', '9');
+    assert(pill('3.3') === '3 / 3', 'ผ่านมากกว่าทั้งหมด ต้องนับเป็นครบ');
+    click('input[data-opt="3.2"][value="avg2"]');
+    assert(pill('3.2') === '2 / 4', 'ข้อ 3.2');
+  });
+
+  test('ด้านเศรษฐกิจ: อายุกิจการคำนวณจากวันที่จัดตั้ง และช่องข้อความบันทึกได้', async function () {
+    click('[data-nav="1"]');
+    await waitFor(function () { return $('[data-calc-out="4.2"]'); }, 'ขั้นเศรษฐกิจ');
+    assert(/1 พ.ค. 2553/.test(text('[data-item="4.2"]')), 'ต้องแสดงวันที่จัดตั้งแบบไทย');
+    assert(pill('4.2') === '3 / 3', 'จัดตั้ง 2553 ต้องได้ 3');
+    click('input[data-opt="4.7"][value="y3"]');
+    type('[data-field="4.7"][data-key="period"]', 'ม.ค. 2566 – ปัจจุบัน');
+    await saved();
+    var r = await server('apiGetApp', EMAIL, annualId);
+    assert(r.data.answers['4.7'].period === 'ม.ค. 2566 – ปัจจุบัน', 'ช่วงเวลากิจกรรมไม่ถูกบันทึก');
+  });
+
+  test('ออกจากฟอร์มทันทีหลังพิมพ์ ข้อมูลไม่หาย', async function () {
+    goStepTitled('ข้อมูลผู้สมัคร');
+    await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'ขั้นข้อมูลผู้สมัคร');
+    type('[data-ap="nameEn"]', 'E2E Group Quick Leave');
+    await backToList();
+    await waitFor(function () { return /E2E/.test(text('.app-list')); }, 'รายการโหลด');
+    click('[data-open="' + annualId + '"]');
+    await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'เปิดใบสมัครอีกครั้ง');
+    assert($('[data-ap="nameEn"]').value === 'E2E Group Quick Leave', 'ค่าที่พิมพ์ก่อนออกหายไป');
+    assert($('input[data-ap="herbForm"]:checked').value === 'internal', 'รูปแบบสมุนไพรหาย');
+  });
+
+  test('ตรวจทาน: ปุ่มส่งต้องรอติ๊กรับรอง แล้วส่งสำเร็จ', async function () {
+    goStepTitled('ตรวจทาน');
+    await waitFor(function () { return $('#submit'); }, 'หน้าตรวจทาน');
+    assert(/ครบถ้วนแล้ว/.test(text('#step-body')), 'ควรแจ้งว่าครบถ้วน: ' + text('.notice.red'));
+    assert(/ต่ำกว่าระดับพอใช้/.test(text('#step-body')), 'ควรเตือนข้อ 2.4 ต่ำกว่าเกณฑ์');
+    assert($('#submit').disabled, 'ยังไม่ติ๊กรับรอง ปุ่มต้องกดไม่ได้');
+    click('#consent');
+    await waitFor(function () { return $('#submit') && !$('#submit').disabled; }, 'ปุ่มส่งเปิด');
+    click('#submit');
+    await waitFor(function () { return $('.modal'); }, 'กล่องยืนยันส่ง');
+    click('.modal [data-ans="0"]');
+    await sleep(100);
+    assert(!$('.modal') && $('#submit') && !$('#submit').disabled, 'กดยกเลิกแล้วต้องยังไม่ส่ง');
+    click('#submit');
+    await okModal();
+    await waitFor(function () { return /ส่งใบสมัครเรียบร้อยแล้ว/.test(text('#step-body')); }, 'ส่งสำเร็จ');
+    var r = await server('apiGetApp', EMAIL, annualId);
+    assert(r.status === 'ส่งแล้ว', 'สถานะบนเซิร์ฟเวอร์ต้องเป็นส่งแล้ว');
+  });
+
+  test('ส่งแล้ว: อ่านอย่างเดียว และรายการแสดงสถานะ/คะแนน', async function () {
+    goStepTitled('คุณสมบัติ');
+    await waitFor(function () { return $('[data-item="1.1"]'); }, 'ขั้นคุณสมบัติ');
+    assert(!$('[data-up]') && !$('[data-del]'), 'ต้องไม่มีปุ่มแนบ/ลบ');
+    assert($$('#step-body input').every(function (i) { return i.disabled; }), 'ช่องกรอกต้องปิด');
+    await backToList();
+    var row = $('[data-open="' + annualId + '"]').closest('.app-row').innerText;
+    assert(/ส่งแล้ว/.test(row), 'รายการต้องแสดงส่งแล้ว');
+    assert(/ดูใบสมัคร/.test(row), 'ปุ่มต้องเป็นดูใบสมัคร');
+  });
+
+  test('Best of the best: ใบอนุญาตไม่ถึง 2 ปี → ตัดสิทธิ์ ส่งไม่ได้', async function () {
+    var id = await create('best');
+    assert(/^QA70-B-/.test(id), 'เลขคำขอ B');
+    await fillApplicant('cosmetic');
+    goStepTitled('มาตรฐาน');
+    await waitFor(function () { return $('[data-calc="5"]'); }, 'ขั้นมาตรฐาน');
+    var d = new Date(); d.setFullYear(d.getFullYear() - 1 + 543); // ผู้ใช้กรอกปี พ.ศ.
+    type('[data-calc="5"][data-key="date"]', d.toISOString().slice(0, 10));
+    assert(/คำนวณได้ 1/.test(text('[data-calc-out="5"]')), 'ปี พ.ศ. ต้องคำนวณได้ประมาณ 1 ปี: ' + text('[data-calc-out="5"]'));
+    assert(/ตัดสิทธิ์/.test(text('[data-calc-out="5"]')), 'ต้องแสดงตัวเลือกตัดสิทธิ์');
+    click('input[data-opt="4"][value="excellent"]');
+    assert(pill('4') === '11–15 / 15', 'เครื่องสำอางเลือกระดับเอง ต้องได้ช่วง 11–15');
+    goStepTitled('ตรวจทาน');
+    await waitFor(function () { return $('#submit'); }, 'หน้าตรวจทาน');
+    assert(/ข้อ 5 — เลือกตัวเลือกที่ทำให้ถูกตัดสิทธิ์/.test(text('#step-body')), 'ต้องแจ้งข้อ 5 ตัดสิทธิ์');
+    assert(/ข้อ 6 — ข้อนี้ต้องตอบ/.test(text('#step-body')), 'ข้อ 6 ไม่ตอบต้องส่งไม่ได้');
+    click('#consent');
+    await sleep(100);
+    assert($('#submit').disabled, 'มีปัญหาอยู่ ปุ่มส่งต้องกดไม่ได้');
+    var link = $$('[data-step-link]').filter(function (a) { return /ข้อ 5/.test(a.textContent); })[0];
+    link.click();
+    await waitFor(function () { return $('[data-calc="5"]'); }, 'คลิกปัญหาแล้วไปขั้นที่เกี่ยวข้อง');
+    await saved();
+    await backToList();
+  });
+
+  test('ผลิตภัณฑ์ดีเด่น: มูลค่าจำหน่าย และฉลากไม่ถูกต้องถูกตัดสิทธิ์', async function () {
+    productId = await create('product');
+    await fillApplicant('food');
+    goStepTitled('เกณฑ์เฉพาะ');
+    await waitFor(function () { return $('[data-calc="3.14"]'); }, 'ขั้นเกณฑ์เฉพาะ');
+    type('[data-calc="3.14"][data-key="price"]', '120'); type('[data-calc="3.14"][data-key="qty"]', '3,001');
+    assert(pill('3.14') === '3 / 3', '120×3001 = 360,120 ต้องได้ 3');
+    click('input[data-opt="3.2"][value="bad"]');
+    assert(pill('3.2') === 'ตัดสิทธิ์', 'ข้อ 3.2 ฉลากไม่ถูกต้องต้องตัดสิทธิ์');
+    await saved();
+  });
+
+  test('แก้จากสองหน้าจอ: หน้าจอที่ข้อมูลเก่าโหลดข้อมูลล่าสุด ไม่เขียนทับ', async function () {
+    var latest = await server('apiGetApp', EMAIL, productId);
+    latest.data.applicant.nameEn = 'From Phone';
+    await server('apiSaveApp', EMAIL, productId, latest.data, latest.updatedAt); // อีกหน้าจอบันทึกก่อน
+    goStepTitled('ข้อมูลผู้สมัคร');
+    await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'ขั้นข้อมูลผู้สมัคร');
+    type('[data-ap="nameEn"]', 'From Laptop');
+    await waitFor(function () { return /หน้าจออื่น/.test(toastText()); }, 'แจ้งว่าถูกแก้จากหน้าจออื่น');
+    await waitFor(function () { return $('[data-ap="nameEn"]') && $('[data-ap="nameEn"]').value === 'From Phone'; }, 'โหลดข้อมูลล่าสุด');
+    clearToast();
+    var r = await server('apiGetApp', EMAIL, productId);
+    assert(r.data.applicant.nameEn === 'From Phone', 'ข้อมูลอีกหน้าจอถูกเขียนทับ');
+    type('[data-ap="nameEn"]', 'After Reload');
+    await saved();
+    r = await server('apiGetApp', EMAIL, productId);
+    assert(r.data.applicant.nameEn === 'After Reload', 'หลังโหลดใหม่ต้องบันทึกต่อได้');
+  });
+
+  test('แนบไฟล์แล้วออก + เปลี่ยนอีเมลทันที: ไฟล์ยังเข้าคำขอเดิม และไม่จำอีเมลถ้าไม่เลือก', async function () {
+    goStepTitled('คุณสมบัติ');
+    await waitFor(function () { return $('input[data-up]'); }, 'ขั้นคุณสมบัติ');
+    var slot = $('input[data-up]').getAttribute('data-up');
+    attach(slot, [pdf('late-1.pdf'), pdf('late-2.pdf')]);
+    click('.back-link');
+    await waitFor(function () { return $('#logout'); }, 'หน้ารายการ', 15000);
+    click('#logout');
+    await waitFor(function () { return $('#email'); }, 'กลับหน้าเข้าสู่ระบบ', 15000);
+    var r = await server('apiGetApp', EMAIL, productId);
+    assert((r.files[slot] || []).length === 2, 'ไฟล์ที่ค้างในคิวต้องเข้าคำขอเดิมครบ 2 ไฟล์ แต่มี ' + (r.files[slot] || []).length);
+    assert(!localStorage.getItem('qa_email') && !sessionStorage.getItem('qa_email'), 'ออกจากระบบแล้วต้องไม่เหลืออีเมล');
+    await login(EMAIL);
+    assert(!localStorage.getItem('qa_email'), 'ไม่ได้เลือกจำอีเมล ต้องไม่เก็บถาวร');
+    assert(sessionStorage.getItem('qa_email') === EMAIL, 'ต้องจำในแท็บนี้');
+  });
+
+  test('อีเมลอื่นมองไม่เห็นคำขอ และเปิดตรง ๆ ไม่ได้', async function () {
+    await login('other-' + RUN + '@example.com');
+    assert(!$('.app-list'), 'อีเมลอื่นต้องไม่มีรายการ');
+    var err = '';
+    try { await server('apiGetApp', 'other-' + RUN + '@example.com', annualId); } catch (e) { err = e.message; }
+    assert(/ไม่พบคำขอ/.test(err), 'เปิดคำขอของคนอื่นต้องไม่ได้');
+  });
+
+  test('ข้อความอันตรายแสดงเป็นตัวอักษร ไม่รันสคริปต์', async function () {
+    window.__xss = 0;
+    await create('annual');
+    type('[data-ap="name"]', '<img src=x onerror="window.__xss=1">');
+    await saved();
+    await backToList();
+    await sleep(300);
+    assert(/<img src=x/.test(text('.app-list')), 'ชื่อต้องแสดงเป็นข้อความ');
+    assert(!window.__xss, 'สคริปต์ถูกรัน (XSS)');
+  });
+
+  test('ปิดรับสมัคร: สร้างคำขอใหม่ไม่ได้ แต่ยังเปิดดูคำขอเดิมได้', async function () {
+    await fetch('/admin/setting', { method: 'POST', body: new URLSearchParams({ key: 'isOpen', value: 'FALSE' }) });
+    try {
+      await login(EMAIL);
+      assert(/ปิดรับสมัคร/.test(text('.portal')), 'ต้องแจ้งปิดรับสมัคร');
+      assert($$('[data-new]').every(function (b) { return b.disabled; }), 'ปุ่มสร้างต้องกดไม่ได้');
+      click('[data-open="' + annualId + '"]');
+      await waitFor(function () { return /ส่งใบสมัครเรียบร้อยแล้ว/.test(text('#step-body')); }, 'เปิดคำขอเดิมได้');
+    } finally {
+      await fetch('/admin/setting', { method: 'POST', body: new URLSearchParams({ key: 'isOpen', value: 'TRUE' }) });
+    }
+    App.B.window = { open: true };
+    await backToList();
+  });
+
+  /* ---------------- รัน + รายงาน ---------------- */
+  async function run() {
+    await waitFor(function () { return window.App && $('#app .site-header, #app .form-band'); }, 'หน้าเว็บโหลด');
+    window.alert = function (m) { console.warn('alert:', m); };
+    window.confirm = function () { throw new Error('ห้ามใช้ confirm() — อาจถูกบล็อกใน Google Sites'); };
+    for (var i = 0; i < T.length; i++) {
+      var t = T[i], t0 = Date.now();
+      try { await t.fn(); results.push({ name: t.name, ok: true, ms: Date.now() - t0 }); }
+      catch (e) { results.push({ name: t.name, ok: false, error: e.message, ms: Date.now() - t0 }); console.error('E2E ✗', t.name, e); }
+    }
+    var pass = results.filter(function (r) { return r.ok; }).length;
+    window.E2E_RESULT = { pass: pass, fail: results.length - pass, results: results };
+    var box = document.createElement('div');
+    box.id = 'e2e-report';
+    box.style.cssText = 'position:fixed;right:12px;top:12px;z-index:999;background:#fff;border:2px solid ' + (pass === results.length ? '#047857' : '#b42318') + ';border-radius:12px;padding:12px 16px;max-width:520px;max-height:80vh;overflow:auto;font:14px Sarabun,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.2)';
+    box.innerHTML = '<b style="font-size:16px">E2E: ผ่าน ' + pass + '/' + results.length + '</b><ol style="padding-left:20px;margin:8px 0 0">' +
+      results.map(function (r) { return '<li style="color:' + (r.ok ? '#047857' : '#b42318') + '">' + (r.ok ? '✓ ' : '✗ ') + App.esc(r.name) + (r.ok ? '' : '<br><small>' + App.esc(r.error) + '</small>') + '</li>'; }).join('') + '</ol>';
+    document.body.appendChild(box);
+  }
+  window.addEventListener('load', function () { setTimeout(run, 300); });
+})();

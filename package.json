@@ -5,10 +5,9 @@
   "description": "ระบบรับสมัคร อย. ควอลิตี้ อวอร์ด 2570 ประเภทผลิตภัณฑ์สุขภาพชุมชน (Google Apps Script)",
   "type": "module",
   "scripts": {
-    "build:preview": "node tools/build-preview.mjs",
-    "preview": "node tools/build-preview.mjs && node tools/serve.mjs",
+    "preview": "node tools/serve.mjs",
     "test": "node --test tools/*.test.mjs",
-    "push": "clasp push",
+    "push": "npm test && clasp push",
     "open": "clasp open",
     "deploy": "clasp deploy --description \"update\""
   }

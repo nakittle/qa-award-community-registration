@@ -4,13 +4,13 @@ var Portal = (function () {
   var esc = App.esc, S = App.S, B = App.B;
   var busy = false;
 
-  function login(email, silent) {
+  function login(email, silent, remember) {
     busy = true;
     return App.api('apiLogin', email).then(function (r) {
       S.email = r.email;
       S.apps = r.apps;
       B.window = r.window || B.window;
-      try { localStorage.setItem('qa_email', r.email); } catch (e) { /* ignore */ }
+      if (remember !== undefined) App.saveEmail(r.email, remember);
       busy = false;
       if (S.view === 'portal') App.render();
     }).catch(function (e) {
@@ -21,17 +21,23 @@ var Portal = (function () {
     });
   }
 
+  /** รอให้งานบันทึก/อัปโหลดที่ค้างอยู่เสร็จก่อน แล้วจึงออก (งานในคิวใช้อีเมลเดิม) */
   function logout() {
-    S.email = ''; S.apps = null; S.app = null;
-    try { localStorage.removeItem('qa_email'); } catch (e) { /* ignore */ }
-    App.render();
+    var wait = S.flushing || Promise.resolve();
+    if (Form.busy()) App.toast('กำลังบันทึก/อัปโหลดไฟล์ที่ค้างอยู่ กรุณารอสักครู่…');
+    wait.then(function () {
+      S.email = ''; S.apps = null; S.app = null; S.flushing = null;
+      App.clearEmail();
+      App.render();
+    });
   }
 
   function loginView() {
     return '<div class="card login-card"><h2>สมัคร / เข้าสู่ระบบ</h2>' +
       '<p class="muted" style="margin:0 0 18px">กรอกอีเมลของผู้ประสานงาน ใช้อีเมลเดิมทุกครั้งเพื่อกลับมาแก้ไขคำขอ หรือยื่นคำขอเพิ่ม (อีเมลเดียวยื่นได้หลายคำขอ)</p>' +
       '<form id="login-form"><div class="field"><label for="email">อีเมล</label>' +
-      '<input class="input" id="email" type="email" required autocomplete="email" placeholder="name@example.com" value="' + esc(S.typed || '') + '"></div>' +
+      '<input class="input" id="email" type="email" required autocomplete="email" maxlength="200" placeholder="name@example.com" value="' + esc(S.typed || '') + '"></div>' +
+      '<label class="remember"><input type="checkbox" id="remember">จำอีเมลไว้ในเครื่องนี้ (ไม่ควรเลือกหากเป็นเครื่องที่ใช้ร่วมกับผู้อื่น)</label>' +
       '<button class="btn btn-forest" style="width:100%;margin-top:16px" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'กำลังตรวจสอบ…' : 'เข้าสู่ระบบ') + '</button></form>' +
       '<p class="muted" style="font-size:13px;margin:14px 0 0">ระบบไม่ใช้รหัสผ่าน โปรดอย่าแจ้งอีเมลที่ใช้สมัครให้ผู้อื่นทราบ</p></div>';
   }
@@ -97,7 +103,12 @@ var Portal = (function () {
 
   function createApp(awardId) {
     var aw = App.award(awardId);
-    if (!confirm('สร้างคำขอใหม่ ประเภท "' + aw.title + '" ?')) return;
+    App.ask('สร้างคำขอใหม่ ประเภท "' + aw.title + '" ?', 'สร้างคำขอ').then(function (ok) {
+      if (ok) doCreate(awardId);
+    });
+  }
+
+  function doCreate(awardId) {
     document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังสร้างคำขอ…</div>';
     App.api('apiCreateApp', S.email, awardId).then(function (r) {
       S.preAward = null;
@@ -114,11 +125,12 @@ var Portal = (function () {
     if (f) f.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var v = document.getElementById('email').value;
+      var rem = !!(document.getElementById('remember') || {}).checked;
       S.typed = v.trim();
       busy = true;
       S.email = v.trim();
       S.apps = null;
-      login(v);
+      login(v, false, rem);
       App.render();
     });
     var lo = document.getElementById('logout');

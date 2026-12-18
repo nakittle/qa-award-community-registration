@@ -13,6 +13,10 @@
  *  checks  เลือกได้หลายข้อ — รวม points แล้วไม่เกิน item.max
  *  level   ระดับ ดีมาก/ดี/พอใช้ จากร้อยละผลตรวจ (อาหาร/สมุนไพร) หรือเลือกเอง (เครื่องสำอาง/วัตถุอันตราย)
  *  calc    choice ที่ระบบเลือกให้อัตโนมัติจากตัวเลข/วันที่ (item.calc)
+ *
+ * ธงเพิ่มเติม
+ *  requireAnswer    ต้องตอบก่อนส่ง (เกณฑ์ระบุว่า "ไม่มีข้อมูล = ตัดสิทธิ์")
+ *  belowDisqualify  ประเภทผลิตภัณฑ์ที่ร้อยละต่ำกว่าระดับพอใช้แล้วถูกตัดสิทธิ์ (เช่น อาหารต้อง ≥ 80 ทุกหมวด)
  */
 
 var QA_PRODUCT_TYPES = [
@@ -98,6 +102,7 @@ function qaSiteItem_(n, title, desc) {
   return {
     id: '2.' + n, type: 'level', title: title, max: 12, desc: desc,
     levels: QA_LEVELS_ANNUAL, refs: QA_SITE_REFS[n],
+    belowDisqualify: ['food'], // อาหาร: แต่ละหมวดต้องไม่น้อยกว่าร้อยละ 80 (คุณสมบัติข้อ 1.2)
     files: [qaFile_('2.' + n + 'a', 'ภาพถ่ายประกอบ (คณะทำงานพิจารณาภาพประกอบด้วย)', false)]
   };
 }
@@ -134,7 +139,7 @@ var QA_AWARDS = {
           { id: '1.4', type: 'gate', title: 'ผลวิเคราะห์ทางห้องปฏิบัติการของผลิตภัณฑ์อย่างน้อย 1 รายการ ย้อนหลังไม่เกิน 1 ปี',
             desc: 'ผลิตภัณฑ์หลักที่ผลิตมากที่สุด ตรวจด้านจุลินทรีย์เป็นหลัก จากกรมวิทยาศาสตร์การแพทย์ ศูนย์วิทยาศาสตร์การแพทย์ กรมวิทยาศาสตร์บริการ สถาบันอาหาร หน่วยงานราชการ สถาบันการศึกษา หรือห้องปฏิบัติการที่ได้รับรอง ISO/IEC 17025 และต้องไม่พบปัญหาด้านคุณภาพมาตรฐาน',
             files: [qaFile_('1.4a', 'รายงานผลวิเคราะห์', true)] },
-          { id: '1.5', type: 'gate', title: 'ผลิตผลิตภัณฑ์สุขภาพเพื่อจำหน่ายต่อเนื่องอย่างน้อย 2 ปี',
+          { id: '1.5', type: 'gate', title: 'ผลิตผลิตภัณฑ์สุขภาพเพื่อจำหน่ายต่อเนื่องอย่างน้อย 2 ปี', warnYears: 2,
             desc: 'หลักฐานการผลิตเพื่อจำหน่ายในประเทศ และระยะเวลาประกอบการติดต่อกันอย่างน้อย 2 ปี',
             files: [qaFile_('1.5a', 'หลักฐานการจำหน่ายและระยะเวลาประกอบการ', true)] },
           { id: '1.6', type: 'gate', title: 'ไม่เคยถูกดำเนินคดีหรือถูกกล่าวหาตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี',
@@ -305,6 +310,7 @@ var QA_AWARDS = {
         id: 'std', title: 'มาตรฐานสถานที่ผลิตและผลิตภัณฑ์', short: 'มาตรฐาน', max: 35,
         items: [
           { id: '4', type: 'level', title: 'รักษาสถานที่ผลิตให้มีมาตรฐานตามกฎหมายแต่ละประเภทด้วยดีมาโดยตลอด', max: 15,
+            requireAnswer: true, belowDisqualify: ['food', 'herb'],
             desc: 'กรอกร้อยละคะแนนรวมจากผลตรวจประเมินสถานที่ผลิตย้อนหลังไม่เกิน 1 ปี (เครื่องสำอาง/วัตถุอันตรายให้เลือกระดับ)',
             byType: QA_LICENSE_NOTE,
             levels: [
@@ -324,7 +330,7 @@ var QA_AWARDS = {
               qaFile_('4b', 'ผลการตรวจประเมินสถานที่ผลิต (ย้อนหลังไม่เกิน 1 ปี)', true),
               qaFile_('4c', 'ภาพถ่ายประกอบสถานที่ผลิต', false)
             ] },
-          { id: '5', type: 'calc', title: 'ผลิตผลิตภัณฑ์สุขภาพที่มีมาตรฐานเพื่อจำหน่ายต่อเนื่อง', max: 10,
+          { id: '5', type: 'calc', title: 'ผลิตผลิตภัณฑ์สุขภาพที่มีมาตรฐานเพื่อจำหน่ายต่อเนื่อง', max: 10, requireAnswer: true,
             desc: 'คำนวณจากวันที่ได้รับใบอนุญาตผลิตภัณฑ์ครั้งแรก นับถึงวันที่เปิดรับสมัคร',
             calc: { kind: 'years', inputs: [{ key: 'date', label: 'วันที่ได้รับใบอนุญาตผลิตภัณฑ์ครั้งแรก', type: 'date' }], rules: [
               { op: '>', value: 3, choice: 'gt3' },
@@ -337,10 +343,10 @@ var QA_AWARDS = {
               { id: 'lt2', label: 'น้อยกว่า 2 ปี (ตัดสิทธิ์การรับรางวัล)', points: 0, disqualify: true }
             ],
             files: [qaFile_('5a', 'ใบอนุญาตผลิตภัณฑ์ / หลักฐานการจำหน่าย', true)] },
-          { id: '6', type: 'choice', title: 'ไม่เคยถูกดำเนินคดี (คดีสิ้นสุด) หรือถูกกล่าวหาตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี', max: 10,
+          { id: '6', type: 'choice', title: 'ไม่เคยถูกดำเนินคดี (คดีสิ้นสุด) หรือถูกกล่าวหาตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี', max: 10, requireAnswer: true,
             options: [
               { id: 'clean', label: 'ไม่ถูกดำเนินคดี/กล่าวหา', points: 10 },
-              { id: 'case', label: 'ถูกดำเนินคดี/กล่าวหา (ตัดสิทธิ์การรับการคัดเลือก)', points: 0, disqualify: true }
+              { id: 'case', label: 'ไม่มีข้อมูล หรือถูกดำเนินคดี/กล่าวหา (ตัดสิทธิ์การรับการคัดเลือก)', points: 0, disqualify: true }
             ],
             files: [qaFile_('6a', 'หนังสือรับรองประวัติการดำเนินคดีจาก อย. / สสจ.', true)] }
         ]
@@ -576,7 +582,7 @@ var QA_AWARDS = {
             ], rules: [
               { op: '>', value: 360000, choice: 'high' },
               { op: '>', value: 120000, choice: 'mid' },
-              { op: '>', value: 0, choice: 'low' }
+              { op: '>=', value: 0, choice: 'low' }
             ], unit: 'บาท/ปี' },
             options: [
               { id: 'high', label: 'มากกว่า 360,000 บาท/ปี', points: 3 },
@@ -614,7 +620,9 @@ function qaYearsBetween(isoDate, refMs) {
   if (!isoDate) return null;
   var p = String(isoDate).split('-');
   if (p.length !== 3) return null;
-  var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  var y = Number(p[0]);
+  if (y > 2400) y -= 543; // ผู้ใช้กรอกปี พ.ศ.
+  var d = new Date(y, Number(p[1]) - 1, Number(p[2]));
   if (isNaN(d.getTime())) return null;
   var r = new Date(refMs);
   var years = r.getFullYear() - d.getFullYear();
@@ -626,6 +634,12 @@ function qaYearsBetween(isoDate, refMs) {
 }
 
 /** ค่าที่ใช้ตัดสิน calc และ choice ที่ได้ → {value, choice} */
+function qaNum(v) {
+  if (v === '' || v == null) return null;
+  var n = Number(String(v).replace(/[,\s]/g, ''));
+  return isNaN(n) ? null : n;
+}
+
 function qaCalcValue(item, ans, applicant, refMs) {
   var c = item.calc, a = ans || {}, v = null;
   if (c.kind === 'years') {
@@ -633,11 +647,11 @@ function qaCalcValue(item, ans, applicant, refMs) {
     v = qaYearsBetween(iso, refMs);
     if (v !== null && v < 0) v = null;
   } else if (c.kind === 'ratio') {
-    var t = Number(a.total), ps = Number(a.passed);
-    if (a.total !== '' && a.total != null && a.passed !== '' && a.passed != null && t > 0 && ps >= 0) v = Math.min(ps, t) / t;
+    var t = qaNum(a.total), ps = qaNum(a.passed);
+    if (t !== null && ps !== null && t > 0 && ps >= 0) v = Math.min(ps, t) / t;
   } else if (c.kind === 'product') {
-    var pr = Number(a.price), q = Number(a.qty);
-    if (a.price !== '' && a.price != null && a.qty !== '' && a.qty != null && pr >= 0 && q >= 0) v = pr * q;
+    var pr = qaNum(a.price), q = qaNum(a.qty);
+    if (pr !== null && q !== null && pr >= 0 && q >= 0) v = pr * q;
   }
   if (v === null || isNaN(v)) return { value: null, choice: null };
   for (var i = 0; i < c.rules.length; i++) {
@@ -653,8 +667,9 @@ function qaLevelOf(item, ans, ctx, pctTable) {
   var a = ans || {};
   var th = pctTable[ctx.productType];
   if (th) {
-    if (a.pct === '' || a.pct == null || isNaN(Number(a.pct))) return { levelId: null, pctBased: true };
-    var p = Number(a.pct);
+    var p = qaNum(a.pct);
+    if (p === null) return { levelId: null, pctBased: true };
+    if (p < 0 || p > 100) return { levelId: null, pctBased: true, invalid: true };
     for (var i = 0; i < th.length; i++) if (p >= th[i]) return { levelId: item.levels[i].id, pctBased: true };
     return { levelId: null, pctBased: true, below: true };
   }
@@ -679,7 +694,10 @@ function qaItemResult(item, ans, ctx, pctTable) {
     if (lv.levelId) {
       for (var k = 0; k < item.levels.length; k++) if (item.levels[k].id === lv.levelId) { res.lo = item.levels[k].lo; res.hi = item.levels[k].hi; }
       res.answered = true; res.choice = lv.levelId;
-    } else if (lv.below) { res.answered = true; res.below = true; }
+    } else if (lv.below) {
+      res.answered = true; res.below = true;
+      res.disqualify = (item.belowDisqualify || []).indexOf(ctx.productType) >= 0;
+    } else if (lv.invalid) res.invalid = true;
   }
   return res;
 }
@@ -702,7 +720,7 @@ function qaGateResult(item, ans, files) {
 function qaSummary(award, data, refMs, pctTable) {
   var d = data || {}, ap = d.applicant || {}, answers = d.answers || {}, files = d.files || {};
   var ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: refMs };
-  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [] };
+  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [], unansweredRequired: [] };
   for (var s = 0; s < award.sections.length; s++) {
     var sec = award.sections[s], sr = { id: sec.id, title: sec.short || sec.title, max: sec.max, lo: 0, hi: 0, answered: 0, scored: 0 };
     for (var i = 0; i < sec.items.length; i++) {
@@ -719,6 +737,7 @@ function qaSummary(award, data, refMs, pctTable) {
       if (r.answered) sr.answered++;
       sr.lo += r.lo; sr.hi += r.hi;
       if (r.disqualify) out.disqualify.push(it.id);
+      if (it.requireAnswer && !r.answered) out.unansweredRequired.push(it.id);
       var fl = it.files || [];
       for (var f = 0; f < fl.length; f++) if (fl[f].required && !(files[fl[f].key] || []).length) out.missingRequiredFiles.push(it.id + ' ' + fl[f].label);
     }
