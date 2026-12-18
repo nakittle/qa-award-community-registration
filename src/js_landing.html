@@ -3,18 +3,8 @@
 var Landing = (function () {
   var esc = App.esc, B = App.B;
 
-  var MEDAL = '<svg class="medal" viewBox="0 0 320 340" aria-hidden="true">' +
-    '<defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset=".45" stop-color="#e7b94e"/><stop offset="1" stop-color="#9c6a16"/></linearGradient>' +
-    '<linearGradient id="g2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#c58f2c"/><stop offset="1" stop-color="#ffe9a6"/></linearGradient>' +
-    '<linearGradient id="g3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3159c9"/><stop offset="1" stop-color="#0a1f5c"/></linearGradient></defs>' +
-    '<ellipse cx="160" cy="312" rx="130" ry="20" fill="url(#g3)"/><ellipse cx="160" cy="300" rx="118" ry="16" fill="#d4a443" opacity=".9"/>' +
-    '<circle cx="160" cy="150" r="138" fill="url(#g1)"/><circle cx="160" cy="150" r="118" fill="none" stroke="url(#g2)" stroke-width="10"/>' +
-    '<circle cx="160" cy="150" r="96" fill="url(#g2)" opacity=".55"/>' +
-    '<path d="M110 150l34 34 66-72" fill="none" stroke="#7a5310" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>' +
-    '<path d="M110 146l34 34 66-72" fill="none" stroke="#fff6d5" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '<text x="160" y="252" text-anchor="middle" font-family="Sarabun" font-weight="800" font-size="19" fill="#6b4708" letter-spacing="2">QUALITY AWARD</text>' +
-    '<text x="160" y="66" text-anchor="middle" font-family="Sarabun" font-weight="700" font-size="20" fill="#6b4708">' + esc(B.settings.awardYear) + '</text>' +
-    '</svg>';
+  // ตราเหรียญ อย. ควอลิตี้ อวอร์ด (ตัดจากภาพหน้าแรกเว็บ อย. ฝังใน src/assets.html)
+  var MEDAL = '<img class="medal" src="' + ((window.QA_IMG && QA_IMG.award) || '') + '" alt="ตรา อย. ควอลิตี้ อวอร์ด คุณภาพ ปลอดภัย ใส่ใจสังคม" width="360" height="354">';
 
   var ICONS = {
     award: '<path d="M12 15a6 6 0 100-12 6 6 0 000 12z"/><path d="M8.2 13.9L7 22l5-3 5 3-1.2-8.1"/>',

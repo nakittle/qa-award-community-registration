@@ -99,10 +99,10 @@ var App = (function () {
   function num(n) { return Number(n || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 }); }
   function award(id) { for (var i = 0; i < B.awards.length; i++) if (B.awards[i].id === id) return B.awards[i]; return null; }
 
-  var LOGO = '<svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="3"/><path d="M14 25l7 7 13-15" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // โลโก้ อย. (ฝังใน src/assets.html) — ตั้ง logoUrl ในแท็บตั้งค่าเพื่อใช้รูปอื่นแทน
   function logo(cls) {
-    if (B.settings.logoUrl) return '<img src="' + esc(B.settings.logoUrl) + '" alt="" class="' + (cls || '') + '">';
-    return LOGO;
+    var src = B.settings.logoUrl || (window.QA_IMG && QA_IMG.fda) || '';
+    return '<img src="' + esc(src) + '" alt="โลโก้ อย." class="logo' + (cls ? ' ' + cls : '') + '">';
   }
 
   function header() {
@@ -132,7 +132,7 @@ var App = (function () {
     if (st.contactLine) lines.push(esc(st.contactLine));
     return '<footer class="site-footer" id="contact"><div class="wrap">' +
       '<div class="foot-grid"><div>' +
-      '<div class="foot-brand">' + logo('logo') + '<div><b>' + esc(st.siteTitle) + '</b><p>' + esc(st.siteSubtitle) + '</p></div></div>' +
+      '<div class="foot-brand">' + logo() + '<div><b>' + esc(st.siteTitle) + '</b><p>' + esc(st.siteSubtitle) + '</p></div></div>' +
       lines.map(function (l) { return '<p>' + l + '</p>'; }).join('') +
       '</div><div style="text-align:right">' +
       '<button class="btn btn-white" data-go="portal">สมัครรางวัลออนไลน์</button>' +

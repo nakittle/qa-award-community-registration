@@ -59,7 +59,7 @@ clasp login
 2. **อัปโหลดโค้ด** `npm run push` (รันเทสต์ก่อน แล้ว `clasp push --force` ทับโค้ดบน Apps Script ให้ตรงกับในเครื่อง)
 3. **ตั้งค่า** เปิด Sheet (`clasp open` แล้วเปิด container) → รีเฟรช → เมนู **QA Award > ตั้งค่าระบบ (ครั้งแรก)** → อนุญาตสิทธิ์
    ระบบจะสร้างแท็บ ใบสมัคร / ไฟล์แนบ / ตั้งค่า / เนื้อหาเว็บ และโฟลเดอร์ Drive สำหรับไฟล์แนบ
-4. **กรอกแท็บ "ตั้งค่า"** อย่างน้อย `adminEmails`, `openDate`, `closeDate`, `logoUrl` (URL รูปโลโก้ที่ได้รับอนุญาตให้ใช้)
+4. **กรอกแท็บ "ตั้งค่า"** อย่างน้อย `adminEmails`, `openDate`, `closeDate`, (`logoUrl` ไม่ต้องกรอก ถ้าว่างจะใช้โลโก้ อย. ที่ฝังในระบบ)
 5. **Deploy** ใน Apps Script: Deploy > New deployment > Web app
    Execute as: **Me** · Who has access: **Anyone** → คัดลอก URL `/exec`
 6. **ทดสอบ** เมนู **QA Award > ทดสอบระบบ** ต้องผ่านทุกข้อ แล้วทำ UAT ตาม [docs/TESTING.md](docs/TESTING.md)
