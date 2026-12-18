@@ -6,7 +6,10 @@
  * → ฟังก์ชันที่คืนข้อมูลต้องเรียก requireStaff_(token, roles) ก่อนเสมอ
  *
  *  1. apiRequestCode(email)  ถ้าอีเมลอยู่ในแท็บ "เจ้าหน้าที่" และใช้งานอยู่ → ส่งรหัสทางอีเมล (ใช้ได้ 10 นาที ผิดได้ 5 ครั้ง)
- *                            อีเมลที่ไม่มีสิทธิ์ได้ข้อความเดียวกันและพฤติกรรมเดียวกัน (กันการเดารายชื่อเจ้าหน้าที่)
+ *                            อีเมลที่ไม่มีสิทธิ์ได้ข้อความเดียวกันและพฤติกรรมเดียวกัน (กันการเดารายชื่อเจ้าหน้าที่):
+ *                            - ไม่สร้างอะไรในแคชเลย (KBS-41) — ยิงอีเมลมั่วกี่รายการก็ไล่รหัส/session ของเจ้าหน้าที่ออกจากแคชไม่ได้
+ *                            - ยืนยันรหัสไม่ผ่านทุกกรณีได้ข้อความเดียวกัน (ผิด/หมดอายุ/ผิดครบ 5 ครั้ง/ไม่เคยขอ)
+ *                            - ใช้เวลาตอบอย่างน้อย OTP_MIN_RESPONSE_MS เท่ากันทุกกรณี (อีเมลมีสิทธิ์ต้องส่งอีเมลก่อนตอบ)
  *  2. apiVerifyCode(email, code) → token ของ session 8 ชั่วโมง (เก็บใน CacheService)
  *  3. ฟังก์ชันอื่นรับ token แล้วตรวจสิทธิ์ตามบทบาทจากแท็บ "เจ้าหน้าที่" ทุกครั้ง (ปิดใช้งาน/เปลี่ยนบทบาทแล้วมีผลทันที)
  */
@@ -27,12 +30,13 @@ var OTP_TTL_S = 600;            // รหัสใช้ได้ 10 นาท�
 var OTP_MAX_TRIES = 5;          // ผิดได้ 5 ครั้ง แล้วต้องขอรหัสใหม่
 var OTP_COOLDOWN_MS = 60 * 1000; // ขอรหัสซ้ำได้ทุก 1 นาที
 var OTP_MAX_PER_HOUR = 5;       // ส่งรหัสถึงอีเมลเดียวกันได้ไม่เกิน 5 ครั้ง/ชั่วโมง (กันส่งอีเมลรบกวน/ใช้โควตา)
+var OTP_MIN_RESPONSE_MS = 3000; // ขอรหัสตอบไม่เร็วกว่านี้ทุกกรณี (ส่งอีเมลปกติใช้ไม่ถึง 3 วินาที) — วัดจริงหลัง deploy
 var SESSION_MS = 8 * 60 * 60 * 1000; // session 8 ชั่วโมงนับจากเข้าระบบ
 var CACHE_MAX_S = 21600;        // CacheService เก็บได้นานสุด 6 ชั่วโมง → ต่ออายุทุกครั้งที่ใช้งาน (ไม่เกิน 8 ชั่วโมงจากเข้าระบบ)
 
 var MSG_CODE_SENT = 'ถ้าอีเมลนี้มีสิทธิ์เข้าระบบเจ้าหน้าที่ จะได้รับรหัส 6 หลักภายใน 1–2 นาที (ตรวจกล่องสแปมด้วย) รหัสใช้ได้ 10 นาที';
-var MSG_CODE_EXPIRED = 'รหัสหมดอายุหรือยังไม่ได้ขอรหัส กรุณากด "ขอรหัสใหม่"';
-var MSG_CODE_LOCKED = 'ใส่รหัสผิดครบ ' + OTP_MAX_TRIES + ' ครั้ง กรุณากด "ขอรหัสใหม่"';
+// ข้อความเดียวทุกกรณีที่ยืนยันรหัสไม่ผ่าน — ไม่บอกจำนวนครั้งที่เหลือ เพราะจะแยกได้ว่าอีเมลไหนมีรหัสค้างอยู่ (= เป็นเจ้าหน้าที่)
+var MSG_CODE_BAD = 'รหัสไม่ถูกต้องหรือหมดอายุ (รหัสใช้ได้ 10 นาที ใส่ผิดได้ไม่เกิน ' + OTP_MAX_TRIES + ' ครั้ง) ถ้าไม่แน่ใจ กด "ขอรหัสใหม่"';
 var MSG_SESSION = 'หมดเวลาเข้าระบบ กรุณาเข้าสู่ระบบใหม่';
 var MSG_FORBIDDEN = 'บัญชีนี้ไม่มีสิทธิ์ดูข้อมูลส่วนนี้';
 
@@ -133,26 +137,43 @@ function newToken_() {
 /* ---------------- ขอรหัส / ยืนยันรหัส ---------------- */
 
 function apiRequestCode(email) {
+  var t0 = Date.now();
   var e = staffEmail_(email);
   var cache = staffCache_();
-  var plan = withStaffLock_(function () {
-    var now = Date.now();
-    var prev = readJson_(cache.get(otpKey_(e)));
-    if (prev && now - prev.sentAt < OTP_COOLDOWN_MS) return null; // เพิ่งขอไป รอสักครู่ (ใช้รหัสเดิม)
-    var cnt = readJson_(cache.get(otpCountKey_(e)));
-    if (!cnt || now - cnt.since >= 3600000) cnt = { n: 0, since: now };
-    if (cnt.n >= OTP_MAX_PER_HOUR) return null;
+  var plan = null;
+  try {
+    // อ่านรายชื่อนอก lock: อีเมลที่ไม่มีสิทธิ์ไม่ต้องเข้าคิว lock และไม่สร้างอะไรในแคช
     var staff = null;
     try { staff = findStaff_(e); } catch (err) { console.warn('staff list: ' + err.message); }
-    var code = staff ? newCode_() : null;
-    // อีเมลที่ไม่มีสิทธิ์ก็มีระเบียนรหัส (hash ที่ไม่มีวันตรง) เพื่อให้การยืนยันรหัสตอบเหมือนกันทุกกรณี
-    cache.put(otpKey_(e), JSON.stringify({ h: code ? codeHash_(e, code) : '-', exp: now + OTP_TTL_S * 1000, tries: 0, sentAt: now }), OTP_TTL_S);
-    cnt.n++;
-    cache.put(otpCountKey_(e), JSON.stringify(cnt), Math.max(1, Math.ceil((cnt.since + 3600000 - now) / 1000)));
-    return code ? { code: code } : null;
-  });
-  if (plan) sendCodeMail_(e, plan.code); // ส่งอีเมลหลังปลดล็อก
+    if (staff) plan = withStaffLock_(function () {
+      var now = Date.now();
+      // ตัวนับรายชั่วโมงเก็บเวลาส่งล่าสุดด้วย และไม่ถูกลบเมื่อผิดครบ 5 ครั้ง → ข้ามระยะรอ 1 นาทีไม่ได้ (ล้างเฉพาะเมื่อใช้รหัสสำเร็จ)
+      var cnt = readJson_(cache.get(otpCountKey_(e)));
+      if (!cnt || now - cnt.since >= 3600000) cnt = { n: 0, since: now, last: cnt ? cnt.last || 0 : 0 };
+      if (now - (cnt.last || 0) < OTP_COOLDOWN_MS) return null; // เพิ่งขอไป รอสักครู่ (ใช้รหัสเดิม)
+      if (cnt.n >= OTP_MAX_PER_HOUR) return null;
+      var code = newCode_();
+      cache.put(otpKey_(e), JSON.stringify({ h: codeHash_(e, code), exp: now + OTP_TTL_S * 1000, tries: 0 }), OTP_TTL_S);
+      cnt.n++;
+      cnt.last = now;
+      cache.put(otpCountKey_(e), JSON.stringify(cnt), Math.max(1, Math.ceil((cnt.since + 3600000 - now) / 1000)));
+      return { code: code };
+    });
+    if (plan) sendCodeMail_(e, plan.code); // ส่งอีเมลหลังปลดล็อก
+  } catch (err) {
+    // ระบบไม่ว่าง (lock) เกิดได้เฉพาะอีเมลที่มีสิทธิ์ → ตอบเหมือนปกติ ไม่ให้ใช้แยกรายชื่อได้ (กด "ขอรหัสใหม่" ได้)
+    console.warn('request code: ' + err.message);
+  } finally {
+    padResponse_(t0); // เวลาตอบเท่ากันทุกกรณี (รวมกรณีระบบไม่ว่าง)
+  }
   return { ok: true, message: MSG_CODE_SENT };
+}
+
+/** รอจนครบ OTP_MIN_RESPONSE_MS นับจาก t0 */
+function padResponse_(t0) {
+  var left = OTP_MIN_RESPONSE_MS - (Date.now() - t0);
+  if (left > 0) Utilities.sleep(left);
+  else console.warn('ขอรหัสใช้เวลา ' + (Date.now() - t0) + ' ms เกิน OTP_MIN_RESPONSE_MS');
 }
 
 function sendCodeMail_(email, code) {
@@ -181,18 +202,24 @@ function apiVerifyCode(email, code) {
   withStaffLock_(function () {
     var now = Date.now();
     var rec = readJson_(cache.get(otpKey_(e)));
-    if (!rec || rec.exp <= now) { cache.remove(otpKey_(e)); throw new Error(MSG_CODE_EXPIRED); }
-    if (rec.tries >= OTP_MAX_TRIES) { cache.remove(otpKey_(e)); throw new Error(MSG_CODE_LOCKED); }
+    // ไม่มีระเบียน (ไม่เคยขอ/ไม่มีสิทธิ์/หมดอายุ/ผิดครบแล้ว) → ไม่เขียนอะไรในแคช
+    if (!rec || rec.exp <= now || rec.tries >= OTP_MAX_TRIES) { if (rec) cache.remove(otpKey_(e)); throw new Error(MSG_CODE_BAD); }
     if (!/^\d{6}$/.test(c) || rec.h !== codeHash_(e, c)) {
       rec.tries++;
-      if (rec.tries >= OTP_MAX_TRIES) { cache.remove(otpKey_(e)); throw new Error(MSG_CODE_LOCKED); }
-      cache.put(otpKey_(e), JSON.stringify(rec), Math.max(1, Math.ceil((rec.exp - now) / 1000)));
-      throw new Error('รหัสไม่ถูกต้อง (ใส่ได้อีก ' + (OTP_MAX_TRIES - rec.tries) + ' ครั้ง)');
+      if (rec.tries >= OTP_MAX_TRIES) cache.remove(otpKey_(e));
+      else cache.put(otpKey_(e), JSON.stringify(rec), Math.max(1, Math.ceil((rec.exp - now) / 1000)));
+      throw new Error(MSG_CODE_BAD);
     }
     cache.remove(otpKey_(e)); // รหัสใช้ได้ครั้งเดียว
+    // ใช้รหัสสำเร็จ = เจ้าของอีเมลตัวจริง → ล้างระยะรอ 1 นาที (ออกจากระบบแล้วเข้าใหม่ได้ทันที) · เพดานรายชั่วโมงยังนับต่อ
+    var cnt = readJson_(cache.get(otpCountKey_(e)));
+    if (cnt && cnt.last) {
+      cnt.last = 0;
+      cache.put(otpCountKey_(e), JSON.stringify(cnt), Math.max(1, Math.ceil((cnt.since + 3600000 - now) / 1000)));
+    }
   });
   var staff = findStaff_(e);
-  if (!staff) throw new Error(MSG_CODE_EXPIRED); // ถูกปิดใช้งานระหว่างนั้น
+  if (!staff) throw new Error(MSG_CODE_BAD); // ถูกปิดใช้งานระหว่างนั้น
   var now = Date.now();
   var token = newToken_();
   cache.put('sess:' + token, JSON.stringify({ email: e, iat: now, exp: now + SESSION_MS }), Math.min(CACHE_MAX_S, SESSION_MS / 1000));
