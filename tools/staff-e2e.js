@@ -289,6 +289,95 @@
     assert(!window.__e2eErrors.length, 'ข้อผิดพลาด: ' + window.__e2eErrors.join(' | '));
   });
 
+  /* ---------------- มอบหมายงาน + งานของฉัน (KBS-47) ---------------- */
+
+  function assignRows() { return $$('.r-tbl tbody tr'); }
+  async function assignPage() {
+    click('[data-nav="assign"]');
+    await waitFor(function () { return $('.r-tbl tbody tr') || $('#main .s-empty'); }, 'รายการมอบหมายโหลด', 12000);
+  }
+  function pickRows(n) {
+    assignRows().slice(0, n).forEach(function (tr) { var c = tr.querySelector('[data-pick]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+  }
+  function revOption(email) { return $$('#r-rev option').filter(function (o) { return o.value === email; })[0]; }
+  function noApplicantData() {
+    var main = text('#main').replace(/ทดสอบ (กรรมการ|ผู้ดูแล|ผู้บริหาร)[^\n·]*/g, '');
+    assert(main.indexOf('ทดสอบ') < 0, 'พบชื่อผู้สมัคร (ทดสอบ…) บนหน้า');
+    assert(main.indexOf('@') < 0, 'พบอีเมลบนหน้า');
+    assert(!/0800\d{6}/.test(main), 'พบเบอร์โทรบนหน้า');
+  }
+
+  test('ผู้ดูแลมอบหมายงาน: กรองประเภท A เลือก 2 รายการ มอบหมายให้กรรมการ · ไม่มีข้อมูลผู้สมัครบนหน้า', async function () {
+    await dev('reviews-clear');
+    await login('admin@example.com');
+    assert(/มอบหมายงาน/.test(text('.s-nav')), 'ผู้ดูแลต้องเห็นเมนูมอบหมายงาน');
+    await assignPage();
+    click('[data-award="A"]');
+    await waitFor(function () { return $('[data-award="A"][aria-pressed="true"]'); }, 'กรองประเภท A');
+    assert(assignRows().length > 2, 'ต้องมีคำขอ A ที่ส่งแล้ว');
+    assert(assignRows().every(function (tr) { return tr.querySelector('.s-code').textContent === 'A'; }), 'ทุกแถวต้องเป็นประเภท A');
+    assert(assignRows().every(function (tr) { return /ยังไม่มอบหมาย/.test(tr.innerText); }), 'เริ่มต้นต้องยังไม่มอบหมาย');
+    noApplicantData();
+    pickRows(2);
+    await waitFor(function () { return $('#r-rev'); }, 'แถบมอบหมาย');
+    assert(/เลือก 2 รายการ/.test(text('.r-bar')), 'แถบต้องบอกจำนวนที่เลือก');
+    assert(!revOption('reviewer@example.com').disabled, 'กรรมการที่ดูแล A ต้องเลือกได้');
+    noOverflow(); // แถบมอบหมายติดขอบล่างต้องไม่ทำให้หน้าเลื่อนแนวนอน
+    var ids = assignRows().slice(0, 2).map(function (tr) { return tr.querySelector('.r-id').textContent; });
+    $('#r-rev').value = 'reviewer@example.com';
+    $('#r-rev').dispatchEvent(new Event('change', { bubbles: true }));
+    click('#r-go');
+    await waitFor(function () { return /มอบหมายสำเร็จ 2 รายการ/.test(text('.r-result')); }, 'ผลการมอบหมาย', 12000);
+    await waitFor(function () { return !$('#r-reload').disabled; }, 'โหลดรายการใหม่');
+    ids.forEach(function (id) {
+      var tr = assignRows().filter(function (r) { return r.querySelector('.r-id').textContent === id; })[0];
+      assert(tr && /ทดสอบ กรรมการ/.test(tr.innerText) && /ยังไม่เริ่ม/.test(tr.innerText), id + ' ต้องแสดงชื่อกรรมการและสถานะยังไม่เริ่ม');
+    });
+    assert(!$('.r-bar'), 'มอบหมายแล้วต้องล้างที่เลือก');
+    // ประเภท P: กรรมการที่ดูแลเฉพาะ A,B เลือกไม่ได้
+    click('[data-award="P"]');
+    await waitFor(function () { return $('[data-award="P"][aria-pressed="true"]'); }, 'กรองประเภท P');
+    if (assignRows().length) {
+      pickRows(1);
+      await waitFor(function () { return $('#r-rev'); }, 'แถบมอบหมาย');
+      assert(revOption('reviewer@example.com').disabled, 'กรรมการที่ไม่ได้ดูแล P ต้องเลือกไม่ได้');
+      click('#r-clear');
+    }
+    noOverflow();
+  });
+
+  test('มอบหมายชนกับอีกหน้าจอ: ไม่เขียนทับ แจ้งให้โหลดใหม่', async function () {
+    click('[data-award="A"]');
+    await waitFor(function () { return $('[data-award="A"][aria-pressed="true"]'); }, 'กรองประเภท A');
+    $('#r-f-status').value = 'none';
+    $('#r-f-status').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(function () { return $('#r-f-status') && $('#r-f-status').value === 'none'; }, 'กรองยังไม่มอบหมาย');
+    var id = assignRows()[0].querySelector('.r-id').textContent;
+    // อีกหน้าจอมอบหมายคำขอเดียวกันไปก่อน
+    await server('apiAssign', Staff.S.token, [{ id: id, from: '' }], 'reviewer@example.com', '');
+    pickRows(1);
+    await waitFor(function () { return $('#r-rev'); }, 'แถบมอบหมาย');
+    $('#r-rev').value = 'reviewer@example.com';
+    click('#r-go');
+    await waitFor(function () { return /ข้าม 1 รายการ/.test(text('.r-result')); }, 'ผลการมอบหมาย', 12000);
+    assert(/หน้าจออื่น/.test(text('.r-result')), 'ต้องบอกว่ามีการมอบหมายจากหน้าจออื่น: ' + text('.r-result'));
+  });
+
+  test('กรรมการเห็นงานที่ได้รับมอบหมายใน "งานของฉัน" กรองตามสถานะได้', async function () {
+    await login('reviewer@example.com');
+    await waitFor(function () { return $$('.r-item').length === 3; }, 'งาน 3 รายการ', 12000);
+    var todo = $('[data-card="todo"] .v').textContent.trim();
+    assert(todo === '3', 'การ์ดยังไม่เริ่มต้องเป็น 3: ' + todo);
+    assert(/ตรวจแล้ว 0\/\d+ ข้อ/.test(text('.r-item')), 'ต้องแสดงจำนวนข้อที่ตรวจแล้ว');
+    assert(/ยังไม่กำหนดวันส่งผลคะแนน/.test(text('#r-due')), 'ยังไม่ตั้ง reviewDueDate');
+    click('[data-card="done"]');
+    await waitFor(function () { return /ไม่มีรายการในสถานะนี้/.test(text('#main')); }, 'การ์ดส่งผลแล้วว่าง');
+    click('[data-card="done"]');
+    await waitFor(function () { return $$('.r-item').length === 3; }, 'กลับมาทั้งหมด');
+    noApplicantData();
+    noOverflow();
+  });
+
   /* ---------------- บทบาท + session ---------------- */
 
   test('ผู้บริหารดู Dashboard ได้', async function () {

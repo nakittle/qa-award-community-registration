@@ -153,6 +153,7 @@ createServer(async (req, res) => {
       }
       if (url.pathname === '/dev/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); }
       if (url.pathname === '/dev/clear-otp') for (const k of [...gg.cache.keys()]) if (/^otpn?:/.test(k)) gg.cache.delete(k);
+      if (url.pathname === '/dev/reviews-clear') for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม']) gg.sheets.delete(t); // KBS-47
       if (url.pathname === '/dev/kill-sessions') for (const k of [...gg.cache.keys()]) if (k.startsWith('sess:')) gg.cache.delete(k);
       if (url.pathname === '/dev/scenario') {
         const name = form.get('name');
