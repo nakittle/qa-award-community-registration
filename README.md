@@ -53,8 +53,10 @@ clasp login
    clasp create --type sheets --title "QA Award 2570 ผลิตภัณฑ์สุขภาพชุมชน" --rootDir src
    ```
    จะได้ไฟล์ `.clasp.json` (มี scriptId) — commit ไฟล์นี้เพื่อให้ทีมใช้โปรเจกต์เดียวกัน
+   clasp 2.5 วางไฟล์นี้ไว้ใน `src/` ให้ย้ายมาไว้ที่ราก repo (`mv src/.clasp.json .`) ไม่งั้นจะหาโค้ดไม่เจอ
    ถ้า clasp สร้าง `src/appsscript.json` ทับ ให้ `git checkout src/appsscript.json` คืนค่า
-2. **อัปโหลดโค้ด** `clasp push`
+   > ทำแล้วเมื่อ 18 ธ.ค. 2569 (KBS-13) ด้วยบัญชี อย. — ไม่ต้องสร้างใหม่ ใช้ `.clasp.json` ใน repo
+2. **อัปโหลดโค้ด** `npm run push` (รันเทสต์ก่อน แล้ว `clasp push --force` ทับโค้ดบน Apps Script ให้ตรงกับในเครื่อง)
 3. **ตั้งค่า** เปิด Sheet (`clasp open` แล้วเปิด container) → รีเฟรช → เมนู **QA Award > ตั้งค่าระบบ (ครั้งแรก)** → อนุญาตสิทธิ์
    ระบบจะสร้างแท็บ ใบสมัคร / ไฟล์แนบ / ตั้งค่า / เนื้อหาเว็บ และโฟลเดอร์ Drive สำหรับไฟล์แนบ
 4. **กรอกแท็บ "ตั้งค่า"** อย่างน้อย `adminEmails`, `openDate`, `closeDate`, `logoUrl` (URL รูปโลโก้ที่ได้รับอนุญาตให้ใช้)
