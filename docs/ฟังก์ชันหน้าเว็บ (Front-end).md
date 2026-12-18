@@ -11,16 +11,22 @@
 - `api(name, …args)` เรียกฟังก์ชันเซิร์ฟเวอร์ คืน Promise
 - `ask(ข้อความ, ปุ่ม)` กล่องยืนยันในหน้าเว็บ (**ใช้แทน confirm()** ซึ่งอาจถูกบล็อกใน iframe ของ Apps Script)
 - `toast(ข้อความ, isErr)` แจ้งเตือนมุมล่าง · `errMsg(e)` ข้อความ error ภาษาไทย (แปลงข้อความอังกฤษของ Google เช่น `NetworkError`, `too many simultaneous invocations` เป็นภาษาไทย)
-- `saveEmail(email, remember)` / `clearEmail()` จำอีเมล: ค่าเริ่มต้นจำเฉพาะแท็บนี้ (ปิดแท็บแล้วหาย) จำถาวรเฉพาะเมื่อติ๊ก "จำอีเมลไว้ในเครื่องนี้"
+- `saveSession(s, remember)` / `clearSession()` จัดการ session ของอีเมลที่ยืนยันแล้ว เลือกจำเครื่อง 30 วันเป็นค่าเริ่มต้น หากเอาเครื่องหมายออกจะจำเฉพาะแท็บ
 - `thDate(iso)` วันที่แบบไทย 1 พ.ค. 2553 · `range(lo, hi)` แสดง 9–10 · `num(n)` ใส่ลูกน้ำ
 - `logo(cls)` โลโก้หัว/ท้ายเว็บ: `logoUrl` ในแท็บตั้งค่า ถ้าว่างใช้ `QA_IMG.fda`
-- `header()`, `footer()`, `render()`, `go(view)`, `scrollToId(id)`, `start()`
+- `header()` และ `setNav(open)` จัดเมนูมือถือและสถานะปุ่ม `scrollToId(id)` โฟกัสส่วนที่เลือกและชดเชยความสูงหัวเว็บ `footer()` แสดงข้อมูลติดต่อ
+- `medal()` ใช้ภาพจริงร่วมกันบนหน้าแรกและหน้าเข้าระบบ `render()` เรียก `Landing.unmount()` ก่อนเปลี่ยนเนื้อหา `go(view)` เปลี่ยนหน้า และ `start()` เปิดหน้าเริ่มต้น
 
 ## js_landing.html — `Landing` (หน้าแรก)
-`hero` (ตราเหรียญ `QA_IMG.award` + ข้อความ) · `banners` · `menu` (เมนูลัด 6 ปุ่ม) · `awards`/`awardCard` (ดูเกณฑ์) · `news` · `schedule` · `prepare` (เอกสารดาวน์โหลด) · `faq` · `cta` — ข้อความทั้งหมดมาจากแท็บ "เนื้อหาเว็บ"/"ตั้งค่า"
+- `hero()` ใช้ข้อความและปีจากการตั้งค่า สถานะจาก `B.window` และเหรียญจาก `App.medal()` ต่อด้วย `process()` อธิบายเส้นทางตั้งแต่ยืนยันอีเมลจนถึงติดตามคำขอ
+- `awards()` / `awardCard(a)` แสดงประเภทและเกณฑ์จาก `B.awards` ปุ่มสมัครส่งตัวเลือกผ่าน `data-award` ไปเน้นในหน้าคำขอ
+- `schedule()` คงวันที่ตามข้อความในแท็บเนื้อหาเว็บ `prepare()` / `documents(a)` แยกรายการไฟล์ตาม `required` ในเกณฑ์ แสดง `maxFileMb`, `maxFiles` และไฟล์ดาวน์โหลด
+- `banners()`, `news()` และ `faq()` ใช้รายการจาก `B.content` จบด้วย `cta()` ไปยังระบบสมัคร
+- `mount()` ผูกปุ่มดูเกณฑ์และปุ่มแบนเนอร์ ใช้ IntersectionObserver พักภาพเคลื่อนไหวและการเลื่อนภาพเมื่อพ้นจอ `unmount()` เลิกติดตามและล้างตัวจับเวลา
 
 ## js_portal.html — `Portal` (เข้าสู่ระบบ / คำขอของฉัน)
-- `login(email, silent, remember)` เข้าระบบ โหลดรายการคำขอ
+- `loginView()` วาดขั้นอีเมลและขั้นรหัส 6 หลัก `requestCode(email, isResend)` และ `verify(code, remember)` ใช้ `busy` กันกดซ้ำ คงตัวเลือกจำเครื่องเมื่อขอใหม่หรือยืนยันผิด แจ้งข้อความผ่าน `#otp-msg`, `#login-feedback` และ toast
+- `load()` โหลดรายการคำขอ แสดง skeleton ระหว่างรอ หากล้มเหลวแสดง `#load-err` และ `#load-retry` โดยไม่ลองซ้ำเอง
 - `logout()` **รอให้งานบันทึก/อัปโหลดที่ค้างเสร็จก่อน** แล้วจึงล้างอีเมล
 - `listView`, `appRow`, `chooser` (ปุ่มสร้างคำขอ 4 ประเภท ปิดเมื่อปิดรับสมัคร)
 - `openApp(id)` เปิดคำขอ · `createApp(award)` → ยืนยัน → `doCreate`

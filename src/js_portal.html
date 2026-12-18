@@ -89,25 +89,36 @@ var Portal = (function () {
   }
 
   function loginView() {
-    var a = S.auth || { step: 'email', email: '' };
-    var intro = '<h2>สมัคร / เข้าสู่ระบบ</h2>';
-    if (a.step === 'code') {
-      return '<div class="card login-card">' + intro +
-        '<div class="notice blue" style="margin:0 0 16px" id="otp-msg">' + esc(a.msg || 'กรอกรหัส 6 หลักที่ส่งไปที่ ' + a.email) + '</div>' +
-        '<form id="code-form"><div class="field"><label for="otp">รหัส 6 หลักจากอีเมล</label>' +
-        '<input class="input otp" id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" placeholder="000000" required></div>' +
-        '<label class="remember"><input type="checkbox" id="remember"' + (a.remember === false ? '' : ' checked') + '>จำเครื่องนี้ 30 วัน ไม่ต้องขอรหัสใหม่ (ไม่ควรเลือกหากเป็นเครื่องที่ใช้ร่วมกับผู้อื่น)</label>' +
-        '<button class="btn btn-forest" style="width:100%;margin-top:16px" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'กำลังตรวจสอบ…' : 'ยืนยันรหัส') + '</button></form>' +
-        '<div class="login-links"><button class="link-btn" id="resend"' + (busy ? ' disabled' : '') + '>ขอรหัสใหม่</button>' +
-        '<button class="link-btn" id="change-email">เปลี่ยนอีเมล</button></div>' +
-        '<p class="muted" style="font-size:13px;margin:14px 0 0">ไม่ได้รับอีเมล? ตรวจกล่องจดหมายขยะ (Spam) · เจ้าหน้าที่จะไม่ขอรหัสนี้จากคุณ</p></div>';
+    var a = S.auth || { step: 'email', email: '' }, code = a.step === 'code';
+    var disabled = busy ? ' disabled' : '';
+    var pending = code && a.msg !== undefined ? 'กำลังตรวจสอบ…' : 'กำลังส่งรหัส…';
+    var submit = '<button class="btn btn-gold btn-lg" type="submit"' + (busy ? ' disabled aria-busy="true"' : '') + '>' +
+      (busy ? pending : (code ? 'ยืนยันรหัส' : 'ส่งรหัสเข้าสู่ระบบ') + App.icon('arrow-right')) + '</button>';
+    var form;
+    if (code) {
+      form = '<p class="notice blue" id="otp-msg" aria-live="polite">' + esc(a.msg || 'กรอกรหัส 6 หลักที่ส่งไปที่ ' + a.email) + '</p>' +
+        '<form id="code-form"><div class="field"><label for="otp">รหัส 6 หลักจากอีเมล <span class="req">(จำเป็น)</span></label>' +
+        '<input class="input otp" id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" placeholder="000000" required aria-describedby="otp-msg login-feedback"' + disabled + '></div>' +
+        '<label class="remember"><input type="checkbox" id="remember"' + (a.remember === false ? '' : ' checked') + disabled + '>' +
+        '<span><b>จำเครื่องนี้ 30 วัน</b> ไม่ต้องขอรหัสใหม่<br>หากใช้เครื่องร่วมกับผู้อื่น ให้ยกเลิกตัวเลือกนี้</span></label>' +
+        submit + '</form><div class="login-links">' +
+        '<button class="link-btn" id="resend"' + disabled + '>ขอรหัสใหม่</button>' +
+        '<button class="link-btn" id="change-email"' + disabled + '>เปลี่ยนอีเมล</button></div>' +
+        '<p class="login-help">หากไม่ได้รับอีเมล ให้ตรวจกล่องจดหมายขยะ (Spam) เจ้าหน้าที่จะไม่ขอรหัสนี้จากคุณ</p>';
+    } else {
+      form = '<p class="login-intro" id="email-help">กรอกอีเมลของผู้ประสานงานเพื่อรับรหัสยืนยัน 6 หลัก ใช้อีเมลเดิมเพื่อกลับมาแก้ไขหรือยื่นคำขอเพิ่ม</p>' +
+        '<form id="login-form"><div class="field"><label for="email">อีเมล <span class="req">(จำเป็น)</span></label>' +
+        '<input class="input" id="email" type="email" required autocomplete="email" maxlength="200" placeholder="name@example.com" aria-describedby="email-help login-feedback" value="' +
+        esc(a.email || '') + '"' + disabled + '></div>' + submit + '</form>' +
+        '<p class="login-help">' + App.icon('shield-check', 20) + 'ยืนยันด้วยรหัสทางอีเมล ไม่ต้องตั้งรหัสผ่าน เลือกจำเครื่องนี้ได้ 30 วัน</p>';
     }
-    return '<div class="card login-card">' + intro +
-      '<p class="muted" style="margin:0 0 18px">กรอกอีเมลของผู้ประสานงาน ระบบจะส่งรหัส 6 หลักไปยืนยันว่าเป็นเจ้าของอีเมล ใช้อีเมลเดิมทุกครั้งเพื่อกลับมาแก้ไขคำขอ หรือยื่นคำขอเพิ่ม (อีเมลเดียวยื่นได้หลายคำขอ)</p>' +
-      '<form id="login-form"><div class="field"><label for="email">อีเมล</label>' +
-      '<input class="input" id="email" type="email" required autocomplete="email" maxlength="200" placeholder="name@example.com" value="' + esc(a.email || '') + '"></div>' +
-      '<button class="btn btn-forest" style="width:100%;margin-top:16px" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'กำลังส่งรหัส…' : 'ส่งรหัสเข้าสู่ระบบ') + '</button></form>' +
-      '<p class="muted" style="font-size:13px;margin:14px 0 0">ระบบไม่ใช้รหัสผ่าน ยืนยันด้วยรหัสทางอีเมล แล้วจำเครื่องไว้ได้ 30 วัน</p></div>';
+    return '<div class="login-card"><div class="login-art">' + App.medal() +
+      '<div><strong>' + esc(B.settings.heroTitle) + '</strong><p>' + esc(B.settings.heroTagline) + '</p></div></div>' +
+      '<div class="login-work"><div class="login-inner">' +
+      '<div class="login-step">' + App.icon(code ? 'shield-check' : 'mail') + (code ? 'ยืนยันอีเมล' : 'อีเมลผู้ประสานงาน') + '</div>' +
+      '<h1>' + (code ? 'กรอกรหัสยืนยัน' : 'สมัคร / เข้าสู่ระบบ') + '</h1>' +
+      '<div id="login-feedback" aria-live="polite" aria-atomic="true">' + (busy ? '<span class="sr">' + pending + '</span>' : '') + '</div>' +
+      form + '</div></div></div>';
   }
 
   /** ส่งแล้ว → สถานะการพิจารณา (KBS-51): ตรวจเอกสาร / ขอเอกสารเพิ่มเติม / เสร็จสิ้น · ผู้สมัครไม่เห็นคะแนน */
@@ -158,10 +169,14 @@ var Portal = (function () {
       (S.flushing || Promise.resolve()).then(load);
     }
     if (S.token && S.apps === null && loadErr) {
-      body = '<div class="card login-card"><h2>โหลดรายการคำขอไม่สำเร็จ</h2><div class="notice red" style="margin:0 0 16px" id="load-err">' + esc(loadErr) + '</div>' +
-        '<button class="btn btn-forest" style="width:100%" id="load-retry">ลองใหม่</button></div>';
-    } else if (S.token && S.apps === null) body = '<div class="loading"><div class="spinner"></div>กำลังโหลดคำขอ…</div>';
-    else if (S.token && S.apps) body = listView();
+      body = '<div class="login-card error-state" role="alert">' + App.icon('alert-circle', 32) +
+        '<h1>โหลดรายการคำขอไม่สำเร็จ</h1><p id="load-err">' + esc(loadErr) + '</p>' +
+        '<button class="btn btn-primary" id="load-retry">ลองใหม่</button></div>';
+    } else if (S.token && S.apps === null) {
+      body = '<div class="portal-loading" role="status" aria-live="polite">กำลังโหลดคำขอ…' +
+        '<div aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-block"></span>' +
+        '<span class="skeleton skeleton-block"></span></div></div>';
+    } else if (S.token && S.apps) body = listView();
     else body = loginView();
     // วาดซ้ำหลายครั้งใน tick เดียว → ผูกปุ่มครั้งเดียวกับหน้าสุดท้าย (กันกดครั้งเดียวแล้วขึ้นกล่องยืนยันซ้อน 2 กล่อง)
     clearTimeout(bindTimer);
