@@ -9,7 +9,7 @@ import { SRC, STAFF, DIST, SHARED, checkNames } from './staff-files.mjs';
 checkNames();
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
-const own = readdirSync(STAFF).filter((n) => /\.(gs|html|json)$/.test(n) && n !== '.clasp.json');
+const own = readdirSync(STAFF).filter((n) => /\.(gs|html|json)$/.test(n) && !/^\.clasp/.test(n));
 for (const n of own) copyFileSync(join(STAFF, n), join(DIST, n));
 for (const n of SHARED) copyFileSync(join(SRC, n), join(DIST, n));
 console.log('staff-dist/: ' + own.length + ' ไฟล์จาก staff/ + ' + SHARED.length + ' ไฟล์ร่วมจาก src/ (' + SHARED.join(', ') + ')');

@@ -14,8 +14,8 @@
     "staff:preview": "node tools/serve-staff.mjs",
     "staff:seed": "node tools/seed.mjs",
     "staff:build": "node tools/build-staff.mjs",
-    "staff:push": "npm test && node tools/build-staff.mjs && npx clasp -P staff push --force",
-    "staff:open": "npx clasp -P staff open-script"
+    "staff:push": "npm test && node tools/build-staff.mjs && npx clasp -P .clasp-staff.json push --force",
+    "staff:open": "npx clasp -P .clasp-staff.json open-script"
   },
   "devDependencies": {
     "@google/clasp": "3.4.1"

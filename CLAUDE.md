@@ -7,7 +7,7 @@
   - **แอปผู้สมัคร** `src/` → clasp `.clasp.json` (rootDir `src`) · ลิงก์จริงใช้งานแล้ว
     deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @12, 18 ธ.ค. 69)
     · Sheet id = `parentId` ใน `.clasp.json`
-  - **ระบบเจ้าหน้าที่** `staff/` + ไฟล์ร่วมจาก `src/` → build เป็น `staff-dist/` → clasp `-P staff` (`staff/.clasp.json` — ยังไม่สร้าง)
+  - **ระบบเจ้าหน้าที่** `staff/` + ไฟล์ร่วมจาก `src/` → build เป็น `staff-dist/` → clasp `-P .clasp-staff.json` (ไฟล์ที่ราก repo, rootDir `staff-dist` · ยังไม่มี scriptId = ยังไม่สร้างโปรเจกต์)
 - ไฟล์ร่วม (ทั้งสองโปรเจกต์ใช้): `src/Criteria.gs` `Store.gs` `Config.gs` `Regions.gs` `css.html` `assets.html` — รายการอยู่ที่ `SHARED` ใน `tools/staff-files.mjs`
 - เกณฑ์ทางการ 18.12.69 · รางวัล A ประจำปี / B Best of the best / P เศรษฐกิจฐานราก / E ส่งออก · เลขคำขอ `QA70-A-0001`
 - เอกสารทีม (Obsidian vault) อยู่ใน `docs/` — แผนระบบเจ้าหน้าที่: `docs/แผนระบบเจ้าหน้าที่ (ให้คะแนน + Dashboard).md`
@@ -38,7 +38,7 @@
 |---|---|
 | push แอปผู้สมัคร | `npm run push` (เทสต์ก่อน) |
 | deploy แอปผู้สมัคร (ลิงก์เดิม) | `npx clasp deploy -i <deploymentId> -d "<คำอธิบาย>"` |
-| push ระบบเจ้าหน้าที่ | `npm run staff:push` (เทสต์ → build → `clasp -P staff push`) |
+| push ระบบเจ้าหน้าที่ | `npm run staff:push` (เทสต์ → build → `clasp -P .clasp-staff.json push`) |
 | เปิด editor ระบบเจ้าหน้าที่ | `npm run staff:open` |
 
 clasp 3.4.1 ล็อกเวอร์ชันใน `package.json` (`npm install` ครั้งแรก แล้วใช้ `npx clasp` · 3.x: `open` → `open-script`, `npx clasp list-deployments` ดูเวอร์ชันที่ deploy · ห้าม `npm audit fix --force` — จะถอยไป 2.5.0) ล็อกอินด้วยบัญชีเจ้าของ Sheet แล้ว · Windows: ใช้ PowerShell/Git Bash

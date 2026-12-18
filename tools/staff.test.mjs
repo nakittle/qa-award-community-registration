@@ -635,6 +635,20 @@ test('ข้อมูลผู้สมัครที่ต้องกรอ�
   assert.equal(g.ctx.staffProvinceOf_('นนท์', idx), '');
 });
 
+test('clasp 3.x: ไฟล์โปรเจกต์ระบบเจ้าหน้าที่อยู่ที่ราก repo (rootDir ต้องอยู่ใต้โฟลเดอร์ของไฟล์โปรเจกต์) — KBS-54', () => {
+  const staffCfg = JSON.parse(readFileSync(join(ROOT, '.clasp-staff.json'), 'utf8'));
+  assert.equal(staffCfg.rootDir, 'staff-dist');
+  assert.ok(!existsSync(join(STAFF, '.clasp.json')), 'ห้ามมี staff/.clasp.json (clasp 3 จะหาไฟล์ใน staff/staff-dist)');
+  const appCfg = JSON.parse(readFileSync(join(ROOT, '.clasp.json'), 'utf8'));
+  assert.equal(appCfg.rootDir, 'src', 'ไฟล์โปรเจกต์แอปผู้สมัครไม่ถูกแตะ');
+  assert.notEqual(staffCfg.scriptId || '', appCfg.scriptId, 'ห้ามชี้ไปโปรเจกต์แอปผู้สมัคร');
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  for (const k of ['staff:push', 'staff:open']) {
+    assert.match(pkg.scripts[k], /npx clasp -P \.clasp-staff\.json /, k);
+  }
+  assert.match(pkg.scripts['staff:push'], /^npm test && node tools\/build-staff\.mjs && /, 'เทสต์ + ประกอบไฟล์ก่อน push');
+});
+
 test('build: staff-dist/ = ไฟล์ staff/ + ไฟล์ร่วมจาก src/ · manifest ใช้ Execute as Me + Anyone', () => {
   execFileSync(process.execPath, [join(ROOT, 'tools', 'build-staff.mjs')], { stdio: 'pipe' });
   const out = readdirSync(DIST).sort();
