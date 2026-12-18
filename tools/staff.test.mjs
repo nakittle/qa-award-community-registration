@@ -365,6 +365,69 @@ test('Dashboard ว่าง (ยังไม่มีคำขอ) ไม่พ
   assert.equal(d.filters.all.selfScore.median, null);
 });
 
+test('Dashboard ทนข้อมูลแปลก (KBS-40): productType / herbForm / award / JSON แปลก ปนกับ 300 คำขอ → ไม่พังและตัวเลขรวมตรง', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  const before = g.call('apiIntakeDashboard', t).filters;
+  assert.equal(before.all.unreadable, 0);
+
+  const apps = g.sheets.get('ใบสมัคร'), files = g.sheets.get('ไฟล์แนบ');
+  const ap = (o) => ({ productType: 'food', name: 'x', chairman: 'x', address: 'x', province: 'น่าน', siteLicense: 'x',
+    establishedDate: '2560-01-01', productName: 'x', productRegNo: 'x', coordinator: 'x', phone: 'x', ...o });
+  const BAD = { toString: 1 }; // String() กับค่านี้โยน TypeError
+  let n = 0;
+  const add = (award, status, json, extra = {}) => {
+    const id = 'QA70-Z-' + String(9000 + ++n);
+    apps.rows.push(g.ctx.objToRow_(g.ctx.APP_COLS, {
+      id, award, status: status === 'sent' ? 'ส่งแล้ว' : 'ร่าง', email: 'weird' + n + '@example.com',
+      createdAt: '2026-12-10T10:00:00', submittedAt: status === 'sent' ? '2026-12-11T10:00:00' : '',
+      json: typeof json === 'string' ? json : JSON.stringify(json), ...extra
+    }));
+    return id;
+  };
+  const a1 = add('annual', 'draft', { applicant: ap({ productType: 'drug' }) });                  // ประเภทไม่อยู่ในรายการ
+  add('annual', 'sent', { applicant: ap({ productType: { x: 1 } }) }, { scoreLo: 'Infinity', scoreHi: 'abc' });
+  add('annual', 'draft', { applicant: ap({ productType: 'herb', herbForm: 'weird' }) });         // → สมุนไพร (ยังไม่เลือกรูปแบบ)
+  add('annual', 'draft', 'not json{');                                                          // → ยังไม่ระบุประเภท
+  add('annual', 'draft', '123');
+  add('annual', 'draft', { applicant: 'str', answers: 'x' });
+  add('annual', 'draft', { applicant: ap({ province: BAD }) });                                 // อ่านไม่ได้
+  add('annual', 'sent', { applicant: ap({ province: BAD }) }, { scoreLo: 60, scoreHi: 70 });    // อ่านไม่ได้ แต่ยังนับคะแนนจากคอลัมน์
+  add('xyz', 'draft', { applicant: ap() });                                                     // ประเภทรางวัลไม่รู้จัก
+  add('__proto__', 'sent', { applicant: ap() });
+  add('constructor', 'draft', { applicant: ap() });
+  const file = (appId, slot, sizeKb) => files.rows.push(g.ctx.objToRow_(g.ctx.FILE_COLS, { appId, item: 'x', slot, name: 'a.pdf', sizeKb, state: 'ใช้งาน' }));
+  file(a1, '__proto__', 'Infinity');
+  file(a1, 'constructor', -5);
+  file('__proto__', 'x', 10);
+
+  g.clock.advance(3 * MIN); // พ้นแคช
+  const d = g.call('apiIntakeDashboard', t);
+  assert.equal(d.cached, false);
+  const s = d.filters.all, A = d.filters.A;
+  const sum = (rows) => rows.reduce((o, r) => ({ submitted: o.submitted + r.submitted, draft: o.draft + r.draft }), { submitted: 0, draft: 0 });
+  assert.equal(s.kpi.total, 308, 'นับทุกแถวที่มีประเภทรางวัลที่รู้จัก');
+  assert.equal(s.kpi.submitted, before.all.kpi.submitted + 2);
+  assert.equal(A.kpi.total, before.A.kpi.total + 8);
+  assert.equal(d.skipped, 3, 'แถวที่ประเภทรางวัลไม่รู้จัก ไม่นับในตัวกรองใดเลย');
+  assert.equal(s.unreadable, 2);
+  assert.equal(A.unreadable, 2);
+  assert.equal(d.filters.B.unreadable, 0);
+  const p = sum(s.byProduct);
+  assert.deepEqual(p, { submitted: s.kpi.submitted, draft: s.kpi.drafts }, 'ผลรวมประเภทผลิตภัณฑ์ = ยอดรวม');
+  const pk = (f, key) => f.byProduct.find((r) => r.key === key);
+  assert.deepEqual(pk(s, 'other'), { key: 'other', submitted: 2, draft: 2 });
+  assert.equal(pk(s, 'herb').draft, pk(before.all, 'herb').draft + 1);
+  assert.equal(pk(s, 'none').draft, pk(before.all, 'none').draft + 3);
+  assert.deepEqual(sum(s.byAward), { submitted: s.kpi.submitted, draft: s.kpi.drafts });
+  assert.equal(s.funnel.reduce((a, b) => a + b, 0), s.kpi.drafts, 'ผลรวมขั้นที่ค้าง = ยอดร่าง');
+  assert.equal(A.selfScore.n, before.A.selfScore.n + 1, 'คะแนน Infinity/abc ไม่นับ · คำขอที่อ่านไม่ได้ยังนับคะแนนจากคอลัมน์');
+  assert.equal(s.files.count, before.all.files.count + 2);
+  assert.equal(s.files.mb, before.all.files.mb, 'ขนาดไฟล์ที่ไม่ใช่ตัวเลขบวก นับเป็น 0');
+  assert.ok(!JSON.stringify(d).includes('QA70-Z-'), 'ไม่ส่งเลขคำขอที่อ่านไม่ได้ไปหน้าเว็บ');
+  assert.ok(JSON.stringify(d).length < 95 * 1024);
+});
+
 /* ---------------- โครงสร้างโปรเจกต์และกันโค้ดสองชุดไม่ตรงกัน ---------------- */
 
 test('ฟังก์ชันสาธารณะของระบบเจ้าหน้าที่ (เรียกผ่าน google.script.run ได้) มีเฉพาะที่ตรวจสิทธิ์แล้ว', async () => {
