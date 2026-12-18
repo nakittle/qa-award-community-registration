@@ -9,8 +9,8 @@
 ## สถาปัตยกรรม
 
 ```
-Google Sites ──(embed whole page)──► Apps Script Web App (doGet)
-                                         │  HTML เดียว สลับหน้าในเบราว์เซอร์ (ไม่หลุดออกจาก iframe ของ Sites)
+ผู้สมัคร ──(ลิงก์ /exec)──────────► Apps Script Web App (doGet)
+                                         │  HTML เดียว สลับหน้าในเบราว์เซอร์ (ไม่ต้องโหลดหน้าใหม่)
                                          │  google.script.run ──► Api.gs
                                          ▼
                               Google Sheet (ผูกกับสคริปต์)        Google Drive

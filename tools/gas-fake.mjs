@@ -202,7 +202,7 @@ export function makeGas(opts = {}) {
     },
     ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/FAKE/exec' }) },
     HtmlService: {
-      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+      XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' },
       createHtmlOutputFromFile: (n) => ({ getContent: () => readFileSync(join(SRC, n + '.html'), 'utf8') })
     }
   };
