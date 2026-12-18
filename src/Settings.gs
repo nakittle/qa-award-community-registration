@@ -44,6 +44,15 @@ function requireMenuUser_() {
 }
 
 /** สร้างแท็บ/หัวตาราง/โฟลเดอร์ Drive — รันซ้ำได้ ไม่ลบข้อมูลเดิม */
+/** แท็บตั้งค่าที่มีอยู่แล้ว: เติมแถวค่าตั้งค่าใหม่ที่ยังไม่มี (เช่น maxTotalGb / maxEmailGb — KBS-36) ไม่แตะค่าเดิม */
+function addMissingSettings_(st) {
+  var have = {};
+  st.getRange(2, 1, st.getLastRow() - 1, 1).getValues().forEach(function (r) { have[String(r[0]).trim()] = true; });
+  var add = DEFAULT_SETTINGS.filter(function (r) { return !have[r[0]]; });
+  if (add.length) st.getRange(st.getLastRow() + 1, 1, add.length, 3).setValues(add);
+  settingsCache_ = null;
+}
+
 function setup() {
   requireMenuUser_();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -56,6 +65,7 @@ function setup() {
   var st = ensureSheet_(ss, SHEET_SETTINGS, ['key', 'ค่า', 'คำอธิบาย']);
   st.getRange('B:B').setNumberFormat('@');
   if (st.getLastRow() < 2) st.getRange(2, 1, DEFAULT_SETTINGS.length, 3).setValues(DEFAULT_SETTINGS);
+  else addMissingSettings_(st);
 
   var ct = ensureSheet_(ss, SHEET_CONTENT, CONTENT_HEADERS);
   ct.getRange('E:E').setNumberFormat('@');

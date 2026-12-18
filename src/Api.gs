@@ -9,6 +9,8 @@
 var MAX_FILE_BYTES = 10 * 1024 * 1024;
 var MAX_APPS_PER_EMAIL = 20;
 var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 29 ช่อง/ประเภท
+var STORAGE_WARN_RATIO = 0.9; // ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือนผู้ดูแล 1 ครั้ง (KBS-36)
+var STORAGE_FULL_MSG = 'พื้นที่เก็บไฟล์ของระบบเต็มแล้ว ขณะนี้แนบไฟล์เพิ่มไม่ได้ กรุณาแจ้งผู้ดูแลระบบ';
 var FILE_LIMIT_MSG = 'คำขอนี้แนบไฟล์ครบ ' + MAX_FILES_PER_APP + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว';
 var MAX_JSON_CHARS = 45000; // 1 เซลล์ใน Google Sheets เก็บได้ไม่เกิน 50,000 ตัวอักษร
 // ชนิดไฟล์ที่รับ → ชื่อที่แสดงในข้อความ และรูปแบบเนื้อไฟล์ (pdf/jpg/png ตรวจไบต์ตรง ๆ · Office แบบใหม่ = ZIP, แบบเก่า = OLE)
@@ -381,6 +383,50 @@ function safeName_(name) {
   return String(name || 'file').replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, '_').slice(0, 120);
 }
 
+/** เพดาน (GB) จากแท็บตั้งค่า → KB · ค่าเสีย/ว่าง/≤ 0 ใช้ค่าเริ่มต้น (ไม่ปิดเพดานโดยไม่ตั้งใจ) */
+function capKb_(key, defGb) {
+  var gb = Number(String(getSetting_(key, defGb)).replace(/[,\s]/g, ''));
+  if (!isFinite(gb) || gb <= 0) gb = defGb;
+  return gb * 1024 * 1024;
+}
+
+/**
+ * พื้นที่ไฟล์ที่อัปโหลดแล้ว (KB) ทั้งระบบ และของอีเมลนี้ — นับไฟล์ที่ลบแล้วด้วย
+ * (ไฟล์ที่ลบยังอยู่ในถังขยะของ Drive และกินพื้นที่บัญชีเจ้าของ 30 วัน · กันอัปโหลด-ลบวนจนถังขยะเต็ม)
+ */
+function storageUsedKb_(email) {
+  var mine = {};
+  appsByEmail_(email).forEach(function (a) { mine[String(a.id)] = true; });
+  var sh = sheet_(SHEET_FILES), last = sh.getLastRow(), total = 0, own = 0;
+  if (last < 2) return { total: 0, email: 0 };
+  var ai = colIndex_(FILE_COLS, 'appId'), si = colIndex_(FILE_COLS, 'sizeKb');
+  sh.getRange(2, 1, last - 1, si + 1).getValues().forEach(function (r) {
+    var kb = Number(r[si]) || 0;
+    total += kb;
+    if (mine[String(cellValue_(r[ai]))]) own += kb;
+  });
+  return { total: total, email: own };
+}
+
+/** ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือน adminEmails ครั้งเดียว (ล้างค่า STORAGE_WARNED ใน Script Properties เพื่อเตือนซ้ำ) */
+function warnStorageIfNeeded_(usedKb, capKb) {
+  if (usedKb < capKb * STORAGE_WARN_RATIO) return;
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('STORAGE_WARNED')) return;
+  props.setProperty('STORAGE_WARNED', nowIso_());
+  var admins = String(getSetting_('adminEmails', '')).split(',').map(function (s) { return s.trim(); }).filter(String);
+  if (!admins.length) return;
+  var gb = function (kb) { return (kb / 1024 / 1024).toFixed(1); };
+  try {
+    MailApp.sendEmail(admins.join(','), '[' + getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด') + '] พื้นที่ไฟล์แนบใกล้เต็ม',
+      'ไฟล์แนบใช้พื้นที่ไปแล้ว ' + gb(usedKb) + ' GB จากเพดาน ' + gb(capKb) + ' GB (' + Math.round(usedKb / capKb * 100) + '%)\n' +
+      'ครบเพดานแล้วผู้สมัครจะแนบไฟล์เพิ่มไม่ได้ — เพิ่มเพดานได้ที่แท็บ "ตั้งค่า" ค่า maxTotalGb (ตรวจพื้นที่ว่างจริงของ Drive บัญชีเจ้าของก่อน)\n' +
+      'ล้างถังขยะของ Drive บัญชีเจ้าของจะได้พื้นที่ของไฟล์ที่ผู้สมัครลบคืนมา');
+  } catch (err) {
+    console.warn('send storage warning failed: ' + err);
+  }
+}
+
 /**
  * แนบไฟล์ 3 ช่วง: (1) ล็อก ตรวจสิทธิ์ + เตรียมโฟลเดอร์ (2) สร้างไฟล์ใน Drive นอกล็อก (ใช้เวลานาน)
  * (3) ล็อก บันทึกแถวไฟล์ — ช่วง (3) ไม่สำเร็จด้วยเหตุใดก็ตาม (ส่งแล้ว, เต็ม, ล็อกหมดเวลา, เขียน Sheet ไม่ได้)
@@ -393,11 +439,22 @@ function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
   var b64 = String(base64 || '');
   if (!b64) throw new Error('ไฟล์ว่างเปล่า');
   if (b64.length * 3 / 4 > MAX_FILE_BYTES + 3) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
+  // ปิดรับสมัครแล้วส่งคำขอไม่ได้อยู่แล้ว จึงไม่รับไฟล์เพิ่ม (KBS-36)
+  var w = applyWindow_();
+  if (!w.open) throw new Error('แนบไฟล์ไม่ได้: ' + w.reason);
+  var incomingKb = Math.max(1, Math.round(b64.length * 3 / 4 / 1024));
+  var totalCap = capKb_('maxTotalGb', 500), emailCap = capKb_('maxEmailGb', 5);
 
   var prep = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
     if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
+    // เพดานพื้นที่ (KBS-36): ตรวจก่อนสร้างไฟล์ใน Drive
+    var used = storageUsedKb_(email);
+    if (used.total + incomingKb > totalCap) throw new Error(STORAGE_FULL_MSG);
+    if (used.email + incomingKb > emailCap) {
+      throw new Error('ไฟล์แนบจากอีเมลนี้รวมเกิน ' + (emailCap / 1024 / 1024) + ' GB แล้ว (นับรวมไฟล์ที่ลบไปแล้ว) กรุณาย่อขนาดไฟล์ หรือติดต่อผู้ดูแลระบบ');
+    }
     var award = award_(hit.obj.award);
     var slot = slotInfo_(award, slotKey);
     if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
@@ -411,7 +468,7 @@ function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
       hit.obj.folder = folder.getUrl();
       writeApp_(hit.row, hit.obj);
     }
-    return { slot: slot, folderId: fid, award: award, obj: { id: hit.obj.id, name: hit.obj.name, province: hit.obj.province } };
+    return { slot: slot, folderId: fid, award: award, usedKb: used.total, obj: { id: hit.obj.id, name: hit.obj.name, province: hit.obj.province } };
   });
 
   var bytes = Utilities.base64Decode(b64);
@@ -426,9 +483,9 @@ function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
   var stored = (isProfileSlot_(prep.award, slotKey) ? id + '_' : '') + slotKey + '_' + name;
   var file = target.createFile(Utilities.newBlob(bytes, realMime, stored));
 
-  var recorded = false;
+  var recorded = false, result;
   try {
-    return withLock_(function () {
+    result = withLock_(function () {
       var hit = ownApp_(email, id);
       if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
       // ตรวจซ้ำ: อีกหน้าจออาจแนบไฟล์พร้อมกันจนเต็มระหว่างที่สร้างไฟล์นี้
@@ -450,6 +507,8 @@ function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
     if (!recorded) trashQuietly_(file);
     throw err;
   }
+  warnStorageIfNeeded_(prep.usedKb + Math.max(1, Math.round(bytes.length / 1024)), totalCap); // ส่งอีเมลหลังปลดล็อก
+  return result;
 }
 
 function trashQuietly_(file) {
