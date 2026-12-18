@@ -18,6 +18,11 @@ const LATENCY = Number(process.env.LATENCY ?? 300);
 mkdirSync(DATA, { recursive: true });
 
 let g = null, loadedAt = 0, backup = null, failNext = 0;
+// E2E รันได้ทีละแท็บ (KBS-45): ทุกแท็บใช้ข้อมูลจำลองชุดเดียวกัน ถ้ารันซ้อน ตัวช่วย /dev/* จะชนกันจนล้มปลอม
+// แท็บที่ถือสิทธิ์ต่ออายุทุก 5 วินาที · หมดอายุเองถ้าไม่ต่อเกิน 90 วินาที (เผื่อแท็บเบื้องหลังที่ timer ถูกหน่วง)
+const E2E_LOCK_MS = 90 * 1000;
+let e2eLock = null; // { run, beat }
+const e2eHolder = () => (e2eLock && Date.now() - e2eLock.beat < E2E_LOCK_MS ? e2eLock.run : null);
 function mtime() {
   const own = readdirSync(STAFF).map((f) => statSync(join(STAFF, f)).mtimeMs);
   return Math.max(...own, ...SHARED.map((f) => statSync(join(SRC, f)).mtimeMs));
@@ -118,8 +123,22 @@ createServer(async (req, res) => {
     // ---- ตัวช่วยสำหรับ E2E (มีเฉพาะบนเครื่อง ไม่มีในระบบจริง) ----
     if (url.pathname === '/dev/last-code') { await gas(); return json(res, { code: lastCode(url.searchParams.get('email')) }); }
     if (req.method === 'POST' && url.pathname.startsWith('/dev/')) {
-      const gg = await gas();
       const form = new URLSearchParams(await readBody(req));
+      const run = form.get('run') || '', holder = e2eHolder();
+      if (url.pathname === '/dev/e2e-lock') {
+        if (holder && holder !== run) return json(res, { ok: false, busy: true });
+        e2eLock = { run, beat: Date.now() };
+        return json(res, { ok: true });
+      }
+      if (url.pathname === '/dev/e2e-unlock') {
+        if (holder === run) e2eLock = null;
+        return json(res, { ok: true });
+      }
+      if (holder && holder !== run) {
+        res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
+        return res.end(JSON.stringify({ ok: false, error: 'E2E อีกแท็บกำลังรันอยู่' }));
+      }
+      const gg = await gas();
       if (url.pathname === '/dev/fail') failNext = Number(form.get('n') || 1);
       if (url.pathname === '/dev/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); }
       if (url.pathname === '/dev/clear-otp') for (const k of [...gg.cache.keys()]) if (/^otpn?:/.test(k)) gg.cache.delete(k);
