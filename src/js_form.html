@@ -31,6 +31,7 @@ var Form = (function () {
   var steps = [];     // [{id, title}]
   var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0;
   var CONFLICT_RE = /หน้าจออื่น/;
+  var FILE_TYPES_TEXT = 'PDF, JPG, PNG, Word, Excel, PowerPoint';
   var retryN = 0; // จำนวนครั้งที่บันทึกล้มเหลวติดกัน (เน็ตหลุด/ระบบหนาแน่น) — ลองใหม่เองแบบเว้นระยะเพิ่มขึ้น
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
 
@@ -315,8 +316,9 @@ var Form = (function () {
     var up = uploading[slot.key] ? '<div class="uploading">กำลังอัปโหลด ' + uploading[slot.key] + ' ไฟล์…</div>' : '';
     return '<div class="slot' + (slot.required ? '' : ' opt-slot') + '" data-slot-box="' + esc(slot.key) + '"><div class="info"><b>' + esc(slot.label) + '</b>' +
       (slot.required ? ' <span class="req">* จำเป็น</span>' : ' <span class="muted" style="font-size:13px">(ถ้ามี)</span>') +
+      (locked() ? '' : '<div class="slot-hint">' + FILE_TYPES_TEXT + ' · ไม่เกิน ' + B.maxFileMb + ' MB ต่อไฟล์</div>') +
       '<div class="files">' + files + up + '</div></div>' +
-      (locked() ? '' : '<label class="btn btn-outline btn-sm">แนบไฟล์<input type="file" class="sr" multiple accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" data-up="' + esc(slot.key) + '"></label>') +
+      (locked() ? '' : '<label class="btn btn-outline btn-sm">แนบไฟล์<input type="file" class="sr" multiple accept="' + ACCEPT + '" data-up="' + esc(slot.key) + '"></label>') +
       '</div>';
   }
 
@@ -480,7 +482,15 @@ var Form = (function () {
     });
   }
 
-  var MIME_BY_EXT = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+  // ต้องตรงกับ ALLOWED_MIME ใน Api.gs (เซิร์ฟเวอร์ตรวจเนื้อไฟล์ซ้ำอีกชั้น) · ไม่รับไฟล์ที่มีมาโคร (.docm/.xlsm/.pptm)
+  var MIME_BY_EXT = {
+    pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint'
+  };
+  var ACCEPT = Object.keys(MIME_BY_EXT).map(function (e) { return '.' + e; }).join(',');
 
   /** ไฟล์ทั้งหมดของคำขอ รวมที่กำลังอัปโหลด (เทียบกับเพดาน B.maxFiles — เซิร์ฟเวอร์ตรวจซ้ำอีกชั้น) */
   function fileTotal(app) {
@@ -495,8 +505,8 @@ var Form = (function () {
     AW.sections.forEach(function (s) { s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.key === slotKey) item = it; }); }); });
     Array.prototype.forEach.call(fileList, function (file) {
       var ext = String(file.name.split('.').pop() || '').toLowerCase();
-      var mime = MIME_BY_EXT[ext] || file.type;
-      if (['application/pdf', 'image/jpeg', 'image/png'].indexOf(mime) < 0) { App.toast(file.name + ': รับเฉพาะ PDF, JPG, PNG', true); return; }
+      var mime = MIME_BY_EXT[ext]; // ตัดสินจากนามสกุล — file.type ของมือถือบางรุ่นว่างหรือผิด
+      if (!mime) { App.toast(file.name + ': รับเฉพาะ ' + FILE_TYPES_TEXT, true); return; }
       if (file.size > B.maxFileMb * 1024 * 1024) { App.toast(file.name + ': ไฟล์ใหญ่เกิน ' + B.maxFileMb + ' MB', true); return; }
       if (B.maxFiles && fileTotal(app) >= B.maxFiles) { App.toast('คำขอนี้แนบไฟล์ครบ ' + B.maxFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว', true); return; }
       uploading[slotKey] = (uploading[slotKey] || 0) + 1;
