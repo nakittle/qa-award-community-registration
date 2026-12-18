@@ -66,7 +66,7 @@ const addDays = (key, n) => new Date(Date.parse(key + 'T00:00:00Z') + n * 864000
 export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), spanDays = 35, closeInDays = 12 } = {}) {
   const R = rng(seed);
   const g = makeGas();
-  g.ctx.setup();
+  g.asOwner(() => g.ctx.setup());
   const C = g.ctx;
   const refMs = C.refDateMs_();
   const provinces = R.shuffle(PROVINCES_77).slice(0, 58); // ใช้ 58 จังหวัด → มีจังหวัดที่ยังไม่มีผู้ส่ง

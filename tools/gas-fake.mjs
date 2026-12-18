@@ -117,6 +117,7 @@ class FakeSheet {
  * opts.htmlDirs    โฟลเดอร์ที่ HtmlService.createHtmlOutputFromFile หาไฟล์ (ค่าเริ่มต้น = src/)
  * opts.fakeClock   true = ใช้นาฬิกาที่เลื่อนได้ (g.clock.advance(ms)) ทั้งในโค้ด .gs และ CacheService
  * opts.activeUser  อีเมลที่ Session.getActiveUser() คืน (ค่าเริ่มต้น '' = ผู้ใช้นิรนาม เหมือนเว็บแอป Execute as Me)
+ *                  g.asOwner(fn) = รัน fn เหมือนเจ้าของเปิดเมนูใน Sheet เอง (activeUser = effectiveUser)
  * opts.mailQuota   ค่าที่ MailApp.getRemainingDailyQuota() คืน
  */
 export function makeGas(opts = {}) {
@@ -296,6 +297,12 @@ export function makeGas(opts = {}) {
   }
   return {
     ctx, sheets, props, mails, drive, lockState, clock, cache,
+    /** รัน fn ในฐานะเจ้าของที่เปิดเมนูใน Sheet (ฟังก์ชันเมนูปฏิเสธผู้ใช้เว็บแอป — KBS-33) */
+    asOwner(fn) {
+      const prev = opts.activeUser;
+      opts.activeUser = opts.effectiveUser || 'owner@example.com';
+      try { return fn(); } finally { opts.activeUser = prev; }
+    },
     /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ — เคลียร์แคชตั้งค่าเหมือนเริ่ม execution ใหม่ของ Apps Script */
     call(name, ...args) {
       ctx.settingsCache_ = null;

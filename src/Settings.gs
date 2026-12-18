@@ -33,8 +33,19 @@ function onOpen() {
     .addToUi();
 }
 
+/**
+ * ฟังก์ชันเมนูเป็นฟังก์ชันสาธารณะ (ชื่อไม่ลงท้าย _) เว็บแอปแบบ Execute as Me + Anyone จึงเรียกผ่าน google.script.run ได้ (KBS-33)
+ * ให้ทำงานเฉพาะเมื่อผู้เรียกคือบัญชีที่สคริปต์ทำงานในนามของ (เปิดจากเมนูใน Sheet เอง) — ผู้ใช้เว็บแอปได้ activeUser ว่างหรือคนละบัญชี
+ */
+function requireMenuUser_() {
+  var me = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
+  var runAs = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  if (!me || me !== runAs) throw new Error('ใช้ได้จากเมนู QA Award ใน Google Sheet เท่านั้น');
+}
+
 /** สร้างแท็บ/หัวตาราง/โฟลเดอร์ Drive — รันซ้ำได้ ไม่ลบข้อมูลเดิม */
 function setup() {
+  requireMenuUser_();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var props = PropertiesService.getScriptProperties();
   props.setProperty('SPREADSHEET_ID', ss.getId());
@@ -63,6 +74,7 @@ function setup() {
 }
 
 function showWebAppUrl() {
+  requireMenuUser_();
   var url = ScriptApp.getService().getUrl();
   SpreadsheetApp.getUi().alert(url ? 'ลิงก์หน้าเว็บ:\n' + url : 'ยังไม่ได้ Deploy เป็น Web app');
 }

@@ -22,7 +22,7 @@ const M = {
 
 function fresh(opts) {
   const g = makeGas(opts);
-  g.ctx.setup();
+  g.asOwner(() => g.ctx.setup());
   return g;
 }
 /** คำขอใหม่ที่บันทึกชื่อสถานประกอบการ + จังหวัดแล้ว (ต้องมีก่อนแนบไฟล์ได้ — KBS-31) */
@@ -59,7 +59,7 @@ test('setup สร้างแท็บ หัวตาราง ค่าตั
   assert.ok(g.props.get('ROOT_FOLDER_ID'));
   g.call('apiCreateApp', EMAIL, 'annual');
   const folder = g.props.get('ROOT_FOLDER_ID');
-  g.ctx.setup();
+  g.asOwner(() => g.ctx.setup());
   assert.equal(g.sheets.get('ใบสมัคร').getLastRow(), 2);
   assert.equal(g.props.get('ROOT_FOLDER_ID'), folder);
   assert.equal(g.sheets.get('ตั้งค่า').getLastRow(), g.ctx.DEFAULT_SETTINGS.length + 1);
@@ -367,6 +367,39 @@ test('เมนูทดสอบระบบ: ผ่านทุกข้อ �
   const live = [...g.drive.folders.values()].filter((f) => !f.trashed).map((f) => f.name);
   assert.ok(!live.includes('=ทดสอบระบบ'), live.join(', '));
   assert.ok(live.includes('วิสาหกิจชุมชนทดสอบ'));
+});
+
+test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ่าน google.script.run ได้) — ฟังก์ชันเมนูปฏิเสธผู้ใช้เว็บแอป โดยไม่เขียนข้อมูล', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const dir = new URL('../src/', import.meta.url);
+  const src = readdirSync(dir).filter((n) => n.endsWith('.gs')).map((n) => readFileSync(new URL(n, dir), 'utf8')).join('\n');
+  const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_') && !/^qa[A-Z]/.test(n)).sort();
+  // ฟังก์ชันใหม่ที่ไม่ลงท้าย _ ต้องตรวจสิทธิ์เอง แล้วเพิ่มชื่อในรายการนี้
+  assert.deepEqual(pub, ['apiCreateApp', 'apiDeleteFile', 'apiGetApp', 'apiLogin', 'apiSaveApp', 'apiSubmit', 'apiUpload',
+    'doGet', 'include', 'onOpen', 'runSelfTest', 'setup', 'showWebAppUrl']);
+
+  const g = fresh();
+  fullAnnual(g, 'real@applicant.com');
+  const snap = () => JSON.stringify({
+    sheets: [...g.sheets.entries()].map(([n, s]) => [n, s.rows]),
+    props: [...g.props.entries()],
+    drive: [...g.drive.folders.values(), ...g.drive.files.values()].map((x) => [x.name, x.parent, !!x.trashed])
+  });
+  const before = snap();
+  // ผู้ใช้เว็บแอป: activeUser ว่าง (บัญชีนอกองค์กร) หรือเป็นอีเมลคนอื่น (บัญชีในองค์กรเดียวกัน)
+  for (const who of ['', 'someone@thailandfda.com']) {
+    const h = makeGas({ activeUser: who });
+    h.importState(g.exportState());
+    const b2 = JSON.stringify(h.exportState());
+    for (const fn of ['runSelfTest', 'setup', 'showWebAppUrl']) throws(() => h.call(fn), /เมนู QA Award ใน Google Sheet เท่านั้น/);
+    assert.equal(JSON.stringify(h.exportState()), b2, 'ห้ามเขียนข้อมูลก่อนตรวจสิทธิ์ (' + (who || 'นิรนาม') + ')');
+  }
+  for (const fn of ['runSelfTest', 'setup', 'showWebAppUrl']) throws(() => g.call(fn), /เท่านั้น/);
+  assert.equal(snap(), before);
+  // เจ้าของเปิดจากเมนูใน Sheet: ใช้ได้เหมือนเดิม
+  const lines = g.asOwner(() => g.call('runSelfTest'));
+  assert.ok(lines.every((l) => !l.startsWith('✗')), lines.join('\n'));
+  g.asOwner(() => g.call('showWebAppUrl'));
 });
 
 test('วันที่ในตั้งค่า: รับทั้ง ค.ศ. และ พ.ศ. ค่าผิดรูปแบบให้ปิดรับไว้ก่อน', () => {
