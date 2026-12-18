@@ -439,7 +439,7 @@ test('Dashboard เก็บแคช 2 นาที · ปุ่มรีเฟ
   const t = login(g, 'admin@example.com');
   const a = g.call('apiIntakeDashboard', t);
   assert.equal(a.cached, false);
-  assert.ok(JSON.stringify(a).length < 95 * 1024, 'ข้อมูลเล็กพอเก็บในแคช');
+  assert.ok(Buffer.byteLength(JSON.stringify(a)) < 95 * 1024, 'ข้อมูลเล็กพอเก็บในแคช (นับเป็นไบต์)');
   g.sheets.get('ใบสมัคร').rows.splice(1, 1); // ข้อมูลเปลี่ยน
   g.clock.advance(MIN);
   const b = g.call('apiIntakeDashboard', t);
@@ -454,6 +454,72 @@ test('Dashboard เก็บแคช 2 นาที · ปุ่มรีเฟ
   g.clock.advance(2 * MIN + 1000);
   const e = g.call('apiIntakeDashboard', t);
   assert.equal(e.cached, false, 'แคชหมดอายุหลัง 2 นาที');
+});
+
+test('ขนาดแคชนับเป็นไบต์ UTF-8 (ภาษาไทย 3 ไบต์/ตัว) ทั้งตัวจำลองและระบบเจ้าหน้าที่ (KBS-44)', async () => {
+  const g = await staffGas();
+  const c = g.ctx.CacheService.getScriptCache();
+  const thai = (n) => 'ก'.repeat(n);
+  c.put('ok', thai(30000), 60); // 90,000 ไบต์
+  assert.throws(() => c.put('big', thai(40000), 60), /100 KB/, '40,000 ตัวอักษรไทย = 120,000 ไบต์ ต้องเกินเพดาน');
+  for (const s of ['abc', 'ภาษาไทย', 'é', '😀', 'a😀ก', '']) assert.equal(g.ctx.utf8Bytes_(s), Buffer.byteLength(s), s);
+});
+
+test('Dashboard ใหญ่เกินแคช (นับไบต์): ไม่เขียนแคช ไม่พัง และเตือนใน log (KBS-44)', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  const real = g.ctx.intakeStats_;
+  g.ctx.intakeStats_ = () => ({ ...real(), pad: 'ก'.repeat(33000) }); // 33,000 ตัวอักษร (< 95 K) แต่ ~99,000 ไบต์
+  const warns = [];
+  const con = g.ctx.console;
+  g.ctx.console = { ...con, warn: (m) => warns.push(String(m)) };
+  try { assert.equal(g.call('apiIntakeDashboard', t).cached, false); } finally { g.ctx.console = con; g.ctx.intakeStats_ = real; }
+  assert.equal(g.cache.has('intake:v1'), false);
+  assert.ok(warns.some((m) => /ใหญ่เกินแคช.*ไบต์/.test(m)), 'ต้องเตือนขนาดเป็นไบต์: ' + warns.join(' | '));
+});
+
+test('Dashboard กรณีใหญ่สุดที่คาดได้ (ข้อมูล 1 ปีเต็ม ทุกจังหวัด ทุกตัวกรอง) ยังเล็กพอเก็บในแคช (KBS-44)', async () => {
+  const g = await staffGas();
+  const apps = g.sheets.get('ใบสมัคร');
+  const all = Object.values(g.ctx.QA_REGIONS).flat(); // 77 จังหวัด
+  const codes = [...g.ctx.QA_AWARD_ORDER];
+  let n = 0;
+  for (let d = 0; d < 400; d++) for (const award of codes) {
+    const day = new Date(Date.UTC(2025, 10, 1) + d * 86400000).toISOString().slice(0, 10);
+    apps.rows.push(g.ctx.objToRow_(g.ctx.APP_COLS, {
+      id: 'QA70-Y-' + String(++n).padStart(5, '0'), award, status: 'ส่งแล้ว', email: 'big' + n + '@example.com',
+      createdAt: day + 'T10:00:00', submittedAt: day + 'T11:00:00', scoreLo: n % 100, scoreHi: n % 100,
+      json: JSON.stringify({ applicant: { productType: 'food', province: all[n % all.length] } })
+    }));
+  }
+  g.cache.delete('intake:v1');
+  const d = g.ctx.intakeStats_();
+  const bytes = Buffer.byteLength(JSON.stringify(d));
+  assert.equal(d.daily.days, 366);
+  assert.equal(all.length, 77);
+  for (const k of ['all', 'A', 'B', 'P', 'E']) assert.equal(d.filters[k].provinces.length, 77, k + ': มีครบทุกจังหวัด');
+  assert.ok(bytes < 80 * 1024, 'ขนาด ' + bytes + ' ไบต์ ต้องเหลือที่ว่างจากเพดาน 95 KB');
+});
+
+test('กราฟสะสม: ข้อมูลเก่ากว่า 1 ปี → ส่งยอดยกมา ยอดสะสมวันสุดท้ายเท่ากับตัวเลขรวม (KBS-44)', async () => {
+  const g = await staffGas();
+  const t = login(g, 'admin@example.com');
+  const apps = g.sheets.get('ใบสมัคร');
+  for (let i = 0; i < 7; i++) apps.rows.push(g.ctx.objToRow_(g.ctx.APP_COLS, {
+    id: 'QA70-A-' + (9800 + i), award: 'annual', status: i < 3 ? 'ส่งแล้ว' : 'ร่าง', email: 'old' + i + '@example.com',
+    createdAt: '2024-06-0' + (i + 1) + 'T10:00:00', submittedAt: i < 3 ? '2024-07-01T10:00:00' : '',
+    json: JSON.stringify({ applicant: { productType: 'food' } })
+  }));
+  const d = g.call('apiIntakeDashboard', t, { refresh: true });
+  assert.equal(d.daily.days, 366);
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  for (const k of ['all', 'A']) {
+    const f = d.filters[k];
+    assert.deepEqual(f.daily.before, { created: 7, submitted: 3 }, k);
+    assert.equal(f.daily.before.created + sum(f.daily.created), f.kpi.total, k + ': สร้างสะสม = ตัวเลขรวม');
+    assert.equal(f.daily.before.submitted + sum(f.daily.submitted), f.kpi.submitted, k + ': ส่งสะสม = จำนวนที่ส่ง');
+  }
+  assert.deepEqual(d.filters.B.daily.before, { created: 0, submitted: 0 });
 });
 
 test('Dashboard ว่าง (ยังไม่มีคำขอ) ไม่พัง', async () => {

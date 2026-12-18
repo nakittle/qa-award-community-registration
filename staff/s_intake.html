@@ -99,11 +99,15 @@ var Intake = (function () {
     return card('trend', 's-span-8 s-order-2', 'แนวโน้มการสมัคร', sub, controls, function () {
       if (!d.daily.days || !s.kpi.total) return '<div class="s-empty">ยังไม่มีคำขอในช่วงนี้</div>';
       var days = trendDays(), n = d.daily.days;
-      var c = series(s.daily.created, n, days.length), m = series(s.daily.submitted, n, days.length);
+      var c = series(s.daily.created, n, days.length, before(s).created), m = series(s.daily.submitted, n, days.length, before(s).submitted);
       var rows = [];
-      for (var i = 0; i < n; i++) rows.push([esc(fmt.date(days[i])), fmt.n(s.daily.created[i]), fmt.n(s.daily.submitted[i]), fmt.n(cum(s.daily.created)[i]), fmt.n(cum(s.daily.submitted)[i])]);
+      var b = before(s), cc = cum(s.daily.created, b.created), cs = cum(s.daily.submitted, b.submitted);
+      for (var i = 0; i < n; i++) rows.push([esc(fmt.date(days[i])), fmt.n(s.daily.created[i]), fmt.n(s.daily.submitted[i]), fmt.n(cc[i]), fmt.n(cs[i])]);
       var cd = d.system.closeDate;
       var note = cd && days.indexOf(cd) < 0 ? '<p class="s-chart-note">วันปิดรับ ' + esc(fmt.date(cd)) + ' อยู่นอกช่วงกราฟ</p>' : '';
+      // ข้อมูลเก่ากว่า 1 ปี (KBS-44): กราฟแสดงย้อนหลัง 1 ปี ยอดสะสมนับรวมยอดยกมา จึงจบเท่ากับตัวเลขรวม
+      if (b.created || b.submitted) note += '<p class="s-chart-note">แสดงย้อนหลัง 1 ปี · ยอดสะสมรวมคำขอก่อน ' + esc(fmt.date(d.daily.start)) +
+        ' (สร้าง ' + fmt.n(b.created) + ' · ส่ง ' + fmt.n(b.submitted) + ')</p>';
       return '<ul class="s-legend"><li>' + Charts.legendIcon({ color: 'var(--chart-created)', dash: true, marker: 'circle' }) + 'สร้างคำขอ</li>' +
         '<li>' + Charts.legendIcon({ color: 'var(--chart-submitted)', marker: 'square' }) + 'ส่งใบสมัคร</li>' +
         (cd && days.indexOf(cd) >= 0 ? '<li><svg width="18" height="14" aria-hidden="true"><line x1="9" y1="0" x2="9" y2="14" stroke="var(--chart-cutoff)" stroke-width="2" stroke-dasharray="4 3"/></svg>วันปิดรับ</li>' : '') +
@@ -112,9 +116,10 @@ var Intake = (function () {
         '<div class="s-foot">' + tableBlock(['วันที่', 'สร้าง', 'ส่ง', 'สร้างสะสม', 'ส่งสะสม'], rows) + '</div>';
     });
   }
-  function cum(arr) { var t = 0; return arr.map(function (v) { t += v; return t; }); }
-  function series(arr, n, len) {
-    var v = st.mode === 'cum' ? cum(arr) : arr.slice();
+  function before(s) { return s.daily.before || { created: 0, submitted: 0 }; }
+  function cum(arr, base) { var t = base || 0; return arr.map(function (v) { t += v; return t; }); }
+  function series(arr, n, len, base) {
+    var v = st.mode === 'cum' ? cum(arr, base) : arr.slice();
     while (v.length < len) v.push(null);
     return v.slice(0, len);
   }

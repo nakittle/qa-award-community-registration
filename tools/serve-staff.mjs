@@ -170,6 +170,13 @@ createServer(async (req, res) => {
           row('QA70-A-9902', 'annual', 'ส่งแล้ว', { productType: 'food', province: { toString: 1 } });
           row('QA70-X-9903', 'xyz', 'ร่าง', {});
         }
+        if (name === 'old' && !backup) { // คำขอเก่ากว่า 1 ปี ปนกับข้อมูลปลอม (KBS-44: ยอดยกมาของกราฟสะสม)
+          backup = gg.exportState();
+          for (let i = 0; i < 5; i++) gg.sheets.get('ใบสมัคร').rows.push(gg.ctx.objToRow_(gg.ctx.APP_COLS, {
+            id: 'QA70-A-98' + String(i).padStart(2, '0'), award: 'annual', status: i < 2 ? 'ส่งแล้ว' : 'ร่าง', email: 'old' + i + '@example.com',
+            createdAt: '2024-06-0' + (i + 1) + 'T10:00:00', submittedAt: i < 2 ? '2024-07-01T10:00:00' : '', json: '{}'
+          }));
+        }
         if (name === 'restore' && backup) {
           const keepCache = [...gg.cache.entries()];
           g = await makeStaffGas({ quiet: false });
