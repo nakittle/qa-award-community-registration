@@ -429,6 +429,27 @@ test('ร้อยละต่ำกว่าเกณฑ์: อาหารถ
   assert.equal(r(site, 'food', '95.5').lo, 11);
 });
 
+test('KBS-34 เรียก API ตรง: ประเภทผลิตภัณฑ์แปลกบันทึกเป็นค่าว่าง · ตัวเลขผิด (150 / -5 / abc / 1e999) ส่งไม่ได้', () => {
+  const g = fresh();
+  const { id, data } = fullAnnual(g);
+  const save = (ap) => { g.call('apiSaveApp', EMAIL, id, { ...data, applicant: { ...data.applicant, ...ap } }); return g.call('apiGetApp', EMAIL, id).data.applicant; };
+  assert.equal(save({ productType: 'drug' }).productType, '');
+  assert.equal(save({ productType: '__proto__' }).productType, '');
+  assert.deepEqual([save({ productType: 'herb', herbForm: 'xyz' }).productType, save({ productType: 'herb', herbForm: 'xyz' }).herbForm], ['herb', '']);
+  assert.equal(save({ productType: 'herb', herbForm: 'internal' }).herbForm, 'internal');
+  // ประเภทแปลกส่งไม่ได้ (ถือว่ายังไม่ได้กรอก) — เดิมข้ามเกณฑ์ร้อยละและข้อตัดสิทธิ์อาหารได้
+  throws(() => g.call('apiSubmit', EMAIL, id, { ...data, applicant: { ...data.applicant, productType: 'drug' } }), /ข้อมูลผู้สมัครยังไม่ครบ/);
+  for (const pct of ['150', '-5', 'abc', '1e999']) {
+    throws(() => g.call('apiSubmit', EMAIL, id, { ...data, answers: { ...data.answers, '2.1': { pct } } }), /ตัวเลขไม่ถูกต้อง.*ข้อ 2\.1/);
+  }
+  // ข้อคำนวณ (3.3 อัตราส่วน): ช่องตัวเลขกรอกผิด
+  throws(() => g.call('apiSubmit', EMAIL, id, { ...data, answers: { ...data.answers, '3.3': { total: '4', passed: '-1' } } }), /ตัวเลขไม่ถูกต้อง.*ข้อ 3\.3/);
+  const sum = g.ctx.qaSummary(g.ctx.QA_AWARDS.annual, { applicant: data.applicant, answers: { '2.1': { pct: '100.5' }, '2.2': { pct: '100' }, '3.3': { total: 'x' } } }, Date.now(), g.ctx.QA_LEVEL_PCT);
+  assert.deepEqual([...sum.invalidAnswers], ['2.1', '3.3']);
+  // ค่าถูกต้องส่งได้ตามปกติ
+  assert.equal(g.call('apiSubmit', EMAIL, id, { ...data, answers: { ...data.answers, '2.1': { pct: '100' } } }).scoreLo > 0, true);
+});
+
 test('ปี พ.ศ. ในช่องวันที่ และตัวเลขที่มีจุลภาค คำนวณได้ถูกต้อง', () => {
   const g = fresh();
   const REF = new Date(2027, 0, 15).getTime();

@@ -256,7 +256,8 @@ var Form = (function () {
     var a = A.data.answers[item.id] || {};
     var cv = qaCalcValue(item, a, ap(), B.refMs);
     var c = item.calc, txt;
-    if (cv.value === null) txt = '<span class="muted">กรอกข้อมูลเพื่อคำนวณ</span>';
+    if (qaItemResult(item, a, ctx(), B.levelPct).invalid) txt = '<span class="lvl below">ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ</span>';
+    else if (cv.value === null) txt = '<span class="muted">กรอกข้อมูลเพื่อคำนวณ</span>';
     else if (c.kind === 'years') txt = 'คำนวณได้ ' + App.num(Math.floor(cv.value * 10) / 10) + ' ปี';
     else if (c.kind === 'ratio') txt = 'คำนวณได้ร้อยละ ' + App.num(Math.round(cv.value * 1000) / 10);
     else if (c.kind === 'value') txt = 'ระบุ ' + App.num(cv.value) + ' ' + esc(c.unit || '');
@@ -386,10 +387,9 @@ var Form = (function () {
       var it = findItem(id);
       out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ' + (it && it.type === 'level' ? 'ร้อยละต่ำกว่าเกณฑ์ขั้นต่ำ จึงถูกตัดสิทธิ์' : 'เลือกตัวเลือกที่ทำให้ถูกตัดสิทธิ์') });
     });
-    AW.sections.forEach(function (sec) {
-      sec.items.forEach(function (it) {
-        if (it.type === 'level' && qaItemResult(it, A.data.answers[it.id], ctx(), B.levelPct).invalid) out.push({ step: stepOfItem(it.id), text: 'ข้อ ' + it.id + ' — ร้อยละต้องอยู่ระหว่าง 0–100' });
-      });
+    sm.invalidAnswers.forEach(function (id) {
+      var it = findItem(id);
+      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ' + (it && it.type === 'level' ? 'ร้อยละต้องอยู่ระหว่าง 0–100' : 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ') });
     });
     if (anyUploading()) out.push({ step: S.step, text: 'กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง' });
     return out;
