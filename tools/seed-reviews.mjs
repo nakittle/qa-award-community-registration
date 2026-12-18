@@ -19,7 +19,7 @@ function token(g, email) {
 }
 const bkkIso = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 19);
 
-/** คะแนนสุ่มรายข้อ (bias: 0 = ต่ำ, 1 = สูง) ใส่ความเห็นทุกข้อ (ผ่านกฎ D10) */
+/** คะแนนสุ่มรายข้อ (bias: 0 = ต่ำ, 1 = สูง) ใส่ความเห็นทุกข้อ (ผ่านแม้ตั้ง reviewNoteBelowSelf = TRUE) */
 function scoreItems(award, R, bias, failGate) {
   const out = {};
   const pick = (arr) => arr[Math.min(arr.length - 1, Math.max(0, Math.floor((1 - Math.min(1, Math.max(0, bias + (R.next() - 0.5) * 0.6))) * arr.length)))];

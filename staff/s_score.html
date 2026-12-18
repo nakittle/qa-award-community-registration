@@ -55,6 +55,11 @@ var Score = (function () {
     if (it.type === 'level') return v.level === 'below' ? 0 : (typeof v.score === 'number' ? v.score : null);
     return null;
   }
+  /** ให้คะแนนต่ำกว่าที่ผู้สมัครประเมินตนเองหรือไม่ */
+  function belowSelf(it, v) {
+    var self = P.data.self[it.id], sc = scoreOf(it, v);
+    return !!(self && self.answered) && sc !== null && sc < self.lo;
+  }
   function disqualifies(it, v) {
     if (!v) return false;
     if (it.type === 'choice' || it.type === 'calc') return !!(opt(it, v.choice) || {}).disqualify;
@@ -80,10 +85,9 @@ var Score = (function () {
         if (v.score < l.lo || v.score > l.hi || Math.floor(v.score) !== v.score) return 'ระดับ' + l.label + ' ให้คะแนนได้ ' + rangeTxt(l.lo, l.hi);
       }
     }
-    var self = P.data.self[it.id];
-    if (P.data.noteBelowSelf && it.type !== 'gate' && self && self.answered && !note) {
-      var sc = scoreOf(it, v);
-      if (sc !== null && sc < self.lo) return 'ให้ ' + fmt.n(sc) + ' คะแนน ต่ำกว่าที่ผู้สมัครประเมินตนเอง (' + rangeTxt(self.lo, self.hi) + ') ต้องใส่ความเห็น';
+    if (P.data.noteBelowSelf && !note && belowSelf(it, v)) {
+      var self = P.data.self[it.id];
+      return 'ให้ ' + fmt.n(scoreOf(it, v)) + ' คะแนน ต่ำกว่าที่ผู้สมัครประเมินตนเอง (' + rangeTxt(self.lo, self.hi) + ') ต้องใส่ความเห็น';
     }
     return '';
   }
@@ -392,7 +396,8 @@ var Score = (function () {
     var adminEdited = P.data.review.adminItems.indexOf(it.id) >= 0;
     var orig = P.data.origItems[it.id];
     var noteReq = !!err && /ความเห็น|เหตุผล/.test(err) && !/ผู้ดูแล/.test(err);
-    var noteLabel = it.type === 'gate' ? (v && v.pass === false ? 'เหตุผลที่ไม่ผ่าน *' : 'หมายเหตุ') : noteReq ? 'เหตุผลที่ให้คะแนนต่ำกว่า *' : 'ความเห็นกรรมการ';
+    var noteLabel = it.type === 'gate' ? (v && v.pass === false ? 'เหตุผลที่ไม่ผ่าน *' : 'หมายเหตุ')
+      : belowSelf(it, v) ? 'เหตุผลที่ให้ต่ำกว่าที่ผู้สมัครประเมิน' + (P.data.noteBelowSelf ? ' *' : ' (ไม่บังคับ)') : 'ความเห็นกรรมการ';
     var html = '<div class="sc-score-h"><h3>คะแนน' + (isAdmin() ? 'ของกรรมการ (ผู้ดูแลแก้ได้)' : 'ของกรรมการ') + '</h3>' +
       (it.max ? '<span class="sc-max">เต็ม ' + fmt.n(it.max) + '</span>' : '') + '</div>' +
       (adminEdited ? '<p class="sc-admin"><span class="pill sc-ae">✎ แก้โดยผู้ดูแล</span>' +
@@ -544,11 +549,19 @@ var Score = (function () {
     if (!typing) {
       if (P.idx >= 0) drawPanel(); else { var b = document.getElementById('sc-body'); if (b) b.innerHTML = reviewHtml(); }
     } else {
-      var er = document.getElementById('sc-err'), nw = document.getElementById('sc-now');
-      if (er && P.idx >= 0) er.textContent = itemErr(itemAt(P.idx).it.id);
+      var nw = document.getElementById('sc-now');
+      if (P.idx >= 0) markErr(itemAt(P.idx).it);
       if (nw && P.idx >= 0) nw.innerHTML = nowHtml(itemAt(P.idx).it);
     }
     bind();
+  }
+  /** ระหว่างพิมพ์: อัปเดตข้อความผิดพลาดและสถานะของช่องความเห็น (โปรแกรมอ่านจอ) โดยไม่วาดช่องใหม่ */
+  function markErr(it) {
+    var er = document.getElementById('sc-err'), ta = document.getElementById('sc-note'), err = itemErr(it.id);
+    if (er) er.textContent = err;
+    if (!ta) return;
+    if (err) { ta.setAttribute('aria-describedby', 'sc-err'); ta.setAttribute('aria-invalid', 'true'); }
+    else { ta.removeAttribute('aria-describedby'); ta.removeAttribute('aria-invalid'); }
   }
   function drawPanel() {
     var el = document.getElementById('sc-score');
@@ -650,16 +663,14 @@ var Score = (function () {
         v.note = t.value;
         P.local[it.id] = v;
         accept(it, TEXT_DELAY);
-        var er = document.getElementById('sc-err');
-        if (er) er.textContent = itemErr(it.id);
+        markErr(it);
         if (isAdmin() && needReason(it.id) && !document.getElementById('sc-reason')) drawPanel();
       });
       on('#sc-note, #sc-reason', 'blur', function () { if (hasPending()) schedule(0); else drawPanel(); });
       on('#sc-reason', 'input', function (t) {
         P.reasons[it.id] = t.value;
         accept(it, TEXT_DELAY);
-        var er = document.getElementById('sc-err');
-        if (er) er.textContent = itemErr(it.id);
+        markErr(it);
       });
       on('[data-clear]', 'click', function () {
         if (!confirm('ล้างคะแนนข้อ ' + it.id + ' (กลับเป็น "ยังไม่ให้คะแนน")?')) return;

@@ -398,6 +398,13 @@
     assert(!/drive\.google\.com|docs\.google\.com/.test(document.getElementById('main').innerHTML), 'ต้องไม่มีลิงก์ Drive ของไฟล์ผู้สมัคร');
   }
   var scoreId = '';
+  /** กลับ "งานของฉัน" แล้วเปิดคำขอเดิมใหม่ (อ่านค่าจากเซิร์ฟเวอร์อีกครั้ง) */
+  async function reopen() {
+    click('#sc-back');
+    await waitFor(function () { return !Review.W.loading && $$('.r-item').length === 3; }, 'กลับงานของฉัน', 12000);
+    click($$('.r-item').filter(function (r) { return r.innerText.indexOf(scoreId) >= 0; })[0].querySelector('[data-open]'));
+    await scoreReady();
+  }
   function fmt7() { return Staff.fmt.addDays(scoreOpen().data.today, scoreOpen().data.docReqDays); }
 
   test('กรรมการเปิดหน้าให้คะแนนจาก "งานของฉัน": หลักฐานซ้าย ช่องคะแนนขวา ยังไม่ให้คะแนน ≠ 0', async function () {
@@ -414,9 +421,6 @@
     // checks: "ไม่เข้าเกณฑ์รายการใดเลย" = 0 คะแนน ต่างจากยังไม่ให้คะแนน
     var ck = await toItem(function (x) { return x.it.type === 'checks'; });
     click('[data-cknone="' + ck.id + '"]');
-    await sleep(50);
-    // ผู้สมัครประเมินตนเองไว้มากกว่า 0 → ให้ 0 ต้องใส่ความเห็น (กฎ noteBelowSelf)
-    if (/ต้องใส่ความเห็น/.test(text('#sc-err'))) type('#sc-note', 'ไม่พบหลักฐานตามรายการ');
     await savedOk();
     await waitFor(function () { return /\b0\/\d+ คะแนน/.test(text('.sc-now')); }, 'แสดง 0 คะแนน');
     var st = await server('apiReviewOpen', Staff.S.token, scoreId);
@@ -440,25 +444,43 @@
     assert($('[data-f="sc-' + g.id + ':pass"]').checked, 'ค่าที่บันทึกต้องยังอยู่หลังเปิดใหม่');
   });
 
-  test('ให้คะแนนต่ำกว่าที่ผู้สมัครประเมินโดยไม่ใส่ความเห็น: แจ้งในช่อง ไม่บันทึก · ใส่ความเห็นแล้วบันทึก', async function () {
+  test('ให้คะแนนต่ำกว่าที่ผู้สมัครประเมิน (D10): ไม่ใส่ความเห็นก็บันทึก ใส่แล้วเก็บไว้ · แท็บตั้งค่าบังคับได้', async function () {
     var lv = await toItem(function (x) { var s = scoreOpen().data.self[x.it.id]; return x.it.type === 'level' && s && s.answered && s.lo > 0 && !scoreOpen().data.review.items[x.it.id]; });
     // เลือกระดับหนึ่งก่อน: ปุ่มคะแนนในช่วงต้องขึ้น แล้วเปลี่ยนเป็น "ต่ำกว่าเกณฑ์" (0 คะแนน)
     var top = lv.levels[0];
     click('[data-f="sc-' + lv.id + ':' + top.id + '"]');
     if (top.lo !== top.hi) await waitFor(function () { return $('[data-pt="' + lv.id + '"]'); }, 'ปุ่มคะแนนในช่วง');
     click('[data-f="sc-' + lv.id + ':below"]');
-    var low = { lo: 0 };
-    await waitFor(function () { return /ต้องใส่ความเห็น/.test(text('#sc-err')); }, 'ข้อความให้ใส่ความเห็น');
-    assert($('#sc-note').getAttribute('aria-invalid') === 'true', 'ช่องความเห็นต้องถูกทำเครื่องหมาย');
-    assert(/ยังไม่บันทึก/.test(text('#sc-save')), 'แถบสถานะต้องบอกว่ายังไม่บันทึก');
-    await sleep(1200);
-    var st = await server('apiReviewOpen', Staff.S.token, scoreId);
-    assert(!st.review.items[lv.id], 'ค่าที่ไม่ผ่านการตรวจต้องไม่ถูกบันทึก');
+    var label = function () { return text('label[for="sc-note"]'); };
+    var saved = async function () { return (await server('apiReviewOpen', Staff.S.token, scoreId)).review.items[lv.id]; };
+    await waitFor(function () { return /ต่ำกว่าที่ผู้สมัครประเมิน \(ไม่บังคับ\)/.test(label()); }, 'ป้ายช่องความเห็นบอกว่าไม่บังคับ');
+    await savedOk();
+    assert(!text('#sc-err'), 'ต้องไม่มีข้อผิดพลาด: ' + text('#sc-err'));
+    var it = await saved();
+    assert(it && it.score === 0 && !it.note, 'ต้องบันทึก 0 คะแนนโดยไม่มีความเห็น: ' + JSON.stringify(it));
     type('#sc-note', 'ภาพถ่ายไม่ครอบคลุมพื้นที่ผลิต');
     await savedOk();
     assert(document.activeElement && document.activeElement.id === 'sc-note', 'บันทึกระหว่างพิมพ์ต้องไม่ทำให้ช่องหลุดโฟกัส');
-    st = await server('apiReviewOpen', Staff.S.token, scoreId);
-    assert(st.review.items[lv.id] && st.review.items[lv.id].score === low.lo, 'ต้องบันทึกคะแนนพร้อมความเห็น');
+    it = await saved();
+    assert(it.score === 0 && it.note === 'ภาพถ่ายไม่ครอบคลุมพื้นที่ผลิต', 'ต้องเก็บความเห็นที่ใส่: ' + JSON.stringify(it));
+    // ตั้งให้บังคับในแท็บตั้งค่า → เปิดคำขอใหม่แล้วต้องมีความเห็นจึงบันทึก
+    await dev('setting', { key: 'reviewNoteBelowSelf', value: 'TRUE' });
+    try {
+      await reopen();
+      await toItem(function (x) { return x.it.id === lv.id; });
+      assert(/ต่ำกว่าที่ผู้สมัครประเมิน \*/.test(label()), 'ป้ายต้องบอกว่าบังคับ: ' + label());
+      type('#sc-note', '');
+      await waitFor(function () { return /ต้องใส่ความเห็น/.test(text('#sc-err')); }, 'ข้อความให้ใส่ความเห็น');
+      assert($('#sc-note').getAttribute('aria-invalid') === 'true', 'ช่องความเห็นต้องถูกทำเครื่องหมาย');
+      assert(/ยังไม่บันทึก/.test(text('#sc-save')), 'แถบสถานะต้องบอกว่ายังไม่บันทึก');
+      await sleep(1200);
+      it = await saved();
+      assert(it.note === 'ภาพถ่ายไม่ครอบคลุมพื้นที่ผลิต', 'ค่าที่ไม่ผ่านการตรวจต้องไม่ถูกบันทึก: ' + JSON.stringify(it));
+      type('#sc-note', 'ไม่มีภาพพื้นที่ผลิต');
+      await savedOk();
+      assert((await saved()).note === 'ไม่มีภาพพื้นที่ผลิต', 'ใส่ความเห็นแล้วต้องบันทึก');
+    } finally { await dev('setting', { key: 'reviewNoteBelowSelf', value: '' }); }
+    await reopen();
   });
 
   test('ดูไฟล์หลักฐานผ่านเว็บแอป: แสดงตัวอย่าง PDF/รูปในหน้า ไม่มีลิงก์ Drive', async function () {
