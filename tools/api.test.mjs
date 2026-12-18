@@ -325,9 +325,9 @@ test('ปิดรับสมัคร / หมดเขต: สร้างแ
   g.setSetting('isOpen', 'TRUE');
   g.setSetting('closeDate', '2000-01-01');
   throws(() => g.call('apiSubmit', EMAIL, id, data), /หมดเขต/);
-  // วันปิดรับคือวันนี้ ยังส่งได้ถึง 23:59
-  const t = new Date(), pad = (n) => String(n).padStart(2, '0');
-  g.setSetting('closeDate', `${pad(t.getDate())}/${pad(t.getMonth() + 1)}/${t.getFullYear() + 543}`);
+  // วันปิดรับคือวันนี้ (เวลากรุงเทพ — เดิมใช้วันที่ตามเวลาเครื่อง ล้มช่วงที่ UTC ยังเป็นเมื่อวาน) ยังส่งได้ถึง 23:59
+  const [ty, tm, td] = g.ctx.Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd').split('-');
+  g.setSetting('closeDate', `${td}/${tm}/${Number(ty) + 543}`);
   assert.equal(g.call('apiLogin', EMAIL).window.open, true);
   g.setSetting('closeDate', '2999-12-31');
   assert.equal(g.call('apiSubmit', EMAIL, id, data).scoreLo > 0, true);

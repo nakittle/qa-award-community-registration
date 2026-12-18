@@ -102,14 +102,14 @@ function checkBase_(obj, baseUpdatedAt) {
 
 /* ---------------- เข้าสู่ระบบ / รายการคำขอ ---------------- */
 
-function apiLogin(token) {
+function apiLogin_(token) {
   var e = sessionEmail_(token);
   var apps = appsByEmail_(e).map(appSummary_);
   apps.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
   return { email: e, apps: apps, window: applyWindow_() };
 }
 
-function apiCreateApp(token, awardId) {
+function apiCreateApp_(token, awardId) {
   var e = sessionEmail_(token);
   var award = award_(awardId);
   var w = applyWindow_();
@@ -152,7 +152,7 @@ function nextAppId_(award) {
   return id;
 }
 
-function apiGetApp(token, id) {
+function apiGetApp_(token, id) {
   var email = sessionEmail_(token);
   var o = ownApp_(email, id).obj;
   var data = {};
@@ -232,7 +232,7 @@ function applySummary_(obj, award, data, files) {
   return sum;
 }
 
-function apiSaveApp(token, id, data, baseUpdatedAt) {
+function apiSaveApp_(token, id, data, baseUpdatedAt) {
   var email = sessionEmail_(token);
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
@@ -260,14 +260,14 @@ function submitProblems_(award, clean, sum) {
   else if (!qaProvinceOf_(clean.applicant.province)) out.push('จังหวัดไม่อยู่ในรายการ กรุณาเลือกจังหวัดใหม่ในขั้นที่ 1');
   if (!clean.consent) out.push('กรุณาทำเครื่องหมายรับรองข้อมูลก่อนส่ง');
   if (sum.gates.ok < sum.gates.total) out.push('คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ ' + sum.gates.issues.map(function (g) { return g.id; }).join(', '));
-  if (sum.invalidAnswers.length) out.push('ตัวเลขไม่ถูกต้อง (ต้องเป็นตัวเลขไม่ติดลบ ร้อยละไม่เกิน 100): ข้อ ' + sum.invalidAnswers.join(', '));
+  if (sum.invalidAnswers.length) out.push('ตัวเลขไม่ถูกต้อง (ต้องเป็นตัวเลขไม่ติดลบ ร้อยละไม่เกิน 100 จำนวนนับเป็นจำนวนเต็ม และตัวตั้งไม่เกินตัวหาร): ข้อ ' + sum.invalidAnswers.join(', '));
   if (sum.unansweredRequired.length) out.push('ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ ' + sum.unansweredRequired.join(', '));
   if (sum.disqualify.length) out.push('มีข้อที่เข้าข่ายตัดสิทธิ์: ข้อ ' + sum.disqualify.join(', '));
   if (sum.missingRequiredFiles.length) out.push('ยังไม่ได้แนบไฟล์ที่จำเป็น: ' + sum.missingRequiredFiles.join(', '));
   return out;
 }
 
-function apiSubmit(token, id, data, baseUpdatedAt) {
+function apiSubmit_(token, id, data, baseUpdatedAt) {
   var email = sessionEmail_(token);
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
@@ -408,20 +408,27 @@ function storageUsedKb_(email) {
   return { total: total, email: own };
 }
 
-/** ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือน adminEmails ครั้งเดียว (ล้างค่า STORAGE_WARNED ใน Script Properties เพื่อเตือนซ้ำ) */
+/**
+ * ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือน adminEmails (ล้างค่า STORAGE_WARNED ใน Script Properties เพื่อเตือนซ้ำ)
+ * จดว่าเตือนแล้วเฉพาะเมื่อส่งอีเมลสำเร็จ (KBS-55: เดิมจดก่อนส่ง — ยังไม่ใส่ adminEmails หรือส่งไม่ผ่าน = ไม่เตือนอีกเลย)
+ * ส่งไม่สำเร็จลองใหม่ได้ทุก 1 ชั่วโมง (ไม่เปลืองโควตาอีเมลทุกครั้งที่แนบไฟล์)
+ */
 function warnStorageIfNeeded_(usedKb, capKb) {
   if (usedKb < capKb * STORAGE_WARN_RATIO) return;
   var props = PropertiesService.getScriptProperties();
   if (props.getProperty('STORAGE_WARNED')) return;
-  props.setProperty('STORAGE_WARNED', nowIso_());
   var admins = String(getSetting_('adminEmails', '')).split(',').map(function (s) { return s.trim(); }).filter(String);
   if (!admins.length) return;
+  var lastTry = Number(props.getProperty('STORAGE_WARN_TRY') || 0);
+  if (Date.now() - lastTry < 3600000) return;
+  props.setProperty('STORAGE_WARN_TRY', String(Date.now()));
   var gb = function (kb) { return (kb / 1024 / 1024).toFixed(1); };
   try {
     MailApp.sendEmail(admins.join(','), '[' + getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด') + '] พื้นที่ไฟล์แนบใกล้เต็ม',
       'ไฟล์แนบใช้พื้นที่ไปแล้ว ' + gb(usedKb) + ' GB จากเพดาน ' + gb(capKb) + ' GB (' + Math.round(usedKb / capKb * 100) + '%)\n' +
       'ครบเพดานแล้วผู้สมัครจะแนบไฟล์เพิ่มไม่ได้ — เพิ่มเพดานได้ที่แท็บ "ตั้งค่า" ค่า maxTotalGb (ตรวจพื้นที่ว่างจริงของ Drive บัญชีเจ้าของก่อน)\n' +
       'ล้างถังขยะของ Drive บัญชีเจ้าของจะได้พื้นที่ของไฟล์ที่ผู้สมัครลบคืนมา');
+    props.setProperty('STORAGE_WARNED', nowIso_());
   } catch (err) {
     console.warn('send storage warning failed: ' + err);
   }
@@ -433,7 +440,7 @@ function warnStorageIfNeeded_(usedKb, capKb) {
  * ย้ายไฟล์ที่สร้างไปถังขยะ ไม่ให้ค้างใน Drive โดยไม่มีแถวอ้างอิง (KBS-37)
  * ไม่เปลี่ยน updatedAt ของคำขอ (ดู checkBase_)
  */
-function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
+function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   var email = sessionEmail_(token);
   if (!ALLOWED_MIME[mimeType]) throw new Error('รับเฉพาะไฟล์ ' + ALLOWED_TYPES_TEXT);
   var b64 = String(base64 || '');
@@ -525,7 +532,7 @@ function isMissingFileError_(err) {
  * Drive ขัดข้อง → แจ้งผู้สมัครตามจริง ไม่แตะแท็บ · เขียนแท็บไม่สำเร็จ → กู้ไฟล์คืนจากถังขยะ (KBS-37)
  * ไม่เปลี่ยน updatedAt ของคำขอ (ดู checkBase_)
  */
-function apiDeleteFile(token, id, fileId) {
+function apiDeleteFile_(token, id, fileId) {
   var email = sessionEmail_(token);
   return withLock_(function () {
     var hit = ownApp_(email, id);

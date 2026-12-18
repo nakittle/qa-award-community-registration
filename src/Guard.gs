@@ -1,0 +1,44 @@
+/**
+ * ทางเข้าสาธารณะของแอปผู้สมัคร (เรียกจากหน้าเว็บด้วย google.script.run) — KBS-55
+ *
+ * ทุกฟังก์ชัน api* ห่อด้วย guard_():
+ *  - ข้อผิดพลาดที่เขียนไว้ให้ผู้สมัครอ่าน (ข้อความภาษาไทย) ส่งต่อตามเดิม
+ *  - ข้อผิดพลาดที่ไม่คาดคิด (ข้อความภาษาอังกฤษจาก Google เช่น Drive/Sheet ขัดข้อง)
+ *    → ผู้สมัครเห็น "ระบบขัดข้องชั่วคราว … (รหัสอ้างอิง AB12CD)"
+ *    → บันทึก log (Apps Script > Executions) เป็น JSON: รหัสอ้างอิง, ขั้นตอน, เลขคำขอ, เวลาที่ใช้, ข้อความ error
+ *      ไม่มีชื่อ/อีเมล/เบอร์/token/ไฟล์ของผู้สมัคร — หลังเปิดรับ debug จากภาพหน้าจอที่มีรหัสอ้างอิงได้โดยไม่ต้องเปิดดูข้อมูล
+ * ตัวจริงอยู่ใน Api.gs / Auth.gs (ชื่อลงท้าย _ เรียกจากหน้าเว็บไม่ได้)
+ */
+
+var GUARD_BUSY_RE = /too many|simultaneous|Service invoked|Service unavailable|timed? ?out|try again later|Rate Limit/i;
+
+function guard_(op, appId, fn, args) {
+  var t0 = Date.now();
+  try {
+    return fn.apply(null, args);
+  } catch (err) {
+    var msg = String(err && err.message || err);
+    if (/[\u0E00-\u0E7F]/.test(msg)) throw err; // ข้อความที่เขียนไว้ให้ผู้สมัคร
+    var ref = Utilities.getUuid().replace(/-/g, '').slice(0, 6).toUpperCase();
+    var busy = GUARD_BUSY_RE.test(msg);
+    try {
+      console.error(JSON.stringify({
+        ref: ref, op: op, app: appId ? String(appId).slice(0, 20) : '', ms: Date.now() - t0,
+        busy: busy, err: msg.replace(/[^\s@"']+@[^\s@"']+/g, '[email]').slice(0, 300)
+      }));
+    } catch (logErr) { /* log ไม่ได้ก็ยังแจ้งผู้สมัครได้ */ }
+    throw new Error((busy ? 'ระบบกำลังทำงานหนัก' : 'ระบบขัดข้องชั่วคราว') + ' กรุณาลองใหม่อีกครั้ง (รหัสอ้างอิง ' + ref + ')');
+  }
+}
+
+function apiRequestCode(email) { return guard_('request-code', '', apiRequestCode_, arguments); }
+function apiVerifyCode(email, code, remember) { return guard_('verify-code', '', apiVerifyCode_, arguments); }
+function apiLogout(token) { return guard_('logout', '', apiLogout_, arguments); }
+function apiLogoutAll(token) { return guard_('logout-all', '', apiLogoutAll_, arguments); }
+function apiLogin(token) { return guard_('login', '', apiLogin_, arguments); }
+function apiCreateApp(token, awardId) { return guard_('create', '', apiCreateApp_, arguments); }
+function apiGetApp(token, id) { return guard_('open', id, apiGetApp_, arguments); }
+function apiSaveApp(token, id, data, baseUpdatedAt) { return guard_('save', id, apiSaveApp_, arguments); }
+function apiSubmit(token, id, data, baseUpdatedAt) { return guard_('submit', id, apiSubmit_, arguments); }
+function apiUpload(token, id, slotKey, fileName, mimeType, base64) { return guard_('upload', id, apiUpload_, arguments); }
+function apiDeleteFile(token, id, fileId) { return guard_('delete-file', id, apiDeleteFile_, arguments); }

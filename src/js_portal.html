@@ -3,6 +3,7 @@
 var Portal = (function () {
   var esc = App.esc, S = App.S, B = App.B;
   var busy = false, bindTimer = null;
+  var loadErr = ''; // โหลดรายการไม่สำเร็จ → แสดงปุ่มลองใหม่ ไม่ขอซ้ำเองไม่สิ้นสุด (KBS-55)
   // S.auth = {step: 'email'|'code', email, msg} — ขั้นของหน้าเข้าสู่ระบบ
 
   /** โหลดรายการคำขอของ session ปัจจุบัน */
@@ -12,6 +13,7 @@ var Portal = (function () {
     return App.api('apiLogin', token).then(function (r) {
       busy = false;
       if (token !== S.token) return; // ออกจากระบบไปแล้วระหว่างรอ
+      loadErr = '';
       S.email = r.email;
       S.apps = r.apps;
       B.window = r.window || B.window;
@@ -19,18 +21,19 @@ var Portal = (function () {
     }).catch(function (e) {
       busy = false;
       if (token !== S.token) return;
-      App.toast(App.errMsg(e), true);
+      loadErr = App.errMsg(e);
       if (S.view === 'portal') App.render();
     });
   }
 
   function requestCode(email, isResend) {
     busy = true;
-    S.auth = { step: S.auth && S.auth.step === 'code' && isResend ? 'code' : 'email', email: email };
+    var remember = S.auth ? S.auth.remember : undefined; // คงค่าที่ผู้ใช้เลือกไว้ (KBS-55)
+    S.auth = { step: S.auth && S.auth.step === 'code' && isResend ? 'code' : 'email', email: email, remember: remember };
     App.render();
     return App.api('apiRequestCode', email).then(function (r) {
       busy = false;
-      S.auth = { step: 'code', email: r.email, msg: r.message };
+      S.auth = { step: 'code', email: r.email, msg: r.message, remember: remember };
       App.render();
       setTimeout(function () { var c = document.getElementById('otp'); if (c) c.focus(); }, 30);
     }).catch(function (e) {
@@ -42,12 +45,13 @@ var Portal = (function () {
 
   function verify(code, remember) {
     var email = S.auth.email;
+    S.auth.remember = remember; // รหัสผิดแล้ววาดหน้าใหม่ ช่อง "จำเครื่อง" ต้องคงค่าเดิม ไม่กลับมาติ๊กเอง (KBS-55)
     busy = true;
     App.render();
     return App.api('apiVerifyCode', email, code, remember).then(function (r) {
       busy = false;
       App.saveSession(r, remember);
-      S.auth = null; S.apps = null;
+      S.auth = null; S.apps = null; loadErr = '';
       App.render();
     }).catch(function (e) {
       busy = false;
@@ -64,11 +68,21 @@ var Portal = (function () {
     return wait.then(function () {
       var token = S.token, email = S.email;
       var call = token ? App.api(all ? 'apiLogoutAll' : 'apiLogout', token) : Promise.resolve();
-      return call.catch(function () { /* ออกในเครื่องนี้ได้เสมอ */ }).then(function (r) {
+      return call.then(function (r) { return { ok: true, r: r }; }, function (e) { return { ok: false, e: e }; }).then(function (res) {
+        // ออกทุกเครื่องไม่สำเร็จ (เน็ตหลุด/ระบบขัดข้อง) → ห้ามบอกว่าสำเร็จ ให้ยังอยู่ในระบบเพื่อกดลองใหม่ (KBS-55)
+        // (session หมดอายุแล้ว App.api พาออกจากระบบให้เอง: S.token เปลี่ยน)
+        if (all && !res.ok && S.token === token) {
+          App.toast('ออกจากระบบทุกเครื่องไม่สำเร็จ — เครื่องอื่นยังเข้าระบบอยู่ กรุณาลองใหม่อีกครั้ง (' + App.errMsg(res.e) + ')', true);
+          App.render();
+          return;
+        }
+        var r = res.r;
         App.clearSession();
+        if (window.Form && Form.forget) Form.forget();
         S.app = null; S.flushing = null;
         S.auth = { step: 'email', email: email };
-        if (all) App.toast('ออกจากระบบทุกเครื่องแล้ว' + (r && r.count ? ' (' + r.count + ' เครื่อง)' : ''));
+        if (all && res.ok) App.toast('ออกจากระบบทุกเครื่องแล้ว' + (r && r.count ? ' (' + r.count + ' เครื่อง)' : ''));
+        loadErr = '';
         App.render();
       });
     });
@@ -82,7 +96,7 @@ var Portal = (function () {
         '<div class="notice blue" style="margin:0 0 16px" id="otp-msg">' + esc(a.msg || 'กรอกรหัส 6 หลักที่ส่งไปที่ ' + a.email) + '</div>' +
         '<form id="code-form"><div class="field"><label for="otp">รหัส 6 หลักจากอีเมล</label>' +
         '<input class="input otp" id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*" placeholder="000000" required></div>' +
-        '<label class="remember"><input type="checkbox" id="remember" checked>จำเครื่องนี้ 30 วัน ไม่ต้องขอรหัสใหม่ (ไม่ควรเลือกหากเป็นเครื่องที่ใช้ร่วมกับผู้อื่น)</label>' +
+        '<label class="remember"><input type="checkbox" id="remember"' + (a.remember === false ? '' : ' checked') + '>จำเครื่องนี้ 30 วัน ไม่ต้องขอรหัสใหม่ (ไม่ควรเลือกหากเป็นเครื่องที่ใช้ร่วมกับผู้อื่น)</label>' +
         '<button class="btn btn-forest" style="width:100%;margin-top:16px" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'กำลังตรวจสอบ…' : 'ยืนยันรหัส') + '</button></form>' +
         '<div class="login-links"><button class="link-btn" id="resend"' + (busy ? ' disabled' : '') + '>ขอรหัสใหม่</button>' +
         '<button class="link-btn" id="change-email">เปลี่ยนอีเมล</button></div>' +
@@ -136,11 +150,14 @@ var Portal = (function () {
 
   function render() {
     var body;
-    if (S.token && S.apps === null && !busy) {
+    if (S.token && S.apps === null && !busy && !loadErr) {
       busy = true;
       (S.flushing || Promise.resolve()).then(load);
     }
-    if (S.token && S.apps === null) body = '<div class="loading"><div class="spinner"></div>กำลังโหลดคำขอ…</div>';
+    if (S.token && S.apps === null && loadErr) {
+      body = '<div class="card login-card"><h2>โหลดรายการคำขอไม่สำเร็จ</h2><div class="notice red" style="margin:0 0 16px" id="load-err">' + esc(loadErr) + '</div>' +
+        '<button class="btn btn-forest" style="width:100%" id="load-retry">ลองใหม่</button></div>';
+    } else if (S.token && S.apps === null) body = '<div class="loading"><div class="spinner"></div>กำลังโหลดคำขอ…</div>';
     else if (S.token && S.apps) body = listView();
     else body = loginView();
     // วาดซ้ำหลายครั้งใน tick เดียว → ผูกปุ่มครั้งเดียวกับหน้าสุดท้าย (กันกดครั้งเดียวแล้วขึ้นกล่องยืนยันซ้อน 2 กล่อง)
@@ -189,10 +206,14 @@ var Portal = (function () {
       ev.preventDefault();
       if (!busy) verify(document.getElementById('otp').value, !!document.getElementById('remember').checked);
     });
+    var rm = document.getElementById('remember');
+    if (rm) rm.addEventListener('change', function () { if (S.auth) S.auth.remember = !!rm.checked; });
     var rs = document.getElementById('resend');
     if (rs) rs.addEventListener('click', function () { if (!busy) requestCode(S.auth.email, true); });
     var ce = document.getElementById('change-email');
-    if (ce) ce.addEventListener('click', function () { S.auth = { step: 'email', email: S.auth.email }; App.render(); });
+    if (ce) ce.addEventListener('click', function () { S.auth = { step: 'email', email: S.auth.email, remember: S.auth.remember }; App.render(); });
+    var lr = document.getElementById('load-retry');
+    if (lr) lr.addEventListener('click', function () { loadErr = ''; App.render(); });
     var lo = document.getElementById('logout');
     if (lo) lo.addEventListener('click', function () { logout(false); });
     var la = document.getElementById('logout-all');

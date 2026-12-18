@@ -182,8 +182,8 @@ var QA_AWARDS = {
           { id: '3.3', type: 'calc', title: 'ความครอบคลุมผลวิเคราะห์ทางห้องปฏิบัติการของผลิตภัณฑ์', max: 3,
             desc: 'นับเฉพาะผลวิเคราะห์ที่ไม่พบปัญหาด้านคุณภาพมาตรฐาน ต่อจำนวนผลิตภัณฑ์ที่ขึ้นทะเบียนไว้ ระบบเลือกระดับให้อัตโนมัติ',
             calc: { kind: 'ratio', inputs: [
-              { key: 'total', label: 'จำนวนผลิตภัณฑ์ที่ขึ้นทะเบียนไว้' },
-              { key: 'passed', label: 'จำนวนที่มีผลวิเคราะห์ผ่าน' }
+              { key: 'total', label: 'จำนวนผลิตภัณฑ์ที่ขึ้นทะเบียนไว้', int: true },
+              { key: 'passed', label: 'จำนวนที่มีผลวิเคราะห์ผ่าน', int: true }
             ], rules: [
               { op: '>=', value: 1, choice: 'all' },
               { op: '>', value: 0.5, choice: 'half' },
@@ -795,7 +795,7 @@ var QA_AWARDS = {
           { id: '3.15', type: 'calc', title: 'จำนวนประเทศที่ส่งออกผลิตภัณฑ์เพื่อสร้างมูลค่าเชิงพาณิชย์', max: 6,
             desc: 'ระบบเลือกระดับให้อัตโนมัติจากจำนวนประเทศ',
             calc: { kind: 'value', inputs: [
-              { key: 'value', label: 'จำนวนประเทศที่ส่งออก', placeholder: 'เช่น 2' }
+              { key: 'value', label: 'จำนวนประเทศที่ส่งออก', placeholder: 'เช่น 2', int: true }
             ], rules: [
               { op: '>=', value: 3, choice: 'c3' },
               { op: '>=', value: 2, choice: 'c2' },
@@ -824,7 +824,7 @@ var QA_AWARDS = {
             files: [qaFile_('3.16a', 'หลักฐานยอดขายส่งออกต่อปี', false)] },
           { id: '3.17', type: 'calc', title: 'สัดส่วนยอดจำหน่ายต่างประเทศของผลิตภัณฑ์ที่ส่งเข้าคัดเลือก เทียบกับยอดจำหน่ายทั้งหมดของสถานประกอบการ', max: 6,
             desc: 'คำนวณ (A ÷ B) × 100 ระบบเลือกระดับให้อัตโนมัติ (ตามความน่าเชื่อถือของข้อมูล)',
-            calc: { kind: 'ratio', inputs: [
+            calc: { kind: 'ratio', partOfWhole: true, inputs: [
               { key: 'passed', label: 'A = ยอดจำหน่ายผลิตภัณฑ์นี้ไปต่างประเทศ (บาท/ปี)' },
               { key: 'total', label: 'B = ยอดจำหน่ายผลิตภัณฑ์ทุกรายการของสถานประกอบการ (บาท/ปี)' }
             ], rules: [
@@ -895,16 +895,18 @@ function qaYearsBetween(isoDate, refMs) {
 
 /** ค่าที่ใช้ตัดสิน calc และ choice ที่ได้ → {value, choice} */
 function qaNum(v) {
-  if (v === '' || v == null) return null;
-  var n = Number(String(v).replace(/[,\s]/g, ''));
+  if (v == null) return null;
+  var s = String(v).replace(/[,\s]/g, ''); // ตัดตัวคั่นก่อน เหมือนเซิร์ฟเวอร์ (KBS-55: "," เดิมได้ 0 บนหน้าจอ แต่เซิร์ฟเวอร์ได้ค่าว่าง)
+  if (s === '') return null;
+  var n = Number(s);
   return isFinite(n) ? n : null; // ตัด NaN และ Infinity (เช่น "1e999")
 }
 
 /** ช่องตัวเลขที่กรอกแล้วแต่ใช้ไม่ได้: ไม่ใช่ตัวเลข ติดลบ หรือเกิน max → true (ช่องว่าง = ยังไม่ได้ตอบ ไม่ใช่ invalid) */
-function qaBadNum(v, max) {
-  if (v === '' || v == null) return false;
+function qaBadNum(v, max, int) {
+  if (v == null || String(v).replace(/[,\s]/g, '') === '') return false;
   var n = qaNum(v);
-  return n === null || n < 0 || (max != null && n > max);
+  return n === null || n < 0 || (max != null && n > max) || (!!int && Math.floor(n) !== n);
 }
 
 function qaCalcValue(item, ans, applicant, refMs) {
@@ -915,6 +917,9 @@ function qaCalcValue(item, ans, applicant, refMs) {
     if (v !== null && v < 0) v = null;
   } else if (c.kind === 'ratio') {
     var t = qaNum(a.total), ps = qaNum(a.passed);
+    // partOfWhole: ตัวตั้งเป็นส่วนหนึ่งของตัวหาร (ยอดส่งออก ≤ ยอดขายทั้งหมด) → เกินเป็นไปไม่ได้ ไม่คิดคะแนน (KBS-55)
+    // ข้ออื่น (3.3 ผลวิเคราะห์ผ่านอาจมีหลายฉบับต่อผลิตภัณฑ์) เกินได้ → นับเป็นร้อยละ 100
+    if (c.partOfWhole && t !== null && ps !== null && ps > t) return { value: null, choice: null, invalid: true };
     if (t !== null && ps !== null && t > 0 && ps >= 0) v = Math.min(ps, t) / t;
   } else if (c.kind === 'product') {
     var pr = qaNum(a.price), q = qaNum(a.qty);
@@ -955,10 +960,15 @@ function qaItemResult(item, ans, ctx, pctTable) {
     var o = opt(cid);
     if (o) { res.lo = res.hi = o.points || 0; res.answered = true; res.disqualify = !!o.disqualify; res.choice = cid; }
     if (item.type === 'calc') {
-      var ins = item.calc.inputs || [];
-      for (var q = 0; q < ins.length; q++) {
-        if (ins[q].type !== 'date' && qaBadNum(a[ins[q].key])) { res = { lo: 0, hi: 0, answered: false, disqualify: false, choice: null, invalid: true }; break; }
+      var ins = item.calc.inputs || [], why = '';
+      for (var q = 0; q < ins.length && !why; q++) {
+        if (ins[q].type !== 'date' && qaBadNum(a[ins[q].key], null, ins[q].int)) why = ins[q].int ? 'ต้องกรอกเป็นจำนวนเต็มที่ไม่ติดลบ' : 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ';
       }
+      if (!why && item.calc.kind === 'ratio' && qaCalcValue(item, a, ctx.applicant, ctx.refMs).invalid) {
+        var lab = function (k) { for (var i = 0; i < ins.length; i++) if (ins[i].key === k) return ins[i].label.split(' (')[0]; return k; };
+        why = lab('passed') + ' ต้องไม่มากกว่า ' + lab('total');
+      }
+      if (why) res = { lo: 0, hi: 0, answered: false, disqualify: false, choice: null, invalid: true, invalidReason: why };
     }
   } else if (item.type === 'checks') {
     var sum = 0, list = a.checks || [];
