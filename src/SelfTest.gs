@@ -48,6 +48,8 @@ function selfTest_() {
     });
     String(s.adminEmails || '').split(',').map(function (x) { return x.trim(); }).filter(String).forEach(function (a) { normEmail_(a); });
     if (!s.adminEmails) notes.push('ยังไม่ได้ใส่ adminEmails');
+    var used = storageUsedKb_('selftest@invalid'), cap = capKb_('maxTotalGb', 500);
+    notes.push('ไฟล์แนบใช้พื้นที่ ' + (used.total / 1024 / 1024).toFixed(2) + ' / ' + (cap / 1024 / 1024) + ' GB'); // KBS-36
     var w = applyWindow_();
     if (w.settingsError) throw new Error(w.reason);
     notes.push(w.open ? 'เปิดรับสมัครอยู่' : 'ปิดรับสมัคร: ' + w.reason);
