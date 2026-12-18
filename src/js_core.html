@@ -179,7 +179,8 @@ var App = (function () {
     if (nav) nav.classList.remove('open');
     if (t.hasAttribute('data-scroll')) { scrollToId(t.getAttribute('data-scroll')); return; }
     var v = t.getAttribute('data-go');
-    if (v === 'portal' && t.hasAttribute('data-award')) S.preAward = t.getAttribute('data-award');
+    // เน้นประเภทที่เลือกเฉพาะตอนมาจากปุ่ม "สมัครประเภทนี้" — เข้า "คำขอของฉัน" ทางอื่นต้องไม่ค้างไฮไลต์เก่า
+    if (v === 'portal') S.preAward = t.getAttribute('data-award') || null;
     if (S.view === 'form' && v !== 'form') Form.leave();
     go(v);
   });
