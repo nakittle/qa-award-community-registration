@@ -378,6 +378,183 @@
     noOverflow();
   });
 
+  /* ---------------- หน้าให้คะแนน (KBS-49) ---------------- */
+  function scoreOpen() { return Score.P(); }
+  async function scoreReady() {
+    await waitFor(function () { return Staff.S.view === 'score' && scoreOpen().data && $('#sc-save'); }, 'หน้าให้คะแนนโหลด', 12000);
+  }
+  async function toItem(pred) {
+    var i = Score.flat().findIndex(pred);
+    assert(i >= 0, 'ไม่พบข้อที่ต้องการในเกณฑ์');
+    Score.goItem(i);
+    await waitFor(function () { return $('#sc-score'); }, 'ช่องให้คะแนน');
+    return Score.flat()[i].it;
+  }
+  async function savedOk() { await waitFor(function () { return /✓ บันทึกแล้ว/.test(text('#sc-save')); }, 'บันทึกอัตโนมัติ', 12000); }
+  function noPersonal() {
+    var main = text('#main');
+    assert(main.indexOf('@') < 0, 'พบอีเมลบนหน้าให้คะแนน');
+    assert(!/0800\d{6}/.test(main), 'พบเบอร์โทรบนหน้าให้คะแนน');
+    assert(!/drive\.google\.com|docs\.google\.com/.test(document.getElementById('main').innerHTML), 'ต้องไม่มีลิงก์ Drive ของไฟล์ผู้สมัคร');
+  }
+  var scoreId = '';
+
+  test('กรรมการเปิดหน้าให้คะแนนจาก "งานของฉัน": หลักฐานซ้าย ช่องคะแนนขวา ยังไม่ให้คะแนน ≠ 0', async function () {
+    await login('reviewer@example.com');
+    await waitFor(function () { return $$('.r-item [data-open]').length === 3; }, 'ปุ่มเปิดงาน 3 รายการ', 12000);
+    scoreId = $('.r-item [data-open]').getAttribute('data-open');
+    click('.r-item [data-open]');
+    await scoreReady();
+    assert(text('.sc-head h1').indexOf(scoreId) >= 0, 'หัวหน้าต้องเป็นเลขคำขอ ' + scoreId);
+    assert(/ตรวจแล้ว 0\/\d+ ข้อ/.test(text('.sc-head')), 'ต้องแสดงความคืบหน้า');
+    assert($('.s-nav [aria-current]') && /งานของฉัน/.test(text('.s-nav [aria-current]')), 'เมนูงานของฉันต้องยังเป็นหน้าปัจจุบัน');
+    assert($('.sc-ev .sc-ans') && $('#sc-score fieldset'), 'ต้องมีคำตอบผู้สมัครและช่องให้คะแนน');
+    assert(/ยังไม่ให้คะแนน/.test(text('.sc-now')), 'ข้อที่ยังไม่ตรวจต้องขึ้น "ยังไม่ให้คะแนน"');
+    // checks: "ไม่เข้าเกณฑ์รายการใดเลย" = 0 คะแนน ต่างจากยังไม่ให้คะแนน
+    var ck = await toItem(function (x) { return x.it.type === 'checks'; });
+    click('[data-cknone="' + ck.id + '"]');
+    await sleep(50);
+    // ผู้สมัครประเมินตนเองไว้มากกว่า 0 → ให้ 0 ต้องใส่ความเห็น (กฎ noteBelowSelf)
+    if (/ต้องใส่ความเห็น/.test(text('#sc-err'))) type('#sc-note', 'ไม่พบหลักฐานตามรายการ');
+    await savedOk();
+    await waitFor(function () { return /\b0\/\d+ คะแนน/.test(text('.sc-now')); }, 'แสดง 0 คะแนน');
+    var st = await server('apiReviewOpen', Staff.S.token, scoreId);
+    assert(JSON.stringify(st.review.items[ck.id].checks) === '[]', 'ต้องบันทึกเป็น 0 (checks ว่าง)');
+    noPersonal();
+    noOverflow();
+  });
+
+  test('ให้คะแนนแล้วบันทึกอัตโนมัติ: ออกแล้วเปิดใหม่ค่ายังอยู่ · ความคืบหน้าใน "งานของฉัน" เปลี่ยน', async function () {
+    var g = await toItem(function (x) { return x.it.type === 'gate'; });
+    click('[data-f="sc-' + g.id + ':pass"]');
+    await savedOk();
+    var n = Object.keys((await server('apiReviewOpen', Staff.S.token, scoreId)).review.items).length;
+    click('#sc-back');
+    await waitFor(function () { return !Review.W.loading && $$('.r-item').length === 3; }, 'กลับงานของฉัน', 12000);
+    var row = $$('.r-item').filter(function (r) { return r.innerText.indexOf(scoreId) >= 0; })[0];
+    assert(n === 2 && row.innerText.indexOf('ตรวจแล้ว ' + n + '/') >= 0 &&/กำลังให้คะแนน/.test(row.innerText), 'งานของฉันต้องอัปเดต: ' + row.innerText);
+    click(row.querySelector('[data-open]'));
+    await scoreReady();
+    await toItem(function (x) { return x.it.id === g.id; });
+    assert($('[data-f="sc-' + g.id + ':pass"]').checked, 'ค่าที่บันทึกต้องยังอยู่หลังเปิดใหม่');
+  });
+
+  test('ให้คะแนนต่ำกว่าที่ผู้สมัครประเมินโดยไม่ใส่ความเห็น: แจ้งในช่อง ไม่บันทึก · ใส่ความเห็นแล้วบันทึก', async function () {
+    var lv = await toItem(function (x) { var s = scoreOpen().data.self[x.it.id]; return x.it.type === 'level' && s && s.answered && s.lo > 0 && !scoreOpen().data.review.items[x.it.id]; });
+    // เลือกระดับหนึ่งก่อน: ปุ่มคะแนนในช่วงต้องขึ้น แล้วเปลี่ยนเป็น "ต่ำกว่าเกณฑ์" (0 คะแนน)
+    var top = lv.levels[0];
+    click('[data-f="sc-' + lv.id + ':' + top.id + '"]');
+    if (top.lo !== top.hi) await waitFor(function () { return $('[data-pt="' + lv.id + '"]'); }, 'ปุ่มคะแนนในช่วง');
+    click('[data-f="sc-' + lv.id + ':below"]');
+    var low = { lo: 0 };
+    await waitFor(function () { return /ต้องใส่ความเห็น/.test(text('#sc-err')); }, 'ข้อความให้ใส่ความเห็น');
+    assert($('#sc-note').getAttribute('aria-invalid') === 'true', 'ช่องความเห็นต้องถูกทำเครื่องหมาย');
+    assert(/ยังไม่บันทึก/.test(text('#sc-save')), 'แถบสถานะต้องบอกว่ายังไม่บันทึก');
+    await sleep(1200);
+    var st = await server('apiReviewOpen', Staff.S.token, scoreId);
+    assert(!st.review.items[lv.id], 'ค่าที่ไม่ผ่านการตรวจต้องไม่ถูกบันทึก');
+    type('#sc-note', 'ภาพถ่ายไม่ครอบคลุมพื้นที่ผลิต');
+    await savedOk();
+    assert(document.activeElement && document.activeElement.id === 'sc-note', 'บันทึกระหว่างพิมพ์ต้องไม่ทำให้ช่องหลุดโฟกัส');
+    st = await server('apiReviewOpen', Staff.S.token, scoreId);
+    assert(st.review.items[lv.id] && st.review.items[lv.id].score === low.lo, 'ต้องบันทึกคะแนนพร้อมความเห็น');
+  });
+
+  test('ดูไฟล์หลักฐานผ่านเว็บแอป: แสดงตัวอย่าง PDF/รูปในหน้า ไม่มีลิงก์ Drive', async function () {
+    var withFile = Score.flat().findIndex(function (x) { return (x.it.files || []).some(function (s) { return (scoreOpen().data.files[s.key] || []).length; }); });
+    assert(withFile >= 0, 'ข้อมูลจำลองต้องมีไฟล์แนบ');
+    Score.goItem(withFile);
+    await waitFor(function () { return $('[data-pv]'); }, 'ปุ่มดูตัวอย่าง');
+    click('[data-pv]');
+    await waitFor(function () { return $('#sc-pv img.sc-pv-img, #sc-pv iframe.sc-pv-pdf') || $('#sc-pv .sc-file-msg.err'); }, 'ตัวอย่างไฟล์', 12000);
+    assert(!$('#sc-pv .sc-file-msg.err'), 'เปิดไฟล์ไม่ได้: ' + text('#sc-pv'));
+    var src = ($('#sc-pv img') || $('#sc-pv iframe')).getAttribute('src');
+    assert(/^blob:/.test(src), 'ไฟล์ต้องมาจากเว็บแอปเป็น blob: ' + src);
+    noPersonal();
+    // ช่องที่ไม่มีไฟล์ใช้ข้อความที่แยกกัน
+    $$('.sc-file-msg').forEach(function (m) { assert(/ไม่มีไฟล์แนบ|ขาดไฟล์จำเป็น|ไม่มีช่องแนบไฟล์|ไม่สามารถแสดงตัวอย่าง/.test(m.innerText), 'ข้อความไฟล์ไม่ตรงแบบ: ' + m.innerText); });
+    click('[data-pv-close]');
+    await waitFor(function () { return !$('#sc-pv'); }, 'ปิดตัวอย่าง');
+  });
+
+  test('แก้จากอีกหน้าจอพร้อมกัน: ไม่เขียนทับ แสดงคำเตือน โหลดข้อมูลล่าสุดได้', async function () {
+    var d = scoreOpen().data;
+    var other = Score.flat().filter(function (x) { return x.it.type === 'choice' && !d.review.items[x.it.id]; });
+    assert(other.length >= 2, 'ต้องมีข้อ choice ที่ยังไม่ตรวจ 2 ข้อ');
+    var a = other[0].it, b = other[1].it;
+    // อีกหน้าจอบันทึกข้อ b ไปก่อน
+    var pick = function (it) { return it.options.filter(function (o) { return !o.disqualify; })[0].id; };
+    await server('apiReviewSave', Staff.S.token, scoreId, { items: (function () { var o = {}; o[b.id] = { choice: pick(b) }; return o; })() }, d.review.updatedAt);
+    await toItem(function (x) { return x.it.id === a.id; });
+    click('[data-f="sc-' + a.id + ':' + pick(a) + '"]');
+    await waitFor(function () { return $('.sc-conflict'); }, 'คำเตือนแก้ไขจากอีกหน้าจอ', 12000);
+    assert(/อีกหน้าจอ/.test(text('#sc-save')), 'แถบสถานะต้องบอกว่ายังไม่บันทึก');
+    assert($('#sc-score input').disabled, 'ช่องคะแนนต้องล็อกจนกว่าจะโหลดใหม่');
+    var oc = window.confirm; window.confirm = function () { return true; };
+    try { click('#sc-reload'); } finally { window.confirm = oc; }
+    await waitFor(function () { return !$('.sc-conflict') && scoreOpen().data.review.items[b.id]; }, 'โหลดข้อมูลล่าสุด', 12000);
+    assert(!scoreOpen().data.review.items[a.id], 'ค่าที่ชนต้องไม่ถูกบันทึก');
+  });
+
+  test('ตรวจทานและส่ง: ยืนยันแล้วล็อก แก้ไม่ได้', async function () {
+    var d = scoreOpen().data, items = {};
+    d.criteria.sections.forEach(function (s) {
+      s.items.forEach(function (it) {
+        if (d.review.items[it.id]) return;
+        if (it.type === 'gate') items[it.id] = { pass: true };
+        else if (it.type === 'checks') items[it.id] = { checks: it.options.map(function (o) { return o.id; }) };
+        else if (it.type === 'level') items[it.id] = { level: it.levels[0].id, score: it.levels[0].hi };
+        else items[it.id] = { choice: it.options.filter(function (o) { return !o.disqualify; })[0].id };
+      });
+    });
+    await server('apiReviewSave', Staff.S.token, scoreId, { items: items }, d.review.updatedAt);
+    click('#sc-back');
+    await waitFor(function () { return !Review.W.loading && $$('.r-item [data-open]').length === 3; }, 'กลับงานของฉัน', 12000);
+    click($$('.r-item [data-open]').filter(function (b) { return b.getAttribute('data-open') === scoreId; })[0]);
+    await scoreReady();
+    click('[data-sec="review"]');
+    await waitFor(function () { return $('#sc-submit'); }, 'หน้าตรวจทาน');
+    assert(/✓ ครบ/.test(text('.sc-rv-tbl')) && !/ยังขาด/.test(text('.sc-rv-tbl')), 'ต้องให้คะแนนครบทุกด้าน');
+    click('#sc-submit');
+    await waitFor(function () { return $('.sc-modal [data-m="1"]'); }, 'กล่องยืนยัน');
+    assert($('.sc-modal').getAttribute('role') === 'dialog', 'กล่องยืนยันต้องเป็น dialog');
+    click('.sc-modal [data-m="1"]');
+    await waitFor(function () { return /ส่งผลแล้ว/.test(text('.sc-head')); }, 'ล็อกหลังส่ง', 12000);
+    assert(!$('#sc-submit') && $('#sc-comment').disabled, 'ส่งแล้วต้องแก้ไม่ได้');
+    var err = '';
+    try { await server('apiReviewSave', Staff.S.token, scoreId, { comment: 'x' }, scoreOpen().data.review.updatedAt); } catch (e) { err = e.message; }
+    assert(/ส่งผล|ล็อก/.test(err), 'เซิร์ฟเวอร์ต้องปฏิเสธการแก้หลังส่ง: ' + err);
+    noOverflow();
+  });
+
+  test('ผู้ดูแลเปิดจาก "มอบหมายงาน" แก้คะแนนพร้อมเหตุผล เห็นคะแนนกรรมการเดิมเป็นสีเทา', async function () {
+    await dev('clear-otp'); // ผู้ดูแลขอรหัสหลายครั้งในการรันเดียว — ไม่ให้ติดเพดาน 5 ครั้ง/ชั่วโมงในเทสต์ถัดไป
+    await login('admin@example.com');
+    await assignPage();
+    click('[data-award="A"]');
+    await waitFor(function () { return $('.r-tbl [data-open="' + scoreId + '"]'); }, 'ปุ่มเปิดคำขอที่มอบหมายแล้ว', 12000);
+    click('.r-tbl [data-open="' + scoreId + '"]');
+    await scoreReady();
+    assert(/มอบหมายงาน/.test(text('#sc-back')), 'ปุ่มกลับต้องไปหน้ามอบหมายงาน');
+    var d = scoreOpen().data;
+    var it = await toItem(function (x) { return x.it.type === 'choice' && x.it.options.filter(function (o) { return !o.disqualify; }).length > 1; });
+    var cur = d.review.items[it.id].choice;
+    var to = it.options.filter(function (o) { return !o.disqualify && o.id !== cur; })[0].id;
+    click('[data-f="sc-' + it.id + ':' + to + '"]');
+    await waitFor(function () { return $('#sc-reason'); }, 'ช่องเหตุผลของผู้ดูแล');
+    assert(/เหตุผล/.test(text('#sc-err')), 'ต้องบอกให้ใส่เหตุผล: ' + text('#sc-err'));
+    type('#sc-note', 'ผู้ดูแลตรวจซ้ำ');
+    type('#sc-reason', 'ตรวจเอกสารซ้ำตามมติที่ประชุม');
+    $('#sc-reason').blur();
+    await waitFor(function () { return $('.sc-orig'); }, 'คะแนนกรรมการเดิม', 12000);
+    assert(/แก้โดยผู้ดูแล/.test(text('.sc-admin')), 'ต้องมีป้ายแก้โดยผู้ดูแล');
+    assert(getComputedStyle($('.sc-orig')).color !== getComputedStyle($('.sc-now b')).color, 'คะแนนเดิมต้องเป็นสีต่างจากคะแนนปัจจุบัน');
+    var st = await server('apiReviewOpen', Staff.S.token, scoreId);
+    assert(st.review.items[it.id].choice === to && st.review.adminItems.indexOf(it.id) >= 0, 'ต้องบันทึกค่าที่ผู้ดูแลแก้');
+    noPersonal();
+    noOverflow();
+  });
+
   /* ---------------- บทบาท + session ---------------- */
 
   test('ผู้บริหารดู Dashboard ได้', async function () {

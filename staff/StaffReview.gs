@@ -291,11 +291,16 @@ function apiMyWork(token) {
       checked: reviewChecked_(o.items), total: reviewItemCount_(QA_AWARDS[awardIdOf_(a.award)])
     });
   });
-  var raw = getSetting_('reviewDueDate', '');
-  var d = parseSettingDate_(raw);
+  var due = reviewDue_();
+  return { items: items, due: due.due, daysLeft: due.daysLeft, dueInvalid: due.dueInvalid };
+}
+
+/** วันครบกำหนดส่งผลคะแนน (D8) จากแท็บตั้งค่า reviewDueDate → {due: 'yyyy-MM-dd'|null, daysLeft, dueInvalid} */
+function reviewDue_() {
+  var d = parseSettingDate_(getSetting_('reviewDueDate', ''));
   var due = d ? Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM-dd') : null;
   var today = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd');
-  return { items: items, due: due, daysLeft: due ? daysBetween_(today, due) : null, dueInvalid: d === null };
+  return { due: due, daysLeft: due ? daysBetween_(today, due) : null, dueInvalid: d === null };
 }
 
 /** รหัสรางวัล (A/B/P/E) → id ใน QA_AWARDS */

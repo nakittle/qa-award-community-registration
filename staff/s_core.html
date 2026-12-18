@@ -6,6 +6,8 @@ var Staff = (function () {
   // gen: เลขรุ่นของ session (เปลี่ยนเมื่อเข้า/ออกจากระบบ หมดเวลา หรือสิทธิ์เปลี่ยน) · nav: เลขรุ่นของหน้าที่เปิดอยู่
   // คำตอบที่กลับมาหลังเลขเปลี่ยนถูกทิ้ง (KBS-42) — กันข้อมูลที่มาช้าวาดทับหน้าเข้าสู่ระบบ/หน้าของผู้ใช้คนถัดไป
   var S = { token: '', me: null, view: '', gen: 0, nav: 0 };
+  // หน้าที่ไม่อยู่ในเมนู เปิดจากหน้าอื่น (หน้าให้คะแนน KBS-49) → บทบาทที่เปิดได้
+  var HIDDEN = { score: ['reviewer', 'admin'] };
   var views = {};
   var resets = [];
 
@@ -143,7 +145,8 @@ var Staff = (function () {
         '<button class="btn btn-sm" id="s-logout" type="button">ออกจากระบบ</button></div>' : '') +
       '</div></header>' +
       (me ? '<nav class="s-nav" aria-label="เมนูหลัก"><div class="s-wrap">' + menus().map(function (m) {
-        return '<button type="button" data-nav="' + m.id + '"' + (S.view === m.id ? ' aria-current="page"' : '') + '>' + esc(m.label) + '</button>';
+        var v = views[S.view], cur = v && v.parent ? v.parent() : S.view;
+        return '<button type="button" data-nav="' + m.id + '"' + (cur === m.id ? ' aria-current="page"' : '') + '>' + esc(m.label) + '</button>';
       }).join('') + '</div></nav>' : '');
   }
 
@@ -156,16 +159,17 @@ var Staff = (function () {
     });
   }
 
-  function go(view) {
+  function go(view, arg) {
     if (!S.me) return Login.show();
     var allowed = menus().map(function (m) { return m.id; });
+    Object.keys(HIDDEN).forEach(function (k) { if (HIDDEN[k].indexOf(S.me.role) >= 0) allowed.push(k); });
     if (allowed.indexOf(view) < 0) view = defaultView();
     leaveView();
     S.view = view;
-    views[view].show();
+    views[view].show(arg);
   }
 
-  // หน้า งานของฉัน / มอบหมายงาน อยู่ใน s_review.html (KBS-47)
+  // หน้า งานของฉัน / มอบหมายงาน อยู่ใน s_review.html (KBS-47) · หน้าให้คะแนนอยู่ใน s_score.html (KBS-49)
 
   function start() {
     var t = storedToken();

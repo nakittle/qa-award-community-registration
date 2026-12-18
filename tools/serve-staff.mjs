@@ -8,6 +8,7 @@ process.env.TZ = 'Asia/Bangkok';
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
 import { ROOT, SRC, STAFF, SHARED, makeStaffGas } from './staff-files.mjs';
 import { seedState, STAFF_SEED } from './seed.mjs';
 
@@ -31,12 +32,55 @@ async function gas() {
   if (g && mtime() <= loadedAt) return g;
   const prev = g ? g.exportState() : null;
   loadedAt = mtime();
-  g = await makeStaffGas({ quiet: false });
+  g = await makeStaffGas({ quiet: false, fileBytes: fakeFileBytes });
   if (prev) g.importState(prev);
   else if (existsSync(STATE)) g.importState(JSON.parse(readFileSync(STATE, 'utf8')));
   else { console.log('สร้างข้อมูลปลอม 300 คำขอ…'); g.importState(seedState().state); persist(); }
   return g;
 }
+/* ---- เนื้อไฟล์ปลอมให้ดูตัวอย่างในหน้าให้คะแนนได้ (KBS-49) — สถานะที่เก็บไว้ไม่มีเนื้อไฟล์ ---- */
+function fakePdf(label) {
+  const text = String(label).replace(/[^\x20-\x7e]/g, '?').replace(/[()\\]/g, '');
+  const stream = `BT /F1 20 Tf 60 760 Td (Fake evidence file - preview only) Tj 0 -32 Td /F1 14 Tf (${text}) Tj ET`;
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let out = '%PDF-1.4\n';
+  const offs = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Array.from(Buffer.from(out, 'latin1'));
+}
+function crc32(buf) {
+  let c, crc = 0xffffffff;
+  for (const b of buf) { c = (crc ^ b) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function fakePng(seed) {
+  const w = 320, h = 200, raw = Buffer.alloc((w * 3 + 1) * h);
+  const hue = [[4, 120, 87], [44, 71, 112], [168, 116, 28]][seed % 3];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * (w * 3 + 1) + 1 + x * 3, stripe = ((x + y) >> 4) & 1;
+      raw[i] = stripe ? hue[0] : 236; raw[i + 1] = stripe ? hue[1] : 245; raw[i + 2] = stripe ? hue[2] : 242;
+    }
+  }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]), crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Array.from(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+}
+function fakeFileBytes(file) {
+  const mime = file.blob.mime || '';
+  if (/pdf/.test(mime)) return fakePdf(file.id);
+  if (/^image\//.test(mime)) return fakePng(Number(String(file.id).replace(/\D/g, '')) || 0);
+  return Array.from(Buffer.from('fake office file ' + file.id));
+}
+
 function persist() { writeFileSync(STATE, JSON.stringify(g.exportState())); }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -180,7 +224,7 @@ createServer(async (req, res) => {
         }
         if (name === 'restore' && backup) {
           const keepCache = [...gg.cache.entries()];
-          g = await makeStaffGas({ quiet: false });
+          g = await makeStaffGas({ quiet: false, fileBytes: fakeFileBytes });
           g.importState(backup); backup = null;
           for (const [k, e] of keepCache) g.cache.set(k, e);
         }

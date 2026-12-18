@@ -102,12 +102,12 @@ var Review = (function () {
       return '<tr' + (A.sel[a.id] ? ' class="sel"' : '') + '><td class="r-ck"><input type="checkbox" data-pick="' + esc(a.id) + '"' + (A.sel[a.id] ? ' checked' : '') + ' aria-label="เลือก ' + esc(a.id) + '"></td>' +
         '<th scope="row" class="r-id">' + esc(a.id) + '</th><td>' + awardCell(a.award) + '</td><td>' + esc(productLabel[a.product] || a.product) + '</td>' +
         '<td>' + (a.province ? esc(a.province) : '<span class="r-muted">ไม่ระบุ</span>') + '</td><td class="n">' + esc(fmt.date(a.sent)) + '</td>' +
-        '<td>' + rv + '</td><td>' + pill(a.status) + '</td></tr>';
+        '<td>' + rv + '</td><td>' + pill(a.status) + '</td><td>' + (a.reviewer ? '<button class="btn btn-sm btn-ghost" type="button" data-open="' + esc(a.id) + '" aria-label="เปิดคะแนนคำขอ ' + esc(a.id) + '">เปิด</button>' : '') + '</td></tr>';
     }).join('');
     html += '<section class="s-card r-list" aria-labelledby="r-list-h"><div class="s-card-h"><div class="grow"><h2 id="r-list-h">คำขอที่ส่งแล้ว</h2><p id="r-count">แสดง ' +
       fmt.n(Math.min(A.shown, list.length)) + ' จาก ' + fmt.n(list.length) + ' รายการที่ตรงตัวกรอง</p></div></div>' +
       (list.length ? '<div class="scroll"><table class="s-tbl r-tbl"><thead><tr><th class="r-ck" scope="col"><input type="checkbox" id="r-all"' + (allSel ? ' checked' : '') +
-        ' aria-label="เลือกทั้งหมดที่ตรงตัวกรอง (' + fmt.n(list.length) + ' รายการ)"></th><th scope="col">เลขคำขอ</th><th scope="col">รางวัล</th><th scope="col">ผลิตภัณฑ์</th><th scope="col">จังหวัด</th><th scope="col" class="n">ส่งเมื่อ</th><th scope="col">กรรมการ</th><th scope="col">สถานะ</th></tr></thead><tbody>' +
+        ' aria-label="เลือกทั้งหมดที่ตรงตัวกรอง (' + fmt.n(list.length) + ' รายการ)"></th><th scope="col">เลขคำขอ</th><th scope="col">รางวัล</th><th scope="col">ผลิตภัณฑ์</th><th scope="col">จังหวัด</th><th scope="col" class="n">ส่งเมื่อ</th><th scope="col">กรรมการ</th><th scope="col">สถานะ</th><th scope="col"><span class="sr">คะแนน</span></th></tr></thead><tbody>' +
         rows + '</tbody></table></div>' +
         (list.length > A.shown ? '<div class="r-more"><button class="btn btn-ghost" type="button" id="r-more">แสดงเพิ่มอีก ' + fmt.n(Math.min(PAGE, list.length - A.shown)) + ' รายการ</button></div>' : '')
         : '<div class="s-empty">' + (A.data.apps.length ? 'ไม่มีคำขอที่ตรงตัวกรอง' : 'ยังไม่มีคำขอที่ส่งแล้ว') + '</div>') + '</section>';
@@ -191,6 +191,9 @@ var Review = (function () {
         if (all) all.checked = filtered().every(function (a) { return A.sel[a.id]; });
         redrawBar();
       });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.r-tbl [data-open]'), function (b) {
+      b.addEventListener('click', function () { Staff.go('score', { id: b.getAttribute('data-open'), from: 'assign' }); });
     });
     bindBar();
   }
@@ -295,7 +298,7 @@ var Review = (function () {
     }
     var act = { todo: 'เริ่มให้คะแนน', withdraw: 'ดูคำขอ', doing: 'ทำต่อ', waiting: 'ทำต่อ', done: 'ดูผลที่ส่ง' };
     html += '<section class="s-card r-work" aria-labelledby="r-work-h"><div class="s-card-h"><div class="grow"><h2 id="r-work-h">' + esc(card ? card.label : 'งานทั้งหมด') + '</h2>' +
-      '<p>' + fmt.n(list.length) + ' รายการ · หน้าให้คะแนนจะเปิดใช้เร็ว ๆ นี้ ผู้ดูแลจะแจ้งให้ทราบ</p></div>' +
+      '<p>' + fmt.n(list.length) + ' รายการ</p></div>' +
       (W.card !== 'all' ? '<button class="btn btn-sm btn-ghost" type="button" data-card="all">ดูทั้งหมด</button>' : '') + '</div>' +
       (list.length ? '<ul class="r-items">' + list.map(function (it) {
         var pct = it.total ? Math.round(it.checked / it.total * 100) : 0;
@@ -304,7 +307,7 @@ var Review = (function () {
           (it.submittedAt ? ' · ส่งผล ' + esc(fmt.date(it.submittedAt)) : '') + '</div></div>' +
           '<div class="r-prog"><span>ตรวจแล้ว <b class="tnum">' + fmt.n(it.checked) + '/' + fmt.n(it.total) + '</b> ข้อ</span>' +
           '<span class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + it.total + '" aria-valuenow="' + it.checked + '" aria-label="ตรวจแล้ว ' + it.checked + ' จาก ' + it.total + ' ข้อ"><i style="width:' + pct + '%"></i></span></div>' +
-          '<button class="btn btn-sm" type="button" disabled title="หน้าให้คะแนนยังไม่เปิดใช้">' + esc(act[it.status] || 'เปิด') + '</button></li>';
+          '<button class="btn btn-sm' + (it.status === 'todo' || it.status === 'doing' || it.status === 'waiting' ? ' btn-primary' : '') + '" type="button" data-open="' + esc(it.id) + '">' + esc(act[it.status] || 'เปิด') + '</button></li>';
       }).join('') + '</ul>' : '<div class="s-empty">ไม่มีรายการในสถานะนี้</div>') + '</section>';
     return html;
   }
@@ -326,6 +329,9 @@ var Review = (function () {
     Array.prototype.forEach.call(document.querySelectorAll('[data-waward]'), function (b) {
       b.addEventListener('click', function () { W.award = b.getAttribute('data-waward'); drawWork(); });
     });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-open]'), function (b) {
+      b.addEventListener('click', function () { Staff.go('score', { id: b.getAttribute('data-open'), from: 'mywork' }); });
+    });
   }
   function loadWork() {
     var my = ++W.req;
@@ -346,6 +352,6 @@ var Review = (function () {
     leave: function () { W.req++; W.loading = false; }
   };
 
-  return { A: A, W: W, filtered: filtered };
+  return { A: A, W: W, filtered: filtered, awardCell: awardCell, pill: pill };
 })();
 </script>

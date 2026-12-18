@@ -243,3 +243,85 @@ test('ค่าที่ส่งกลับหน้าเว็บไม่�
   assert.deepEqual(r.review.items['1.1'], { pass: true, note: '=IMPORTXML("x")' }, 'เก็บเฉพาะคีย์ที่รู้จัก');
   assert.equal(g.sheets.get('การให้คะแนน').formulas || 0, 0, 'ไม่มีสูตรหลุดเข้า Sheet');
 });
+
+/* ---------------- KBS-49: หน้าให้คะแนน + ไฟล์หลักฐานผ่านเว็บแอป ---------------- */
+
+test('เปิดคำขอ (KBS-49): มีเกณฑ์ชุดเดียวกับผู้สมัคร วันครบกำหนด และไม่มีลิงก์ Drive', async () => {
+  const { g, open } = await setup();
+  const award = g.ctx.QA_AWARDS.annual;
+  assert.equal(open.criteria.code, 'A');
+  assert.equal(JSON.stringify(open.criteria.sections), JSON.stringify(award.sections));
+  assert.deepEqual(open.due, { due: null, daysLeft: null, dueInvalid: false });
+  assert.deepEqual(open.origItems, {});
+  assert.equal(open.fileMaxMb, 11);
+  assert.ok(!/drive\.google\.com/.test(JSON.stringify(open)), 'ไม่ส่งลิงก์ Drive ให้หน้าเว็บ');
+});
+
+test('ไฟล์หลักฐาน: ส่งผ่านเว็บแอปเฉพาะไฟล์ของคำขอนั้น · ตรวจสิทธิ์ทุกครั้ง · ไฟล์หาย/ถังขยะแจ้ง "เปิดไฟล์ไม่ได้"', async () => {
+  const { g, app, admin, reviewer, open } = await setup();
+  const all = Object.values(open.files).flat();
+  assert.ok(all.length >= 2, 'คำขอที่ส่งแล้วต้องมีไฟล์');
+  const f = all[0];
+  const file = g.drive.files.get(f.id);
+  file.blob.bytes = Array.from(Buffer.from('%PDF-1.4 ทดสอบ'));
+  // เนื้อไฟล์กลับมาเป็น base64 ตรงตัว
+  const r = g.call('apiReviewFile', reviewer, app.id, f.id);
+  assert.equal(r.name, f.name);
+  assert.equal(r.mime, file.blob.mime);
+  assert.equal(Buffer.from(r.b64, 'base64').toString(), '%PDF-1.4 ทดสอบ');
+  assert.equal(r.size, file.getSize());
+  assert.equal(r.preview, /pdf|jpeg/.test(r.mime));
+  assert.ok(g.call('apiReviewFile', admin, app.id, f.id).b64, 'ผู้ดูแลเปิดได้');
+  // ไฟล์ของคำขออื่น / fileId แปลก → ไม่ส่ง (ไม่ใช่ทางเปิดไฟล์อะไรก็ได้ใน Drive)
+  const other = SENT.find((m) => m.id !== app.id && m.award === 'A');
+  const otherFile = g.sheets.get('ไฟล์แนบ').rows.find((row) => row[0] === other.id);
+  throws(() => g.call('apiReviewFile', reviewer, app.id, otherFile[7]), /ไม่พบไฟล์นี้ในคำขอ/);
+  throws(() => g.call('apiReviewFile', reviewer, other.id, otherFile[7]), /ยังไม่ได้มอบหมาย|ไม่ได้รับมอบหมาย/);
+  for (const bad of ['', null, 'fold1', { x: 1 }]) throws(() => g.call('apiReviewFile', reviewer, app.id, bad), /ไม่พบไฟล์/);
+  // ผู้บริหาร / ไม่ได้เข้าระบบ
+  throws(() => g.call('apiReviewFile', login(g, 'viewer@example.com'), app.id, f.id), /ไม่มีสิทธิ์/);
+  throws(() => g.call('apiReviewFile', 'nope', app.id, f.id), /หมดเวลาเข้าระบบ|เข้าสู่ระบบ/);
+  // ไฟล์ถูกย้ายลงถังขยะ / หายจาก Drive
+  file.setTrashed(true);
+  throws(() => g.call('apiReviewFile', reviewer, app.id, f.id), /เปิดไฟล์ไม่ได้.*ถังขยะ/);
+  g.drive.files.delete(f.id);
+  throws(() => g.call('apiReviewFile', reviewer, app.id, f.id), /เปิดไฟล์ไม่ได้.*ไม่พบไฟล์ใน Drive/);
+  // ไฟล์ที่ผู้สมัครลบแล้ว (สถานะ "ลบแล้ว") ไม่อยู่ในรายการ
+  const fr = g.sheets.get('ไฟล์แนบ');
+  const row = fr.rows.find((x) => x[7] === all[1].id);
+  row[9] = 'ลบแล้ว';
+  throws(() => g.call('apiReviewFile', reviewer, app.id, all[1].id), /ไม่พบไฟล์นี้ในคำขอ/);
+  // ขอถอนตัวแล้ว กรรมการเปิดไฟล์ไม่ได้ (มีส่วนได้เสีย)
+  const f3 = all[2];
+  if (f3) {
+    const cur = g.call('apiReviewOpen', reviewer, app.id).review.updatedAt;
+    g.call('apiReviewWithdraw', reviewer, app.id, 'เป็นญาติผู้สมัคร', cur);
+    throws(() => g.call('apiReviewFile', reviewer, app.id, f3.id), /ขอถอนตัว/);
+    assert.equal(g.call('apiReviewFile', admin, app.id, f3.id).id, f3.id, 'ผู้ดูแลยังเปิดได้');
+  }
+});
+
+test('ไฟล์ที่ไม่มีเนื้อในสถานะจำลอง: ใช้ fileBytes ของ preview · ไฟล์ใหญ่เกินแจ้งให้ผู้ดูแล', async () => {
+  const { g, app, reviewer, open } = await setup();
+  const f = Object.values(open.files).flat()[0];
+  const file = g.drive.files.get(f.id);
+  file.blob = { name: file.blob.name, mime: file.blob.mime, length: 12 * 1024 * 1024 };
+  throws(() => g.call('apiReviewFile', reviewer, app.id, f.id), /ใหญ่เกิน.*12 MB/);
+  file.blob.length = 2048;
+  assert.equal(g.call('apiReviewFile', reviewer, app.id, f.id).b64, '', 'ไม่มี fileBytes → ไฟล์ว่าง');
+});
+
+test('ผู้ดูแลแก้คะแนน: origItems = คะแนนกรรมการก่อนผู้ดูแลแก้ (ค่าแรก) ทั้งฝั่งกรรมการและผู้ดูแล', async () => {
+  const { g, app, admin, reviewer, open } = await setup();
+  const award = g.ctx.QA_AWARDS.annual;
+  const lv = award.sections.flatMap((s) => s.items).find((i) => i.type === 'level');
+  const L = lv.levels[0];
+  let r = g.call('apiReviewSave', reviewer, app.id, { items: { [lv.id]: { level: L.id, score: L.hi, note: 'กรรมการ' } } }, open.review.updatedAt);
+  r = g.call('apiReviewSave', admin, app.id, { items: { [lv.id]: { level: L.id, score: L.lo, note: 'ผู้ดูแล 1' } }, reasons: { [lv.id]: 'ตรวจซ้ำ' } }, r.review.updatedAt);
+  r = g.call('apiReviewSave', admin, app.id, { items: { [lv.id]: { level: L.id, score: L.hi, note: 'ผู้ดูแล 2' } }, reasons: { [lv.id]: 'แก้กลับ' } }, r.review.updatedAt);
+  for (const tok of [admin, reviewer]) {
+    const o = g.call('apiReviewOpen', tok, app.id);
+    assert.deepEqual(o.review.adminItems, [lv.id]);
+    assert.deepEqual(o.origItems, { [lv.id]: { level: L.id, score: L.hi, note: 'กรรมการ' } });
+  }
+});
