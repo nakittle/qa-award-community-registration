@@ -82,6 +82,9 @@ var App = (function () {
 
   function errMsg(e) {
     var m = String(e && e.message || e || 'เกิดข้อผิดพลาด');
+    // ข้อความภาษาอังกฤษจาก Google → ภาษาไทยที่ผู้สมัครเข้าใจ
+    if (/NetworkError|HTTP 0|Failed to fetch|Load failed/i.test(m)) return 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ กรุณาตรวจสอบสัญญาณ';
+    if (/too many|simultaneous|Service invoked|Service unavailable|timed? ?out/i.test(m)) return 'ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง';
     return m.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, '');
   }
 

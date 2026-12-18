@@ -140,6 +140,24 @@
     assert(r.data.applicant.herbForm === 'internal', 'รูปแบบสมุนไพรไม่ถูกบันทึก');
   });
 
+  test('บันทึกไม่สำเร็จชั่วคราว (เน็ตหลุด/ระบบหนาแน่น): ลองบันทึกใหม่เอง ไม่ต้องพิมพ์ซ้ำ', async function () {
+    var realFetch = window.fetch, fails = 0;
+    window.fetch = function (url, opt) {
+      if (String(url).indexOf('/api/apiSaveApp') >= 0 && fails < 2) { fails++; return Promise.reject(new TypeError('Failed to fetch')); }
+      return realFetch.apply(this, arguments);
+    };
+    try {
+      type('[data-ap="nameEn"]', 'Retry Test Co.');
+      await waitFor(function () { return /บันทึกไม่สำเร็จ/.test(text('#save-state')); }, 'แสดงสถานะบันทึกไม่สำเร็จ');
+      assert(/ลองบันทึกใหม่อัตโนมัติ/.test(toastText()), 'ต้องบอกผู้ใช้ว่าระบบจะลองใหม่เอง: ' + toastText());
+      clearToast();
+      await waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'ลองใหม่จนบันทึกสำเร็จ', 20000);
+    } finally { window.fetch = realFetch; }
+    assert(fails === 2, 'ควรล้มเหลว 2 ครั้งก่อนสำเร็จ แต่ล้มเหลว ' + fails);
+    var r = await server('apiGetApp', EMAIL, annualId);
+    assert(r.data.applicant.nameEn === 'Retry Test Co.', 'ข้อมูลที่ลองใหม่ต้องถึงเซิร์ฟเวอร์');
+  });
+
   test('แนบไฟล์: ปฏิเสธชนิดผิด ไฟล์ใหญ่เกิน 10 MB และไฟล์ที่เปลี่ยนนามสกุล', async function () {
     click('[data-nav="1"]');
     await waitFor(function () { return $('input[data-up="1.1a"]'); }, 'ขั้นคุณสมบัติ');

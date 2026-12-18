@@ -31,6 +31,7 @@ var Form = (function () {
   var steps = [];     // [{id, title}]
   var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0;
   var CONFLICT_RE = /หน้าจออื่น/;
+  var retryN = 0; // จำนวนครั้งที่บันทึกล้มเหลวติดกัน (เน็ตหลุด/ระบบหนาแน่น) — ลองใหม่เองแบบเว้นระยะเพิ่มขึ้น
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
 
   function locked() { return A && A.status === 'ส่งแล้ว'; }
@@ -89,7 +90,7 @@ var Form = (function () {
       .concat([{ id: 'review', title: locked() ? 'สรุปใบสมัคร' : 'ตรวจทานและส่ง' }]);
     S.step = locked() ? steps.length - 1 : 0;
     S.app = A;
-    dirty = false; saveState = 'saved'; uploading = {};
+    clearTimeout(saveTimer); dirty = false; retryN = 0; saveState = 'saved'; uploading = {};
     App.go('form');
   }
 
@@ -118,11 +119,17 @@ var Form = (function () {
     setSave('saving');
     return enqueue(function () { return App.api('apiSaveApp', em, app.id, payload, app.updatedAt); }).then(function (r) {
       app.updatedAt = r.updatedAt;
+      retryN = 0;
       if (A === app && !dirty) setSave('saved');
     }).catch(function (e) {
       if (CONFLICT_RE.test(App.errMsg(e))) { if (A === app) dirty = false; reloadLatest(app, em); return; }
-      if (A === app) { dirty = true; setSave('error'); }
-      App.toast('บันทึกไม่สำเร็จ: ' + App.errMsg(e), true);
+      if (A !== app) { App.toast('บันทึกไม่สำเร็จ: ' + App.errMsg(e), true); return; }
+      dirty = true; setSave('error');
+      // ลองใหม่เอง 2, 4, 8, 16, 30 วินาที… — ผู้ใช้ไม่ต้องพิมพ์ซ้ำ (แก้ข้อมูลระหว่างนั้นจะบันทึกเร็วขึ้นตามปกติ)
+      retryN++;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(flush, Math.min(30000, 2000 * Math.pow(2, retryN - 1)));
+      if (retryN === 1) App.toast('บันทึกไม่สำเร็จ ระบบจะลองบันทึกใหม่อัตโนมัติ (' + App.errMsg(e) + ')', true);
     });
   }
 
@@ -527,7 +534,7 @@ var Form = (function () {
     if (btn) { btn.disabled = true; btn.textContent = 'กำลังส่ง…'; }
     var app = A, em = S.email;
     var wasDirty = dirty;
-    clearTimeout(saveTimer); dirty = false;
+    clearTimeout(saveTimer); dirty = false; retryN = 0;
     var payload = JSON.parse(JSON.stringify(app.data));
     enqueue(function () { return App.api('apiSubmit', em, app.id, payload, app.updatedAt); }).then(function (r) {
       app.status = 'ส่งแล้ว';
