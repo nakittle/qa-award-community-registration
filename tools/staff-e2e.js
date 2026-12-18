@@ -625,6 +625,113 @@
     assert(st.review.status === 'doing' && st.docReqs[0].status === 'cancel', 'สถานะต้องกลับเป็นกำลังให้คะแนน');
   });
 
+  /* ---------------- ติดตามการให้คะแนน (KBS-30) ---------------- */
+  async function progressPage() {
+    click('[data-nav="progress"]');
+    await waitFor(function () { return Progress.P.data && !Progress.P.loading && ($('#p-kpis') || $('#main .s-empty')); }, 'หน้าติดตามการให้คะแนนโหลด', 15000);
+  }
+  function noContact() {
+    var main = text('#main');
+    assert(main.indexOf('@') < 0, 'พบอีเมลบนหน้า');
+    assert(!/0800\d{6}/.test(main), 'พบเบอร์โทรบนหน้า');
+  }
+  function cardErrors() { return $$('#main .s-error').map(function (e) { return e.textContent; }); }
+
+  test('ติดตามการให้คะแนน (ผู้ดูแล): ตัวเลขตรงกับเซิร์ฟเวอร์ ครบทุกการ์ด ไม่มีข้อมูลติดต่อผู้สมัคร', async function () {
+    await dev('seed-reviews');
+    await login('admin@example.com');
+    await progressPage();
+    var d = await server('apiProgressDashboard', Staff.S.token, {});
+    var n = function (st) { return d.apps.filter(function (a) { return a.st === st; }).length; };
+    assert(kpi('ส่งแล้ว') === nf(d.apps.length), 'ส่งแล้ว ' + kpi('ส่งแล้ว') + ' ≠ ' + d.apps.length);
+    assert(kpi('ครบแล้ว') === nf(n('done')), 'ครบแล้ว ' + kpi('ครบแล้ว') + ' ≠ ' + n('done'));
+    assert(kpi('มอบหมายแล้ว') === nf(d.apps.length - n('none')) + '/' + nf(d.apps.length), 'มอบหมายแล้ว ' + kpi('มอบหมายแล้ว'));
+    assert(n('done') > 5 && d.apps.some(function (a) { return a.doc; }), 'ข้อมูลจำลองต้องมีผลคะแนนและการขอเอกสาร');
+    ['rev', 'aw', 'doc', 'near', 'self', 'cut', 'rank', 'act'].forEach(function (c) { assert($('#card-' + c), 'ไม่พบการ์ด ' + c); });
+    assert(!cardErrors().length, 'การ์ดแสดงผิดพลาด: ' + cardErrors().join(' | '));
+    assert($('#ch-dumb svg circle'), 'ต้องวาดกราฟประเมินตนเองเทียบกรรมการ');
+    assert($$('#card-rev tbody tr').length >= 2, 'ตารางรายกรรมการ');
+    assert(/ยังไม่กำหนดวันส่งผล/.test(text('#p-kpis')), 'ยังไม่ตั้ง reviewDueDate ต้องบอกว่ายังไม่กำหนด');
+    assert(/ผลเบื้องต้น/.test(text('.s-head')), 'ต้องติดป้ายผลเบื้องต้น');
+    noContact();
+    noOverflow();
+  });
+
+  test('ติดตามการให้คะแนน: กรองประเภท B / แท็บเอกสารเลยกำหนด / เปิดคำขอแล้วกลับมาหน้าเดิม', async function () {
+    var d = Progress.P.data;
+    click('[data-f-award="B"]');
+    await waitFor(function () { return $('[data-f-award="B"][aria-pressed="true"]'); }, 'กรองประเภท B');
+    var b = d.apps.filter(function (a) { return a.award === 'B'; });
+    assert(kpi('ส่งแล้ว') === nf(b.length), 'ส่งแล้ว (B) ' + kpi('ส่งแล้ว') + ' ≠ ' + b.length);
+    assert(/ผลเบื้องต้น · B/.test(text('#card-rank h2')), 'ผลเบื้องต้นต้องเป็นของประเภท B');
+    assert(/เส้นรางวัล 80/.test(text('#card-rank')), 'เส้นรางวัล B = 80');
+    click('[data-clear]');
+    await waitFor(function () { return $('[data-f-award="all"][aria-pressed="true"]'); }, 'ล้างตัวกรอง');
+    click('[data-doctab="overdue"]');
+    await waitFor(function () { return $('[data-doctab="overdue"][aria-pressed="true"]'); }, 'แท็บเลยกำหนด');
+    var rows = $$('#card-doc tbody tr');
+    assert(rows.length && rows.every(function (r) { return /เลยกำหนด/.test(r.innerText); }), 'ทุกแถวต้องเลยกำหนด');
+    var id = rows[0].querySelector('[data-open]').getAttribute('data-open');
+    click(rows[0].querySelector('[data-open]'));
+    await scoreReady();
+    assert(/ติดตามการให้คะแนน/.test(text('#sc-back')), 'ปุ่มกลับต้องพากลับหน้าติดตาม: ' + text('#sc-back'));
+    assert(text('.sc-head').indexOf(id) >= 0, 'ต้องเปิดคำขอ ' + id);
+    click('#sc-back');
+    await waitFor(function () { return $('#p-kpis'); }, 'กลับหน้าติดตาม', 12000);
+  });
+
+  test('ส่งออกผล: ยืนยันก่อน → เขียนแท็บใน Sheet ตามตัวกรอง (ผู้ดูแลเท่านั้น)', async function () {
+    click('[data-f-award="A"]');
+    await waitFor(function () { return $('[data-f-award="A"][aria-pressed="true"]'); }, 'กรองประเภท A');
+    var nA = Progress.P.data.apps.filter(function (a) { return a.award === 'A'; }).length;
+    click('#p-export');
+    await waitFor(function () { return $('#p-exp-go'); }, 'กล่องยืนยันส่งออก');
+    assert(text('.p-exp').indexOf('ส่งออก ' + nf(nA) + ' คำขอ') >= 0, 'ต้องบอกจำนวนที่จะส่งออก: ' + text('.p-exp'));
+    assert(/ไม่มีอีเมล เบอร์โทร หรือที่อยู่/.test(text('.p-exp')), 'ต้องบอกว่าไม่มีข้อมูลติดต่อ');
+    click('#p-exp-go');
+    await waitFor(function () { return /ส่งออกแล้ว/.test(text('.p-exp')); }, 'ส่งออกเสร็จ', 15000);
+    assert(text('.p-exp').indexOf('ส่งออกแล้ว ' + nf(nA) + ' คำขอ') >= 0, 'จำนวนที่ส่งออก: ' + text('.p-exp'));
+    var a = $('.p-exp a');
+    assert(a && /#gid=/.test(a.href) && a.target === '_blank', 'ต้องมีลิงก์เปิดแท็บใน Sheet');
+    click('#p-exp-x');
+    click('[data-f-award="all"]');
+    noOverflow();
+  });
+
+  test('ผู้บริหารเห็นภาพรวมและผลเบื้องต้น ไม่เห็นรายกรรมการ/ความเคลื่อนไหว/ปุ่มเปิดคำขอ/ส่งออก', async function () {
+    await login('viewer@example.com');
+    await dashboard();
+    await progressPage();
+    assert($('#p-kpis') && $('#card-rank') && $('#card-self'), 'ต้องเห็นตัวเลขและผลเบื้องต้น');
+    ['rev', 'act', 'near'].forEach(function (c) { assert(!$('#card-' + c), 'ผู้บริหารต้องไม่เห็นการ์ด ' + c); });
+    assert(!$('[data-open]') && !$('#p-export'), 'ผู้บริหารต้องไม่มีปุ่มเปิดคำขอ/ส่งออก');
+    assert(!/ทดสอบ กรรมการ/.test(text('#main')), 'ผู้บริหารต้องไม่เห็นชื่อกรรมการ');
+    var pending = Progress.P.data.apps.filter(function (a) { return a.st !== 'done'; });
+    assert(pending.length && pending.every(function (a) { return !('id' in a) && !('self' in a) && !('name' in a); }),
+      'คำขอที่ยังไม่เสร็จสิ้นต้องไม่มีเลขคำขอ/ชื่อ/คะแนนประเมินตนเองส่งมาที่หน้าเว็บ (D9)');
+    assert(!cardErrors().length, 'การ์ดแสดงผิดพลาด: ' + cardErrors().join(' | '));
+    var err = '';
+    try { await server('apiProgressExport', Staff.S.token, {}); } catch (e) { err = e.message; }
+    assert(/ไม่มีสิทธิ์/.test(err), 'เซิร์ฟเวอร์ต้องปฏิเสธการส่งออก: ' + err);
+    noContact();
+    noOverflow();
+  });
+
+  test('กรรมการเห็น "ความคืบหน้าของฉัน" เฉพาะงานตัวเอง ไม่เห็นผลเบื้องต้น', async function () {
+    await login('reviewer@example.com');
+    await waitFor(function () { return /งานของฉัน/.test(text('#main h1')); }, 'หน้างานของฉัน');
+    assert(/ความคืบหน้าของฉัน/.test(text('.s-nav')), 'ต้องมีเมนูความคืบหน้าของฉัน');
+    await progressPage();
+    assert(/ความคืบหน้าของฉัน/.test(text('#main h1')), 'หัวข้อ');
+    var d = await server('apiProgressDashboard', Staff.S.token, {});
+    assert(kpi('ได้รับมอบหมาย') === nf(d.apps.length) && d.apps.length > 0, 'ได้รับมอบหมาย ' + kpi('ได้รับมอบหมาย') + ' ≠ ' + d.apps.length);
+    assert(d.apps.every(function (a) { return a.total == null && a.name == null; }), 'กรรมการต้องไม่ได้คะแนน/ชื่อจากเซิร์ฟเวอร์');
+    ['rev', 'act', 'near', 'rank', 'self', 'cut'].forEach(function (c) { assert(!$('#card-' + c), 'กรรมการต้องไม่เห็นการ์ด ' + c); });
+    assert($('#card-doc') && $('#card-aw'), 'ต้องเห็นเอกสารที่ขอและความคืบหน้าตามรางวัล');
+    noContact();
+    noOverflow();
+  });
+
   /* ---------------- บทบาท + session ---------------- */
 
   test('ผู้บริหารดู Dashboard ได้', async function () {

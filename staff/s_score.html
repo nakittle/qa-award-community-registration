@@ -440,7 +440,7 @@ var Score = (function () {
       oq ? '<span class="pill r-pill st-wait">รอเอกสารเพิ่ม · ครบกำหนด ' + esc(fmt.dateShort(oq.due)) + '</span>' : '';
     var due = d.due && d.due.due ? '<span class="sc-due">ครบกำหนด <b>' + esc(fmt.date(d.due.due)) + '</b>' + (d.due.daysLeft < 0 ? ' <span class="pill pill-stale">! เลยกำหนด</span>' : '') + '</span>' : '';
     var s = saveText();
-    return '<div class="sc-head"><div class="sc-head-1"><button class="btn btn-sm btn-ghost" type="button" id="sc-back">‹ ' + esc(P.from === 'assign' ? 'มอบหมายงาน' : 'งานของฉัน') + '</button>' +
+    return '<div class="sc-head"><div class="sc-head-1"><button class="btn btn-sm btn-ghost" type="button" id="sc-back">‹ ' + esc(P.from === 'assign' ? 'มอบหมายงาน' : P.from === 'progress' ? (Staff.S.me && Staff.S.me.role === 'reviewer' ? 'ความคืบหน้าของฉัน' : 'ติดตามการให้คะแนน') : 'งานของฉัน') + '</button>' +
       '<h1>คำขอ <span class="tnum">' + esc(d.app.id) + '</span></h1>' + Review.awardCell(d.app.award) +
       '<span class="r-sub">' + esc(productLabel[d.app.product] || d.app.product || '') + '</span>' + lock + '<span class="grow"></span>' + due + '</div>' +
       '<div class="sc-head-2"><span>ตรวจแล้ว <b class="tnum" id="sc-count">' + c + '/' + total + '</b> ข้อ</span>' +
@@ -950,7 +950,7 @@ var Score = (function () {
       revokeAll();
       P = blank();
       P.id = String(arg.id || '');
-      P.from = arg.from === 'assign' ? 'assign' : 'mywork';
+      P.from = arg.from === 'assign' || arg.from === 'progress' ? arg.from : 'mywork';
       load();
     },
     leave: leave,

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { ROOT, SRC, STAFF, SHARED, makeStaffGas } from './staff-files.mjs';
 import { seedState, STAFF_SEED } from './seed.mjs';
+import { seedReviews } from './seed-reviews.mjs';
 
 const DATA = join(ROOT, 'preview-data-staff');
 const STATE = join(DATA, 'state.json');
@@ -128,6 +129,7 @@ async function adminPage() {
   <section><h2>ตั้งค่า</h2>${settings.map((r) => `<div><code>${esc(r[0])}</code> = ${esc(r[1])}</div>`).join('')}
   <form method="post" action="/admin/setting"><select name="key"><option>isOpen</option><option>closeDate</option><option>openDate</option></select><input name="value" placeholder="เช่น FALSE หรือ 2027-01-31"><button>บันทึก</button></form>
   <form method="post" action="/admin/clear-cache"><button>ล้างแคช Dashboard</button></form>
+  <form method="post" action="/admin/seed-reviews" onsubmit="return confirm('ล้างข้อมูลการให้คะแนนเดิม แล้วสร้างการมอบหมาย/คะแนน/ขอเอกสารจำลองใหม่?')"><button>สร้างข้อมูลการให้คะแนนจำลอง (KBS-30)</button></form>
   <form method="post" action="/admin/reset" onsubmit="return confirm('สร้างข้อมูลปลอมชุดใหม่ (ใช้เวลา ~10 วินาที)?')"><button class="red">ล้างและสร้างข้อมูลปลอมใหม่</button></form></section>
   <section><h2>อีเมลที่ระบบส่ง (20 ฉบับล่าสุด)</h2>${mails}</section>
   </body></html>`;
@@ -195,9 +197,10 @@ createServer(async (req, res) => {
         persist();
         return json(res, { ok: true, prev });
       }
-      if (url.pathname === '/dev/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); }
+      if (url.pathname === '/dev/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); gg.ctx.progressCacheClear_(); }
       if (url.pathname === '/dev/clear-otp') for (const k of [...gg.cache.keys()]) if (/^otpn?:/.test(k)) gg.cache.delete(k);
-      if (url.pathname === '/dev/reviews-clear') for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม']) gg.sheets.delete(t); // KBS-47
+      if (url.pathname === '/dev/reviews-clear') for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม']) { gg.sheets.delete(t); gg.ctx.progressCacheClear_(); } // KBS-47
+      if (url.pathname === '/dev/seed-reviews') seedReviews(gg); // KBS-30: มอบหมาย/คะแนน/ขอเอกสารจำลอง
       if (url.pathname === '/dev/kill-sessions') for (const k of [...gg.cache.keys()]) if (k.startsWith('sess:')) gg.cache.delete(k);
       if (url.pathname === '/dev/scenario') {
         const name = form.get('name');
@@ -236,8 +239,9 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname.startsWith('/admin/')) {
       const form = new URLSearchParams(await readBody(req));
       const gg = await gas();
-      if (url.pathname === '/admin/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); }
-      if (url.pathname === '/admin/clear-cache') gg.cache.delete('intake:v1');
+      if (url.pathname === '/admin/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); gg.ctx.progressCacheClear_(); }
+      if (url.pathname === '/admin/clear-cache') { gg.cache.delete('intake:v1'); gg.ctx.progressCacheClear_(); }
+      if (url.pathname === '/admin/seed-reviews') console.log('ข้อมูลการให้คะแนนจำลอง:', seedReviews(gg));
       if (url.pathname === '/admin/reset') { rmSync(STATE, { force: true }); g = null; backup = null; await gas(); }
       persist();
       res.writeHead(303, { Location: '/admin' }).end();

@@ -400,6 +400,52 @@
     .sc-bar .sc-wd { display: none; }
   }
 
+  /* ---------- ระยะ 3: ติดตามการให้คะแนน (KBS-30) ---------- */
+  .p-print { display: none; }
+  .p-ahead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 8px; }
+  .p-ahead h2 { margin: 0; font-size: 20px; flex: 1 1 auto; }
+  .s-card .scroll { overflow-x: auto; max-width: 100%; }
+  .p-filters .p-frow { flex-basis: 100%; align-items: flex-end; }
+  .p-sel { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--ink-3); flex: 1 1 200px; max-width: 320px; }
+  .p-clear { min-height: 44px; }
+  .s-kpi .v small { font-size: 18px; color: var(--ink-3); font-weight: 600; }
+  .s-kpi.p-late .v { color: var(--red); }
+  .p-tbl td, .p-tbl th { white-space: nowrap; }
+  .p-tbl th.p-name { font-weight: 600; background: none; }
+  .p-meter { width: 96px; height: 8px; background: #f1f5f9; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .p-meter i { display: block; height: 100%; background: var(--chart-submitted); }
+  .p-red { color: var(--red); } .p-up { color: var(--forest-2); }
+  .p-score { display: flex; align-items: center; gap: 8px; min-width: 180px; }
+  .p-track { position: relative; flex: 1; height: 12px; background: #f1f5f9; border-radius: 4px; }
+  .p-track i { display: block; height: 100%; background: var(--chart-submitted); border-radius: 4px 0 0 4px; }
+  .p-line { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 2px dashed var(--chart-cutoff); }
+  .p-score .tnum { font-weight: 700; min-width: 4ch; text-align: right; }
+  .p-rank th.r-id { white-space: normal; }
+  .p-sub { display: block; font-weight: 400; color: var(--ink-3); font-size: 13px; max-width: 280px; }
+  .p-group td { background: var(--red-bg); color: var(--red); font-size: 14px; font-weight: 600; white-space: normal; }
+  .p-legend { font-size: 13px; color: var(--ink-3); margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
+  .p-line-key { display: inline-block; height: 14px; border-left: 2px dashed var(--chart-cutoff); }
+  .p-div { display: flex; flex-direction: column; gap: 8px; }
+  .p-div-row { display: grid; grid-template-columns: minmax(110px, 30%) 1fr 6ch; gap: 10px; align-items: center; font-size: 15px; }
+  .p-div-track { position: relative; height: 14px; background: #f1f5f9; border-radius: 4px; }
+  .p-div-track::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px solid #94a3b8; }
+  .p-div-track i { position: absolute; top: 0; bottom: 0; }
+  .p-div-track i.pos { left: 50%; background: var(--chart-submitted); border-radius: 0 4px 4px 0; }
+  .p-div-track i.neg { right: 50%; background: var(--red); border-radius: 4px 0 0 4px; }
+  .p-div-row b { text-align: right; }
+  .s-bars .val small { font-weight: 400; color: var(--ink-3); }
+  .p-act { list-style: none; margin: 0; padding: 0; }
+  .p-act li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .p-act time { color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; }
+  .p-act small { display: block; color: var(--ink-3); }
+  .p-exp { margin-bottom: 16px; gap: 6px; }
+  .p-exp p { margin: 0; }
+  .p-exp-act { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  @media (max-width: 767px) {
+    .p-act li { grid-template-columns: 1fr; }
+    .p-sel { max-width: none; }
+  }
+
   @media print {
     @page { size: A4 landscape; margin: 10mm; }
     body.staff { background: #fff; }
@@ -407,5 +453,10 @@
     .s-card, .s-kpi { box-shadow: none; break-inside: avoid; }
     .s-top { background: #fff; color: #000; border-bottom: 2px solid #000; }
     .s-top .s-badge { color: #000; border-color: #000; }
+    .p-print { display: block; font-size: 13px; margin: 0 0 8px; }
+    .p-exp, .p-frow, .p-filters .note, [data-open], .s-error .btn { display: none !important; }
+    .s-grid { display: block; }
+    .s-grid > .s-card { margin-bottom: 12px; }
+    .s-tbl th { position: static; }
   }
 </style>
