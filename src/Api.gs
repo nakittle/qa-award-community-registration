@@ -47,11 +47,18 @@ function ownApp_(email, id) {
   return hit;
 }
 
-/** อ่าน-แก้-เขียนแถวเดียวกันพร้อมกันไม่ได้ จึงล็อกเฉพาะช่วงที่อ่าน/เขียน Sheet (งาน Drive/อีเมลทำนอกล็อก) */
+/**
+ * อ่าน-แก้-เขียนแถวเดียวกันพร้อมกันไม่ได้ จึงล็อกเฉพาะช่วงที่อ่าน/เขียน Sheet (งาน Drive/อีเมลทำนอกล็อก)
+ * flush() ก่อนปลดล็อกเสมอ: Apps Script พักการเขียน Sheet ไว้ ถ้าปลดล็อกก่อน คำสั่งถัดไปอาจอ่านค่าเก่า (KBS-37)
+ */
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
-  try { return fn(); } finally { lock.releaseLock(); }
+  try {
+    return fn();
+  } finally {
+    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+  }
 }
 
 /**
@@ -82,9 +89,13 @@ function appSummary_(o) {
   };
 }
 
-/** ตรวจว่าหน้าเว็บแก้จากเวอร์ชันล่าสุด (กันสองหน้าจอเขียนทับกัน) */
+/**
+ * ตรวจว่าหน้าเว็บแก้จากเวอร์ชันล่าสุด (กันสองหน้าจอเขียนทับกัน) · ไม่ส่งเวอร์ชันมา = ถือว่าเก่า (KBS-37)
+ * updatedAt = เวอร์ชันของ "ข้อมูลในฟอร์ม" เท่านั้น — แนบ/ลบไฟล์ไม่เปลี่ยนค่านี้ และไม่ส่งค่านี้กลับ
+ * (เดิมแนบไฟล์แล้วหน้าจอที่ข้อมูลเก่าได้เวอร์ชันใหม่ไป แล้วบันทึกทับข้อมูลของอีกหน้าจอได้)
+ */
 function checkBase_(obj, baseUpdatedAt) {
-  if (baseUpdatedAt != null && String(baseUpdatedAt) !== String(obj.updatedAt)) throw new Error(CONFLICT_MSG);
+  if (baseUpdatedAt == null || baseUpdatedAt === '' || String(baseUpdatedAt) !== String(obj.updatedAt)) throw new Error(CONFLICT_MSG);
 }
 
 /* ---------------- เข้าสู่ระบบ / รายการคำขอ ---------------- */
@@ -351,7 +362,9 @@ function safeName_(name) {
 
 /**
  * แนบไฟล์ 3 ช่วง: (1) ล็อก ตรวจสิทธิ์ + เตรียมโฟลเดอร์ (2) สร้างไฟล์ใน Drive นอกล็อก (ใช้เวลานาน)
- * (3) ล็อก บันทึกแถวไฟล์ — ถ้าคำขอถูกส่งไปแล้วระหว่างนั้น ย้ายไฟล์ไปถังขยะ
+ * (3) ล็อก บันทึกแถวไฟล์ — ช่วง (3) ไม่สำเร็จด้วยเหตุใดก็ตาม (ส่งแล้ว, เต็ม, ล็อกหมดเวลา, เขียน Sheet ไม่ได้)
+ * ย้ายไฟล์ที่สร้างไปถังขยะ ไม่ให้ค้างใน Drive โดยไม่มีแถวอ้างอิง (KBS-37)
+ * ไม่เปลี่ยน updatedAt ของคำขอ (ดู checkBase_)
  */
 function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
   var email = sessionEmail_(token);
@@ -392,45 +405,73 @@ function apiUpload(token, id, slotKey, fileName, mimeType, base64) {
   var stored = (isProfileSlot_(prep.award, slotKey) ? id + '_' : '') + slotKey + '_' + name;
   var file = target.createFile(Utilities.newBlob(bytes, realMime, stored));
 
-  return withLock_(function () {
-    var hit = ownApp_(email, id);
-    if (hit.obj.status === STATUS_SUBMITTED) {
-      file.setTrashed(true);
-      throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
-    }
-    // ตรวจซ้ำ: อีกหน้าจออาจแนบไฟล์พร้อมกันจนเต็มระหว่างที่สร้างไฟล์นี้
-    if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) {
-      file.setTrashed(true);
-      throw new Error(FILE_LIMIT_MSG);
-    }
-    var rec = {
-      appId: id, item: prep.slot.item, slot: slotKey, slotLabel: prep.slot.label, name: name,
-      sizeKb: Math.max(1, Math.round(bytes.length / 1024)), url: file.getUrl(), fileId: file.getId(),
-      uploadedAt: nowIso_(hit.obj.updatedAt), state: 'ใช้งาน'
-    };
-    sheet_(SHEET_FILES).appendRow(objToRow_(FILE_COLS, rec));
-    var obj = hit.obj;
-    obj.fileCount = Number(obj.fileCount || 0) + 1;
-    obj.updatedAt = rec.uploadedAt;
-    writeApp_(hit.row, obj);
-    return { slot: slotKey, updatedAt: obj.updatedAt, file: { id: rec.fileId, name: rec.name, sizeKb: rec.sizeKb } };
-  });
+  var recorded = false;
+  try {
+    return withLock_(function () {
+      var hit = ownApp_(email, id);
+      if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
+      // ตรวจซ้ำ: อีกหน้าจออาจแนบไฟล์พร้อมกันจนเต็มระหว่างที่สร้างไฟล์นี้
+      if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
+      var rec = {
+        appId: id, item: prep.slot.item, slot: slotKey, slotLabel: prep.slot.label, name: name,
+        sizeKb: Math.max(1, Math.round(bytes.length / 1024)), url: file.getUrl(), fileId: file.getId(),
+        uploadedAt: nowIso_(), state: 'ใช้งาน'
+      };
+      // นับก่อน บันทึกแถวไฟล์ทีหลัง: ถ้าเขียนแถวไฟล์ไม่สำเร็จ จำนวนเกินไป 1 (บันทึกครั้งถัดไปนับใหม่ให้) ดีกว่ามีแถวที่ชี้ไฟล์ในถังขยะ
+      var obj = hit.obj;
+      obj.fileCount = Number(obj.fileCount || 0) + 1;
+      writeApp_(hit.row, obj);
+      sheet_(SHEET_FILES).appendRow(objToRow_(FILE_COLS, rec));
+      recorded = true;
+      return { slot: slotKey, file: { id: rec.fileId, name: rec.name, sizeKb: rec.sizeKb } };
+    });
+  } catch (err) {
+    if (!recorded) trashQuietly_(file);
+    throw err;
+  }
 }
 
+function trashQuietly_(file) {
+  try { file.setTrashed(true); } catch (e) { console.warn('ย้ายไฟล์ค้างไปถังขยะไม่ได้', e); }
+}
+
+/** ไฟล์ใน Drive หายไปแล้ว (ผู้ดูแลลบเอง) — ไม่ต้องย้ายลงถังขยะ ทำเครื่องหมายลบในแท็บได้เลย */
+function isMissingFileError_(err) {
+  return /not found|no item|no file|ไม่พบ|could not be found/i.test(String(err && err.message || err));
+}
+
+/**
+ * ลบไฟล์: ย้ายลงถังขยะใน Drive ก่อน แล้วจึงทำเครื่องหมาย "ลบแล้ว" (ในล็อกเดียวกัน — งาน Drive สั้น ๆ ครั้งเดียว)
+ * Drive ขัดข้อง → แจ้งผู้สมัครตามจริง ไม่แตะแท็บ · เขียนแท็บไม่สำเร็จ → กู้ไฟล์คืนจากถังขยะ (KBS-37)
+ * ไม่เปลี่ยน updatedAt ของคำขอ (ดู checkBase_)
+ */
 function apiDeleteFile(token, id, fileId) {
   var email = sessionEmail_(token);
-  var res = withLock_(function () {
+  return withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว ลบไฟล์ไม่ได้');
     var rec = filesOf_(id).filter(function (f) { return f.fileId === fileId; })[0];
     if (!rec) throw new Error('ไม่พบไฟล์');
-    markFileDeleted_(rec);
-    var obj = hit.obj;
-    obj.fileCount = Math.max(0, Number(obj.fileCount || 0) - 1);
-    obj.updatedAt = nowIso_(obj.updatedAt);
-    writeApp_(hit.row, obj);
-    return { updatedAt: obj.updatedAt };
+    var file = null;
+    try {
+      file = DriveApp.getFileById(fileId);
+      if (file.isTrashed()) file = null; else file.setTrashed(true);
+    } catch (err) {
+      if (!isMissingFileError_(err)) {
+        console.warn(err);
+        throw new Error('ลบไฟล์ไม่สำเร็จ (Google Drive ขัดข้องชั่วคราว) กรุณาลองใหม่อีกครั้ง');
+      }
+      file = null;
+    }
+    try {
+      var obj = hit.obj;
+      obj.fileCount = Math.max(0, Number(obj.fileCount || 0) - 1);
+      writeApp_(hit.row, obj);
+      markFileDeleted_(rec);
+    } catch (err2) {
+      if (file) { try { file.setTrashed(false); } catch (e3) { console.warn('กู้ไฟล์คืนจากถังขยะไม่ได้', e3); } }
+      throw err2;
+    }
+    return { ok: true };
   });
-  try { DriveApp.getFileById(fileId).setTrashed(true); } catch (err) { console.warn(err); }
-  return { ok: true, updatedAt: res.updatedAt };
 }

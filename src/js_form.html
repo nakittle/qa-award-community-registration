@@ -543,8 +543,7 @@ var Form = (function () {
       enqueue(function () {
         return readB64(file).then(function (b64) { return App.api('apiUpload', em, app.id, slotKey, file.name, mime, b64); });
       }).then(function (r) {
-        (app.files[slotKey] = app.files[slotKey] || []).push(r.file);
-        if (r.updatedAt) app.updatedAt = r.updatedAt;
+        (app.files[slotKey] = app.files[slotKey] || []).push(r.file); // ไม่รับเวอร์ชันใหม่จากการแนบไฟล์ (KBS-37)
       }).catch(function (e) {
         App.toast(file.name + ': ' + App.errMsg(e), true);
       }).then(function () {
@@ -562,8 +561,7 @@ var Form = (function () {
   }
 
   function doDelete(app, em, slotKey, fileId) {
-    enqueue(function () { return App.api('apiDeleteFile', em, app.id, fileId); }).then(function (r) {
-      if (r && r.updatedAt) app.updatedAt = r.updatedAt;
+    enqueue(function () { return App.api('apiDeleteFile', em, app.id, fileId); }).then(function () {
       app.files[slotKey] = (app.files[slotKey] || []).filter(function (x) { return x.id !== fileId; });
       if (A === app) { var it = null; AW.sections.forEach(function (s) { s.items.forEach(function (i) { (i.files || []).forEach(function (fl) { if (fl.key === slotKey) it = i; }); }); }); rerenderItem(it.id); }
     }).catch(function (e) { App.toast(App.errMsg(e), true); });

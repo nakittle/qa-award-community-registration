@@ -435,6 +435,26 @@
     assert(r.data.applicant.nameEn === 'After Reload', 'หลังโหลดใหม่ต้องบันทึกต่อได้');
   });
 
+  test('KBS-37 สองแท็บ: อีกหน้าจอแก้เบอร์ → หน้านี้ (ข้อมูลเก่า) แนบไฟล์ → แก้ต่อแล้วต้องไม่ทับเบอร์ของอีกหน้าจอ', async function () {
+    var latest = await server('apiGetApp', tok(EMAIL), productId);
+    latest.data.applicant.phone = '0899999999';
+    await server('apiSaveApp', tok(EMAIL), productId, latest.data, latest.updatedAt); // อีกหน้าจอบันทึกก่อน
+    goStepTitled('คุณสมบัติ');
+    await waitFor(function () { return $('input[data-up]'); }, 'ขั้นคุณสมบัติ');
+    var inputs = $$('input[data-up]'), slot = inputs[inputs.length - 1].getAttribute('data-up');
+    attach(slot, [pdf('tab-b.pdf')]);
+    await waitFor(function () { return $$('.fname').some(function (e) { return e.textContent === 'tab-b.pdf'; }); }, 'แนบไฟล์เสร็จ', 15000);
+    goStepTitled('ข้อมูลผู้สมัคร');
+    await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'ขั้นข้อมูลผู้สมัคร');
+    type('[data-ap="nameEn"]', 'Tab B');
+    await waitFor(function () { return /หน้าจออื่น/.test(toastText()); }, 'แจ้งว่าถูกแก้จากหน้าจออื่น', 15000);
+    await waitFor(function () { return $('[data-ap="phone"]') && $('[data-ap="phone"]').value === '0899999999'; }, 'โหลดเบอร์ล่าสุด');
+    clearToast();
+    var r = await server('apiGetApp', tok(EMAIL), productId);
+    assert(r.data.applicant.phone === '0899999999', 'เบอร์ของอีกหน้าจอถูกเขียนทับ');
+    assert((r.files[slot] || []).some(function (f) { return f.name === 'tab-b.pdf'; }), 'ไฟล์ที่แนบต้องอยู่');
+  });
+
   test('แนบไฟล์แล้วออกจากระบบทันที: ไฟล์ยังเข้าคำขอเดิม · token เดิมใช้ไม่ได้ · ไม่จำเครื่องถ้าไม่เลือก', async function () {
     goStepTitled('คุณสมบัติ');
     await waitFor(function () { return $('input[data-up]'); }, 'ขั้นคุณสมบัติ');

@@ -88,7 +88,9 @@ function selfTest_() {
     });
     var id = created[0];
     check('บันทึกร่างและอ่านกลับ', function () {
-      apiSaveApp(tok, id, { applicant: { productType: 'food', name: '=ทดสอบระบบ', province: 'นนทบุรี' }, answers: { '2.1': { pct: '96' } } });
+      var base = apiGetApp(tok, id).updatedAt;
+      expectError(function () { apiSaveApp(tok, id, { applicant: {}, answers: {} }); }, /หน้าจออื่น/); // ไม่ส่งเวอร์ชัน = ถือว่าเก่า (KBS-37)
+      apiSaveApp(tok, id, { applicant: { productType: 'food', name: '=ทดสอบระบบ', province: 'นนทบุรี' }, answers: { '2.1': { pct: '96' } } }, base);
       var got = apiGetApp(tok, id);
       if (got.data.applicant.name !== '=ทดสอบระบบ') throw new Error('ข้อมูลไม่ตรง');
       if (findApp_(id).obj.scoreLo !== 11) throw new Error('คะแนนไม่ตรง: ' + findApp_(id).obj.scoreLo);
@@ -139,7 +141,7 @@ function selfTest_() {
       if (!DriveApp.getFileById(fileId).isTrashed()) throw new Error('ไฟล์ยังไม่ถูกย้ายไปถังขยะ');
     });
     check('ส่งใบสมัครที่ไม่ครบถูกปฏิเสธ', function () {
-      expectError(function () { apiSubmit(tok, id, { applicant: {}, answers: {}, consent: true }); }, /ยังไม่ครบ/);
+      expectError(function () { apiSubmit(tok, id, { applicant: {}, answers: {}, consent: true }, apiGetApp(tok, id).updatedAt); }, /ยังไม่ครบ/);
     });
   } finally {
     check('ลบข้อมูลทดสอบ', function () { return cleanupSelfTest_(email, seqBefore); });
@@ -183,6 +185,6 @@ function cleanupSelfTest_(email, seqBefore) {
     });
     return 'ลบ ' + removed + ' คำขอ';
   } finally {
-    lock.releaseLock();
+    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
   }
 }

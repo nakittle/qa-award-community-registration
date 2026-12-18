@@ -70,6 +70,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
   // API รับ token ของ session (KBS-32) — สร้าง session ตรง ๆ แล้วลบแท็บ "การเข้าระบบ" ทิ้งตอนท้าย
   const tokens = new Map();
   const tok = (email) => { if (!tokens.has(email)) tokens.set(email, g.ctx.createSession_(email, true).token); return tokens.get(email); };
+  const ver = (id) => g.ctx.findApp_(id).obj.updatedAt; // เวอร์ชันล่าสุดของฟอร์ม (บันทึก/ส่งต้องส่งเวอร์ชัน — KBS-37)
   const C = g.ctx;
   const refMs = C.refDateMs_();
   const provinces = R.shuffle(PROVINCES_77).slice(0, 58); // ใช้ 58 จังหวัด → มีจังหวัดที่ยังไม่มีผู้ส่ง
@@ -193,7 +194,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
 
     const data = { applicant: ap, answers, consent: stage === 'submitted' || R.chance(0.5) };
     // KBS-31: ต้องบันทึกชื่อสถานประกอบการ + จังหวัดในรายการก่อน จึงแนบไฟล์ได้ (หน้าเว็บก็บังคับแบบเดียวกัน)
-    g.call('apiSaveApp', tok(email), id, data);
+    g.call('apiSaveApp', tok(email), id, data, ver(id));
     const canUpload = !!g.ctx.qaProvinceOf_(ap.province || '') && !!ap.name;
     const files = { count: 0, kb: 0, kinds: { pdf: 0, image: 0, office: 0, other: 0 } };
     for (const slot of canUpload ? uploads : []) {
@@ -207,10 +208,10 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
       }
     }
 
-    g.call('apiSaveApp', tok(email), id, data);
+    g.call('apiSaveApp', tok(email), id, data, ver(id));
     let mid = null;
     if (stage === 'submitted') {
-      const r = g.call('apiSubmit', tok(email), id, data);
+      const r = g.call('apiSubmit', tok(email), id, data, ver(id));
       mid = (r.scoreLo + r.scoreHi) / 2;
     }
 
