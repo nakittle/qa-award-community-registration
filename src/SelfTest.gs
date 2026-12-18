@@ -75,7 +75,7 @@ function selfTest_() {
     });
     var id = created[0];
     check('บันทึกร่างและอ่านกลับ', function () {
-      apiSaveApp(email, id, { applicant: { productType: 'food', name: '=ทดสอบระบบ' }, answers: { '2.1': { pct: '96' } } });
+      apiSaveApp(email, id, { applicant: { productType: 'food', name: '=ทดสอบระบบ', province: 'นนทบุรี' }, answers: { '2.1': { pct: '96' } } });
       var got = apiGetApp(email, id);
       if (got.data.applicant.name !== '=ทดสอบระบบ') throw new Error('ข้อมูลไม่ตรง');
       if (findApp_(id).obj.scoreLo !== 11) throw new Error('คะแนนไม่ตรง: ' + findApp_(id).obj.scoreLo);
@@ -88,6 +88,13 @@ function selfTest_() {
       var b64 = Utilities.base64Encode(Utilities.newBlob('%PDF-1.4 selftest', 'application/pdf').getBytes());
       fileId = apiUpload(email, id, '1.1a', 'selftest.pdf', 'application/pdf', b64).file.id;
       DriveApp.getFileById(fileId);
+    });
+    check('จัดโฟลเดอร์ตามเขตสุขภาพ → จังหวัด → สถานประกอบการ → คำขอ → หมวด', function () {
+      var names = [], f = parentOf_(DriveApp.getFileById(fileId));
+      for (var i = 0; f && i < 5; i++, f = parentOf_(f)) names.unshift(f.getName());
+      var want = ['เขตสุขภาพที่ 04', 'นนทบุรี', '=ทดสอบระบบ', id + ' ' + QA_AWARDS[QA_AWARD_ORDER[0]].short, sectionFolderName_(QA_AWARDS[QA_AWARD_ORDER[0]], 0)];
+      if (names.join(' / ') !== want.join(' / ')) throw new Error(names.join(' / '));
+      return names.join(' / ');
     });
     check('ปฏิเสธไฟล์ผิดชนิด', function () {
       expectError(function () { apiUpload(email, id, '1.1a', 'x.exe', 'application/octet-stream', 'QQ=='); }, /PDF, JPG/);
@@ -141,7 +148,13 @@ function cleanupSelfTest_(email, seqBefore) {
       if (String(vals[r][ei]).toLowerCase() !== email) continue;
       ids[vals[r][0]] = true;
       var m = /folders\/([\w-]+)/.exec(String(vals[r][fi]));
-      if (m) DriveApp.getFolderById(m[1]).setTrashed(true);
+      if (m) {
+        var appFolder = DriveApp.getFolderById(m[1]);
+        var est = parentOf_(appFolder);
+        appFolder.setTrashed(true);
+        // โฟลเดอร์สถานประกอบการทดสอบ ("=ทดสอบระบบ") ทิ้งด้วยถ้าว่าง · โฟลเดอร์เขต/จังหวัดใช้ร่วมกับผู้สมัครจริง จึงเก็บไว้
+        if (est && est.getId() !== props.getProperty('ROOT_FOLDER_ID')) trashIfEmpty_(est);
+      }
       apps.deleteRow(r + 2);
       removed++;
     }

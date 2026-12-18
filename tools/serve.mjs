@@ -67,8 +67,10 @@ function adminPage() {
       ${sh.name === 'ตั้งค่า' ? '<form method="post" action="/admin/setting" class="row"><select name="key">' + body.map((r) => `<option>${esc(r[0])}</option>`).join('') + '</select><input name="value" placeholder="ค่าใหม่ (เช่น FALSE, 31/03/2570)"><button>บันทึกค่า</button></form>' : ''}
       ${sh.name === 'ใบสมัคร' ? '<form method="post" action="/admin/unlock" class="row"><input name="id" placeholder="เลขคำขอ"><button>ปลดล็อก (สถานะ → ร่าง)</button></form>' : ''}</details>`;
   }).join('');
-  const folders = st.drive.folders.map((f) => `<li id="${f.id}">📁 ${esc(f.name)} ${f.trashed ? '<i>(ถังขยะ)</i>' : ''}<ul>${
-    f.files.map((id) => st.drive.files.find((x) => x.id === id)).map((x) => `<li>${x.trashed ? '🗑️' : '📄'} <a href="/files/${x.id}">${esc(x.name)}</a> ${Math.round(x.size / 1024)} KB ${esc(x.mime)}</li>`).join('')}</ul></li>`).join('');
+  // แสดงเป็นต้นไม้ตาม parent: ราก → เขตสุขภาพ → จังหวัด → สถานประกอบการ → คำขอ → หมวด (KBS-31)
+  const tree = (pid) => st.drive.folders.filter((f) => (f.parent || null) === pid).map((f) => `<li id="${f.id}">📁 ${esc(f.name)} ${f.trashed ? '<i>(ถังขยะ)</i>' : ''}<ul>${tree(f.id)}${
+    st.drive.files.filter((x) => x.parent === f.id).map((x) => `<li>${x.trashed ? '🗑️' : '📄'} <a href="/files/${x.id}">${esc(x.name)}</a> ${Math.round(x.size / 1024)} KB ${esc(x.mime)}</li>`).join('')}</ul></li>`).join('');
+  const folders = tree(null);
   const mails = st.mails.slice().reverse().map((m) => `<div class="mail"><b>ถึง:</b> ${esc(m.to)}<br><b>เรื่อง:</b> ${esc(m.subject)}<pre>${esc(m.body)}</pre></div>`).join('') || '<p>ยังไม่มีอีเมล</p>';
   const props = st.props.map(([k, v]) => `<code>${esc(k)} = ${esc(v)}</code>`).join(' · ');
   return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>หลังบ้านจำลอง</title><style>
