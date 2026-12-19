@@ -261,6 +261,7 @@ function reviewWrite_(ax, rec, o, items) {
 function reviewState_(ax, o, summary) {
   o.statusKey = reviewStatusKey_(o.status);
   var pub = reviewPublic_(o);
+  if (ax.me.role !== 'admin') pub.adminEditedBy = ''; // กรรมการรู้ว่าผู้ดูแลแก้ แต่ไม่ส่งอีเมลผู้ดูแล (KBS-74)
   return { review: pub, summary: summary || reviewSummary_(ax.award, pub.items, ax.productType), canEdit: reviewCanEdit_(ax.me, pub.status) };
 }
 
@@ -299,8 +300,13 @@ function apiReviewOpen(token, appId) {
     thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_(),
     criteria: reviewCriteria_(ax.award), origItems: reviewOrigItems_(ax.tabs.log, ax.id, ax.rec.obj, st.review.adminItems),
     due: reviewDue_(), fileMaxMb: REVIEW_FILE_MAX_BYTES / 1024 / 1024,
-    docReqs: docReqPublic_(docRows), docReqDays: docReqDefaultDays_(), today: docReqToday_()
+    docReqs: docReqPublic_(docRows, ax.me), docReqDays: docReqDefaultDays_(), today: docReqToday_()
   };
+}
+
+/** คะแนนของข้อโดยไม่รวมความเห็น — กรรมการแก้แค่ความเห็นไม่นับว่าเปลี่ยนคะแนน (KBS-74) */
+function reviewScoreKey_(v) {
+  return JSON.stringify(v || null, function (k, x) { return k === 'note' ? undefined : x; });
 }
 
 /** เกณฑ์ของประเภทรางวัล (ข้อมูลล้วน — ชุดเดียวกับผู้สมัคร) ให้หน้าเว็บวาดช่องคะแนน */
@@ -309,7 +315,7 @@ function reviewCriteria_(award) {
 }
 
 /**
- * คะแนนกรรมการก่อนผู้ดูแลแก้ (ค่า "from" ครั้งแรกที่ผู้ดูแลแก้ข้อนั้น หลังมอบหมายครั้งล่าสุด) → {id: ค่า | null}
+ * คะแนนกรรมการก่อนผู้ดูแลแก้ (ค่า "from" ครั้งแรกที่ผู้ดูแลแก้ข้อนั้น หลังมอบหมายหรือหลังกรรมการแก้กลับครั้งล่าสุด) → {id: ค่า | null}
  * ให้ผู้ดูแลเห็นคะแนนกรรมการเดิมเป็นตัวเทา และกรรมการรู้ว่าข้อไหนถูกแก้จากอะไร
  */
 function reviewOrigItems_(logSh, appId, rec, adminItems) {
@@ -324,8 +330,9 @@ function reviewOrigItems_(logSh, appId, rec, adminItems) {
   logSh.getRange(2, 1, last - 1, REVIEW_LOG_COLS.length).getValues().forEach(function (row) {
     var o = rowToObj_(REVIEW_LOG_COLS, row);
     var item = String(o.item || '');
-    if (String(o.appId) !== appId || !want[item] || Object.prototype.hasOwnProperty.call(out, item)) return;
-    if (String(o.role) !== adminLabel || String(cellValue_(o.at)) < since) return;
+    if (String(o.appId) !== appId || !want[item] || String(cellValue_(o.at)) < since) return;
+    if (String(o.role) !== adminLabel) { delete out[item]; return; } // กรรมการแก้กลับ → นับใหม่จากค่าของกรรมการ (KBS-74)
+    if (Object.prototype.hasOwnProperty.call(out, item)) return;
     var v = readJson_(o.from);
     out[item] = v && typeof v === 'object' && !Array.isArray(v) ? v : null;
   });
@@ -399,7 +406,7 @@ function apiReviewSave(token, appId, patch, base) {
       var before = items[id] ? JSON.stringify(items[id]) : '';
       var after = clean[id] ? JSON.stringify(clean[id]) : '';
       if (before === after) return;
-      changes.push({ id: id, from: before, to: after });
+      changes.push({ id: id, from: before, to: after, rescored: reviewScoreKey_(items[id]) !== reviewScoreKey_(clean[id]) });
       if (clean[id]) items[id] = clean[id]; else delete items[id];
     });
     if (comment !== undefined && comment !== String(o.comment || '')) {
@@ -416,10 +423,10 @@ function apiReviewSave(token, appId, patch, base) {
       }
     }
     reviewItemsJson_(items);
+    var adminItems = String(o.adminItems || '').split(/[\s,]+/).filter(String);
     if (isAdmin && changes.length) {
       var miss = changes.filter(function (c) { return !String(reasons[c.id] == null ? '' : reasons[c.id]).trim(); }).map(function (c) { return c.label || c.id; });
       if (miss.length) throw new Error('ผู้ดูแลแก้คะแนนต้องใส่เหตุผลทุกข้อที่แก้ (ยังไม่มีเหตุผล: ข้อ ' + miss.join(', ') + ')');
-      var adminItems = String(o.adminItems || '').split(/[\s,]+/).filter(String);
       changes.forEach(function (c) {
         reviewLog_(ax.tabs.log, ax.me, ax.id, c.label || c.id, c.from, c.to, String(reasons[c.id]).trim().slice(0, REVIEW_REASON_MAX));
         if (c.id !== 'comment' && adminItems.indexOf(c.id) < 0) adminItems.push(c.id);
@@ -427,6 +434,15 @@ function apiReviewSave(token, appId, patch, base) {
       o.adminItems = adminItems.join(', ');
       o.adminEditedAt = now;
       o.adminEditedBy = ax.me.email;
+    } else {
+      // กรรมการแก้คะแนนข้อที่ผู้ดูแลแก้ไว้ → ลงประวัติ 1 แถว แล้วข้อนั้นกลับเป็นคะแนนของกรรมการ (KBS-74)
+      changes.forEach(function (c) {
+        var i = adminItems.indexOf(c.id);
+        if (i < 0 || !c.rescored) return;
+        reviewLog_(ax.tabs.log, ax.me, ax.id, c.id, c.from, c.to, '');
+        adminItems.splice(i, 1);
+      });
+      o.adminItems = adminItems.join(', ');
     }
     if (!isAdmin && st === 'todo' && changes.length) { o.status = REVIEW_STATUS.doing; o.startedAt = now; }
     if (changes.length) o.updatedAt = now;

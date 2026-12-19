@@ -139,6 +139,34 @@ test('staff sidebar starts by window width and follows it on resize; filters and
   assert.match(read('staff/s_progress.html'), /<select class="input" id="' \+ id \+ '">/);
 });
 
+test('วันที่จัดตั้งที่กรอกปี พ.ศ. แสดงปีถูก และค่าที่ไม่ใช่วันที่ไม่ทำให้หน้าให้คะแนนเปิดไม่ได้ (KBS-74)', () => {
+  let html;
+  const context = {
+    window: { BOOT: { productGroups: [], awards: [] }, addEventListener() {}, scrollTo() {} },
+    document: { getElementById() { return null; }, querySelectorAll() { return []; } }
+  };
+  for (const page of ['s_core', 's_review', 's_score']) {
+    runInNewContext(read('staff/' + page + '.html').replace(/<\/?script>/g, ''), context);
+  }
+  const { Staff, Score } = context;
+  Staff.shell = markup => { html = markup; };
+  Staff.call = () => new Promise(() => {});
+  Staff.S.view = 'score';
+  const founded = date => {
+    Score.P().data = { app: { id: 'QA70-A-0001', award: 'A', applicant: { establishedDate: date } }, role: 'reviewer', canEdit: true,
+      review: { status: 'todo', items: {}, adminItems: [] }, criteria: { sections: [{ items: [{ id: '1', title: 'x', type: 'gate', warnYears: 3 }], max: 0 }] },
+      answers: {}, self: { 1: { ok: true } }, origItems: {}, summary: {}, thresholds: {}, files: {} };
+    Score.goItem(0);
+    return html.match(/วันที่จัดตั้ง<\/span><div class="v">([^<]*)</)[1];
+  };
+  assert.equal(founded('2010-05-01'), '1 พ.ค. 2553');
+  assert.equal(founded('2553-05-01'), '1 พ.ค. 2553');
+  for (const bad of ['ไม่ใช่วันที่', '2010-13-45', '01/05/2553']) assert.equal(founded(bad), '—');
+  // วันที่จากแท็บอื่นที่คนแก้มือใน Sheet ใช้ตัวแสดงเดียวกัน
+  assert.equal(Staff.fmt.dateShort('25/12/2569'), '—');
+  assert.equal(Staff.fmt.dateShort(''), '');
+});
+
 test('staff assignment, work and scoring use registered Lucide icons', () => {
   const context = { window: { BOOT: {}, addEventListener() {} } };
   runInNewContext(read('staff/s_core.html').replace(/<\/?script>/g, ''), context);

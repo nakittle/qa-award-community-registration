@@ -28,10 +28,15 @@ function docReqDefaultDays_() {
   return isFinite(n) && n >= 1 && n <= DOC_REQ_DAYS_MAX && Math.floor(n) === n ? n : DOC_REQ_DAYS_DEFAULT;
 }
 
-/** ข้อมูลที่ส่งไปหน้าเว็บ — ผู้ขอแสดงเป็นชื่อเจ้าหน้าที่ (ไม่ส่งอีเมล) */
-function docReqPublic_(rows) {
+/** ข้อมูลที่ส่งไปหน้าเว็บ (ไม่ส่งอีเมล) — ผู้ดูแลเห็นชื่อผู้ขอทุกคน · กรรมการเห็นชื่อตัวเอง คนอื่นเห็นแค่บทบาท (KBS-74) */
+function docReqPublic_(rows, me) {
   var names = {};
-  try { staffList_().forEach(function (s) { names[s.email] = s.name || STAFF_ROLES[s.role] || 'เจ้าหน้าที่'; }); } catch (e) { names = {}; }
+  try {
+    staffList_().forEach(function (s) {
+      var role = STAFF_ROLES[s.role] || 'เจ้าหน้าที่';
+      names[s.email] = me.role === 'admin' || s.email === me.email ? s.name || role : role;
+    });
+  } catch (e) { names = {}; }
   var today = docReqToday_();
   return rows.map(function (r) {
     var o = r.obj, due = dayKey_(String(o.due || ''));
@@ -146,7 +151,7 @@ function apiDocRequest(token, appId, req, base, preview) {
     mailError = 'บันทึกการขอเอกสารแล้ว แต่ส่งอีเมลถึงผู้สมัครไม่สำเร็จ (' + String(e && e.message || e).slice(0, 120) + ') — แจ้งผู้ดูแลให้ติดต่อผู้สมัคร พร้อมเลขคำขอ ' + ax.id;
     console.warn('doc request mail failed ' + ax.id + ': ' + e);
   }
-  return { state: state, docReqs: docReqPublic_(docReqRows_(ax.tabs.docs, ax.id)), mailed: !mailError, mailError: mailError };
+  return { state: state, docReqs: docReqPublic_(docReqRows_(ax.tabs.docs, ax.id), ax.me), mailed: !mailError, mailError: mailError };
 }
 
 /** ยกเลิกการขอเอกสารที่ค้าง (ต้องมีเหตุผล) → สถานะการให้คะแนนกลับเป็นกำลังให้คะแนน · ไม่ส่งอีเมล */
@@ -173,5 +178,5 @@ function apiDocRequestCancel(token, appId, reason, base) {
     reviewLog_(ax.tabs.log, ax.me, ax.id, 'ยกเลิกขอเอกสารเพิ่ม', prev, o.status, why);
     return reviewState_(ax, o, s);
   });
-  return { state: state, docReqs: docReqPublic_(docReqRows_(ax.tabs.docs, ax.id)) };
+  return { state: state, docReqs: docReqPublic_(docReqRows_(ax.tabs.docs, ax.id), ax.me) };
 }
