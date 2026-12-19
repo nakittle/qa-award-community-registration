@@ -452,8 +452,8 @@ test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ�
     drive: [...g.drive.folders.values(), ...g.drive.files.values()].map((x) => [x.name, x.parent, !!x.trashed])
   });
   const before = snap();
-  // ผู้ใช้เว็บแอป: activeUser ว่าง (บัญชีนอกองค์กร) หรือเป็นอีเมลคนอื่น (บัญชีในองค์กรเดียวกัน)
-  for (const who of ['', 'someone@thailandfda.com']) {
+  // ผู้ใช้เว็บแอป: activeUser ว่าง (บัญชีนอกองค์กร) เป็นอีเมลคนอื่น (บัญชีในองค์กรเดียวกัน) หรือเจ้าของเปิดเว็บแอปเอง — ไม่ใช่เมนูทั้งหมด
+  for (const who of ['', 'someone@thailandfda.com', 'owner@example.com']) {
     const h = makeGas({ activeUser: who });
     h.importState(g.exportState());
     const b2 = JSON.stringify(h.exportState());

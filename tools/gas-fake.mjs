@@ -124,7 +124,7 @@ class FakeSheet {
  * opts.htmlDirs    โฟลเดอร์ที่ HtmlService.createHtmlOutputFromFile หาไฟล์ (ค่าเริ่มต้น = src/)
  * opts.fakeClock   true = ใช้นาฬิกาที่เลื่อนได้ (g.clock.advance(ms) / g.clock.set(ms)) ทั้งในโค้ด .gs และ CacheService
  * opts.activeUser  อีเมลที่ Session.getActiveUser() คืน (ค่าเริ่มต้น '' = ผู้ใช้นิรนาม เหมือนเว็บแอป Execute as Me)
- *                  g.asOwner(fn) = รัน fn เหมือนเจ้าของเปิดเมนูใน Sheet เอง (activeUser = effectiveUser)
+ *                  g.asOwner(fn) = รัน fn เหมือนเจ้าของเปิดเมนูใน Sheet เอง (activeUser = effectiveUser และ getUi() ใช้ได้)
  * opts.mailQuota   ค่าที่ MailApp.getRemainingDailyQuota() คืน
  */
 export function makeGas(opts = {}) {
@@ -135,6 +135,7 @@ export function makeGas(opts = {}) {
   const flushes = []; // SpreadsheetApp.flush() แต่ละครั้ง {lockHeld} — Sheet จำลองเขียนทันที จึงตรวจได้แค่ว่าเรียกตอนถือล็อก (KBS-37)
   const drive = { folders: new Map(), files: new Map(), seq: 0 };
   const lockState = { busy: false };
+  let sheetOpen = false; // true เฉพาะระหว่าง g.asOwner()
   const clock = { offset: 0, advance(ms) { clock.offset += ms; }, set(ms) { clock.offset = ms - Date.now(); } };
   const now = () => Date.now() + clock.offset;
   // CacheService: เก็บค่าได้ไม่เกิน 6 ชั่วโมง (21600 วินาที) และไม่เกิน 100 KB ต่อคีย์ เหมือนของจริง
@@ -239,7 +240,10 @@ export function makeGas(opts = {}) {
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss,
       openById: (id) => { if (id !== 'SS1') throw new Error('ไม่พบไฟล์'); return ss; },
-      getUi: () => ui,
+      getUi: () => { // ของจริงใช้ได้เฉพาะจาก Sheet ที่เปิดอยู่ — เรียกจากเว็บแอปล้มด้วยข้อความนี้ (KBS-71)
+        if (!sheetOpen) throw new Error('Cannot call SpreadsheetApp.getUi() from this context.');
+        return ui;
+      },
       newDataValidation: () => dv,
       flush: () => { flushes.push({ lockHeld: lockState.busy }); }
     },
@@ -330,7 +334,8 @@ export function makeGas(opts = {}) {
     asOwner(fn) {
       const prev = opts.activeUser;
       opts.activeUser = opts.effectiveUser || 'owner@example.com';
-      try { return fn(); } finally { opts.activeUser = prev; }
+      sheetOpen = true;
+      try { return fn(); } finally { opts.activeUser = prev; sheetOpen = false; }
     },
     /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ — เคลียร์แคชตั้งค่าเหมือนเริ่ม execution ใหม่ของ Apps Script */
     call(name, ...args) {
