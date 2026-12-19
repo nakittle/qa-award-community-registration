@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { makeStaffGas } from './staff-files.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const css = read('src/css.html').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -155,18 +156,51 @@ test('staff assignment, work and scoring use registered Lucide icons', () => {
   }
 });
 
-test('staff review markup keeps actions, locked states and escaped evidence', () => {
+/** สคริปต์จริงของหน้ามอบหมายงาน งานของฉัน และให้คะแนน (ไม่ต้องมีเบราว์เซอร์) · shown() = HTML ที่วาดล่าสุด */
+function staffPages(boot) {
   let html;
   const context = {
-    window: { BOOT: { productGroups: [], awards: [] }, addEventListener() {}, scrollTo() {} },
+    window: { BOOT: { productGroups: [], awards: [], ...boot }, addEventListener() {}, scrollTo() {} },
     document: { getElementById() { return null; }, querySelectorAll() { return []; } }
   };
   for (const page of ['s_core', 's_review', 's_score']) {
     runInNewContext(read('staff/' + page + '.html').replace(/<\/?script>/g, ''), context);
   }
-  const { Staff, Score, Review } = context;
+  context.Staff.shell = markup => { html = markup; };
+  context.Staff.call = () => new Promise(() => {});
+  return { Staff: context.Staff, Score: context.Score, Review: context.Review, shown: () => html };
+}
+
+test('คำขอสมุนไพรที่เลือกรูปแบบแล้ว ไม่แสดงว่า "ยังไม่เลือกรูปแบบ" (KBS-72)', async () => {
+  const g = await makeStaffGas();
+  const { Staff, Score, Review, shown } = staffPages({ productGroups: g.ctx.STAFF_PRODUCT_GROUPS });
+  const row = { id: 'QA70-A-0001', award: 'A', status: 'todo', product: 'herb', checked: 0, total: 1, assignedAt: '2026-12-19' };
+  // แท็บใบสมัครบอกแค่ "สมุนไพร" — หน้ามอบหมายงานและงานของฉันไม่รู้รูปแบบ
+  Review.A.data = { apps: [row], reviewers: [] };
+  Staff.S.view = 'assign';
+  Staff.views.assign.show();
+  assert.match(shown(), /<td>สมุนไพร<\/td>/);
+  assert.match(shown(), /<option value="herb">สมุนไพร<\/option>/);
+  assert.doesNotMatch(shown(), /ยังไม่เลือกรูปแบบ/);
+  Review.W.data = { items: [row] };
+  Staff.S.view = 'mywork';
+  Staff.views.mywork.show();
+  assert.match(shown(), />สมุนไพร · มอบหมาย/);
+  // หน้าให้คะแนนรู้รูปแบบจากใบสมัคร
+  Staff.S.view = 'score';
+  const item = { id: '1', title: 'x', type: 'level', max: 1, levels: [], byType: { herb: 'ใช้แบบตรวจสมุนไพร' } };
+  Score.P().data = { app: { ...row, product: 'herb_internal', applicant: { productType: 'herb', herbForm: 'internal' } }, role: 'reviewer', canEdit: true,
+    review: { status: 'doing', items: {}, adminItems: [] }, criteria: { sections: [{ items: [item], max: 1 }] },
+    answers: {}, self: { 1: { lo: 0, hi: 0 } }, origItems: {}, summary: {}, thresholds: {}, files: {} };
+  Score.goItem(0);
+  assert.match(shown(), /<b>สมุนไพร \(ใช้ภายใน\):<\/b> ใช้แบบตรวจสมุนไพร/);
+  assert.doesNotMatch(shown(), /ยังไม่เลือกรูปแบบ/);
+});
+
+test('staff review markup keeps actions, locked states and escaped evidence', () => {
+  const { Staff, Score, Review } = staffPages();
+  let html;
   Staff.shell = markup => { html = markup; };
-  Staff.call = () => new Promise(() => {});
   const row = { id: 'QA70-A-0001', award: 'A', status: 'doing', checked: 0, total: 1 };
   Review.A.data = { apps: [row], reviewers: [] };
   Review.A.sel[row.id] = true;

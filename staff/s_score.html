@@ -317,7 +317,7 @@ var Score = (function () {
     (it.fields || []).forEach(function (f) { line(f.label, a[f.key] ? esc(String(a[f.key])) : '<span class="r-muted">ไม่ได้กรอก</span>'); });
     var selfLine = it.type === 'gate' ? '' : '<div class="sc-self">ผู้สมัครประเมินตนเอง <b class="tnum">' +
       (self.answered ? rangeTxt(self.lo, self.hi) + ' คะแนน' : 'ไม่ได้ตอบ') + '</b>' + (it.max ? ' จากเต็ม ' + fmt.n(it.max) : '') + ' · ใช้อ้างอิงเท่านั้น</div>';
-    var bt = it.byType && it.byType[productType()] ? '<p class="sc-bytype"><b>' + esc(productLabel[productType()] || productType()) + ':</b> ' + esc(it.byType[productType()]) + '</p>' : '';
+    var bt = it.byType && it.byType[productType()] ? '<p class="sc-bytype"><b>' + esc(productLabel[P.data.app.product] || productType()) + ':</b> ' + esc(it.byType[productType()]) + '</p>' : '';
     return '<div class="sc-ans" aria-label="คำตอบผู้สมัคร"><h3 class="sc-ans-h">' + Staff.icon('file-text') + ' คำตอบผู้สมัคร</h3>' + rows.join('') + selfLine + bt + '</div>';
   }
 
