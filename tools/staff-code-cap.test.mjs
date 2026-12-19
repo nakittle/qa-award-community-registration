@@ -20,17 +20,18 @@ async function staffGas({ at = '2026-12-18T08:00:00+07:00', extra = 0, ...opts }
   return g;
 }
 const sentTo = (g, email) => g.mails.filter((m) => m.to === email).length;
-/** สิ่งที่ผู้ขอรหัสเห็น (คำตอบปกติหรือ error) และเวลาที่รอ */
+/** สิ่งที่ผู้ขอรหัสเห็น (คำตอบปกติหรือ error) · ms เวลาทั้งหมดที่ผู้ขอรอ · slept เฉพาะส่วนที่โค้ดสั่งรอ (นาฬิกาจำลอง) */
 function ask(g, email) {
-  const t0 = g.clock.offset;
+  const t0 = g.clock.offset, real0 = Date.now();
   let text;
   try { text = g.call('apiRequestCode', email).message; } catch (e) { text = 'error: ' + e.message; }
-  return { text, ms: g.clock.offset - t0 };
+  const slept = g.clock.offset - t0;
+  return { text, slept, ms: slept + Date.now() - real0 };
 }
 function askHourly(g, email, times) {
   for (let i = 0; i < times; i++) { ask(g, email); g.clock.advance(HOUR); }
 }
-const padded = (r) => assert.ok(r.ms >= 2900 && r.ms <= 3000, 'ต้องรอให้ครบ 3 วินาทีทุกกรณี (รอ ' + r.ms + ' ms)');
+const padded = (r) => assert.ok(r.ms >= 3000 && r.slept <= 3000, 'ต้องรอให้ครบ 3 วินาทีทุกกรณี (รวม ' + r.ms + ' ms · สั่งรอ ' + r.slept + ' ms)');
 
 for (const tz of ['UTC', 'Asia/Bangkok', 'America/New_York']) {
   test(`คนละไม่เกิน 5 ฉบับต่อวัน · ขึ้นวันใหม่เวลากรุงเทพแล้วขอได้อีก [TZ=${tz}]`, async () => {

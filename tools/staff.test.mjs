@@ -149,10 +149,16 @@ test('ตัวจำลองแคชไล่รายการเก่า�
 
 test('ขอรหัส: เวลาตอบเท่ากันไม่ว่าอีเมลมีสิทธิ์หรือไม่ (รออย่างน้อย 3 วินาทีก่อนตอบ) (KBS-41)', async () => {
   const g = await staffGas();
-  const took = (email) => { const t0 = g.clock.offset; g.call('apiRequestCode', email); return g.clock.offset - t0; };
+  // เวลาที่ผู้ขอรอ = เวลาทำงานจริง + เวลาที่โค้ดสั่งรอ (นาฬิกาจำลอง) → เครื่องช้าหรือรันหลายชุดพร้อมกันก็ไม่ล้มเอง
+  const took = (email) => {
+    const t0 = g.clock.offset, real0 = Date.now();
+    g.call('apiRequestCode', email);
+    const slept = g.clock.offset - t0;
+    return { slept, ms: slept + Date.now() - real0 };
+  };
   const staff = took('admin@example.com'), nobody = took('nobody@example.com'), cooldown = took('admin@example.com');
   assert.equal(g.mails.length, 1);
-  for (const ms of [staff, nobody, cooldown]) assert.ok(ms >= 2900 && ms <= 3000, 'รอ ' + ms + ' ms');
+  for (const r of [staff, nobody, cooldown]) assert.ok(r.ms >= 3000 && r.slept <= 3000, 'รวม ' + r.ms + ' ms · สั่งรอ ' + r.slept + ' ms');
 });
 
 test('ขอรหัสตอนระบบไม่ว่าง (lock): อีเมลมีสิทธิ์ได้ข้อความเดิมเหมือนอีเมลอื่น ไม่ส่งอีเมล ไม่ล็อกค้าง (KBS-41)', async () => {
