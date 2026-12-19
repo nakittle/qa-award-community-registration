@@ -32,7 +32,7 @@ function gas() {
     onFile: (id, blob) => writeFileSync(join(FILES, id), Buffer.from(blob.bytes))
   });
   if (existsSync(STATE)) g.importState(JSON.parse(readFileSync(STATE, 'utf8')));
-  else { g.asOwner(() => g.ctx.setup()); persist(); }
+  else { g.asOwner(() => g.ctx.setup()); g.setSetting('applicantUrl', 'https://preview.invalid/exec'); persist(); } // ให้เมนู "ทดสอบระบบ" ผ่านทุกข้อ (KBS-77)
   return g;
 }
 function persist() { writeFileSync(STATE, JSON.stringify(g.exportState())); }

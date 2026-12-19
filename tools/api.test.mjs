@@ -20,6 +20,7 @@ const M = {
   doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint'
 };
 
+const LIVE_URL = 'https://script.google.com/macros/s/LIVE/exec';
 function fresh(opts) {
   const g = makeGas(opts);
   g.asOwner(() => g.ctx.setup());
@@ -415,6 +416,7 @@ test('include() ประกอบหน้าเว็บได้ครบท�
 test('เมนูทดสอบระบบ: ผ่านทุกข้อ และลบข้อมูลทดสอบทิ้งหมด โดยไม่ยุ่งกับข้อมูลผู้สมัครจริง', () => {
   const g = fresh();
   g.setSetting('adminEmails', 'admin@x.com');
+  g.setSetting('applicantUrl', LIVE_URL);
   const real = fullAnnual(g, 'real@applicant.com');
   const before = JSON.stringify(g.sheets.get('ใบสมัคร').objects());
   const filesBefore = g.sheets.get('ไฟล์แนบ').getLastRow();
@@ -445,6 +447,7 @@ test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ�
     'doGet', 'include', 'onOpen', 'runSelfTest', 'setup', 'showWebAppUrl']);
 
   const g = fresh();
+  g.setSetting('applicantUrl', LIVE_URL);
   fullAnnual(g, 'real@applicant.com');
   const snap = () => JSON.stringify({
     sheets: [...g.sheets.entries()].map(([n, s]) => [n, s.rows]),
@@ -466,6 +469,29 @@ test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ�
   const lines = g.asOwner(() => g.call('runSelfTest'));
   assert.ok(lines.every((l) => !l.startsWith('✗')), lines.join('\n'));
   g.asOwner(() => g.call('showWebAppUrl'));
+  assert.ok(g.alerts.at(-1).includes(LIVE_URL), g.alerts.at(-1));
+});
+
+test('KBS-77 ลิงก์เว็บแอปในเมนูและตัวทดสอบระบบ = applicantUrl ในแท็บตั้งค่า · ไม่มีหรือเปิดไม่ได้ → บอกวิธีแก้ ไม่แสดงลิงก์อื่น', () => {
+  const g = fresh();
+  const setupDone = g.alerts.at(-1);
+  const menu = () => { g.asOwner(() => g.call('showWebAppUrl')); return g.alerts.at(-1); };
+  const line = () => { g.ctx.settingsCache_ = null; return g.ctx.selfTest_().find((l) => l.includes('ลิงก์เว็บแอป')); };
+
+  g.setSetting('applicantUrl', LIVE_URL);
+  assert.equal(menu(), 'ลิงก์สำหรับผู้สมัคร:\n' + LIVE_URL);
+  assert.equal(line(), '✓ ลิงก์เว็บแอป — ' + LIVE_URL);
+
+  for (const bad of ['', 'script.google.com/macros/s/LIVE/exec', LIVE_URL.replace('/exec', '/dev')]) {
+    g.setSetting('applicantUrl', bad);
+    for (const text of [menu(), line()]) {
+      assert.match(text, /applicantUrl ในแท็บ "ตั้งค่า"/, bad || '(ว่าง)');
+      assert.match(text, /\/exec จาก Deploy > Manage deployments/, bad || '(ว่าง)');
+      assert.doesNotMatch(text, /macros\/s\//, 'ห้ามแสดงลิงก์ที่ผู้สมัครเปิดไม่ได้');
+    }
+    assert.ok(line().startsWith('✗'));
+  }
+  assert.match(setupDone, /applicantUrl/, 'ตั้งค่าระบบครั้งแรกเสร็จแล้วบอกให้ใส่ลิงก์');
 });
 
 test('วันที่ในตั้งค่า: รับทั้ง ค.ศ. และ พ.ศ. ค่าผิดรูปแบบให้ปิดรับไว้ก่อน', () => {

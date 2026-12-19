@@ -54,11 +54,7 @@ function selfTest_() {
     notes.push(w.open ? 'เปิดรับสมัครอยู่' : 'ปิดรับสมัคร: ' + w.reason);
     return notes.join(', ');
   });
-  check('ลิงก์เว็บแอป', function () {
-    var url = ScriptApp.getService().getUrl();
-    if (!url) throw new Error('ยังไม่ได้ Deploy เป็น Web app');
-    return url;
-  });
+  check('ลิงก์เว็บแอป', applicantUrl_);
   check('โควตาอีเมลวันนี้', function () {
     var q = MailApp.getRemainingDailyQuota();
     if (q < 10) throw new Error('เหลือเพียง ' + q + ' ฉบับ');

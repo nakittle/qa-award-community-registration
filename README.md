@@ -67,7 +67,7 @@ npx clasp login
    ระบบจะสร้างแท็บ ใบสมัคร / ไฟล์แนบ / ตั้งค่า / เนื้อหาเว็บ และโฟลเดอร์ Drive สำหรับไฟล์แนบ
 4. **กรอกแท็บ "ตั้งค่า"** อย่างน้อย `adminEmails`, `openDate`, `closeDate`, (`logoUrl` ไม่ต้องกรอก ถ้าว่างจะใช้โลโก้ อย. ที่ฝังในระบบ)
 5. **Deploy** ใน Apps Script: Deploy > New deployment > Web app
-   Execute as: **Me** · Who has access: **Anyone** → คัดลอก URL `/exec`
+   Execute as: **Me** · Who has access: **Anyone** → คัดลอก URL `/exec` ไปใส่ในแท็บ "ตั้งค่า" เพิ่มแถว key `applicantUrl`
 6. **ทดสอบ** เมนู **QA Award > ทดสอบระบบ** ต้องผ่านทุกข้อ แล้วทำ UAT ตาม [docs/TESTING.md](docs/TESTING.md)
 
 ## ระบบเจ้าหน้าที่ (ผู้ดูแล / กรรมการ / ผู้บริหาร)
@@ -81,6 +81,7 @@ npx clasp login
 ## ลิงก์สำหรับผู้สมัคร
 
 - แจกลิงก์ `/exec` ของ deployment หลัก (Execute as: Me · Who has access: Anyone) ให้ผู้สมัครโดยตรง ใช้ได้ทั้งคอมพิวเตอร์และมือถือแบบเต็มจอ
+- ดูลิงก์ได้จากเมนู **QA Award > แสดงลิงก์หน้าเว็บ** ใน Sheet (อ่านจาก `applicantUrl` ในแท็บ "ตั้งค่า")
 - ลิงก์ตรงไปหน้าสมัคร: `/exec?page=apply`
 - เวลาอัปเดตโค้ด ให้ deploy **เวอร์ชันใหม่ใน deployment เดิม** เพื่อให้ URL ไม่เปลี่ยน
   - ทำด้วย `npx clasp deploy -i <deploymentId> -d "คำอธิบาย"`

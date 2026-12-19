@@ -6,8 +6,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { SRC, STAFF, staffGsFiles } from './staff-files.mjs';
 
-/** บริการที่ไม่ต้องขอสิทธิ์ · ScriptApp ใช้ได้เฉพาะ getService (ลิงก์เว็บแอป) คำสั่งอื่นต้องขอสิทธิ์ */
-const FREE = ['CacheService', 'HtmlService', 'LockService', 'PropertiesService', 'ScriptApp.getService', 'Utilities'];
+/** บริการที่ไม่ต้องขอสิทธิ์ · ไม่รวม ScriptApp: ลิงก์เว็บแอปใช้ applicantUrl ในแท็บ "ตั้งค่า" (KBS-77) */
+const FREE = ['CacheService', 'HtmlService', 'LockService', 'PropertiesService', 'Utilities'];
 /** บริการ → สิทธิ์ที่ต้องขอ — ใช้บริการใหม่ต้องเพิ่มที่นี่และใน manifest ของโปรเจกต์นั้น */
 const PROJECTS = [
   {
