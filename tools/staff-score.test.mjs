@@ -71,7 +71,7 @@ test('เปิดคำขอ: เฉพาะกรรมการที่ไ
   const anyScored = Object.values(open.self).find((s) => s.type !== 'gate');
   assert.ok(anyScored && 'lo' in anyScored && 'hi' in anyScored);
   assert.deepEqual(open.thresholds, { A: 70, B: 80, P: 70, E: 70 });
-  assert.equal(open.noteBelowSelf, true);
+  assert.equal(open.noteBelowSelf, false, 'ค่าเริ่มต้น = ไม่บังคับความเห็น (D10)');
   assert.equal(g.call('apiReviewOpen', admin, app.id).canEdit, true, 'ผู้ดูแลเปิดและแก้ได้');
   throws(() => g.call('apiReviewOpen', login(g, 'other@example.com'), app.id), /ไม่ได้รับมอบหมาย/);
   throws(() => g.call('apiReviewOpen', login(g, 'viewer@example.com'), app.id), /ไม่มีสิทธิ์/);
@@ -121,17 +121,37 @@ test('บันทึกร่าง: กันเขียนทับ (updated
   assert.equal(mine.checked, mine.total);
 });
 
-test('ให้ต่ำกว่าที่ผู้สมัครประเมินตนเองต้องมีความเห็น (D10 — ปิดได้ที่แท็บตั้งค่า reviewNoteBelowSelf)', async () => {
-  const { g, app, reviewer, open } = await setup();
-  const award = g.ctx.QA_AWARDS.annual;
+/** ข้อ choice ที่ผู้สมัครประเมินไว้สูงกว่าตัวเลือกต่ำสุด + ตัวเลือกที่ได้คะแนนต่ำกว่านั้น */
+function belowSelf(award, open) {
   const lowerOf = (i) => (i.options || []).filter((o) => !o.disqualify && (o.points || 0) < open.self[i.id].lo).pop();
   const it = award.sections.flatMap((s) => s.items).find((i) => i.type === 'choice' && open.self[i.id] && open.self[i.id].answered && lowerOf(i));
   assert.ok(it, 'ต้องมีข้อ choice ที่ผู้สมัครประเมินสูงกว่าตัวเลือกต่ำสุด');
-  const lower = lowerOf(it);
-  throws(() => g.call('apiReviewSave', reviewer, app.id, { items: { [it.id]: { choice: lower.id } } }, open.review.updatedAt), /ต่ำกว่าที่ผู้สมัครประเมิน.*ความเห็น/);
-  const ok = g.call('apiReviewSave', reviewer, app.id, { items: { [it.id]: { choice: lower.id, note: 'หลักฐานไม่ครบ' } } }, open.review.updatedAt);
-  g.setSetting('reviewNoteBelowSelf', 'FALSE');
-  g.call('apiReviewSave', reviewer, app.id, { items: { [it.id]: { choice: lower.id } } }, ok.review.updatedAt);
+  return { it, low: { choice: lowerOf(it).id } };
+}
+
+test('ให้ต่ำกว่าที่ผู้สมัครประเมินตนเอง: ไม่ใส่ความเห็นก็บันทึกและส่งผลได้ · ใส่แล้วเก็บไว้ (D10 — KBS-58)', async () => {
+  const { g, app, reviewer, open } = await setup();
+  const award = g.ctx.QA_AWARDS.annual;
+  const { it, low } = belowSelf(award, open);
+  let r = g.call('apiReviewSave', reviewer, app.id, { items: { ...full(award), [it.id]: { ...low, note: 'หลักฐานไม่ครบ' } } }, open.review.updatedAt);
+  assert.equal(r.review.items[it.id].note, 'หลักฐานไม่ครบ');
+  r = g.call('apiReviewSave', reviewer, app.id, { items: { [it.id]: low } }, r.review.updatedAt);
+  assert.deepEqual(r.review.items[it.id], low);
+  r = g.call('apiReviewSubmit', reviewer, app.id, r.review.updatedAt);
+  assert.equal(r.review.status, 'done');
+});
+
+test('แท็บตั้งค่า reviewNoteBelowSelf = TRUE: ให้ต่ำกว่าที่ผู้สมัครประเมินต้องมีความเห็น ทั้งตอนบันทึกและตอนส่งผล', async () => {
+  const { g, app, reviewer, open } = await setup();
+  const award = g.ctx.QA_AWARDS.annual;
+  const { it, low } = belowSelf(award, open);
+  let r = g.call('apiReviewSave', reviewer, app.id, { items: { ...full(award), [it.id]: low } }, open.review.updatedAt);
+  g.setSetting('reviewNoteBelowSelf', 'TRUE');
+  assert.equal(g.call('apiReviewOpen', reviewer, app.id).noteBelowSelf, true);
+  throws(() => g.call('apiReviewSave', reviewer, app.id, { items: { [it.id]: low } }, r.review.updatedAt), /ต่ำกว่าที่ผู้สมัครประเมิน.*ความเห็น/);
+  throws(() => g.call('apiReviewSubmit', reviewer, app.id, r.review.updatedAt), /ต่ำกว่าที่ผู้สมัครประเมิน.*ความเห็น/);
+  r = g.call('apiReviewSave', reviewer, app.id, { items: { [it.id]: { ...low, note: 'หลักฐานไม่ครบ' } } }, r.review.updatedAt);
+  assert.equal(g.call('apiReviewSubmit', reviewer, app.id, r.review.updatedAt).review.status, 'done');
 });
 
 test('ส่งผล: ต้องครบทุกข้อ → ล็อก · ไม่ผ่านคุณสมบัติส่งได้โดยข้ามข้ออื่น · เส้นรางวัล 70 / B 80 จากแท็บตั้งค่า', async () => {

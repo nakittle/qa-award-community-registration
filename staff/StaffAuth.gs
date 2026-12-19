@@ -10,6 +10,9 @@
  *                            - ไม่สร้างอะไรในแคชเลย (KBS-41) — ยิงอีเมลมั่วกี่รายการก็ไล่รหัส/session ของเจ้าหน้าที่ออกจากแคชไม่ได้
  *                            - ยืนยันรหัสไม่ผ่านทุกกรณีได้ข้อความเดียวกัน (ผิด/หมดอายุ/ผิดครบ 5 ครั้ง/ไม่เคยขอ)
  *                            - ใช้เวลาตอบอย่างน้อย OTP_MIN_RESPONSE_MS เท่ากันทุกกรณี (อีเมลมีสิทธิ์ต้องส่งอีเมลก่อนตอบ)
+ *                            เพดานต่อวัน (KBS-46): คนละ 5 ฉบับ · รวมทั้งระบบ 50 ฉบับ — โควตาอีเมลเป็นของบัญชีเจ้าของ ใช้ร่วมกับแอปผู้สมัคร
+ *                            - ครบของคนนั้น: ตอบเหมือนปกติ (บอกไม่ได้ เพราะจะรู้ว่าอีเมลนี้เป็นเจ้าหน้าที่)
+ *                            - ครบทั้งระบบ/โควตาเหลือน้อย: บอกตรง ๆ เหมือนกันทุกอีเมล
  *  2. apiVerifyCode(email, code) → token ของ session 8 ชั่วโมง (เก็บใน CacheService)
  *  3. ฟังก์ชันอื่นรับ token แล้วตรวจสิทธิ์ตามบทบาทจากแท็บ "เจ้าหน้าที่" ทุกครั้ง (ปิดใช้งาน/เปลี่ยนบทบาทแล้วมีผลทันที)
  */
@@ -30,11 +33,16 @@ var OTP_TTL_S = 600;            // รหัสใช้ได้ 10 นาท�
 var OTP_MAX_TRIES = 5;          // ผิดได้ 5 ครั้ง แล้วต้องขอรหัสใหม่
 var OTP_COOLDOWN_MS = 60 * 1000; // ขอรหัสซ้ำได้ทุก 1 นาที
 var OTP_MAX_PER_HOUR = 5;       // ส่งรหัสถึงอีเมลเดียวกันได้ไม่เกิน 5 ครั้ง/ชั่วโมง (กันส่งอีเมลรบกวน/ใช้โควตา)
+var OTP_MAX_PER_DAY = 5;        // ส่งรหัสถึงอีเมลเดียวกันได้ไม่เกิน 5 ฉบับ/วัน (แท็บตั้งค่า staffCodesPerEmailDay)
+var OTP_MAX_PER_DAY_ALL = 50;   // รหัสเจ้าหน้าที่รวมทั้งระบบไม่เกิน 50 ฉบับ/วัน (แท็บตั้งค่า staffCodesPerDay)
+var OTP_MIN_MAIL_QUOTA = 50;    // โควตาอีเมลของบัญชีเหลือน้อยกว่านี้ → หยุดส่งรหัส เหลือไว้ให้แอปผู้สมัคร (เท่ากับ AP_MIN_MAIL_QUOTA)
+var OTP_DAY_PROP = 'STAFF_OTP_DAY'; // Script Property ของตัวนับต่อวัน (แคชเก็บได้แค่ 6 ชั่วโมงและถูกไล่ออกได้)
 var OTP_MIN_RESPONSE_MS = 3000; // ขอรหัสตอบไม่เร็วกว่านี้ทุกกรณี (ส่งอีเมลปกติใช้ไม่ถึง 3 วินาที) — วัดจริงหลัง deploy
 var SESSION_MS = 8 * 60 * 60 * 1000; // session 8 ชั่วโมงนับจากเข้าระบบ
 var CACHE_MAX_S = 21600;        // CacheService เก็บได้นานสุด 6 ชั่วโมง → ต่ออายุทุกครั้งที่ใช้งาน (ไม่เกิน 8 ชั่วโมงจากเข้าระบบ)
 
 var MSG_CODE_SENT = 'ถ้าอีเมลนี้มีสิทธิ์เข้าระบบเจ้าหน้าที่ จะได้รับรหัส 6 หลักภายใน 1–2 นาที (ตรวจกล่องสแปมด้วย) รหัสใช้ได้ 10 นาที';
+var MSG_CODE_FULL = 'วันนี้ระบบส่งรหัสครบจำนวนที่กำหนดแล้ว กรุณาลองใหม่พรุ่งนี้ หรือติดต่อผู้ดูแล';
 // ข้อความเดียวทุกกรณีที่ยืนยันรหัสไม่ผ่าน — ไม่บอกจำนวนครั้งที่เหลือ เพราะจะแยกได้ว่าอีเมลไหนมีรหัสค้างอยู่ (= เป็นเจ้าหน้าที่)
 var MSG_CODE_BAD = 'รหัสไม่ถูกต้องหรือหมดอายุ (รหัสใช้ได้ 10 นาที ใส่ผิดได้ไม่เกิน ' + OTP_MAX_TRIES + ' ครั้ง) ถ้าไม่แน่ใจ กด "ขอรหัสใหม่"';
 var MSG_SESSION = 'หมดเวลาเข้าระบบ กรุณาเข้าสู่ระบบใหม่';
@@ -142,17 +150,50 @@ function newToken_() {
   return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').toLowerCase();
 }
 
+/* ---------------- เพดานรหัสต่อวัน (KBS-46) ---------------- */
+
+/** เพดานจากแท็บ "ตั้งค่า" (จำนวนเต็มตั้งแต่ 1) · ว่างหรือพิมพ์ผิด = ค่าเริ่มต้น */
+function codeCap_(key, fallback) {
+  var n = Number(String(getSetting_(key, '')).replace(/,/g, '').trim());
+  return n >= 1 && Math.floor(n) === n && isFinite(n) ? n : fallback;
+}
+function codeCaps_() {
+  return { each: codeCap_('staffCodesPerEmailDay', OTP_MAX_PER_DAY), all: codeCap_('staffCodesPerDay', OTP_MAX_PER_DAY_ALL) };
+}
+
+/**
+ * ตัวนับของวันนี้ (เวลากรุงเทพ) {day, n: รวม, by: {แฮชอีเมล 8 ตัว: จำนวน}} — คีย์เดียว ขึ้นวันใหม่เริ่มนับใหม่ ไม่มีของเก่าค้าง
+ * ไม่เก็บอีเมล · คนละ ~13 ไบต์ → เพดาน 9 KB ต่อ Script Property พอสำหรับเจ้าหน้าที่ราว 600 คนต่อวัน
+ */
+function codesToday_() {
+  var day = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd');
+  var d = readJson_(PropertiesService.getScriptProperties().getProperty(OTP_DAY_PROP));
+  return d && d.day === day ? d : { day: day, n: 0, by: {} };
+}
+
+/** วันนี้ส่งรหัสให้ใครไม่ได้อีก: ครบเพดานรวม หรือโควตาอีเมลเหลือแค่ส่วนที่กันไว้ (อ่านโควตาไม่ได้ → ลองส่งตามปกติ) */
+function codesFull_(caps) {
+  if (codesToday_().n >= caps.all) { console.warn('รหัสเจ้าหน้าที่ครบ ' + caps.all + ' ฉบับของวันนี้แล้ว'); return true; }
+  var left;
+  try { left = MailApp.getRemainingDailyQuota(); } catch (err) { console.warn('mail quota: ' + err); return false; }
+  if (left < OTP_MIN_MAIL_QUOTA) console.warn('โควตาอีเมลเหลือ ' + left + ' ฉบับ → หยุดส่งรหัสเจ้าหน้าที่');
+  return left < OTP_MIN_MAIL_QUOTA;
+}
+
 /* ---------------- ขอรหัส / ยืนยันรหัส ---------------- */
 
 function apiRequestCode(email) {
   var t0 = Date.now();
   var e = staffEmail_(email);
   var cache = staffCache_();
-  var plan = null;
+  var caps = codeCaps_();
+  var full = false, plan = null;
   try {
+    // ตรวจก่อนดูรายชื่อและตรวจทุกอีเมล → ผลไม่ขึ้นกับว่าอีเมลนี้มีสิทธิ์หรือไม่ จึงบอกผู้ขอตรง ๆ ได้
+    full = codesFull_(caps);
     // อ่านรายชื่อนอก lock: อีเมลที่ไม่มีสิทธิ์ไม่ต้องเข้าคิว lock และไม่สร้างอะไรในแคช
     var staff = null;
-    try { staff = findStaff_(e); } catch (err) { console.warn('staff list: ' + err.message); }
+    if (!full) try { staff = findStaff_(e); } catch (err) { console.warn('staff list: ' + err.message); }
     if (staff) plan = withStaffLock_(function () {
       var now = Date.now();
       // ตัวนับรายชั่วโมงเก็บเวลาส่งล่าสุดด้วย และไม่ถูกลบเมื่อผิดครบ 5 ครั้ง → ข้ามระยะรอ 1 นาทีไม่ได้ (ล้างเฉพาะเมื่อใช้รหัสสำเร็จ)
@@ -160,6 +201,12 @@ function apiRequestCode(email) {
       if (!cnt || now - cnt.since >= 3600000) cnt = { n: 0, since: now, last: cnt ? cnt.last || 0 : 0 };
       if (now - (cnt.last || 0) < OTP_COOLDOWN_MS) return null; // เพิ่งขอไป รอสักครู่ (ใช้รหัสเดิม)
       if (cnt.n >= OTP_MAX_PER_HOUR) return null;
+      var today = codesToday_(), who = sha256_(e).slice(0, 8);
+      if (today.n >= caps.all) return null; // เพิ่งเต็มระหว่างรอ lock
+      if ((today.by[who] || 0) >= caps.each) { console.warn('รหัสเจ้าหน้าที่: มีอีเมลหนึ่งขอครบ ' + caps.each + ' ฉบับของวันนี้แล้ว'); return null; }
+      today.n++;
+      today.by[who] = (today.by[who] || 0) + 1;
+      PropertiesService.getScriptProperties().setProperty(OTP_DAY_PROP, JSON.stringify(today)); // นับก่อนส่ง: บันทึกไม่ได้ = ไม่ส่ง
       var code = newCode_();
       cache.put(otpKey_(e), JSON.stringify({ h: codeHash_(e, code), exp: now + OTP_TTL_S * 1000, tries: 0 }), OTP_TTL_S);
       cnt.n++;
@@ -174,7 +221,9 @@ function apiRequestCode(email) {
   } finally {
     padResponse_(t0); // เวลาตอบเท่ากันทุกกรณี (รวมกรณีระบบไม่ว่าง)
   }
-  return { ok: true, message: MSG_CODE_SENT };
+  if (full) throw new Error(MSG_CODE_FULL);
+  // บอกเพดานต่อวันกับทุกอีเมล: คนที่ขอครบแล้วจะได้รู้ว่าทำไมไม่มีอีเมลเข้า โดยไม่เปิดเผยว่าอีเมลไหนเป็นเจ้าหน้าที่
+  return { ok: true, message: MSG_CODE_SENT + ' · ขอได้วันละไม่เกิน ' + caps.each + ' ครั้ง ถ้าไม่ได้รับรหัสให้ติดต่อผู้ดูแล' };
 }
 
 /** รอจนครบ OTP_MIN_RESPONSE_MS นับจาก t0 */

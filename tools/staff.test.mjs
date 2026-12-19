@@ -168,6 +168,7 @@ test('ขอรหัสตอนระบบไม่ว่าง (lock): อ�
 
 test('ขอรหัสซ้ำภายใน 1 นาทีไม่ส่งซ้ำ · ส่งได้ไม่เกิน 5 ครั้งต่อชั่วโมง · รหัสใหม่แทนรหัสเดิม', async () => {
   const g = await staffGas();
+  g.setSetting('staffCodesPerEmailDay', '20'); // ดูเฉพาะเพดานต่อชั่วโมง — เพดานต่อวันอยู่ใน staff-code-cap.test.mjs (KBS-46)
   g.call('apiRequestCode', 'admin@example.com');
   const first = lastCode(g, 'admin@example.com');
   g.call('apiRequestCode', 'admin@example.com');
@@ -603,7 +604,7 @@ test('ฟังก์ชันสาธารณะของระบบเจ�
   const src = staffGsFiles().map((f) => readFileSync(f, 'utf8')).join('\n');
   const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_')).sort();
   const pure = pub.filter((n) => /^qa[A-Z]/.test(n)); // ฟังก์ชันคำนวณเกณฑ์ (pure) จาก Criteria.gs
-  assert.deepEqual(pub.filter((n) => !pure.includes(n)), ['apiAssign', 'apiAssignList', 'apiDocRequest', 'apiDocRequestCancel', 'apiIntakeDashboard', 'apiLogout', 'apiMe', 'apiMyWork', 'apiRequestCode', 'apiReviewFile', 'apiReviewOpen', 'apiReviewSave', 'apiReviewSubmit', 'apiReviewUnlock', 'apiReviewWithdraw', 'apiVerifyCode', 'doGet', 'include', 'setupStaff']);
+  assert.deepEqual(pub.filter((n) => !pure.includes(n)), ['apiAssign', 'apiAssignList', 'apiDocRequest', 'apiDocRequestCancel', 'apiIntakeDashboard', 'apiLogout', 'apiMe', 'apiMyWork', 'apiProgressDashboard', 'apiProgressExport', 'apiRequestCode', 'apiReviewFile', 'apiReviewOpen', 'apiReviewSave', 'apiReviewSubmit', 'apiReviewUnlock', 'apiReviewWithdraw', 'apiVerifyCode', 'doGet', 'include', 'setupStaff']);
   for (const n of pure) assert.equal(typeof g.ctx[n], 'function');
   throws(() => g.call('include', '../src/Api'), /ไม่พบไฟล์/);
   assert.match(g.call('include', 's_css'), /<style>/);
@@ -648,6 +649,22 @@ test('clasp 3.x: ไฟล์โปรเจกต์ระบบเจ้าห
     assert.match(pkg.scripts[k], /npx clasp -P \.clasp-staff\.json /, k);
   }
   assert.match(pkg.scripts['staff:push'], /^npm test && node tools\/build-staff\.mjs && /, 'เทสต์ + ประกอบไฟล์ก่อน push');
+});
+
+/** บริการ Google ที่ต้องขอสิทธิ์ → scope ที่ระบบเจ้าหน้าที่ใช้ (null = ไม่ต้องขอสิทธิ์) — ใช้บริการใหม่ต้องเพิ่มที่นี่และใน manifest */
+const SERVICE_SCOPE = {
+  SpreadsheetApp: 'spreadsheets', DriveApp: 'drive.readonly', MailApp: 'script.send_mail', Session: 'userinfo.email',
+  CacheService: null, HtmlService: null, LockService: null, PropertiesService: null, Utilities: null
+};
+
+test('manifest: ขอสิทธิ์ครบทุกบริการ Google ที่โค้ดใช้ และไม่ขอเกิน · Drive อ่านอย่างเดียว (KBS-59)', () => {
+  // Google จำลองไม่ตรวจสิทธิ์ — ขาด scope แล้วจะล้มเฉพาะบนระบบจริง จึงเทียบโค้ดกับ manifest ตรงนี้
+  const code = staffGsFiles().map((f) => readFileSync(f, 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const used = [...new Set([...code.matchAll(/\b([A-Z]\w*(?:App|Service)|Session|Utilities|Drive|Sheets|Gmail)\.\w/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(used.filter((s) => !(s in SERVICE_SCOPE)), [], 'บริการใหม่: ระบุสิทธิ์ใน SERVICE_SCOPE และ staff/appsscript.json');
+  const need = [...new Set(used.map((s) => SERVICE_SCOPE[s]).filter(Boolean))].map((s) => 'https://www.googleapis.com/auth/' + s);
+  const mf = JSON.parse(readFileSync(join(STAFF, 'appsscript.json'), 'utf8'));
+  assert.deepEqual([...mf.oauthScopes].sort(), need.sort());
 });
 
 test('build: staff-dist/ = ไฟล์ staff/ + ไฟล์ร่วมจาก src/ · manifest ใช้ Execute as Me + Anyone', () => {
