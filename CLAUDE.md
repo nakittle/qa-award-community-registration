@@ -21,6 +21,7 @@
 ## วิธีทำงาน
 - งานอยู่ใน Linear workspace `kbs-app` ทีม `Kbs-app` (`KBS-xx`) · สถานะใช้ภาษาอังกฤษ (Todo / In Progress / Done)
 - 1 issue = 1 branch จาก `origin/main` ล่าสุด (ชื่อมี `kbs-xx`) → PR มีบรรทัด `Fixes KBS-xx` → **Squash merge**
+- สถานะ Linear ใช้ **Backlog** กับ **In Review** เพิ่มจาก 3 สถานะข้างบน: เปิด PR แล้วย้าย issue เป็น In Review · งานที่ยังไม่กำหนดว่าจะทำเมื่อไรอยู่ Backlog
 - **merge / push ขึ้น Apps Script / deploy ต้องได้คำอนุญาตจากผู้ใช้ทุกครั้ง** · deploy จาก `main` เท่านั้น · ห้ามแก้โค้ดใน Apps Script editor
 - ทำงานที่ทำได้ไปก่อน งานที่ต้องให้ผู้ใช้ตัดสินใจ เก็บไว้ถามทีเดียว (ไม่หยุดรอ)
 - แก้เอกสารใน PR เดียวกับโค้ด
