@@ -321,8 +321,11 @@ var Score = (function () {
     return '<div class="sc-ans" aria-label="คำตอบผู้สมัคร"><h3 class="sc-ans-h">' + Staff.icon('file-text') + ' คำตอบผู้สมัคร</h3>' + rows.join('') + selfLine + bt + '</div>';
   }
 
+  /** กรรมการที่ขอถอนตัวแล้วเปิดไฟล์ไม่ได้ (เซิร์ฟเวอร์ปฏิเสธใน apiReviewFile) — ผู้ดูแลยังเปิดได้ */
+  function filesLocked() { return P.data.review.status === 'withdraw' && !isAdmin(); }
+
   function filesHtml(it) {
-    var slots = it.files || [];
+    var slots = it.files || [], locked = filesLocked();
     if (!slots.length) return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ</h3><p class="sc-file-msg">ข้อนี้ไม่มีช่องแนบไฟล์</p></div>';
     var n = 0;
     var html = slots.map(function (s) {
@@ -333,14 +336,15 @@ var Score = (function () {
         fs.map(function (f) {
           var st = P.files[f.id], kind = KIND(f.name, st && st.mime);
           var canPv = kind === 'PDF' || kind === 'รูป' || kind === 'PNG';
-          return '<div class="sc-file' + (P.shown[it.id] === f.id ? ' on' : '') + '"><span class="sc-kind">' + esc(kind) + '</span><span class="sc-fname">' + esc(f.name) + (f.extra ? ' <span class="sc-extra">ส่งเพิ่ม</span>' : '') + '<small class="tnum">' +
+          return '<div class="sc-file' + (!locked && P.shown[it.id] === f.id ? ' on' : '') + '"><span class="sc-kind">' + esc(kind) + '</span><span class="sc-fname">' + esc(f.name) + (f.extra ? ' <span class="sc-extra">ส่งเพิ่ม</span>' : '') + '<small class="tnum">' +
             esc(sizeTxt(f.sizeKb)) + (f.uploadedAt ? ' · ' + esc(fmt.date(String(f.uploadedAt).slice(0, 10))) : '') + '</small></span>' +
             (st && st.state === 'err' ? '<span class="sc-bad sc-ferr">เปิดไม่ได้</span>' : '') +
-            '<div class="sc-file-act">' + (canPv ? '<button class="btn btn-sm btn-ghost" type="button" data-pv="' + esc(f.id) + '" aria-pressed="' + (P.shown[it.id] === f.id) + '">' + Staff.icon('eye', 16) + ' ดูตัวอย่าง</button>' : '') +
-            '<button class="btn btn-sm btn-ghost" type="button" data-dl="' + esc(f.id) + '">' + Staff.icon('download', 16) + ' ดาวน์โหลด</button></div></div>';
+            (locked ? '' : '<div class="sc-file-act">' + (canPv ? '<button class="btn btn-sm btn-ghost" type="button" data-pv="' + esc(f.id) + '" aria-pressed="' + (P.shown[it.id] === f.id) + '">' + Staff.icon('eye', 16) + ' ดูตัวอย่าง</button>' : '') +
+            '<button class="btn btn-sm btn-ghost" type="button" data-dl="' + esc(f.id) + '">' + Staff.icon('download', 16) + ' ดาวน์โหลด</button></div>') + '</div>';
         }).join('') + '</div>';
     }).join('');
-    return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ ' + fmt.n(n) + ' ไฟล์</h3>' + html + previewBox(it.id) + '</div>';
+    return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ ' + fmt.n(n) + ' ไฟล์</h3>' +
+      (locked && n ? '<p class="sc-file-msg">' + Staff.icon('lock', 16) + ' ขอถอนตัวแล้ว จึงเปิดไฟล์ของคำขอนี้ไม่ได้</p>' : '') + html + (locked ? '' : previewBox(it.id)) + '</div>';
   }
 
   /* ---------------- ช่องให้คะแนน ---------------- */

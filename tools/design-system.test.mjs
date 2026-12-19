@@ -177,6 +177,16 @@ test('staff review markup keeps actions, locked states and escaped evidence', ()
   Staff.S.view = 'mywork';
   Staff.views.mywork.show();
   assert.match(html, /<button [^>]*data-card="doing"[^>]*>.*<svg .*ตรวจแล้ว .*0\/1.*data-open="QA70-A-0001"/);
+  // ขอถอนตัวแล้วไม่นับเป็น "ยังไม่เริ่ม" แต่ยังเห็นใน "งานทั้งหมด" (KBS-68)
+  const cards = () => Object.fromEntries([...html.matchAll(/data-card="(todo|doing|done)".*?class="v[^"]*"[^>]*>(\d+)/gs)].map(m => [m[1], m[2]]));
+  Review.W.data = { items: [{ ...row, status: 'withdraw' }, { ...row, id: 'QA70-A-0002', status: 'todo' }] };
+  Staff.views.mywork.show();
+  assert.deepEqual(cards(), { todo: '1', doing: '0', done: '0' });
+  assert.match(html, /งานทั้งหมด.*QA70-A-0001.*ขอถอนตัว/s);
+  Review.W.card = 'todo';
+  Staff.views.mywork.show();
+  assert.match(html, /QA70-A-0002/);
+  assert.doesNotMatch(html, /QA70-A-0001/);
 
   Staff.S.view = 'score';
   const p = Score.P();
@@ -238,9 +248,16 @@ test('staff review markup keeps actions, locked states and escaped evidence', ()
   assert.match(html, /id="sc-unlock"/);
   review.status = 'withdraw';
   p.data.canEdit = false;
+  p.shown['1'] = '"file';
   Score.goItem(0);
   assert.match(html, /ขอถอนตัวแล้ว.*type="radio"[^>]*disabled/);
   assert.doesNotMatch(html, /data-ask=|id="sc-wd"/);
+  assert.match(html, /data-pv=.*data-dl=.*id="sc-pv"/s, 'ผู้ดูแลยังเปิดไฟล์ได้');
+  // กรรมการที่ขอถอนตัว: เห็นชื่อไฟล์ แต่ไม่มีปุ่มเปิดหรือตัวอย่างที่ค้างอยู่ (KBS-68)
+  p.data.role = 'reviewer';
+  Score.goItem(0);
+  assert.match(html, /เปิดไฟล์ของคำขอนี้ไม่ได้.*&lt;file&gt;\.pdf/s);
+  assert.doesNotMatch(html, /data-pv=|data-dl=|id="sc-pv"/);
 });
 
 test('App.icon uses only known names and sizes', () => {
