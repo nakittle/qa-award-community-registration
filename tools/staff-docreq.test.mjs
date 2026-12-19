@@ -175,6 +175,25 @@ test('ยกเลิกการขอ: ต้องมีเหตุผล ·
   assert.equal(r.docReqs[1].status, 'open');
 });
 
+test('ใครขอเอกสาร: กรรมการคนใหม่ไม่เห็นชื่อกรรมการคนเดิมหรือผู้ดูแล · เห็นชื่อตัวเอง · ผู้ดูแลเห็นทุกชื่อ (KBS-74)', async () => {
+  const { g, admin, reviewer, open } = await setup();
+  const by = (list) => list.map((r) => r.by);
+  let r = g.call('apiDocRequest', reviewer, APP.id, REQ, open.review.updatedAt);
+  assert.deepEqual(by(r.docReqs), ['ทดสอบ กรรมการ']);
+  r = g.call('apiDocRequestCancel', reviewer, APP.id, 'ขอผิดข้อ', r.state.review.updatedAt);
+  assert.equal(g.call('apiAssign', admin, [{ id: APP.id, from: 'reviewer@example.com' }], 'other@example.com', 'เปลี่ยนกรรมการ').assigned, 1);
+  const other = login(g, 'other@example.com');
+  r = g.call('apiReviewOpen', other, APP.id);
+  assert.deepEqual(by(r.docReqs), ['กรรมการ']);
+  r = g.call('apiDocRequest', other, APP.id, REQ, r.review.updatedAt);
+  assert.deepEqual(by(r.docReqs), ['กรรมการ', 'ทดสอบ กรรมการ อื่น']);
+  r = g.call('apiDocRequestCancel', other, APP.id, 'ขอผิดข้อ', r.state.review.updatedAt);
+  assert.deepEqual(by(r.docReqs), ['กรรมการ', 'ทดสอบ กรรมการ อื่น']);
+  r = g.call('apiDocRequest', admin, APP.id, REQ, r.state.review.updatedAt);
+  assert.deepEqual(by(r.docReqs), ['ทดสอบ กรรมการ', 'ทดสอบ กรรมการ อื่น', 'ทดสอบ ผู้ดูแล']);
+  assert.deepEqual(by(g.call('apiReviewOpen', other, APP.id).docReqs), ['กรรมการ', 'ทดสอบ กรรมการ อื่น', 'ผู้ดูแล']);
+});
+
 test('ส่งอีเมลไม่สำเร็จ: การขอยังบันทึก แจ้งให้ผู้ดูแลติดต่อผู้สมัคร · ส่งผลแล้วขอไม่ได้', async () => {
   const { g, admin, reviewer, open } = await setup();
   g.ctx.MailApp.getRemainingDailyQuota = () => 0;

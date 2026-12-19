@@ -50,7 +50,7 @@ var MSG_FORBIDDEN = 'บัญชีนี้ไม่มีสิทธิ์�
 
 function staffEmail_(email) {
   var e = String(email || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) || e.length > 200) throw new Error('รูปแบบอีเมลไม่ถูกต้อง');
+  if (e.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) throw new Error('รูปแบบอีเมลไม่ถูกต้อง');
   return e;
 }
 

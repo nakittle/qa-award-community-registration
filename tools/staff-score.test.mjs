@@ -354,3 +354,72 @@ test('ผู้ดูแลแก้คะแนน: origItems = คะแนน
     assert.deepEqual(o.origItems, { [lv.id]: { level: L.id, score: L.hi, note: 'กรรมการ' } });
   }
 });
+
+/** ข้อระดับข้อแรกของรางวัล A · save(token, คะแนน, เหตุผล) บันทึกข้อนั้นต่อจากครั้งก่อน · log() แถวประวัติของข้อนั้น */
+async function oneItem() {
+  const { g, app, admin, reviewer, open } = await setup();
+  const lv = g.ctx.QA_AWARDS.annual.sections.flatMap((s) => s.items).find((i) => i.type === 'level');
+  const L = lv.levels[0];
+  let base = open.review.updatedAt;
+  return {
+    g, app, admin, reviewer, lv, hi: L.hi, lo: L.lo,
+    value: (score, note) => ({ level: L.id, score, note }),
+    save(tok, value, reason) {
+      const r = g.call('apiReviewSave', tok, app.id, { items: { [lv.id]: value }, reasons: reason ? { [lv.id]: reason } : {} }, base);
+      base = r.review.updatedAt;
+      return r;
+    },
+    log: () => rows(g, 'ประวัติการให้คะแนน').map((r) => r.map(String)).filter((r) => r[4] === lv.id)
+  };
+}
+
+test('กรรมการแก้ข้อที่ผู้ดูแลแก้ไว้: ลงประวัติว่าใครแก้จากอะไรเป็นอะไร และข้อนั้นไม่ใช่ "แก้โดยผู้ดูแล" อีก (KBS-74)', async () => {
+  const { g, app, admin, reviewer, hi, lo, value, save, log } = await oneItem();
+  save(reviewer, value(hi, 'แรก'));
+  assert.equal(log().length, 0, 'คะแนนที่กรรมการให้เองไม่ลงประวัติ (บันทึกอัตโนมัติทุกครั้งที่พิมพ์)');
+  save(admin, value(lo, 'ผู้ดูแล'), 'ตรวจซ้ำ');
+  const r = save(reviewer, value(hi, 'ยืนยันตามเดิม'));
+  assert.equal(log().length, 2);
+  const [, by, role, id, , from, to] = log().pop();
+  assert.deepEqual([by, role, id], ['reviewer@example.com', 'กรรมการ', app.id]);
+  assert.deepEqual([JSON.parse(from).score, JSON.parse(to).score], [lo, hi]);
+  assert.deepEqual(r.review.adminItems, []);
+  for (const tok of [admin, reviewer]) assert.deepEqual(g.call('apiReviewOpen', tok, app.id).origItems, {});
+  save(reviewer, value(hi, 'ยืนยันตามเดิม พิมพ์ต่อ'));
+  assert.equal(log().length, 2, 'แก้คะแนนของตัวเองต่อ ไม่เพิ่มแถว');
+});
+
+test('กรรมการแก้แค่ความเห็นของข้อที่ผู้ดูแลแก้: คะแนนยังเป็นของผู้ดูแล ป้ายอยู่ต่อ ไม่ลงประวัติ · ล้างคะแนนข้อนั้นนับว่าแก้ (KBS-74)', async () => {
+  const { g, app, reviewer, admin, lv, hi, lo, value, save, log } = await oneItem();
+  save(reviewer, value(hi, 'แรก'));
+  save(admin, value(lo, 'ผู้ดูแล'), 'ตรวจซ้ำ');
+  assert.deepEqual(save(reviewer, value(lo, 'รับทราบ')).review.adminItems, [lv.id]);
+  assert.equal(log().length, 1);
+  assert.deepEqual(g.call('apiReviewOpen', reviewer, app.id).origItems, { [lv.id]: value(hi, 'แรก') });
+  assert.deepEqual(save(reviewer, null).review.adminItems, []);
+  assert.equal(log().length, 2);
+  assert.equal(log().pop()[6], '', 'ค่าใหม่ว่าง = ล้างคะแนน');
+});
+
+test('ผู้ดูแลแก้ซ้ำหลังกรรมการแก้กลับ: "คะแนนกรรมการเดิม" คือค่าล่าสุดของกรรมการ (KBS-74)', async () => {
+  const { g, app, admin, reviewer, lv, hi, lo, value, save } = await oneItem();
+  save(reviewer, value(hi, 'แรก'));
+  save(admin, value(lo, 'ผู้ดูแล 1'), 'ตรวจซ้ำ');
+  save(reviewer, value(hi, 'ยืนยัน'));
+  save(reviewer, value(hi, 'ยืนยัน พิมพ์ต่อ'));
+  save(admin, value(lo, 'ผู้ดูแล 2'), 'ตรวจซ้ำอีก');
+  save(admin, value(hi, 'ผู้ดูแล 3'), 'แก้อีก');
+  for (const tok of [admin, reviewer]) {
+    const o = g.call('apiReviewOpen', tok, app.id);
+    assert.deepEqual(o.review.adminItems, [lv.id]);
+    assert.deepEqual(o.origItems, { [lv.id]: value(hi, 'ยืนยัน พิมพ์ต่อ') });
+  }
+});
+
+test('กรรมการเห็นว่าผู้ดูแลแก้ แต่ไม่ได้รับอีเมลของผู้ดูแล (KBS-74)', async () => {
+  const { g, app, admin, reviewer, lo, value, save } = await oneItem();
+  save(admin, value(lo, 'ผู้ดูแล'), 'ตรวจซ้ำ');
+  assert.equal(JSON.stringify(g.call('apiReviewOpen', reviewer, app.id)).includes('admin@example.com'), false);
+  assert.equal(JSON.stringify(save(reviewer, value(lo, 'กรรมการ'))).includes('admin@example.com'), false);
+  assert.equal(g.call('apiReviewOpen', admin, app.id).review.adminEditedBy, 'admin@example.com');
+});

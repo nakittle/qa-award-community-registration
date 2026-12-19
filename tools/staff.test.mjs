@@ -72,6 +72,14 @@ test('ยืนยันรหัส: ถูกต้อง → session 8 ชั
   assert.equal(g.call('apiMe', r.token).role, 'admin');
 });
 
+test('ขอรหัสด้วยข้อความยาวมากถูกปฏิเสธทันที ไม่กินเวลารันของสคริปต์ (KBS-74)', async () => {
+  const g = await staffGas();
+  const t0 = performance.now();
+  throws(() => g.call('apiRequestCode', 'a@' + '.'.repeat(40000) + '@'), /รูปแบบอีเมลไม่ถูกต้อง/);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 400, 'ใช้ ' + Math.round(ms) + ' ms');
+});
+
 test('รหัสหมดอายุใน 10 นาที', async () => {
   const g = await staffGas();
   g.call('apiRequestCode', 'admin@example.com');

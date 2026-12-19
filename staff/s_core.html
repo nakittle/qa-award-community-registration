@@ -204,14 +204,20 @@ var Staff = (function () {
   var DF = new Intl.DateTimeFormat('th-TH-u-ca-buddhist-nu-latn', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Bangkok' });
   var DFS = new Intl.DateTimeFormat('th-TH-u-ca-buddhist-nu-latn', { day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' });
   var TF = new Intl.DateTimeFormat('th-TH-u-nu-latn', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Bangkok' });
-  function keyDate(key) { return new Date(key + 'T12:00:00+07:00'); }
+  /** yyyy-MM-dd → Date · ปีที่พิมพ์เป็น พ.ศ. แปลงให้ (เหมือน thDate ของแอปผู้สมัคร) · ไม่ใช่วันที่ → null (KBS-74) */
+  function keyDate(key) {
+    var m = /^(\d{4})(-\d{2}-\d{2})$/.exec(key);
+    var d = m && new Date((m[1] > 2400 ? m[1] - 543 : m[1]) + m[2] + 'T12:00:00+07:00');
+    return d && !isNaN(d) ? d : null;
+  }
+  function showDate(format, key) { var d = keyDate(key); return d ? format.format(d) : '—'; }
   var fmt = {
     n: function (v) { return v == null || isNaN(v) ? '—' : NF.format(v); },
     d1: function (v) { return v == null || isNaN(v) ? '—' : NF1.format(v); },
     pct: function (a, b) { return !b ? '—' : NF1.format(a / b * 100) + '%'; },
     mb: function (v) { return NF1.format(v || 0) + ' MB'; },
-    date: function (key) { return key ? DF.format(keyDate(key)) : '—'; },
-    dateShort: function (key) { return key ? DFS.format(keyDate(key)) : ''; },
+    date: function (key) { return showDate(DF, key); },
+    dateShort: function (key) { return key ? showDate(DFS, key) : ''; },
     time: function (ms) { return TF.format(new Date(ms)) + ' น.'; },
     ago: function (ms) {
       var m = Math.floor((Date.now() - ms) / 60000);
