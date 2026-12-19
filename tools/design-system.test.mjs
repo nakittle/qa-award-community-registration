@@ -397,8 +397,12 @@ test('motion: scroll-driven animation อยู่หลัง @supports แล�
     const [, y1, , y2] = m[1].split(',').map(Number);
     assert.ok(y1 >= 0 && y1 <= 1 && y2 >= 0 && y2 <= 1, 'เส้นโค้งเด้ง: ' + m[0]);
   }
+  // เนื้อหาที่รอเลื่อนเข้าจอต้องเห็นครบตอนพิมพ์ และสถานะซ่อนอยู่ใน keyframe เท่านั้น
+  assert.match(block(css, css.indexOf('@media print')), /\.landing, \.landing \* \{ animation: none !important; \}/);
+  assert.match(css, /@keyframes reveal \{ from \{ opacity: 0;/);
+  assert.doesNotMatch(css.replace(/@keyframes [\w-]+ \{[^\n]*\n/g, '').replace(/@starting-style \{[\s\S]*?\n\s*\}\n/g, ''), /\.landing[^{}]*\{[^}]*opacity: 0[;\s]/, 'ห้ามซ่อนเนื้อหาหน้าแรกนอก keyframe');
   const doc = read('DESIGN_SYSTEM.md');
-  for (const token of ['--dur-overlay', '--dur-focal', '--ease-emphasis']) {
+  for (const token of ['--dur-overlay', '--dur-focal', '--dur-ceremony', '--ease-emphasis']) {
     assert.ok(definitions(root).has(token), token + ' ต้องประกาศใน :root');
     assert.ok(doc.includes('`' + token + '`'), token + ' ต้องอยู่ใน DESIGN_SYSTEM.md');
   }
