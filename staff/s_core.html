@@ -53,6 +53,13 @@ var Staff = (function () {
   var ICONS = {
     'file-text': '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4M8 13h8M8 17h8M8 9h2"/>',
     calendar: '<path d="M8 2v4M16 2v4M3 10h18"/><rect x="3" y="4" width="18" height="18" rx="2"/>',
+    paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    'alert-triangle': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/>',
+    'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+    eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+    lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5ZM15 5l4 4"/>',
     'check-circle': '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
     x: '<path d="M18 6 6 18M6 6l12 12"/>',
@@ -141,7 +148,7 @@ var Staff = (function () {
 
   /* ---------- กล่องยืนยัน (ใช้แทน confirm() ซึ่งเบราว์เซอร์บล็อกได้ในกรอบของ Apps Script — KBS-62) ---------- */
   /**
-   * o: title, body (HTML), ok · ไม่บังคับ: wide, danger, back (ปุ่มย้อนกลับ), reason (ช่องเหตุผลบังคับใส่), focus, onOk(box) → ทำก่อนปิด ผิดพลาดแสดงในกล่อง
+   * o: title, body (HTML), ok · ไม่บังคับ: wide, danger, next (ลูกศรถัดไป), back (ปุ่มย้อนกลับ), reason (ช่องเหตุผลบังคับใส่), focus, onOk(box) → ทำก่อนปิด ผิดพลาดแสดงในกล่อง
    * ได้ Promise: ยืนยัน = { why, value } · ย้อนกลับ = { back: true } · ยกเลิก หรือออกจากหน้า (เช่น หมดเวลาเข้าระบบ) = null
    */
   var closeModal = null;
@@ -152,10 +159,10 @@ var Staff = (function () {
       var box = document.createElement('div');
       box.className = 'sc-modal-bg';
       box.innerHTML = '<div class="sc-modal' + (o.wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="sc-m-h"><h2 id="sc-m-h">' + esc(o.title) + '</h2><div class="sc-m-body">' + o.body + '</div>' +
-        (o.reason ? '<label class="sc-note-l" for="sc-m-why">' + esc(o.reason) + ' *</label><textarea id="sc-m-why" class="sc-note" rows="3" maxlength="500"></textarea>' : '') +
+        (o.reason ? '<label class="sc-note-l" for="sc-m-why">' + esc(o.reason) + ' *</label><textarea id="sc-m-why" class="sc-note input" aria-required="true" aria-describedby="sc-m-err" rows="3" maxlength="500"></textarea>' : '') +
         '<div class="sc-err" id="sc-m-err" role="alert"></div>' +
-        '<div class="sc-m-act">' + (o.back ? '<button class="btn btn-ghost" type="button" data-m="back">' + esc(o.back) + '</button><span class="grow"></span>' : '') +
-        '<button class="btn btn-ghost" type="button" data-m="0">ยกเลิก</button><button class="btn ' + (o.danger ? 'btn-danger' : 'btn-primary') + '" type="button" data-m="1">' + esc(o.ok) + '</button></div></div>';
+        '<div class="sc-m-act">' + (o.back ? '<button class="btn btn-ghost" type="button" data-m="back">' + icon('chevron-left', 16) + esc(o.back) + '</button>' : '') +
+        '<button class="btn btn-ghost" type="button" data-m="0">ยกเลิก</button><button class="btn ' + (o.danger ? 'btn-danger' : 'btn-primary') + '" type="button" data-m="1">' + esc(o.ok) + (o.next ? icon('chevron-right', 16) : '') + '</button></div></div>';
       document.body.appendChild(box);
       var close = closeModal = function (v) {
         if (closeModal !== close) return; // ปิดไปแล้ว
@@ -174,8 +181,9 @@ var Staff = (function () {
       if (o.back) box.querySelector('[data-m="back"]').addEventListener('click', function () { close({ back: true }); });
       var okBtn = box.querySelector('[data-m="1"]'), err = box.querySelector('#sc-m-err');
       okBtn.addEventListener('click', function () {
-        var why = o.reason ? box.querySelector('#sc-m-why').value.trim() : '';
-        if (o.reason && !why) { err.textContent = 'กรุณาใส่' + o.reason; box.querySelector('#sc-m-why').focus(); return; }
+        var whyEl = box.querySelector('#sc-m-why'), why = o.reason ? whyEl.value.trim() : '';
+        if (whyEl) whyEl.removeAttribute('aria-invalid');
+        if (o.reason && !why) { err.textContent = 'กรุณาใส่' + o.reason; whyEl.setAttribute('aria-invalid', 'true'); whyEl.focus(); return; }
         if (!o.onOk) return close({ why: why });
         // ตรวจ/เรียกเซิร์ฟเวอร์ก่อนปิด — ผิดพลาดแสดงในกล่อง ไม่ปิด
         err.textContent = '';
@@ -269,7 +277,7 @@ var Staff = (function () {
 
   var navIcons = { intake: 'file-text', assign: 'user', mywork: 'list-checks', progress: 'chart-column' };
   // null = ยังไม่ได้กดเอง: จอ 1280–1535px เริ่มแบบพับ (เหลือที่ให้ตาราง) จอกว้างกว่านั้นเริ่มแบบขยาย
-  var collapsed = null, shellNav = -1, drawerOpen = false;
+  var collapsed = null, picked = false, shellNav = -1, drawerOpen = false;
   function currentMenu() {
     var v = views[S.view];
     return v && v.parent ? v.parent() : S.view;
@@ -281,7 +289,7 @@ var Staff = (function () {
   function header() {
     var me = S.me;
     if (!me) return '<header class="s-top">' + brand() + '</header>';
-    if (collapsed === null) collapsed = !!window.matchMedia && !window.matchMedia('(min-width: 1536px)').matches;
+    if (!picked) collapsed = autoCollapsed();
     var cur = currentMenu();
     return '<header class="s-top">' + brand() +
       '<button id="s-menu" type="button" aria-label="เปิดเมนู" aria-expanded="false" aria-controls="s-sidebar">' + icon('menu', 24) + '</button></header>' +
@@ -330,16 +338,24 @@ var Staff = (function () {
       if (!closeModal) (menu.offsetWidth ? menu : document.getElementById('s-collapse')).focus();
     }
   }
-  onReset(function () { drawer(false); collapsed = null; });
+  // ยังไม่ได้กดพับ/ขยายเอง: จอ 1280–1535px พับ (เหลือที่ให้ตาราง) จอกว้างกว่านั้นขยาย และตามขนาดหน้าต่างเมื่อย่อ/ขยาย
+  function autoCollapsed() { return !!window.matchMedia && !window.matchMedia('(min-width: 1536px)').matches; }
+  function setCollapsed(c) {
+    collapsed = c;
+    var side = document.getElementById('s-sidebar'), btn = document.getElementById('s-collapse');
+    if (side) side.classList.toggle('is-collapsed', c);
+    if (btn) btn.setAttribute('aria-expanded', String(!c));
+  }
+  onReset(function () { drawer(false); collapsed = null; picked = false; });
   window.addEventListener('resize', function () {
     if (drawerOpen && window.matchMedia('(min-width: 1280px)').matches) drawer(false);
+    if (!picked && collapsed !== null && autoCollapsed() !== collapsed) setCollapsed(!collapsed);
   });
 
   function bindHeader() {
     document.getElementById('s-collapse').addEventListener('click', function () {
-      collapsed = !collapsed;
-      this.setAttribute('aria-expanded', String(!collapsed));
-      document.getElementById('s-sidebar').classList.toggle('is-collapsed', collapsed);
+      picked = true;
+      setCollapsed(!collapsed);
     });
     document.getElementById('s-menu').addEventListener('click', function () { drawer(true); });
     document.getElementById('s-close').addEventListener('click', function () { drawer(false); });
@@ -382,10 +398,12 @@ var Staff = (function () {
     });
   }
 
-  // label และ value ประกอบจากข้อความและ markup ที่หน้า Dashboard เตรียมไว้
-  function kpi(symbol, label, value, sub, extra) {
-    return '<div class="s-kpi' + (extra || '') + '"><div class="k">' + icon(symbol, 16) + label +
-      '</div><div class="v tnum">' + value + '</div><div class="s">' + esc(sub) + '</div></div>';
+  // label และ value เป็น markup ที่หน้าเตรียมไว้ · การ์ดตัวกรองใช้ปุ่มจริง
+  function kpi(symbol, label, value, sub, extra, filter) {
+    var tag = filter ? 'button' : 'div';
+    var attr = filter ? ' type="button" data-card="' + esc(filter.key) + '" aria-pressed="' + !!filter.pressed + '"' : '';
+    return '<' + tag + attr + ' class="s-kpi' + esc(extra || '') + '"><span class="k">' + icon(symbol, 16) + label +
+      '</span><span class="v tnum">' + value + '</span><span class="s">' + esc(sub) + '</span></' + tag + '>';
   }
 
   function go(view, arg) {

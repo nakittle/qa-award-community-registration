@@ -189,24 +189,30 @@ var Score = (function () {
 
   function saveText() {
     var bad = blocked();
-    if (P.conflict) return { cls: 'err', t: '! มีการแก้ไขจากอีกหน้าจอ — ยังไม่ได้บันทึก' };
+    if (P.conflict) return { cls: 'err', t: 'มีการแก้ไขจากอีกหน้าจอ — ยังไม่ได้บันทึก' };
     if (P.saving) return { cls: 'busy', t: 'กำลังบันทึก…' };
-    if (bad.length) return { cls: 'warn', t: '! ยังไม่บันทึก ข้อ ' + bad.join(', ') + ': ' + itemErr(bad[0]) };
-    if (P.save.st === 'err') return { cls: 'err', t: '! บันทึกไม่สำเร็จ: ' + P.save.msg };
+    if (bad.length) return { cls: 'warn', t: 'ยังไม่บันทึก ข้อ ' + bad.join(', ') + ': ' + itemErr(bad[0]) };
+    if (P.save.st === 'err') return { cls: 'err', t: 'บันทึกไม่สำเร็จ: ' + P.save.msg };
     if (hasPending()) return { cls: 'busy', t: 'รอบันทึก…' };
-    if (P.save.st === 'ok') return { cls: 'ok', t: '✓ บันทึกแล้ว ' + fmt.time(P.save.at) };
+    if (P.save.st === 'ok') return { cls: 'ok', t: 'บันทึกแล้ว ' + fmt.time(P.save.at) };
     var rv = P.data && P.data.review;
     if (!rv || !rv.startedAt) return { cls: 'busy', t: 'ยังไม่ได้ให้คะแนน · บันทึกอัตโนมัติเมื่อเลือกคะแนน' };
-    return { cls: 'ok', t: '✓ บันทึกล่าสุด ' + fmt.date(rv.updatedAt.slice(0, 10)) + ' ' + rv.updatedAt.slice(11, 16) + ' น.' };
+    return { cls: 'ok', t: 'บันทึกล่าสุด ' + fmt.date(rv.updatedAt.slice(0, 10)) + ' ' + rv.updatedAt.slice(11, 16) + ' น.' };
+  }
+  function saveLabel(s) {
+    var icon = s.cls === 'ok' ? Staff.icon('check-circle', 16) : s.cls === 'busy' ? Staff.icon('clock', 16) : Staff.icon('alert-circle', 16);
+    return icon + '<span>' + esc(s.t) + '</span>';
   }
   function setSave() {
     var el = document.getElementById('sc-save');
     if (!el) return;
     var s = saveText();
     el.className = 'sc-save ' + s.cls;
-    el.querySelector('.t').textContent = s.t;
-    var retry = el.querySelector('button');
-    retry.hidden = !(P.save.st === 'err' && !P.saving && !P.conflict && hasPending());
+    el.querySelector('.t').innerHTML = saveLabel(s);
+    el.querySelector('button').hidden = !showRetry();
+  }
+  function showRetry() {
+    return P.save.st === 'err' && !P.saving && !P.conflict && hasPending();
   }
 
   /* ---------------- ไฟล์หลักฐาน ---------------- */
@@ -261,16 +267,16 @@ var Score = (function () {
     var f = P.files[fid] || { state: 'loading' };
     var meta = fileMeta(fid);
     var pdf = f.state === 'ok' && f.mime === 'application/pdf';
-    var head = '<div class="sc-pv-h"><b>' + esc(meta ? meta.name : '') + '</b><span class="grow"></span>' +
-      (f.state === 'ok' ? '<a class="btn btn-sm ' + (pdf ? 'btn-primary' : 'btn-ghost') + '" href="' + f.url + '" target="_blank" rel="noopener">เปิด' + (pdf ? ' PDF ' : '') + 'ในแท็บใหม่ ↗</a>' : '') +
-      '<button class="btn btn-sm btn-ghost" type="button" data-pv-close="1">ปิดตัวอย่าง</button></div>';
+    var head = '<div class="sc-pv-h"><b>' + esc(meta ? meta.name : '') + '</b>' +
+      (f.state === 'ok' ? '<a class="btn btn-sm ' + (pdf ? 'btn-primary' : 'btn-ghost') + '" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิด' + (pdf ? ' PDF ' : '') + 'ในแท็บใหม่' + Staff.icon('external-link', 16) + '</a>' : '') +
+      '<button class="btn btn-sm btn-ghost" type="button" data-pv-close="1">' + Staff.icon('x', 16) + ' ปิดตัวอย่าง</button></div>';
     var body;
     if (f.state === 'loading') body = '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดไฟล์…</div>';
     else if (f.state === 'err') body = '<div class="sc-file-msg err" role="alert"><b>เปิดไฟล์ไม่ได้</b><br>' + esc(f.msg) + '</div>';
     else if (!f.preview) body = '<div class="sc-file-msg">ไม่สามารถแสดงตัวอย่างไฟล์ชนิดนี้ในหน้านี้ — กด "ดาวน์โหลด" เพื่อเปิดในเครื่อง</div>';
-    else if (/^image\//.test(f.mime)) body = '<img class="sc-pv-img" src="' + f.url + '" alt="ตัวอย่าง ' + esc(meta ? meta.name : '') + '">';
+    else if (/^image\//.test(f.mime)) body = '<img class="sc-pv-img" src="' + esc(f.url) + '" alt="ตัวอย่าง ' + esc(meta ? meta.name : '') + '">';
     // กรอบของ Apps Script ไม่ให้เบราว์เซอร์แสดง PDF ในหน้า (Chrome/Edge — KBS-62) → <object> จะแสดงข้อความข้างในแทน
-    else body = '<object class="sc-pv-pdf" type="application/pdf" data="' + f.url + '" aria-label="ตัวอย่าง ' + esc(meta ? meta.name : '') + '">' +
+    else body = '<object class="sc-pv-pdf" type="application/pdf" data="' + esc(f.url) + '" aria-label="ตัวอย่าง ' + esc(meta ? meta.name : '') + '">' +
       '<p class="sc-pv-no">เบราว์เซอร์ไม่แสดง PDF ในหน้านี้ — กด "เปิด PDF ในแท็บใหม่" แล้วอ่านคู่กับหน้านี้ได้</p></object>';
     return '<div class="sc-pv" id="sc-pv">' + head + body + '</div>';
   }
@@ -283,13 +289,13 @@ var Score = (function () {
   /* ---------------- คำตอบผู้สมัคร ---------------- */
   function answerHtml(it) {
     var a = P.data.answers[it.id] || {}, self = P.data.self[it.id] || {}, rows = [];
-    var line = function (k, v) { rows.push('<div class="sc-ans-row"><span class="k">' + esc(k) + '</span><span class="v">' + v + '</span></div>'); };
+    var line = function (k, v) { rows.push('<div class="sc-ans-row"><span class="k">' + esc(k) + '</span><div class="v">' + v + '</div></div>'); };
     if (it.type === 'gate') {
       if ((it.options || []).length) {
         var o = opt(it, a.choice);
-        line('ผู้สมัครเลือก', o ? esc(o.label) + (o.disqualify ? ' <span class="pill sc-dq">× ตัดสิทธิ์</span>' : '') : '<span class="r-muted">ยังไม่ได้เลือก</span>');
+        line('ผู้สมัครเลือก', o ? esc(o.label) + (o.disqualify ? disqualifyBadge() : '') : '<span class="r-muted">ยังไม่ได้เลือก</span>');
       }
-      line('ระบบตรวจตอนส่ง', self.ok ? '✓ ครบตามเงื่อนไข' : '<span class="sc-bad">! ' + esc(self.reason || 'ไม่ครบ') + '</span>');
+      line('ระบบตรวจตอนส่ง', self.ok ? Staff.icon('check-circle', 16) + ' ครบตามเงื่อนไข' : '<span class="sc-bad">' + Staff.icon('alert-circle', 16) + ' ' + esc(self.reason || 'ไม่ครบ') + '</span>');
       if (it.warnYears && P.data.app.applicant.establishedDate) line('วันที่จัดตั้ง', esc(fmt.date(String(P.data.app.applicant.establishedDate).slice(0, 10))));
     } else if (it.type === 'choice') {
       var c = opt(it, a.choice);
@@ -312,29 +318,29 @@ var Score = (function () {
     var selfLine = it.type === 'gate' ? '' : '<div class="sc-self">ผู้สมัครประเมินตนเอง <b class="tnum">' +
       (self.answered ? rangeTxt(self.lo, self.hi) + ' คะแนน' : 'ไม่ได้ตอบ') + '</b>' + (it.max ? ' จากเต็ม ' + fmt.n(it.max) : '') + ' · ใช้อ้างอิงเท่านั้น</div>';
     var bt = it.byType && it.byType[productType()] ? '<p class="sc-bytype"><b>' + esc(productLabel[productType()] || productType()) + ':</b> ' + esc(it.byType[productType()]) + '</p>' : '';
-    return '<div class="sc-ans" aria-label="คำตอบผู้สมัคร"><div class="sc-ans-h">คำตอบผู้สมัคร</div>' + rows.join('') + selfLine + bt + '</div>';
+    return '<div class="sc-ans" aria-label="คำตอบผู้สมัคร"><h3 class="sc-ans-h">' + Staff.icon('file-text') + ' คำตอบผู้สมัคร</h3>' + rows.join('') + selfLine + bt + '</div>';
   }
 
   function filesHtml(it) {
     var slots = it.files || [];
-    if (!slots.length) return '<div class="sc-files"><div class="sc-files-h">เอกสารประกอบ</div><p class="sc-file-msg">ข้อนี้ไม่มีช่องแนบไฟล์</p></div>';
+    if (!slots.length) return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ</h3><p class="sc-file-msg">ข้อนี้ไม่มีช่องแนบไฟล์</p></div>';
     var n = 0;
     var html = slots.map(function (s) {
       var fs = P.data.files[s.key] || [];
       n += fs.length;
-      var empty = !fs.length ? (s.required ? '<div class="sc-file-msg err">! ขาดไฟล์จำเป็น — ผู้สมัครไม่ได้แนบ</div>' : '<div class="sc-file-msg">ไม่มีไฟล์แนบ</div>') : '';
+      var empty = !fs.length ? (s.required ? '<div class="sc-file-msg err">' + Staff.icon('alert-circle', 16) + ' ขาดไฟล์จำเป็น — ผู้สมัครไม่ได้แนบ</div>' : '<div class="sc-file-msg">ไม่มีไฟล์แนบ</div>') : '';
       return '<div class="sc-slot"><div class="sc-slot-h">' + esc(s.label) + (s.required ? ' <span class="sc-req">จำเป็น</span>' : '') + '</div>' + empty +
         fs.map(function (f) {
           var st = P.files[f.id], kind = KIND(f.name, st && st.mime);
           var canPv = kind === 'PDF' || kind === 'รูป' || kind === 'PNG';
-          return '<div class="sc-file' + (P.shown[it.id] === f.id ? ' on' : '') + '"><span class="sc-kind">' + esc(kind) + '</span><span class="sc-fname">' + esc(f.name) + (f.extra ? ' <span class="sc-extra">ส่งเพิ่ม</span>' : '') + '<small>' +
+          return '<div class="sc-file' + (P.shown[it.id] === f.id ? ' on' : '') + '"><span class="sc-kind">' + esc(kind) + '</span><span class="sc-fname">' + esc(f.name) + (f.extra ? ' <span class="sc-extra">ส่งเพิ่ม</span>' : '') + '<small class="tnum">' +
             esc(sizeTxt(f.sizeKb)) + (f.uploadedAt ? ' · ' + esc(fmt.date(String(f.uploadedAt).slice(0, 10))) : '') + '</small></span>' +
             (st && st.state === 'err' ? '<span class="sc-bad sc-ferr">เปิดไม่ได้</span>' : '') +
-            (canPv ? '<button class="btn btn-sm btn-ghost" type="button" data-pv="' + esc(f.id) + '" aria-pressed="' + (P.shown[it.id] === f.id) + '">ดูตัวอย่าง</button>' : '') +
-            '<button class="btn btn-sm btn-ghost" type="button" data-dl="' + esc(f.id) + '">ดาวน์โหลด</button></div>';
+            '<div class="sc-file-act">' + (canPv ? '<button class="btn btn-sm btn-ghost" type="button" data-pv="' + esc(f.id) + '" aria-pressed="' + (P.shown[it.id] === f.id) + '">' + Staff.icon('eye', 16) + ' ดูตัวอย่าง</button>' : '') +
+            '<button class="btn btn-sm btn-ghost" type="button" data-dl="' + esc(f.id) + '">' + Staff.icon('download', 16) + ' ดาวน์โหลด</button></div></div>';
         }).join('') + '</div>';
     }).join('');
-    return '<div class="sc-files"><div class="sc-files-h">เอกสารประกอบ ' + fmt.n(n) + ' ไฟล์</div>' + html + previewBox(it.id) + '</div>';
+    return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ ' + fmt.n(n) + ' ไฟล์</h3>' + html + previewBox(it.id) + '</div>';
   }
 
   /* ---------------- ช่องให้คะแนน ---------------- */
@@ -345,21 +351,28 @@ var Score = (function () {
     var extra = it.type === 'level' ? (v.level === 'below' ? 'ต่ำกว่าเกณฑ์' : 'ระดับ' + ((lvl(it, v.level) || {}).label || '')) + ' · ' : '';
     return extra + fmt.n(sc) + '/' + fmt.n(it.max) + ' คะแนน';
   }
+  function disqualifyBadge() {
+    return ' <span class="pill sc-dq">' + Staff.icon('x', 16) + ' ตัดสิทธิ์</span>';
+  }
+  function belowHint(it, v) {
+    return belowSelf(it, v) ? '<span class="sc-below">' + Staff.icon('alert-triangle', 16) + ' ต่ำกว่าผู้สมัครประเมิน</span>' : '';
+  }
   function radio(name, val, checked, label, right, dis, extraCls) {
-    return '<label class="sc-opt' + (checked ? ' on' : '') + (extraCls ? ' ' + extraCls : '') + '"><input type="radio" name="' + name + '" value="' + esc(val) + '"' + (checked ? ' checked' : '') + (dis ? ' disabled' : '') +
-      ' data-f="' + esc(name + ':' + val) + '"><span class="l">' + label + '</span>' + (right != null ? '<span class="r tnum">' + right + '</span>' : '') + '</label>';
+    return '<label class="sc-opt' + (checked ? ' on' : '') + (extraCls ? ' ' + extraCls : '') + '"><input type="radio" name="' + esc(name) + '" value="' + esc(val) + '"' + (checked ? ' checked' : '') + (dis ? ' disabled' : '') +
+      ' data-f="' + esc(name + ':' + val) + '">' + (checked ? Staff.icon('check', 16) : '') + '<span class="l">' + label + '</span>' + (right != null ? '<span class="r tnum">' + right + '</span>' : '') + '</label>';
   }
   function controls(it, v, dis) {
     var nm = 'sc-' + it.id;
     if (it.type === 'gate') {
       return '<fieldset class="sc-fs"><legend>ผลการตรวจคุณสมบัติ</legend>' +
-        radio(nm, 'pass', v && v.pass === true, '✓ ผ่าน', null, dis) + radio(nm, 'fail', v && v.pass === false, '× ไม่ผ่าน', null, dis, 'bad') + '</fieldset>' +
-        (v && v.pass === false ? '<p class="sc-hint">ไม่ผ่านคุณสมบัติแม้ 1 ข้อ ส่งผลได้เลยโดยไม่ต้องให้คะแนนด้านอื่น <button class="btn btn-sm btn-ghost" type="button" data-goreview="1">ไปตรวจทานและส่ง ›</button></p>' : '');
+        radio(nm, 'pass', v && v.pass === true, 'ผ่าน', null, dis) + radio(nm, 'fail', v && v.pass === false, 'ไม่ผ่าน', null, dis, 'bad') + '</fieldset>' +
+        (v && v.pass === false ? '<p class="sc-hint">ไม่ผ่านคุณสมบัติแม้ 1 ข้อ ส่งผลได้เลยโดยไม่ต้องให้คะแนนด้านอื่น <button class="btn btn-sm btn-ghost" type="button" data-goreview="1">ไปตรวจทานและส่ง' + Staff.icon('chevron-right', 16) + '</button></p>' : '');
     }
     if (it.type === 'choice' || it.type === 'calc') {
       return '<fieldset class="sc-fs"><legend>' + (it.type === 'calc' ? 'ตรวจค่าที่ผู้สมัครกรอก แล้วเลือกช่วงคะแนน' : 'เลือก 1 ข้อ') + '</legend>' +
         it.options.map(function (o) {
-          return radio(nm, o.id, v && v.choice === o.id, esc(o.label) + (o.disqualify ? ' <span class="pill sc-dq">× ตัดสิทธิ์</span>' : ''), o.disqualify ? '—' : fmt.n(o.points || 0), dis, o.disqualify ? 'bad' : '');
+          var on = v && v.choice === o.id;
+          return radio(nm, o.id, on, esc(o.label) + (o.disqualify ? disqualifyBadge() : '') + (on ? belowHint(it, v) : ''), o.disqualify ? '—' : fmt.n(o.points || 0), dis, o.disqualify ? 'bad' : '');
         }).join('') + '</fieldset>';
     }
     if (it.type === 'checks') {
@@ -369,24 +382,24 @@ var Score = (function () {
         it.options.map(function (o) {
           var on = list.indexOf(o.id) >= 0;
           return '<label class="sc-opt' + (on ? ' on' : '') + '"><input type="checkbox" value="' + esc(o.id) + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + ' data-ck="' + esc(it.id) + '" data-f="' + esc(nm + ':' + o.id) + '">' +
-            '<span class="l">' + esc(o.label) + '</span><span class="r tnum">' + fmt.n(o.points || 0) + '</span></label>';
+            (on ? Staff.icon('check', 16) : '') + '<span class="l">' + esc(o.label) + '</span><span class="r tnum">' + fmt.n(o.points || 0) + '</span></label>';
         }).join('') +
         '<label class="sc-opt' + (none ? ' on' : '') + '"><input type="checkbox" value=""' + (none ? ' checked' : '') + (dis ? ' disabled' : '') + ' data-cknone="' + esc(it.id) + '" data-f="' + esc(nm + ':none') + '">' +
-        '<span class="l">ไม่เข้าเกณฑ์รายการใดเลย</span><span class="r tnum">0</span></label>' +
-        '<div class="sc-sum">รวม <b class="tnum">' + (v ? fmt.n(scoreOf(it, v)) : '—') + '/' + fmt.n(it.max) + '</b> คะแนน</div></fieldset>';
+        (none ? Staff.icon('check', 16) : '') + '<span class="l">ไม่เข้าเกณฑ์รายการใดเลย</span><span class="r tnum">0</span></label>' +
+        '<div class="sc-sum">รวม <b class="tnum">' + (v ? fmt.n(scoreOf(it, v)) : '—') + '/' + fmt.n(it.max) + '</b> คะแนน' + belowHint(it, v) + '</div></fieldset>';
     }
     if (it.type === 'level') {
       var below = (it.belowDisqualify || []).indexOf(productType()) >= 0;
       var html = '<fieldset class="sc-fs"><legend>เลือกระดับ</legend>' + it.levels.map(function (l) {
-        return radio(nm, l.id, v && v.level === l.id, 'ระดับ' + esc(l.label), rangeTxt(l.lo, l.hi), dis);
-      }).join('') + radio(nm, 'below', v && v.level === 'below', 'ต่ำกว่าเกณฑ์' + (below ? ' <span class="pill sc-dq">× ตัดสิทธิ์</span>' : ''), '0', dis, 'bad') + '</fieldset>';
+        return radio(nm, l.id, v && v.level === l.id, 'ระดับ' + esc(l.label) + (v && v.level === l.id ? belowHint(it, v) : ''), rangeTxt(l.lo, l.hi), dis);
+      }).join('') + radio(nm, 'below', v && v.level === 'below', 'ต่ำกว่าเกณฑ์' + (below ? disqualifyBadge() : '') + (v && v.level === 'below' ? belowHint(it, v) : ''), '0', dis, 'bad') + '</fieldset>';
       var l = v && lvl(it, v.level);
       if (l) {
         var pts = [];
         for (var p = l.lo; p <= l.hi; p++) pts.push(p);
         html += '<fieldset class="sc-fs sc-pts"><legend>คะแนนที่ให้ (ระดับ' + esc(l.label) + ' ' + rangeTxt(l.lo, l.hi) + ')</legend><div class="sc-pts-row">' + pts.map(function (n) {
           var on = v.score === n;
-          return '<label class="sc-pt' + (on ? ' on' : '') + '"><input type="radio" name="' + nm + '-pt" value="' + n + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + ' data-pt="' + esc(it.id) + '" data-f="' + esc(nm + '-pt:' + n) + '"><span class="tnum">' + n + '</span></label>';
+          return '<label class="sc-pt' + (on ? ' on' : '') + '"><input type="radio" name="' + esc(nm) + '-pt" value="' + esc(n) + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + ' data-pt="' + esc(it.id) + '" data-f="' + esc(nm + '-pt:' + n) + '">' + (on ? Staff.icon('check', 16) : '') + '<span class="tnum">' + esc(n) + '</span></label>';
         }).join('') + '</div></fieldset>';
       }
       return html;
@@ -396,28 +409,31 @@ var Score = (function () {
 
   function nowHtml(it) {
     var v = effective(it.id);
-    return 'ตอนนี้: <b>' + esc(valueText(it, v)) + '</b>' + (disqualifies(it, v) ? ' <span class="pill sc-dq">× ตัดสิทธิ์</span>' : '');
+    return 'ตอนนี้: <b>' + esc(valueText(it, v)) + '</b>' + (disqualifies(it, v) ? disqualifyBadge() : '');
+  }
+  function itemReason(it) {
+    return isAdmin() && !P.conflict && P.data.canEdit && needReason(it.id) ? '<label class="sc-note-l" for="sc-reason">เหตุผลที่ผู้ดูแลแก้คะแนนข้อนี้ *</label><input id="sc-reason" class="input sc-reason" maxlength="500" aria-required="true" data-reason="' + esc(it.id) + '" value="' + esc(P.reasons[it.id] || '') + '">' : '';
   }
   function scorePanel(f) {
     var it = f.it, v = cur(it.id), dis = !P.data.canEdit || P.conflict;
     var err = itemErr(it.id);
     var adminEdited = P.data.review.adminItems.indexOf(it.id) >= 0;
     var orig = P.data.origItems[it.id];
-    var noteReq = !!err && /ความเห็น|เหตุผล/.test(err) && !/ผู้ดูแล/.test(err);
+    var noteReq = it.type === 'gate' ? v && v.pass === false : belowSelf(it, v) && P.data.noteBelowSelf;
     var noteLabel = it.type === 'gate' ? (v && v.pass === false ? 'เหตุผลที่ไม่ผ่าน *' : 'หมายเหตุ')
       : belowSelf(it, v) ? 'เหตุผลที่ให้ต่ำกว่าที่ผู้สมัครประเมิน' + (P.data.noteBelowSelf ? ' *' : ' (ไม่บังคับ)') : 'ความเห็นกรรมการ';
-    var html = '<div class="sc-score-h"><h3>คะแนน' + (isAdmin() ? 'ของกรรมการ (ผู้ดูแลแก้ได้)' : 'ของกรรมการ') + '</h3>' +
-      (it.max ? '<span class="sc-max">เต็ม ' + fmt.n(it.max) + '</span>' : '') + '</div>' +
-      (adminEdited ? '<p class="sc-admin"><span class="pill sc-ae">✎ แก้โดยผู้ดูแล</span>' +
+    var html = '<div class="sc-score-h"><h2>คะแนนของกรรมการ' + (isAdmin() && !dis ? ' (ผู้ดูแลแก้ได้)' : '') + '</h2>' +
+      (it.max ? '<span class="sc-max tnum">เต็ม ' + fmt.n(it.max) + '</span>' : '') + '</div>' +
+      (adminEdited ? '<p class="sc-admin"><span class="pill sc-ae">' + Staff.icon('pencil', 16) + ' แก้โดยผู้ดูแล</span>' +
         (orig !== undefined ? ' คะแนนกรรมการเดิม: <span class="sc-orig">' + esc(valueText(it, orig)) + '</span>' : '') + '</p>' : '') +
       '<div class="sc-now" id="sc-now">' + nowHtml(it) + '</div>' +
       controls(it, v, dis) +
       '<label class="sc-note-l" for="sc-note">' + esc(noteLabel) + '</label>' +
-      '<textarea id="sc-note" class="sc-note' + (noteReq ? ' need' : '') + '" maxlength="2000" rows="3" data-note="' + esc(it.id) + '"' + (dis ? ' disabled' : '') +
-      (err ? ' aria-describedby="sc-err" aria-invalid="true"' : '') + '>' + esc(v && v.note || '') + '</textarea>' +
-      (isAdmin() && P.data.canEdit && needReason(it.id) ? '<label class="sc-note-l" for="sc-reason">เหตุผลที่ผู้ดูแลแก้คะแนนข้อนี้ *</label><input id="sc-reason" class="sc-reason" maxlength="500" data-reason="' + esc(it.id) + '" value="' + esc(P.reasons[it.id] || '') + '">' : '') +
+      '<textarea id="sc-note" class="sc-note input' + (noteReq ? ' need' : '') + '" maxlength="2000" rows="3" data-note="' + esc(it.id) + '"' + (dis ? ' disabled' : '') +
+      (noteReq ? ' aria-required="true"' : '') + '>' + esc(v && v.note || '') + '</textarea>' +
+      itemReason(it) +
       '<div id="sc-err" class="sc-err" role="alert">' + esc(err) + '</div>' +
-      (P.data.canEdit && !P.conflict && v ? '<button class="btn btn-sm btn-ghost sc-clear" type="button" data-clear="' + esc(it.id) + '">ล้างคะแนนข้อนี้</button>' : '');
+      (P.data.canEdit && !P.conflict && v ? '<button class="btn btn-sm btn-danger sc-clear" type="button" data-clear="' + esc(it.id) + '">ล้างคะแนนข้อนี้</button>' : '');
     return html;
   }
 
@@ -436,9 +452,10 @@ var Score = (function () {
     var btns = secs.map(function (s, si) {
       var st = secState(s);
       return '<button type="button" class="sc-tab' + (st.complete ? ' ok' : '') + '" data-sec="' + si + '"' + (si === curSi ? ' aria-current="step"' : '') + '>' +
-        (st.complete ? '✓ ' : '') + esc(s.short || s.title) + ' <small class="tnum">' + st.done + '/' + st.total + '</small></button>';
-    }).join('') + '<button type="button" class="sc-tab rv" data-sec="review"' + (P.idx < 0 ? ' aria-current="step"' : '') + '>ตรวจทานและส่ง</button>';
-    var sel = '<label class="sc-secsel"><span class="sr">ไปที่ด้าน</span><select id="sc-secsel">' + secs.map(function (s, si) {
+        '<span class="sc-step">' + (st.complete ? Staff.icon('check', 16) + '<span class="sr">เสร็จแล้ว</span>' : (si + 1)) + '</span>' +
+        '<span>' + esc(s.short || s.title) + '<small class="tnum">' + st.done + '/' + st.total + '</small></span></button>';
+    }).join('') + '<button type="button" class="sc-tab rv" data-sec="review"' + (P.idx < 0 ? ' aria-current="step"' : '') + '>' + Staff.icon('list-checks') + ' ตรวจทานและส่ง</button>';
+    var sel = '<label class="sc-secsel"><span class="sr">ไปที่ด้าน</span><select class="input" id="sc-secsel">' + secs.map(function (s, si) {
       var st = secState(s);
       return '<option value="' + si + '"' + (si === curSi ? ' selected' : '') + '>' + esc((s.short || s.title) + ' (' + st.done + '/' + st.total + ')') + '</option>';
     }).join('') + '<option value="review"' + (P.idx < 0 ? ' selected' : '') + '>ตรวจทานและส่ง</option></select></label>';
@@ -449,47 +466,55 @@ var Score = (function () {
     var d = P.data, total = flat().length, c = checkedCount(), pct = total ? Math.round(c / total * 100) : 0;
     var st = d.review.status;
     var oq = openReq();
-    var lock = st === 'done' ? '<span class="pill r-pill st-done">🔒 ส่งผลแล้ว</span>' : st === 'withdraw' ? '<span class="pill r-pill st-wd">ขอถอนตัวแล้ว</span>' :
-      oq ? '<span class="pill r-pill st-wait">รอเอกสารเพิ่ม · ครบกำหนด ' + esc(fmt.dateShort(oq.due)) + '</span>' : '';
-    var due = d.due && d.due.due ? '<span class="sc-due">ครบกำหนด <b>' + esc(fmt.date(d.due.due)) + '</b>' + (d.due.daysLeft < 0 ? ' <span class="pill pill-stale">! เลยกำหนด</span>' : '') + '</span>' : '';
+    var lock = st === 'done' ? '<span class="pill r-pill st-done">' + Staff.icon('lock', 16) + ' ส่งผลแล้ว</span>' : st === 'withdraw' ? '<span class="pill r-pill st-wd">ขอถอนตัวแล้ว</span>' :
+      oq ? '<span class="pill r-pill st-wait">รอเอกสารเพิ่ม · ครบกำหนด ' + esc(fmt.dateShort(oq.due)) + '</span>' : Review.pill(st);
+    var due = d.due && d.due.due ? '<span class="sc-due">ครบกำหนด <b>' + esc(fmt.date(d.due.due)) + '</b>' + (d.due.daysLeft < 0 ? ' <span class="pill pill-stale">' + Staff.icon('alert-triangle', 16) + ' เลยกำหนด</span>' : '') + '</span>' : '';
     var s = saveText();
-    return '<div class="sc-head"><div class="sc-head-1"><button class="btn btn-sm btn-ghost" type="button" id="sc-back">‹ ' + esc(P.from === 'assign' ? 'มอบหมายงาน' : P.from === 'progress' ? (Staff.S.me && Staff.S.me.role === 'reviewer' ? 'ความคืบหน้าของฉัน' : 'ติดตามการให้คะแนน') : 'งานของฉัน') + '</button>' +
+    return '<div class="s-card sc-head"><div class="sc-head-1"><button class="btn btn-sm btn-ghost" type="button" id="sc-back">' + Staff.icon('chevron-left', 16) + esc(P.from === 'assign' ? 'มอบหมายงาน' : P.from === 'progress' ? (Staff.S.me && Staff.S.me.role === 'reviewer' ? 'ความคืบหน้าของฉัน' : 'ติดตามการให้คะแนน') : 'งานของฉัน') + '</button>' +
       '<h1>คำขอ <span class="tnum">' + esc(d.app.id) + '</span></h1>' + Review.awardCell(d.app.award) +
       '<span class="r-sub">' + esc(productLabel[d.app.product] || d.app.product || '') + '</span>' + lock + '<span class="grow"></span>' + due + '</div>' +
       '<div class="sc-head-2"><span>ตรวจแล้ว <b class="tnum" id="sc-count">' + c + '/' + total + '</b> ข้อ</span>' +
       '<span class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + c + '" aria-label="ตรวจแล้ว ' + c + ' จาก ' + total + ' ข้อ"><i style="width:' + pct + '%"></i></span>' +
-      '<span class="grow"></span><span id="sc-save" class="sc-save ' + s.cls + '" aria-live="polite"><span class="t">' + esc(s.t) + '</span> <button class="btn btn-sm btn-ghost" type="button" id="sc-retry" hidden>ลองอีกครั้ง</button></span></div></div>' +
+      '<span class="grow"></span><span id="sc-save" class="sc-save ' + s.cls + '" aria-live="polite"><span class="t">' + saveLabel(s) + '</span> <button class="btn btn-sm btn-ghost" type="button" id="sc-retry"' + (showRetry() ? '' : ' hidden') + '>ลองอีกครั้ง</button></span></div></div>' +
       (P.conflict ? '<div class="s-error sc-conflict" role="alert"><span>มีการแก้ไขคำขอนี้จากอีกหน้าจอ ระบบยังไม่ได้บันทึกค่าล่าสุดของคุณ — โหลดข้อมูลล่าสุดแล้วตรวจอีกครั้งก่อนแก้ต่อ</span><button class="btn btn-sm" type="button" id="sc-reload">โหลดข้อมูลล่าสุด</button></div>' : '') +
-      (!d.canEdit && st === 'done' ? '<p class="s-msg sc-locked">🔒 ส่งผลคะแนนแล้ว — อ่านอย่างเดียว' + (isAdmin() ? ' · ผู้ดูแลปลดล็อกได้ (ต้องใส่เหตุผล)' : ' · ถ้าต้องแก้ ติดต่อผู้ดูแลให้ปลดล็อก') + '</p>' : '') +
+      (!d.canEdit && st === 'done' ? '<p class="s-msg sc-locked">' + Staff.icon('lock', 16) + ' ส่งผลคะแนนแล้ว — อ่านอย่างเดียว' + (isAdmin() ? ' · ผู้ดูแลปลดล็อกได้ (ต้องใส่เหตุผล)' : ' · ถ้าต้องแก้ ติดต่อผู้ดูแลให้ปลดล็อก') + '</p>' : '') +
       (st === 'withdraw' ? '<p class="s-msg sc-locked">' + (isAdmin() ? 'กรรมการขอถอนตัวแล้ว — มอบหมายกรรมการคนใหม่ที่เมนู "มอบหมายงาน"' : 'คุณขอถอนตัวจากคำขอนี้แล้ว ผู้ดูแลจะมอบหมายกรรมการคนอื่น') + '</p>' : '') +
       (oq ? askBanner(oq) : '');
   }
   function askBanner(r) {
-    return '<div class="sc-ask" role="status"><div class="sc-ask-t"><b>ขอเอกสารเพิ่มเติมแล้ว · รอผู้สมัคร</b>' + (r.overdue ? ' <span class="pill pill-stale">! เลยกำหนด</span>' : '') +
+    return '<div class="sc-ask" role="status"><div class="sc-ask-t"><b>ขอเอกสารเพิ่มเติมแล้ว · รอผู้สมัคร</b>' + (r.overdue ? ' <span class="pill pill-stale">' + Staff.icon('alert-triangle', 16) + ' เลยกำหนด</span>' : '') +
       '<span>ข้อ ' + r.items.map(goLink).join(', ') + ' · กำหนดส่ง <b>' + esc(fmt.date(r.due)) + '</b> · ขอโดย ' + esc(r.by) + ' เมื่อ ' + esc(fmt.dateShort(r.at.slice(0, 10))) + '</span>' +
-      '<details><summary>ข้อความถึงผู้สมัคร</summary><p class="sc-ask-msg">' + esc(r.message) + '</p></details>' +
+      '<details><summary>' + Staff.icon('chevron-right', 16) + ' ข้อความถึงผู้สมัคร</summary><p class="sc-ask-msg">' + esc(r.message) + '</p></details>' +
       (r.overdue ? '<span class="sc-ask-hint">เลยกำหนดแล้ว ระบบไม่ปิดเอง — ' + (isAdmin() ? 'ตัดสินใจรอต่อ หรือยกเลิกการขอแล้วให้คะแนนจากหลักฐานที่มี' : 'แจ้งผู้ดูแลเพื่อตัดสินใจ') + '</span>' : '') + '</div>' +
-      (P.data.canEdit && P.data.review.status !== 'withdraw' && !P.conflict ? '<button class="btn btn-sm btn-ghost" type="button" id="sc-ask-cancel">ยกเลิกการขอ</button>' : '') + '</div>';
+      (P.data.canEdit && P.data.review.status !== 'withdraw' && !P.conflict ? '<button class="btn btn-sm btn-danger" type="button" id="sc-ask-cancel">ยกเลิกการขอ</button>' : '') + '</div>';
+  }
+
+  function secondaryActions() {
+    return (canAsk() ? '<button class="btn btn-outline" type="button" data-ask="1">' + Staff.icon('mail') + ' ขอเอกสารเพิ่มเติม</button>' : '') +
+      (P.data.role === 'reviewer' && P.data.canEdit ? '<button class="btn btn-danger sc-wd" type="button" id="sc-wd">มีส่วนได้เสีย / ขอถอนตัว</button>' : '');
   }
 
   function itemHtml() {
     var all = flat(), f = all[P.idx], it = f.it;
-    var inSec = f.sec.items.length;
+    var inSec = f.sec.items.length, actions = secondaryActions();
     var badge = '<span class="sc-type">' + esc(TYPE_LABEL[it.type] || it.type) + '</span>';
     return '<div class="sc-grid">' +
       '<section class="s-card sc-ev" aria-labelledby="sc-item-h"><div class="sc-item-h"><span class="sc-no tnum">ข้อ ' + esc(it.id) + '</span>' + badge + '</div>' +
       '<h2 id="sc-item-h">' + esc(it.title) + '</h2>' + (it.desc ? '<p class="sc-desc">' + esc(it.desc) + '</p>' : '') +
       (openReq() && openReq().items.indexOf(it.id) >= 0 ? '<p class="sc-asked">ขอเอกสารเพิ่มข้อนี้แล้ว · รอผู้สมัคร (กำหนดส่ง ' + esc(fmt.date(openReq().due)) + ')</p>' : '') +
       answerHtml(it) + '<div id="sc-evf">' + filesHtml(it) + '</div></section>' +
-      '<section class="s-card sc-score" id="sc-score" aria-label="คะแนนข้อ ' + esc(it.id) + '">' + scorePanel(f) + '</section></div>' +
+      '<section class="s-card sc-score" id="sc-score" tabindex="0" aria-label="คะแนนข้อ ' + esc(it.id) + '">' + scorePanel(f) + '</section></div>' +
+      (actions ? '<div class="sc-secondary">' + actions + '</div>' : '') +
       '<div class="sc-bar" role="region" aria-label="เลื่อนข้อ"><div class="sc-bar-in">' +
-      (P.data.role === 'reviewer' && P.data.canEdit ? '<button class="btn btn-ghost sc-wd" type="button" id="sc-wd">มีส่วนได้เสีย / ขอถอนตัว</button>' : '') +
-      (canAsk() ? '<button class="btn btn-ghost" type="button" data-ask="1">ขอเอกสารเพิ่มเติม</button>' : '') +
-      '<span class="grow"></span><button class="btn btn-ghost" type="button" id="sc-prev"' + (P.idx === 0 ? ' disabled' : '') + '>‹ ข้อก่อนหน้า</button>' +
+      '<button class="btn btn-ghost" type="button" id="sc-prev"' + (P.idx === 0 ? ' disabled' : '') + '>' + Staff.icon('chevron-left', 16) + 'ข้อก่อนหน้า</button>' +
       '<span class="sc-pos tnum">' + (f.ii + 1) + '/' + inSec + '</span>' +
-      '<button class="btn btn-primary" type="button" id="sc-next">' + (P.idx === all.length - 1 ? 'ไปตรวจทาน ›' : 'ข้อถัดไป ›') + '</button></div></div>';
+      '<button class="btn btn-primary" type="button" id="sc-next">' + (P.idx === all.length - 1 ? 'ไปตรวจทาน' : 'ข้อถัดไป') + Staff.icon('chevron-right', 16) + '</button></div></div>';
   }
 
+  function commentReason() {
+    var d = P.data;
+    return isAdmin() && !P.conflict && d.canEdit && P.localComment !== undefined && P.localComment !== d.review.comment ? '<label class="sc-note-l" for="sc-creason">เหตุผลที่ผู้ดูแลแก้ความเห็นรวม *</label><input id="sc-creason" class="input sc-reason" maxlength="500" aria-required="true" value="' + esc(P.reasons.comment || '') + '">' : '';
+  }
   function reviewHtml() {
     var d = P.data, s = d.summary, total = 0, max = 0;
     var rows = d.criteria.sections.map(function (sec, si) {
@@ -502,13 +527,13 @@ var Score = (function () {
       return '<tr><th scope="row">' + esc(sec.short || sec.title) + '</th><td class="n tnum">' + (sec.max ? fmt.n(sec.max) : '—') + '</td>' +
         '<td class="n tnum">' + (sec.max ? fmt.n(sc) : gates.length ? 'ผ่าน ' + (gates.length - miss.filter(function (it) { return it.type === 'gate'; }).length - fails.length) + '/' + gates.length : '—') + '</td>' +
         '<td>' + (fails.length ? '<span class="sc-bad">ไม่ผ่าน: ' + fails.map(function (it) { return goLink(it.id); }).join(', ') + '</span> ' : '') +
-        (miss.length ? 'ยังขาด ' + miss.map(function (it) { return goLink(it.id); }).join(', ') : fails.length ? '' : '✓ ครบ') + '</td></tr>';
+        (miss.length ? 'ยังขาด ' + miss.map(function (it) { return goLink(it.id); }).join(', ') : fails.length ? '' : '<span class="sc-complete">' + Staff.icon('check-circle', 16) + ' ครบ</span>') + '</td></tr>';
     }).join('');
     var anyFail = flat().some(function (x) { var v = effective(x.it.id); return x.it.type === 'gate' && v && v.pass === false; });
     var dq = flat().filter(function (x) { return disqualifies(x.it, effective(x.it.id)); }).map(function (x) { return x.it.id; });
     var th = d.thresholds[d.app.award];
-    var result = s.result === 'pass' ? '<span class="pill r-pill st-done">✓ ผ่านเกณฑ์ (≥ ' + th + ')</span>' : s.result === 'fail' ? '<span class="pill pill-stale">ไม่ถึงเกณฑ์ ' + th + ' คะแนน</span>' :
-      s.result === 'notQualified' ? '<span class="pill sc-dq">× ไม่ผ่านคุณสมบัติ</span>' : '<span class="r-muted">ยังให้คะแนนไม่ครบ</span>';
+    var result = s.result === 'pass' ? '<span class="pill r-pill st-done">' + Staff.icon('check', 16) + ' ผ่านเกณฑ์ (≥ ' + esc(th) + ')</span>' : s.result === 'fail' ? '<span class="pill pill-stale">ไม่ถึงเกณฑ์ ' + esc(th) + ' คะแนน</span>' :
+      s.result === 'notQualified' ? '<span class="pill sc-dq">' + Staff.icon('x', 16) + ' ไม่ผ่านคุณสมบัติ</span>' : '<span class="r-muted">ยังให้คะแนนไม่ครบ</span>';
     var comment = P.localComment !== undefined ? P.localComment : d.review.comment;
     var canSubmit = d.canEdit && d.review.status !== 'done';
     var oq = openReq();
@@ -519,19 +544,18 @@ var Score = (function () {
     }).join('');
     return '<section class="s-card sc-review" aria-labelledby="sc-rv-h"><div class="s-card-h"><div class="grow"><h2 id="sc-rv-h">ตรวจทานก่อนส่งผล</h2>' +
       '<p>กดเลขข้อเพื่อกลับไปแก้ · ' + (anyFail ? 'มีข้อคุณสมบัติที่ไม่ผ่าน ส่งผลได้โดยไม่ต้องให้คะแนนด้านอื่น' : 'ต้องให้คะแนนครบทุกข้อจึงส่งผลได้') + '</p></div></div>' +
-      '<div class="scroll"><table class="s-tbl score-table sc-rv-tbl"><thead><tr><th scope="col">ด้าน</th><th scope="col" class="n">คะแนนเต็ม</th><th scope="col" class="n">คะแนนกรรมการ</th><th scope="col">สถานะ</th></tr></thead><tbody>' + rows +
+      '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="sc-rv-h"><table class="s-tbl data-table compact score-table sc-rv-tbl"><caption class="sr">คะแนนรายด้าน</caption><thead><tr><th scope="col">ด้าน</th><th scope="col" class="n">คะแนนเต็ม</th><th scope="col" class="n">คะแนนกรรมการ</th><th scope="col">สถานะ</th></tr></thead><tbody>' + rows +
       '</tbody><tfoot><tr><th scope="row">รวม</th><td class="n tnum">' + fmt.n(max) + '</td><td class="n tnum"><b id="sc-total">' + fmt.n(total) + '</b></td><td>' + result + '</td></tr></tfoot></table></div>' +
-      (dq.length ? '<p class="sc-bad">× ข้อตัดสิทธิ์: ' + dq.map(goLink).join(', ') + ' — ไม่ผ่านคุณสมบัติไม่ว่าคะแนนเท่าไร</p>' : '') +
-      '<label class="sc-note-l" for="sc-comment">ความเห็นรวมของกรรมการ</label><textarea id="sc-comment" class="sc-note" rows="4" maxlength="5000"' + (d.canEdit && !P.conflict ? '' : ' disabled') + '>' + esc(comment || '') + '</textarea>' +
-      (isAdmin() && d.canEdit && P.localComment !== undefined && P.localComment !== d.review.comment ? '<label class="sc-note-l" for="sc-creason">เหตุผลที่ผู้ดูแลแก้ความเห็นรวม *</label><input id="sc-creason" class="sc-reason" maxlength="500" value="' + esc(P.reasons.comment || '') + '">' : '') +
+      (dq.length ? '<p class="sc-bad">' + Staff.icon('alert-triangle', 16) + ' ข้อตัดสิทธิ์: ' + dq.map(goLink).join(', ') + ' — ไม่ผ่านคุณสมบัติไม่ว่าคะแนนเท่าไร</p>' : '') +
+      '<label class="sc-note-l" for="sc-comment">ความเห็นรวมของกรรมการ</label><textarea id="sc-comment" class="sc-note input" rows="4" maxlength="5000"' + (d.canEdit && !P.conflict ? '' : ' disabled') + '>' + esc(comment || '') + '</textarea>' +
+      '<div class="sc-print-comment">' + esc(comment || '—') + '</div>' +
+      commentReason() +
       (hist ? '<h3 class="sc-rv-h3">การขอเอกสารเพิ่มเติม</h3><ul class="sc-ask-list">' + hist + '</ul>' : '') +
       (oq && canSubmit ? '<p class="sc-hint">ยังรอเอกสารเพิ่มจากผู้สมัคร — ส่งผลได้เมื่อผู้สมัครส่งกลับ หรือยกเลิกการขอ</p>' : '') +
       '<div class="sc-rv-act">' +
-      (P.data.role === 'reviewer' && d.canEdit ? '<button class="btn btn-ghost sc-wd" type="button" id="sc-wd">มีส่วนได้เสีย / ขอถอนตัว</button>' : '') +
-      (canAsk() ? '<button class="btn btn-ghost" type="button" data-ask="1">ขอเอกสารเพิ่มเติม</button>' : '') +
-      '<span class="grow"></span>' +
+      secondaryActions() +
       (isAdmin() && d.review.status === 'done' ? '<button class="btn btn-ghost" type="button" id="sc-unlock">ปลดล็อกให้กรรมการแก้</button>' : '') +
-      (canSubmit ? '<button class="btn btn-primary" type="button" id="sc-submit"' + (P.busy ? ' disabled aria-busy="true"' : oq ? ' disabled' : '') + '>' + (P.busy ? 'กำลังส่ง…' : 'ส่งผลคะแนน') + '</button>' : '') +
+      (canSubmit ? '<button class="btn btn-gold" type="button" id="sc-submit"' + (P.busy ? ' disabled aria-busy="true"' : oq || P.conflict ? ' disabled' : '') + '>' + (P.busy ? 'กำลังส่ง…' : 'ส่งผลคะแนน') + '</button>' : '') +
       '</div></section>';
   }
   function goLink(id) { return '<button type="button" class="sc-golink" data-goitem="' + esc(id) + '">' + esc(id) + '</button>'; }
@@ -539,7 +563,7 @@ var Score = (function () {
   function draw() {
     if (Staff.S.view !== 'score') return;
     var body;
-    if (P.error && !P.data) body = '<div class="s-head"><button class="btn btn-sm btn-ghost" type="button" id="sc-back">‹ กลับ</button></div>' +
+    if (P.error && !P.data) body = '<div class="s-head"><button class="btn btn-sm btn-ghost" type="button" id="sc-back">' + Staff.icon('chevron-left', 16) + ' กลับ</button></div>' +
       '<div class="s-error" role="alert"><span>' + esc(P.error) + '</span><button class="btn btn-sm btn-ghost" type="button" data-retry="1">ลองอีกครั้ง</button></div>';
     else if (!P.data) body = '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังเปิดคำขอ ' + esc(P.id) + '…</div>';
     else body = '<div id="sc-top">' + headHtml() + '</div><div id="sc-tabs-slot">' + tabs() + '</div><div id="sc-body">' + (P.idx < 0 ? reviewHtml() : itemHtml()) + '</div>';
@@ -552,8 +576,13 @@ var Score = (function () {
     var typing = document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'radio' && document.activeElement.type !== 'checkbox';
     if (P.conflict && !document.querySelector('.sc-conflict')) return draw();
     var top = document.getElementById('sc-top'), tb = document.getElementById('sc-tabs-slot');
-    if (top) { top.innerHTML = headHtml(); }
-    if (tb) tb.innerHTML = tabs();
+    if (top) {
+      var expanded = top.querySelector('.sc-ask details[open]');
+      top.innerHTML = headHtml();
+      var details = top.querySelector('.sc-ask details');
+      if (expanded && details) details.open = true;
+    }
+    if (tb && (typing || P.idx < 0)) tb.innerHTML = tabs();
     if (!typing) {
       if (P.idx >= 0) drawPanel(); else { var b = document.getElementById('sc-body'); if (b) b.innerHTML = reviewHtml(); }
     } else {
@@ -565,26 +594,53 @@ var Score = (function () {
   }
   /** ระหว่างพิมพ์: อัปเดตข้อความผิดพลาดและสถานะของช่องความเห็น (โปรแกรมอ่านจอ) โดยไม่วาดช่องใหม่ */
   function markErr(it) {
-    var er = document.getElementById('sc-err'), ta = document.getElementById('sc-note'), err = itemErr(it.id);
-    if (er) er.textContent = err;
-    if (!ta) return;
-    if (err) { ta.setAttribute('aria-describedby', 'sc-err'); ta.setAttribute('aria-invalid', 'true'); }
-    else { ta.removeAttribute('aria-describedby'); ta.removeAttribute('aria-invalid'); }
+    var er = document.getElementById('sc-err'), err = itemErr(it.id);
+    if (er && er.textContent !== err) er.textContent = err;
+    var field = /ผู้ดูแล/.test(err) ? '#sc-reason' : /ความเห็น|เหตุผล/.test(err) ? '#sc-note' : '.sc-fs:last-of-type';
+    Array.prototype.forEach.call(document.querySelectorAll('#sc-note, #sc-reason, .sc-fs'), function (el) {
+      if (err && el.matches(field)) {
+        el.setAttribute('aria-describedby', 'sc-err');
+        el.setAttribute('aria-invalid', 'true');
+      } else {
+        el.removeAttribute('aria-describedby');
+        el.removeAttribute('aria-invalid');
+      }
+    });
   }
   function drawPanel() {
     var el = document.getElementById('sc-score');
     if (!el || P.idx < 0) return;
-    var focus = document.activeElement && document.activeElement.getAttribute && (document.activeElement.getAttribute('data-f') || (document.activeElement.id === 'sc-note' ? '#note' : document.activeElement.id === 'sc-reason' ? '#reason' : ''));
+    var active = document.activeElement, scroll = el.scrollTop;
+    var focus = el.contains(active) && active.getAttribute('data-f');
+    // ช่องข้อความที่กำลังพิมพ์อยู่: คืนโฟกัสและตำแหน่งเคอร์เซอร์หลังวาดแผงใหม่
+    var field = el.contains(active) && (active.id === 'sc-note' || active.id === 'sc-reason') ? { id: active.id, a: active.selectionStart, b: active.selectionEnd } : null;
     el.innerHTML = scorePanel(itemAt(P.idx));
     var tb = document.getElementById('sc-tabs-slot');
     if (tb) tb.innerHTML = tabs();
     var cnt = document.getElementById('sc-count');
-    if (cnt) cnt.textContent = checkedCount() + '/' + flat().length;
+    if (cnt) {
+      var count = checkedCount(), total = flat().length;
+      cnt.textContent = count + '/' + total;
+      var track = document.querySelector('.sc-head .track');
+      track.setAttribute('aria-valuenow', count);
+      track.setAttribute('aria-label', 'ตรวจแล้ว ' + count + ' จาก ' + total + ' ข้อ');
+      track.querySelector('i').style.width = (total ? Math.round(count / total * 100) : 0) + '%';
+    }
     setSave();
     bind();
+    el.scrollTop = scroll;
+    var same = field && document.getElementById(field.id);
+    if (same && !same.disabled) { same.focus({ preventScroll: true }); try { same.setSelectionRange(field.a, field.b); } catch (e) {} }
     if (focus) {
-      var t = focus === '#note' ? document.getElementById('sc-note') : focus === '#reason' ? document.getElementById('sc-reason') : el.querySelector('[data-f="' + focus.replace(/"/g, '') + '"]');
-      if (t) t.focus();
+      Array.prototype.some.call(el.querySelectorAll('[data-f]'), function (t) {
+        if (t.getAttribute('data-f') !== focus) return false;
+        t.focus({ preventScroll: true });
+        var rect = t.getBoundingClientRect(), panel = el.getBoundingClientRect(), bar = document.querySelector('.sc-bar');
+        if (rect.top < Math.max(panel.top, 0) || rect.bottom > Math.min(panel.bottom, bar.getBoundingClientRect().top, window.innerHeight)) {
+          t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+        return true;
+      });
     }
   }
   function drawEvidence() {
@@ -601,7 +657,11 @@ var Score = (function () {
     var m = document.getElementById('main');
     if (m) { m.scrollTop = 0; window.scrollTo(0, 0); }
     var h = document.getElementById(i < 0 ? 'sc-rv-h' : 'sc-item-h');
-    if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+    if (h) {
+      h.setAttribute('tabindex', '-1');
+      h.focus({ preventScroll: true });
+      h.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }
   function indexOfItem(id) { var all = flat(); for (var i = 0; i < all.length; i++) if (all[i].it.id === id) return i; return 0; }
 
@@ -638,6 +698,7 @@ var Score = (function () {
 
     if (P.idx >= 0 && P.data) {
       var it = itemAt(P.idx).it;
+      markErr(it);
       var base = function () { var v = cur(it.id); return v ? JSON.parse(JSON.stringify(v)) : {}; };
       on('#sc-score input[type="radio"][name="sc-' + it.id + '"]', 'change', function (r) {
         var v = base();
@@ -673,9 +734,16 @@ var Score = (function () {
         P.local[it.id] = v;
         accept(it, TEXT_DELAY);
         markErr(it);
-        if (isAdmin() && needReason(it.id) && !document.getElementById('sc-reason')) drawPanel();
+        if (isAdmin() && needReason(it.id) && !document.getElementById('sc-reason')) {
+          document.getElementById('sc-err').insertAdjacentHTML('beforebegin', itemReason(it));
+          bind();
+        }
       });
-      on('#sc-note, #sc-reason', 'blur', function () { if (hasPending()) schedule(0); else drawPanel(); });
+      on('#sc-note, #sc-reason', 'blur', function (t, e) {
+        if (hasPending()) schedule(0);
+        // อย่าลบช่องเหตุผลหรือปุ่มที่กำลังรับโฟกัส
+        else if (!e.relatedTarget || !e.relatedTarget.closest('#sc-score')) drawPanel();
+      });
       on('#sc-reason', 'input', function (t) {
         P.reasons[it.id] = t.value;
         accept(it, TEXT_DELAY);
@@ -691,10 +759,14 @@ var Score = (function () {
     }
     on('#sc-comment', 'input', function (t) {
       P.localComment = t.value;
+      document.querySelector('.sc-print-comment').textContent = t.value || '—';
       var same = t.value.trim() === String(P.data.review.comment || '');
       if (same) P.pendComment = undefined;
       if (isAdmin() && !same && !String(P.reasons.comment || '').trim()) {
-        if (!document.getElementById('sc-creason')) { var b = document.getElementById('sc-body'); b.innerHTML = reviewHtml(); bind(); var c = document.getElementById('sc-comment'); c.focus(); c.setSelectionRange(c.value.length, c.value.length); }
+        if (!document.getElementById('sc-creason')) {
+          t.insertAdjacentHTML('afterend', commentReason());
+          bind();
+        }
         P.pendComment = undefined;
         P.save = { st: 'err', msg: 'ผู้ดูแลแก้ความเห็นรวมต้องใส่เหตุผล' }; setSave();
         return;
@@ -735,7 +807,7 @@ var Score = (function () {
       var res = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ถึงเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' }[s.result] || '';
       return modal({
         title: 'ยืนยันส่งผลคะแนน คำขอ ' + P.id,
-        body: '<p>คะแนนรวม <b class="tnum">' + fmt.n(s.total) + '</b> คะแนน · ผล <b>' + esc(res) + '</b></p><p>เมื่อส่งแล้วระบบจะ<b>ล็อก</b> แก้ไขไม่ได้ จนกว่าผู้ดูแลจะปลดล็อกพร้อมเหตุผล</p>',
+        body: '<p class="sc-confirm-total">คะแนนรวม <b class="tnum">' + fmt.n(s.total) + '</b> คะแนน · ผล <b>' + esc(res) + '</b></p><p>' + Staff.icon('lock', 16) + ' เมื่อส่งแล้วระบบจะ<b>ล็อก</b> แก้ไขไม่ได้ จนกว่าผู้ดูแลจะปลดล็อกพร้อมเหตุผล</p>',
         ok: 'ยืนยันส่งผล'
       }).then(function (r) {
         if (!r) return;
@@ -769,9 +841,9 @@ var Score = (function () {
     return '<p>ระบบส่งอีเมลถึงผู้สมัคร (อีเมลที่ใช้เข้าระบบรับสมัคร) ไม่มีคะแนนและไม่มีชื่อกรรมการ · ผู้สมัครแนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ</p>' +
       '<div class="sc-note-l" id="sc-ask-items-l">ข้อที่ต้องการเอกสารเพิ่ม *</div><div class="sc-ask-items" role="group" aria-labelledby="sc-ask-items-l">' + secs + '</div>' +
       '<label class="sc-note-l" for="sc-ask-msg">ข้อความถึงผู้สมัคร * <small>(บอกว่าต้องการเอกสารอะไร)</small></label>' +
-      '<textarea id="sc-ask-msg" class="sc-note" rows="4" maxlength="2000">' + esc(v.message) + '</textarea>' +
-      '<label class="sc-note-l" for="sc-ask-due">กำหนดส่ง *</label><input id="sc-ask-due" class="sc-reason sc-ask-due" type="date" min="' + min + '" max="' + max + '" value="' + esc(v.due) + '">' +
-      '<p class="sc-hint-s">ค่าเริ่มต้น ' + P.data.docReqDays + ' วัน (เปลี่ยนได้ไม่เกิน 60 วัน) · เลยกำหนดแล้วระบบไม่ปิดเอง</p>';
+      '<textarea id="sc-ask-msg" aria-required="true" class="sc-note input" rows="4" maxlength="2000">' + esc(v.message) + '</textarea>' +
+      '<label class="sc-note-l" for="sc-ask-due">กำหนดส่ง *</label><input id="sc-ask-due" aria-required="true" class="input sc-reason sc-ask-due" type="date" min="' + esc(min) + '" max="' + esc(max) + '" value="' + esc(v.due) + '">' +
+      '<p class="sc-hint-s">ค่าเริ่มต้น ' + esc(P.data.docReqDays) + ' วัน (เปลี่ยนได้ไม่เกิน 60 วัน) · เลยกำหนดแล้วระบบไม่ปิดเอง</p>';
   }
   function askDocs(v) {
     if (!canAsk()) return;
@@ -780,7 +852,7 @@ var Score = (function () {
     settle().then(function (ok) {
       if (!ok) return;
       modal({
-        title: 'ขอเอกสารเพิ่มเติม คำขอ ' + P.id, body: askForm(v), ok: 'ถัดไป: ดูตัวอย่างอีเมล ›', wide: true, focus: '#sc-ask-msg',
+        title: 'ขอเอกสารเพิ่มเติม คำขอ ' + P.id, body: askForm(v), ok: 'ถัดไป: ดูตัวอย่างอีเมล', next: true, wide: true, focus: '#sc-ask-msg',
         onOk: function (box) {
           var req = {
             items: Array.prototype.filter.call(box.querySelectorAll('[name="sc-ask-item"]'), function (c) { return c.checked; }).map(function (c) { return c.value; }),
@@ -803,7 +875,7 @@ var Score = (function () {
   }
   function askConfirm(req, mail) {
     modal({
-      title: 'ตัวอย่างอีเมลถึงผู้สมัคร', wide: true, back: '‹ แก้ไข', ok: 'ยืนยันส่งคำขอเอกสาร',
+      title: 'ตัวอย่างอีเมลถึงผู้สมัคร', wide: true, back: 'แก้ไข', ok: 'ยืนยันส่งคำขอเอกสาร',
       body: '<p class="sc-mail-to">ถึง: อีเมลที่ผู้สมัครใช้เข้าระบบรับสมัคร (คำขอ ' + esc(P.id) + ')</p><div class="sc-mail"><b class="sc-mail-sub">' + esc(mail.subject) + '</b><pre>' + esc(mail.body) + '</pre></div>',
       onOk: function () {
         return Staff.call('apiDocRequest', P.id, req, P.data.review.updatedAt);

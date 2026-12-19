@@ -102,6 +102,147 @@ test('staff shell keeps role menus, names, icons and the score parent', () => {
   }
 });
 
+test('staff sidebar starts by window width and follows it on resize; filters and modal errors stay accessible', () => {
+  let wide = true;
+  const handlers = {};
+  const side = { collapsed: null, classList: { toggle(name, on) { if (name === 'is-collapsed') side.collapsed = on; } } };
+  const button = { expanded: null, setAttribute(name, value) { if (name === 'aria-expanded') button.expanded = value; } };
+  const context = {
+    window: {
+      BOOT: { siteTitle: 'T' }, addEventListener(name, fn) { handlers[name] = fn; },
+      matchMedia: query => ({ matches: /1536px/.test(query) ? wide : true })
+    },
+    document: { getElementById: id => id === 's-sidebar' ? side : id === 's-collapse' ? button : null }
+  };
+  const core = read('staff/s_core.html');
+  runInNewContext(core.replace(/<\/?script>/g, ''), context);
+  const { S, header } = context.Staff;
+  S.me = { role: 'admin', email: 'a@example.com', name: 'A', roleLabel: 'admin' };
+  S.view = 'intake';
+  assert.doesNotMatch(header(), /staff-sidebar is-collapsed/);
+  assert.match(header(), /id="s-collapse"[^>]*aria-expanded="true"/);
+  wide = false;
+  handlers.resize();
+  assert.equal(side.collapsed, true);
+  assert.equal(button.expanded, 'false');
+  assert.match(header(), /staff-sidebar is-collapsed/);
+  wide = true;
+  handlers.resize();
+  assert.equal(side.collapsed, false);
+  assert.equal(button.expanded, 'true');
+  // กดพับ/ขยายเองแล้วต้องไม่ถูกขนาดหน้าต่างเปลี่ยนกลับ
+  assert.match(core, /getElementById\('s-collapse'\)\.addEventListener\('click', function \(\) \{\s*picked = true;/);
+  assert.match(core, /if \(!picked && collapsed !== null && autoCollapsed\(\) !== collapsed\)/);
+  // ช่องเหตุผลในกล่องยืนยัน: เว้นว่างแล้วต้องบอกเครื่องอ่านจอว่าช่องนี้ผิด
+  assert.match(core, /whyEl\.setAttribute\('aria-invalid', 'true'\)/);
+  // ตัวกรองหน้าติดตามการให้คะแนนใช้ช่องกรอกมาตรฐาน (สูงอย่างน้อย 44px)
+  assert.match(read('staff/s_progress.html'), /<select class="input" id="' \+ id \+ '">/);
+});
+
+test('staff assignment, work and scoring use registered Lucide icons', () => {
+  const context = { window: { BOOT: {}, addEventListener() {} } };
+  runInNewContext(read('staff/s_core.html').replace(/<\/?script>/g, ''), context);
+  for (const file of ['staff/s_review.html', 'staff/s_score.html']) {
+    const source = read(file);
+    const calls = [...source.matchAll(/\bStaff\.icon\s*\(\s*([^,)]+)/g)];
+    assert.ok(calls.length, file);
+    for (const [, arg] of calls) {
+      const literal = arg.trim().match(/^(['"])([\w-]+)\1$/);
+      assert.ok(literal, file + ' needs a static icon name: ' + arg);
+      assert.match(context.Staff.icon(literal[2]), /^<svg .*aria-hidden="true">.+<\/svg>$/, file + ': ' + arg);
+    }
+    assert.doesNotMatch(source, /[↻‹›✓×✎↗▸🔒]/u);
+  }
+});
+
+test('staff review markup keeps actions, locked states and escaped evidence', () => {
+  let html;
+  const context = {
+    window: { BOOT: { productGroups: [], awards: [] }, addEventListener() {}, scrollTo() {} },
+    document: { getElementById() { return null; }, querySelectorAll() { return []; } }
+  };
+  for (const page of ['s_core', 's_review', 's_score']) {
+    runInNewContext(read('staff/' + page + '.html').replace(/<\/?script>/g, ''), context);
+  }
+  const { Staff, Score, Review } = context;
+  Staff.shell = markup => { html = markup; };
+  Staff.call = () => new Promise(() => {});
+  const row = { id: 'QA70-A-0001', award: 'A', status: 'doing', checked: 0, total: 1 };
+  Review.A.data = { apps: [row], reviewers: [] };
+  Review.A.sel[row.id] = true;
+  Staff.S.view = 'assign';
+  Staff.views.assign.show();
+  assert.match(html, /id="r-all".*data-pick="QA70-A-0001".*id="r-why".*id="r-go"/);
+  Review.W.data = { items: [row] };
+  Staff.S.view = 'mywork';
+  Staff.views.mywork.show();
+  assert.match(html, /<button [^>]*data-card="doing"[^>]*>.*<svg .*ตรวจแล้ว .*0\/1.*data-open="QA70-A-0001"/);
+
+  Staff.S.view = 'score';
+  const p = Score.P();
+  const item = { id: '1', title: '<title>', type: 'choice', max: 1,
+    files: [{ key: 'slot' }], options: [{ id: 'no', label: '<option>', disqualify: true }] };
+  const review = { status: 'doing', items: {}, adminItems: [] };
+  p.data = { app: row, review, role: 'reviewer', canEdit: true, criteria: { sections: [{ items: [item], max: 1 }] },
+    answers: {}, self: { 1: { answered: true, lo: 1, hi: 1 } }, origItems: {}, summary: {}, thresholds: {},
+    files: { slot: [{ id: '"file', name: '<file>.pdf', extra: true }] } };
+  Score.goItem(0);
+  assert.match(html, /data-pv="&quot;file"/);
+  assert.match(html, /&lt;file&gt;\.pdf.*ส่งเพิ่ม/);
+  assert.match(html, /data-ask="1".*id="sc-wd".*class="sc-bar".*id="sc-prev".*id="sc-next"/);
+  Score.goItem(-1);
+  assert.match(html, /ยังขาด .*data-goitem="1"/);
+  p.data.docReqs = [{ status: 'open', items: ['1'], due: '2026-12-22', at: '2026-12-15', message: '<message>' }];
+  Score.goItem(0);
+  assert.match(html, /class="sc-ask".*&lt;message&gt;.*id="sc-ask-cancel".*class="sc-asked"/);
+  assert.doesNotMatch(html, /data-ask=/);
+  Score.goItem(-1);
+  assert.match(html, /class="sc-ask-list".*id="sc-submit" disabled/);
+  p.data.docReqs[0].status = 'returned';
+  p.data.docReqs[0].returnedAt = '2026-12-16';
+  Score.goItem(-1);
+  assert.match(html, /ส่งกลับแล้ว.*data-ask=/);
+  p.local['1'] = { choice: 'no' };
+  p.data.noteBelowSelf = true;
+  Score.goItem(0);
+  assert.match(html, /sc-opt on bad.*checked.*<svg .*&lt;option&gt;.*ตัดสิทธิ์.*ต่ำกว่าผู้สมัครประเมิน/);
+  assert.match(html, /ต้องใส่ความเห็น/);
+  p.local = {};
+  p.pend['1'] = { choice: 'no', note: 'test' };
+  Score.goItem(0);
+  assert.match(html, /รอบันทึก/);
+  p.saving = true;
+  Score.goItem(0);
+  assert.match(html, /กำลังบันทึก/);
+  p.saving = false;
+  p.save = { st: 'err', msg: '<err>' };
+  Score.goItem(-1);
+  assert.match(html, /บันทึกไม่สำเร็จ.*&lt;err&gt;.*id="sc-retry">/);
+  p.pend = {};
+  p.conflict = true;
+  Score.goItem(0);
+  assert.match(html, /id="sc-reload".*type="radio"[^>]*disabled/);
+  p.conflict = false;
+  p.save = { st: 'ok', at: 1 };
+  review.items['1'] = { choice: 'no', note: 'test' };
+  Score.goItem(-1);
+  assert.match(html, /class="sc-save ok".*<svg .*บันทึกแล้ว.*class="sc-complete".*<svg .*ครบ/);
+  review.status = 'done';
+  p.data.canEdit = false;
+  Score.goItem(-1);
+  assert.match(html, /ส่งผลแล้ว.*id="sc-comment"[^>]*disabled/);
+  assert.doesNotMatch(html, /id="sc-(submit|wd|unlock)"/);
+  p.data.role = 'admin';
+  p.data.canEdit = true;
+  Score.goItem(-1);
+  assert.match(html, /id="sc-unlock"/);
+  review.status = 'withdraw';
+  p.data.canEdit = false;
+  Score.goItem(0);
+  assert.match(html, /ขอถอนตัวแล้ว.*type="radio"[^>]*disabled/);
+  assert.doesNotMatch(html, /data-ask=|id="sc-wd"/);
+});
+
 test('App.icon uses only known names and sizes', () => {
   const context = { window: {}, document: { addEventListener() {} } };
   runInNewContext(read('src/js_core.html').replace(/<\/?script>/g, ''), context);

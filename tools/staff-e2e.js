@@ -487,7 +487,7 @@
     await waitFor(function () { return $('#sc-score'); }, 'ช่องให้คะแนน');
     return Score.flat()[i].it;
   }
-  async function savedOk() { await waitFor(function () { return /✓ บันทึกแล้ว/.test(text('#sc-save')); }, 'บันทึกอัตโนมัติ', 12000); }
+  async function savedOk() { await waitFor(function () { return $('#sc-save.ok[aria-live="polite"] .t svg.icon[aria-hidden="true"]') && /บันทึกแล้ว/.test(text('#sc-save .t')); }, 'บันทึกอัตโนมัติ', 12000); }
   function noPersonal() {
     var main = text('#main');
     assert(main.indexOf('@') < 0, 'พบอีเมลบนหน้าให้คะแนน');
@@ -683,7 +683,11 @@
     await scoreReady();
     click('[data-sec="review"]');
     await waitFor(function () { return $('#sc-submit'); }, 'หน้าตรวจทาน');
-    assert(/✓ ครบ/.test(text('.sc-rv-tbl')) && !/ยังขาด/.test(text('.sc-rv-tbl')), 'ต้องให้คะแนนครบทุกด้าน');
+    var rows = $$('.sc-rv-tbl tbody tr');
+    assert(rows.length === d.criteria.sections.length && rows.every(function (row) {
+      var status = row.querySelector('.sc-complete');
+      return status && status.querySelector('svg.icon[aria-hidden="true"]') && status.innerText.trim() === 'ครบ';
+    }) && !/ยังขาด/.test(text('.sc-rv-tbl')), 'ต้องให้คะแนนครบทุกด้าน');
     click('#sc-submit');
     await waitFor(function () { return $('.sc-modal [data-m="1"]'); }, 'กล่องยืนยัน');
     assert($('.sc-modal').getAttribute('role') === 'dialog', 'กล่องยืนยันต้องเป็น dialog');

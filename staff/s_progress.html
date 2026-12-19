@@ -125,7 +125,7 @@ var Progress = (function () {
     var prods = {}, provs = {};
     P.data.apps.forEach(function (a) { prods[a.product] = true; if (a.province) provs[a.province] = true; });
     var sel = function (id, label, cur, opts) {
-      return '<label class="p-sel">' + esc(label) + '<select id="' + id + '"><option value="all">ทั้งหมด</option>' + opts.map(function (o) {
+      return '<label class="p-sel">' + esc(label) + '<select class="input" id="' + id + '"><option value="all">ทั้งหมด</option>' + opts.map(function (o) {
         return '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
       }).join('') + '</select></label>';
     };
