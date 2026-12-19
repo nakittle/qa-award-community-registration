@@ -23,7 +23,7 @@ var QA_REGIONS = {
 /** ชื่อจังหวัด → เลขเขตสุขภาพ (สร้างครั้งแรกที่เรียก) */
 function qaRegionIndex_() {
   if (!qaRegionIndex_.cache) {
-    var idx = {};
+    var idx = Object.create(null); // ค้นด้วยข้อความที่ผู้สมัครพิมพ์ จึงไม่ให้ชื่ออย่าง "constructor" ผ่านเป็นจังหวัด (KBS-73)
     Object.keys(QA_REGIONS).forEach(function (r) {
       QA_REGIONS[r].forEach(function (p) { idx[p] = Number(r); });
     });

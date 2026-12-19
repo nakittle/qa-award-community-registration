@@ -138,6 +138,44 @@ function appsByEmail_(email) {
   return out;
 }
 
+/** ค่าของคีย์ที่ obj มีเอง — ใช้เมื่อคีย์มาจากผู้ใช้ จึงไม่รับชื่อที่ JavaScript มีให้ทุก object เช่น "constructor" (KBS-73) */
+function own_(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
+
+/** นามสกุลที่แต่ละชนิดไฟล์มีได้ (ตัวแรก = ตัวที่ใช้เติม) — รูปที่ตั้งนามสกุลสลับกันเปิดได้ตามปกติ */
+var FILE_EXTS = {
+  'application/pdf': ['pdf'],
+  'image/jpeg': ['jpg', 'jpeg', 'png'],
+  'image/png': ['png', 'jpg', 'jpeg'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['docx'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['pptx'],
+  'application/msword': ['doc'],
+  'application/vnd.ms-excel': ['xls'],
+  'application/vnd.ms-powerpoint': ['ppt']
+};
+var FILE_NAME_MAX = 120;
+
+/**
+ * ชื่อไฟล์ที่เจ้าหน้าที่ดาวน์โหลดไปเปิดได้ปลอดภัย (KBS-73): นามสกุลตรงกับชนิดไฟล์ที่ตรวจจากเนื้อไฟล์เสมอ
+ * เช่น certificate.hta ที่มีเนื้อ PDF → certificate.hta.pdf (เปิดด้วยโปรแกรมอ่าน PDF ไม่ใช่รันเป็นโปรแกรม)
+ * ตัดอักขระซ่อน/กลับทิศข้อความที่ทำให้เห็นนามสกุลผิดจากจริง · ชื่อยาวตัดที่ตัวชื่อ ไม่ตัดนามสกุล
+ * ชนิดที่ไม่รู้จัก (เช่น ผู้ดูแลวางไฟล์ใน Drive เอง): นามสกุลเอกสาร/รูปคงไว้ นอกนั้นเติม .bin
+ */
+function safeFileName_(name, mime) {
+  var s = String(name == null ? '' : name).slice(0, 1000)
+    .replace(/[\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '')
+    .replace(/[\\/:*?"<>|#%\u0000-\u001f\u007f-\u009f]/g, '_')
+    .replace(/[\s.]+$/, '');
+  var exts = own_(FILE_EXTS, mime);
+  if (!exts) exts = Object.keys(FILE_EXTS).reduce(function (all, m) { return all.concat(FILE_EXTS[m]); }, ['bin']);
+  var m = /^(.*)\.([a-z0-9]+)$/i.exec(s);
+  var ok = !!m && exts.indexOf(m[2].toLowerCase()) >= 0;
+  var base = (ok ? m[1] : s).trim() || 'file', ext = ok ? m[2] : exts[0];
+  return base.slice(0, FILE_NAME_MAX - ext.length - 1) + '.' + ext;
+}
+
 /**
  * เขียนทั้งแถว — ตรวจก่อนว่าแถวนั้นยังเป็นคำขอเดิม (กันผู้ดูแลเรียง/ลบแถวระหว่างนั้นแล้วเขียนทับคนอื่น)
  */

@@ -307,6 +307,7 @@ export function makeGas(opts = {}) {
   const isDate = (x) => Object.prototype.toString.call(x) === '[object Date]';
   /** google.script.run ส่ง Date กลับหน้าเว็บไม่ได้ (หน้าเว็บจะได้ null) — ให้ fail ดัง ๆ ในการทดสอบ */
   function assertSerializable(x, path) {
+    if (typeof x === 'function') throw new Error('google.script.run: มีฟังก์ชันใน return value ที่ ' + path + ' (ของจริงหน้าเว็บจะได้ข้อผิดพลาด — KBS-73)');
     if (isDate(x)) throw new Error('google.script.run: มี Date ใน return value ที่ ' + path + ' (หน้าเว็บจะได้ null)');
     if (x && typeof x === 'object') for (const k of Object.keys(x)) assertSerializable(x[k], path + '.' + k);
   }

@@ -277,6 +277,15 @@ test('เปิดคำขอ (KBS-49): มีเกณฑ์ชุดเดี
   assert.ok(!/drive\.google\.com/.test(JSON.stringify(open)), 'ไม่ส่งลิงก์ Drive ให้หน้าเว็บ');
 });
 
+test('ไฟล์หลักฐาน: ชื่อที่ใช้ดาวน์โหลดมีนามสกุลตรงกับชนิดไฟล์เสมอ แม้แท็บเก็บชื่อแปลกไว้ (KBS-73)', async () => {
+  const { g, app, reviewer, open } = await setup();
+  const f = Object.values(open.files).flat().find((x) => /\.pdf$/.test(x.name));
+  const sh = g.sheets.get('ไฟล์แนบ');
+  sh.rows.find((r) => r[7] === f.id)[sh.rows[0].indexOf('ชื่อไฟล์')] = 'certificate\u202e.hta';
+  assert.equal(g.drive.files.get(f.id).blob.mime, 'application/pdf');
+  assert.equal(g.call('apiReviewFile', reviewer, app.id, f.id).name, 'certificate.hta.pdf');
+});
+
 test('ไฟล์หลักฐาน: ส่งผ่านเว็บแอปเฉพาะไฟล์ของคำขอนั้น · ตรวจสิทธิ์ทุกครั้ง · ไฟล์หาย/ถังขยะแจ้ง "เปิดไฟล์ไม่ได้"', async () => {
   const { g, app, admin, reviewer, open } = await setup();
   const all = Object.values(open.files).flat();

@@ -610,7 +610,7 @@
     await server('apiLogoutAll', App.S.token);
     click('[data-open="' + annualId + '"]');
     await waitFor(function () { return $('#email'); }, 'กลับหน้าเข้าสู่ระบบ', 15000);
-    assert(/หมดเวลาเข้าระบบ/.test(toastText()), 'ต้องแจ้งว่าหมดเวลาเข้าระบบ');
+    assert(/^หมดเวลาเข้าระบบ/.test(toastText()), 'ต้องแจ้งว่าหมดเวลาเข้าระบบ ไม่มี "Error:" นำหน้า (KBS-73): ' + toastText());
     assert(!App.S.token && !localStorage.getItem('qa_session'), 'ต้องลบ session ในเครื่อง');
     assert($('#email').value === EMAIL, 'เติมอีเมลเดิมให้');
     clearToast();
@@ -663,9 +663,26 @@
     } finally { window.fetch = realFetch; }
   });
 
+  // ต้องเป็นกรณีสุดท้าย
+  test('ตลอดการรัน: ไม่มีข้อความดิบ "Error:" บนหน้าจอ (KBS-73)', async function () {
+    assert(!rawErrors.length, 'ข้อความดิบบนหน้าจอ: ' + rawErrors.join(' | '));
+  });
+
   /* ---------------- รัน + รายงาน ---------------- */
+  // ของจริงส่งข้อความผิดพลาดมาเป็น "Error: …" (tools/serve.mjs ทำเหมือนกัน) — หน้าเว็บต้องตัดออกก่อนแสดง
+  var rawErrors = [];
+  function watchRawErrors() {
+    var see = function (s) { var m = /(?:\w*Error|Exception): .{0,60}/.exec(s || ''); if (m && rawErrors.indexOf(m[0]) < 0) rawErrors.push(m[0]); };
+    new MutationObserver(function (list) {
+      list.forEach(function (x) {
+        if (x.type === 'characterData') see(x.target.data);
+        else Array.prototype.forEach.call(x.addedNodes, function (n) { see(n.textContent); });
+      });
+    }).observe(document.body, { childList: true, characterData: true, subtree: true });
+  }
   async function run() {
     await waitFor(function () { return window.App && $('#app .site-header, #app .form-band'); }, 'หน้าเว็บโหลด');
+    watchRawErrors();
     window.alert = function (m) { console.warn('alert:', m); };
     window.confirm = function () { throw new Error('ห้ามใช้ confirm() — อาจถูกบล็อกใน iframe ของ Apps Script'); };
     for (var i = 0; i < T.length; i++) {

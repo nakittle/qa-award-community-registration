@@ -27,6 +27,7 @@ var ALLOWED_MIME = {
   'application/vnd.ms-powerpoint': { label: 'PowerPoint', kind: 'ole' }
 };
 var ALLOWED_TYPES_TEXT = 'PDF, JPG, PNG, Word, Excel หรือ PowerPoint';
+var MACRO_MSG = 'ไฟล์นี้มีมาโคร ระบบไม่รับเพื่อความปลอดภัย กรุณาบันทึกเป็น PDF หรือไฟล์แบบใหม่ที่ไม่มีมาโคร (.docx .xlsx .pptx) แล้วแนบอีกครั้ง';
 var APPLICANT_KEYS = ['productType', 'herbForm', 'name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense',
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
 var REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'province', 'siteLicense',
@@ -34,11 +35,18 @@ var REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'provinc
 var MAXLEN_APPLICANT = 500;
 var MAXLEN_ANSWER = 300;
 var NUMERIC_ANSWER_KEYS = ['pct', 'total', 'passed', 'price', 'qty', 'value'];
+var MAX_EMAIL_CHARS = 254;
+var MAX_CHECKS = 100; // ข้อแบบติ๊กหลายช่องมีไม่ถึง 20 ช่อง — กันรายการยาวผิดปกติ
 var CONFLICT_MSG = 'ใบสมัครนี้ถูกแก้ไขจากหน้าจออื่น ระบบจะโหลดข้อมูลล่าสุด';
 
+/**
+ * อีเมลที่รับ: ตัวอักษรอังกฤษ ตัวเลข และ . _ % + & ' - ขึ้นต้นด้วยตัวอักษร/ตัวเลข/_ (KBS-73)
+ * รูปแบบอื่นทำให้ "คนละอีเมล" ในระบบเป็นกล่องจดหมายเดียวกัน เช่น "x,a@b.com" ส่งถึง a@b.com ด้วย
+ * และ "'a@b.com" อ่านกลับจาก Sheet เป็น a@b.com → เดารหัสเกินเพดานหรือได้ session ของอีเมลคนอื่น
+ */
 function normEmail_(email) {
   var e = String(email || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) throw new Error('รูปแบบอีเมลไม่ถูกต้อง');
+  if (e.length > MAX_EMAIL_CHARS || !/^[a-z0-9_][a-z0-9._%+&'-]*@(?:[a-z0-9-]+\.)+[a-z0-9-]{2,}$/.test(e)) throw new Error('รูปแบบอีเมลไม่ถูกต้อง');
   return e;
 }
 
@@ -79,7 +87,7 @@ function nowIso_(prev) {
 }
 
 function award_(id) {
-  var a = QA_AWARDS[id];
+  var a = own_(QA_AWARDS, id);
   if (!a) throw new Error('ไม่พบประเภทรางวัล');
   return a;
 }
@@ -170,14 +178,17 @@ function cleanData_(award, data) {
   var ap = d.applicant || {};
   var cleanAp = {};
   APPLICANT_KEYS.forEach(function (k) {
-    if (ap[k] != null) cleanAp[k] = String(ap[k]).slice(0, MAXLEN_APPLICANT);
+    if (ap[k] == null) return;
+    var v = String(ap[k]).slice(0, MAXLEN_APPLICANT);
+    cleanAp[k] = k === 'address' ? v : oneLine_(v); // ที่อยู่เป็นช่องหลายบรรทัดช่องเดียว
   });
+  if (cleanAp.establishedDate && !isIsoDate_(cleanAp.establishedDate)) cleanAp.establishedDate = ''; // = ยังไม่ได้กรอก (KBS-73)
   if (cleanAp.province) cleanAp.province = qaProvinceOf_(cleanAp.province) || cleanAp.province; // "จ.นนทบุรี" → "นนทบุรี"
   // ประเภทผลิตภัณฑ์/รูปแบบสมุนไพรต้องเป็นค่าในรายการ — ค่าแปลกทำให้ข้ามเกณฑ์ร้อยละและข้อตัดสิทธิ์ได้ (KBS-34)
   if (cleanAp.productType != null && !inList_(QA_PRODUCT_TYPES, cleanAp.productType)) cleanAp.productType = '';
   if (cleanAp.herbForm != null && !inList_(QA_HERB_FORMS, cleanAp.herbForm)) cleanAp.herbForm = '';
 
-  var items = {};
+  var items = Object.create(null);
   award.sections.forEach(function (s) { s.items.forEach(function (it) { items[it.id] = it; }); });
   var answers = {};
   Object.keys(d.answers || {}).forEach(function (k) {
@@ -190,6 +201,19 @@ function inList_(list, id) {
   return list.some(function (t) { return t.id === id; });
 }
 
+/** ช่องที่หน้าเว็บให้กรอกบรรทัดเดียว: ขึ้นบรรทัดใหม่/อักขระควบคุม → ช่องว่าง (กันปลอมบรรทัดในอีเมลแจ้งผู้ดูแล — KBS-73) */
+function oneLine_(s) {
+  return s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
+}
+
+/** "yyyy-MM-dd" ที่มีอยู่จริงในปฏิทิน (รับปี พ.ศ. เหมือน qaYearsBetween) */
+function isIsoDate_(v) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  var y = Number(m[1]), d = new Date(Date.UTC(y > 2400 ? y - 543 : y, Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCMonth() + 1 === Number(m[2]) && d.getUTCDate() === Number(m[3]);
+}
+
 /** เก็บเฉพาะคำตอบที่เกณฑ์รู้จัก ตัดข้อความยาวเกิน และตัด , ออกจากตัวเลข */
 function cleanAnswer_(item, a) {
   a = a || {};
@@ -197,7 +221,7 @@ function cleanAnswer_(item, a) {
   var optIds = (item.options || item.levels || []).map(function (o) { return o.id; });
   if (a.choice != null && optIds.indexOf(String(a.choice)) >= 0) out.choice = String(a.choice);
   if (Object.prototype.toString.call(a.checks) === '[object Array]') {
-    out.checks = a.checks.map(String).filter(function (c, i, arr) { return optIds.indexOf(c) >= 0 && arr.indexOf(c) === i; });
+    out.checks = a.checks.slice(0, MAX_CHECKS).map(String).filter(function (c, i, arr) { return optIds.indexOf(c) >= 0 && arr.indexOf(c) === i; });
   }
   var keys = (item.fields || []).concat((item.calc && item.calc.inputs) || []).map(function (f) { return f.key; });
   if (item.type === 'level') keys.push('pct');
@@ -372,15 +396,40 @@ function sniffMime_(bytes) {
 
 /** ชนิดที่จะเก็บใน Drive: รูป/PDF ใช้ชนิดจริงจากเนื้อไฟล์ · Office ต้องเนื้อไฟล์ตรงรูปแบบของนามสกุล — ไม่ตรงคืน null */
 function storedMime_(declared, sniffed) {
-  var want = ALLOWED_MIME[declared];
+  var want = own_(ALLOWED_MIME, declared);
   if (!want || !sniffed) return null;
   if (want.kind === 'ooxml' || want.kind === 'ole') return sniffed === want.kind ? declared : null;
   if (want.kind === 'pdf') return sniffed === 'application/pdf' ? sniffed : null;
   return sniffed === 'image/jpeg' || sniffed === 'image/png' ? sniffed : null; // รูปที่ตั้งนามสกุลสลับกัน เก็บตามชนิดจริง
 }
 
-function safeName_(name) {
-  return String(name || 'file').replace(/[\\/:*?"<>|#%\u0000-\u001f]/g, '_').slice(0, 120);
+/**
+ * ไฟล์ Office ที่มีมาโคร — ไม่รับ (ข้อตกลง KBS-27) แม้เปลี่ยนนามสกุล .docm เป็น .docx หรือเป็นแบบเก่าซึ่งใช้นามสกุลเดียวกัน (KBS-73)
+ *  - แบบใหม่ (ZIP): มีรายการชื่อ vbaProject.bin
+ *  - Word/Excel แบบเก่า (OLE): สารบัญมีรายการ "_VBA_PROJECT" (รายการละ 128 ไบต์: ชื่อ UTF-16LE · ไบต์ 64 = ความยาวชื่อ · ไบต์ 66 = 2 คือข้อมูล)
+ *  - PowerPoint แบบเก่า: ระเบียน VBAInfo ที่ fHasMacros ไม่เป็น 0 ([MS-PPT] 2.4.10–2.4.11) — ไฟล์ปกติก็มีระเบียนนี้แต่เป็น 0
+ */
+function hasMacro_(bytes, kind) {
+  function low(i) { var c = bytes[i] & 0xff; return c >= 65 && c <= 90 ? c + 32 : c; } // ไม่สนตัวพิมพ์เล็ก/ใหญ่
+  function at(i, codes, step) {
+    for (var k = 0; k < codes.length; k++) if (low(i + k * step) !== codes[k]) return false;
+    return true;
+  }
+  function codes(s) { return s.split('').map(function (c) { return c.charCodeAt(0); }); }
+  var i, n = bytes.length;
+  if (kind === 'ooxml') {
+    var bin = codes('vbaproject.bin');
+    for (i = 0; i + bin.length <= n; i++) if (at(i, bin, 1)) return true;
+    return false;
+  }
+  if (kind !== 'ole') return false;
+  var stream = codes('_vba_project');
+  for (i = 0; i + 128 <= n; i += 128) {
+    if (bytes[i + 66] === 2 && bytes[i + 64] === (stream.length + 1) * 2 && at(i, stream, 2)) return true;
+  }
+  var info = [0x1f, 0, 0xff, 0x03, 0x14, 0, 0, 0, 0x02, 0, 0, 0x04, 0x0c, 0, 0, 0];
+  for (i = 0; i + 24 <= n; i++) if (at(i, info, 1) && bytes[i + 20] !== 0) return true;
+  return false;
 }
 
 /** เพดาน (GB) จากแท็บตั้งค่า → KB · ค่าเสีย/ว่าง/≤ 0 ใช้ค่าเริ่มต้น (ไม่ปิดเพดานโดยไม่ตั้งใจ) */
@@ -442,7 +491,9 @@ function warnStorageIfNeeded_(usedKb, capKb) {
  */
 function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   var email = sessionEmail_(token);
-  if (!ALLOWED_MIME[mimeType]) throw new Error('รับเฉพาะไฟล์ ' + ALLOWED_TYPES_TEXT);
+  mimeType = String(mimeType || '');
+  var type = own_(ALLOWED_MIME, mimeType);
+  if (!type) throw new Error('รับเฉพาะไฟล์ ' + ALLOWED_TYPES_TEXT);
   var b64 = String(base64 || '');
   if (!b64) throw new Error('ไฟล์ว่างเปล่า');
   if (b64.length * 3 / 4 > MAX_FILE_BYTES + 3) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
@@ -478,13 +529,16 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     return { slot: slot, folderId: fid, award: award, usedKb: used.total, obj: { id: hit.obj.id, name: hit.obj.name, province: hit.obj.province } };
   });
 
+  id = prep.obj.id; // เลขคำขอจากแท็บ ไม่ใช่ค่าที่หน้าเว็บส่งมา (KBS-73)
+
   var bytes = Utilities.base64Decode(b64);
   if (!bytes.length) throw new Error('ไฟล์ว่างเปล่า');
   if (bytes.length > MAX_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
   // เช่น .docx ที่เปลี่ยนชื่อเป็น .pdf หรือ ZIP ที่เปลี่ยนชื่อเป็น .docx — คณะทำงานจะเปิดไม่ได้ จึงปฏิเสธตั้งแต่ตอนแนบ
   var realMime = storedMime_(mimeType, sniffMime_(bytes));
-  if (!realMime) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์ ' + ALLOWED_MIME[mimeType].label + ' จริง (อาจเปลี่ยนนามสกุลไฟล์) กรุณาเปิดแล้วบันทึกไฟล์ใหม่ก่อนแนบ');
-  var name = safeName_(fileName);
+  if (!realMime) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์ ' + type.label + ' จริง (อาจเปลี่ยนนามสกุลไฟล์) กรุณาเปิดแล้วบันทึกไฟล์ใหม่ก่อนแนบ');
+  if (hasMacro_(bytes, type.kind)) throw new Error(MACRO_MSG);
+  var name = safeFileName_(fileName, realMime);
   var target = slotFolder_(prep.obj, prep.award, prep.slot, prep.folderId);
   // ไฟล์ประวัติ/ภาพถ่ายอยู่รวมกันทุกคำขอของสถานประกอบการ จึงขึ้นต้นด้วยเลขคำขอ
   var stored = (isProfileSlot_(prep.award, slotKey) ? id + '_' : '') + slotKey + '_' + name;

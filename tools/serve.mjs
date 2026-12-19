@@ -118,7 +118,7 @@ createServer(async (req, res) => {
         if (!/^api[A-Z]\w*$/.test(name) || typeof gas().ctx[name] !== 'function') throw new Error('ไม่มีฟังก์ชัน ' + name);
         out = { ok: true, result: gas().call(name, ...JSON.parse(body)) };
       } catch (e) {
-        out = { ok: false, error: e.message };
+        out = { ok: false, error: String(e) }; // ของจริงส่ง "Error: ข้อความ" มาเป็น message (KBS-73 เหมือน serve-staff.mjs)
       }
       persist();
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(out));
