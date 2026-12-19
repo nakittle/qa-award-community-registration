@@ -175,6 +175,25 @@ test('ยกเลิกการขอ: ต้องมีเหตุผล ·
   assert.equal(r.docReqs[1].status, 'open');
 });
 
+test('ผู้สมัครส่งเอกสารกลับขณะกรรมการเปิดหน้าค้างไว้: บอกว่าผู้สมัครส่งแล้ว ไม่ใช่แค่ "แก้ไขจากอีกหน้าจอ" (KBS-79)', async () => {
+  const { g, reviewer, open } = await setup();
+  const asked = g.call('apiDocRequest', reviewer, APP.id, REQ, open.review.updatedAt).state.review.updatedAt;
+  g.clock.advance(60 * 1000);
+  // เหมือนแอปผู้สมัคร (src/DocReturn.gs): แถวขอเอกสาร "ส่งกลับแล้ว" + แถวคะแนน updatedAt ใหม่
+  const put = (tab, label, v) => { g.sheets.get(tab).rows[1][col(g, tab, label)] = v; };
+  put('ขอเอกสารเพิ่ม', 'สถานะ', 'ส่งกลับแล้ว');
+  put('ขอเอกสารเพิ่ม', 'ผู้สมัครส่งกลับเมื่อ', '2026-12-18T12:05:00.000');
+  put('การให้คะแนน', 'สถานะ', 'กำลังให้คะแนน');
+  put('การให้คะแนน', 'updatedAt', '2026-12-18T12:05:00.001');
+  const docs = /^ผู้สมัครส่งเอกสารเพิ่มแล้ว กรุณาโหลดข้อมูลล่าสุดก่อนแก้ต่อ/;
+  throws(() => g.call('apiReviewSave', reviewer, APP.id, { items: {} }, asked), docs);
+  throws(() => g.call('apiDocRequestCancel', reviewer, APP.id, 'ไม่ต้องใช้แล้ว', asked), docs);
+  // หลังเห็นเอกสารแล้ว มีคนแก้จากอีกหน้าจอ → ไม่โทษผู้สมัคร
+  const seen = g.call('apiReviewOpen', reviewer, APP.id).review.updatedAt;
+  g.call('apiReviewSave', reviewer, APP.id, { comment: 'อีกหน้าจอ' }, seen);
+  throws(() => g.call('apiReviewSave', reviewer, APP.id, { items: {} }, seen), /^มีการแก้ไขจากอีกหน้าจอ กรุณาโหลดข้อมูลล่าสุดก่อนแก้ต่อ/);
+});
+
 test('ใครขอเอกสาร: กรรมการคนใหม่ไม่เห็นชื่อกรรมการคนเดิมหรือผู้ดูแล · เห็นชื่อตัวเอง · ผู้ดูแลเห็นทุกชื่อ (KBS-74)', async () => {
   const { g, admin, reviewer, open } = await setup();
   const by = (list) => list.map((r) => r.by);

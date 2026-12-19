@@ -36,7 +36,6 @@ var Progress = (function () {
     if (m < 1440) return fmt.d1(m / 60) + ' ชม.';
     return fmt.d1(m / 1440) + ' วัน';
   }
-  function whenMin(s) { return s ? fmt.date(s.slice(0, 10)) + ' ' + s.slice(11, 16) + ' น.' : '—'; }
   function signed(v) { return (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt.d1(Math.abs(v)); }
   function overdue() { var d = P.data.due; return d && d.daysLeft != null && d.daysLeft < 0; }
   function open(a) { return a.st === 'todo' || a.st === 'doing' || a.st === 'waiting'; }
@@ -185,7 +184,7 @@ var Progress = (function () {
         return '<tr><th scope="row" class="p-name">' + esc(x.r.name) + (x.r.active ? '' : ' <span class="pill r-pill st-none">ไม่ใช้งาน</span>') + '</th>' +
           td(fmt.n(x.c.n), 1) + td(fmt.n(x.c.done), 1) + td(fmt.n(x.c.doing + x.c.waiting), 1) + td(fmt.n(x.c.todo), 1) +
           '<td class="n tnum"><div class="p-meter" role="img" aria-label="เสร็จ ' + x.c.done + ' จาก ' + x.c.n + '"><i style="width:' + pct + '%"></i></div><small class="r-muted">' + fmt.pct(x.c.done, x.c.n) + '</small></td>' +
-          td(dur(x.avg), 1) + td(esc(whenMin(x.last))) + td(x.late ? '<b class="p-red">' + fmt.n(x.late) + '</b>' : '0', 1) + '</tr>';
+          td(dur(x.avg), 1) + td(esc(fmt.dateTime(x.last))) + td(x.late ? '<b class="p-red">' + fmt.n(x.late) + '</b>' : '0', 1) + '</tr>';
       }), 'p-tbl');
     });
   }
@@ -248,10 +247,10 @@ var Progress = (function () {
 
   /* ผลวิเคราะห์ตามประเภทรางวัล (ผู้ดูแล/ผู้บริหาร) */
   function analysisAward(list) {
+    if (P.f.award !== 'all') return P.f.award;
+    if (P.aw) return P.aw; // กดเลือกเอง: ประเภทที่ยังไม่มีผล การ์ดบอกว่ายังไม่มี (KBS-79)
     var done = list.filter(function (a) { return a.st === 'done' && a.total != null; });
     var have = B.awards.map(function (a) { return a.code; }).filter(function (c) { return done.some(function (a) { return a.award === c; }); });
-    if (P.f.award !== 'all') return P.f.award;
-    if (P.aw && have.indexOf(P.aw) >= 0) return P.aw;
     return have[0] || B.awards[0].code;
   }
   /** หัวส่วนผลวิเคราะห์: คะแนนเทียบกันได้เฉพาะในประเภทรางวัลเดียวกัน จึงเลือกทีละประเภท (ใช้กับ 3 การ์ดด้านล่าง) */
@@ -349,7 +348,7 @@ var Progress = (function () {
     return card('act', 's-span-4 s-order-5', 'ความเคลื่อนไหวล่าสุด', 'จากแท็บประวัติการให้คะแนน', '', function () {
       if (!list.length) return '<div class="s-empty">ยังไม่มีความเคลื่อนไหว</div>';
       return '<ol class="p-act">' + list.map(function (x) {
-        return '<li><time>' + esc(whenMin(x.at)) + '</time><div><b>' + esc(x.what) + '</b> · ' + esc(x.appId) + (x.detail ? ' · ' + esc(x.detail) : '') + '<small>' + esc(x.who) + '</small></div></li>';
+        return '<li><time>' + esc(fmt.dateTime(x.at)) + '</time><div><b>' + esc(x.what) + '</b> · ' + esc(x.appId) + (x.detail ? ' · ' + esc(x.detail) : '') + '<small>' + esc(x.who) + '</small></div></li>';
       }).join('') + '</ol>';
     });
   }

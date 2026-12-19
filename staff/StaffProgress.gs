@@ -233,7 +233,8 @@ function progressActivity_(sh, names) {
     var by = String(o.by || '').trim().toLowerCase();
     var role = String(o.role || '');
     var who = role === 'ผู้สมัคร' ? 'ผู้สมัคร' : names[by] || (by ? by : 'เจ้าหน้าที่');
-    var what = fixed[item] || (item === 'ความเห็นรวม' ? 'ผู้ดูแลแก้ความเห็นรวม' : 'ผู้ดูแลแก้ข้อ ' + item.slice(0, 20));
+    var editor = role === STAFF_ROLES.reviewer ? STAFF_ROLES.reviewer : STAFF_ROLES.admin; // กรรมการแก้ข้อที่ผู้ดูแลแก้ไว้ ก็ลงประวัติ (KBS-74)
+    var what = fixed[item] || editor + (item === 'ความเห็นรวม' ? 'แก้ความเห็นรวม' : 'แก้ข้อ ' + item.slice(0, 20));
     out.push({ at: progressMinute_(o.at), who: String(who).slice(0, 80), what: what, appId: appId.slice(0, 40),
       detail: item === 'ส่งผลคะแนน' ? String(o.to || '').slice(0, 60) : '' });
   }
@@ -297,8 +298,12 @@ function apiProgressExport(token, filter) {
   var prodLabel = {};
   STAFF_PRODUCT_GROUPS.forEach(function (p) { prodLabel[p.key] = p.label; });
   var resLabel = { pass: REVIEW_RESULT.pass, fail: REVIEW_RESULT.fail, notQualified: REVIEW_RESULT.notQualified };
-  var head = ['ลำดับ', 'เลขคำขอ', 'ประเภทรางวัล', 'ประเภทผลิตภัณฑ์', 'จังหวัด', 'ชื่อสถานประกอบการ', 'สถานะการให้คะแนน', 'กรรมการ',
-    'คะแนนรวม', 'เส้นรางวัล', 'ผล (เบื้องต้น)', 'คะแนนรายด้าน', 'ผลคุณสมบัติ', 'ข้อตัดสิทธิ์', 'คะแนนประเมินตนเอง (กึ่งกลาง)', 'ส่งผลเมื่อ', 'ผู้ดูแลแก้ล่าสุด'];
+  var cols = [ // [หัวคอลัมน์, ความกว้าง px ตอนสร้างแท็บ]
+    ['ลำดับ', 55], ['เลขคำขอ', 110], ['ประเภทรางวัล', 100], ['ประเภทผลิตภัณฑ์', 150], ['จังหวัด', 130], ['ชื่อสถานประกอบการ', 240],
+    ['สถานะการให้คะแนน', 140], ['กรรมการ', 170], ['คะแนนรวม', 85], ['เส้นรางวัล', 80], ['ผล (เบื้องต้น)', 120], ['คะแนนรายด้าน', 360],
+    ['ผลคุณสมบัติ', 170], ['ข้อตัดสิทธิ์', 90], ['คะแนนประเมินตนเอง (กึ่งกลาง)', 210], ['ส่งผลเมื่อ', 135], ['ผู้ดูแลแก้ล่าสุด', 135]
+  ];
+  var head = cols.map(function (c) { return c[0]; });
   var body = list.map(function (a, i) {
     var r = rv.byId[a.id] ? rv.byId[a.id].obj : {};
     var done = a.st === 'done';
@@ -314,7 +319,11 @@ function apiProgressExport(token, filter) {
     ' · จังหวัด ' + (f.province === 'all' ? 'ทั้งหมด' : f.province) + ' · ' + body.length + ' คำขอ';
   return withStaffLock_(function () {
     var ss = staffSs_();
-    var sh = ss.getSheetByName(PROGRESS_EXPORT_SHEET) || ss.insertSheet(PROGRESS_EXPORT_SHEET);
+    var sh = ss.getSheetByName(PROGRESS_EXPORT_SHEET);
+    if (!sh) {
+      sh = ss.insertSheet(PROGRESS_EXPORT_SHEET);
+      cols.forEach(function (c, i) { sh.setColumnWidth(i + 1, c[1]); }); // เฉพาะตอนสร้าง: ไม่ทับความกว้างที่ผู้ดูแลปรับเอง
+    }
     sh.clearContents();
     var width = head.length;
     var titleRow = [cellSafe_(title)];

@@ -122,11 +122,11 @@ test('เปลี่ยนกรรมการ: ต้องตรงกับ
   // ยังไม่เริ่ม → เปลี่ยนได้ไม่ต้องมีเหตุผล
   r = g.call('apiAssign', admin, [{ id: a[0].id, from: 'reviewer@example.com' }], 'any@example.com', '');
   assert.equal(r.assigned, 1);
-  // มอบหมายซ้ำคนเดิม = ไม่เปลี่ยนอะไร
+  // มอบหมายซ้ำคนเดิม = ไม่เปลี่ยนอะไร และบอกเหตุผล (KBS-79)
   const before = rows(g, 'ประวัติการให้คะแนน').length;
   r = g.call('apiAssign', admin, [{ id: a[0].id, from: 'any@example.com' }], 'any@example.com', '');
   assert.equal(r.assigned, 0);
-  assert.equal(r.skipped.length, 0);
+  assert.deepEqual(r.skipped, [{ id: a[0].id, reason: 'มอบหมายให้กรรมการคนนี้อยู่แล้ว' }]);
   assert.equal(rows(g, 'ประวัติการให้คะแนน').length, before);
 
   const tab = g.sheets.get('การให้คะแนน');
@@ -148,6 +148,68 @@ test('เปลี่ยนกรรมการ: ต้องตรงกับ
   const last = log.slice(-2);
   assert.deepEqual(last[0].slice(3, 8).map((v) => String(v).replace(/^'/, '')), [a[1].id, 'กรรมการ', 'reviewer@example.com', 'any@example.com', 'กรรมการเดิมมีส่วนได้เสีย']);
   assert.deepEqual(last[1].slice(3, 6).map((v) => String(v).replace(/^'/, '')), [a[1].id, 'ร่างคะแนนของกรรมการเดิม', '{"1.1":{"pass":true}}']);
+});
+
+/** คำขอ A 1 รายการที่กรรมการให้คะแนนไป 1 ข้อแล้วขอถอนตัว → ฟังก์ชันช่วยของสถานการณ์นี้ */
+async function withdrawn(prepare) {
+  const g = await staffGas();
+  const admin = login(g, 'admin@example.com'), rev = login(g, 'reviewer@example.com');
+  const id = sentOf('A')[0].id, REV = 'reviewer@example.com';
+  g.call('apiAssign', admin, [{ id, from: '' }], REV, '');
+  const open = () => g.call('apiReviewOpen', rev, id);
+  const assign = (email, more) => g.call('apiAssign', admin, [{ id, from: listed().reviewer, ...more }], email, '');
+  const listed = () => g.call('apiAssignList', admin).apps.find((x) => x.id === id);
+  if (prepare) prepare({ g, rev, id, open });
+  g.call('apiReviewWithdraw', rev, id, 'กดผิด', open().review.updatedAt);
+  return { g, admin, rev, id, REV, open, assign, listed };
+}
+const scoreOne = ({ g, rev, id, open }) => g.call('apiReviewSave', rev, id, { items: { 1.1: { pass: true } } }, open().review.updatedAt);
+
+test('มอบหมายคืนให้กรรมการที่เพิ่งขอถอนตัว: ไม่ยืนยัน = ข้ามพร้อมเหตุผล · ยืนยันแล้วทำต่อจากคะแนนเดิม (KBS-79)', async () => {
+  const { g, id, REV, rev, open, assign, listed } = await withdrawn(scoreOne);
+  assert.deepEqual(listed().withdrew, [REV], 'รายการบอกหน้าเว็บว่าใครขอถอนตัวไว้');
+  const day = listed().assignedAt, base = open().review.updatedAt;
+  let r = assign(REV);
+  assert.equal(r.assigned, 0);
+  assert.equal(r.skipped[0].id, id);
+  assert.match(r.skipped[0].reason, /ขอถอนตัวจากคำขอนี้แล้ว/);
+  assert.equal(listed().status, 'withdraw');
+
+  r = assign(REV, { again: true });
+  assert.equal(r.assigned, 1);
+  assert.deepEqual(r.items, [{ id, status: 'doing' }], 'บอกสถานะใหม่ให้หน้าเว็บเปลี่ยนตารางได้ทันที');
+  const now = open();
+  assert.equal(now.review.status, 'doing');
+  assert.equal(now.canEdit, true);
+  assert.deepEqual(now.review.items, { 1.1: { pass: true } }, 'คะแนนที่ให้ไว้ยังอยู่');
+  assert.equal(listed().assignedAt, day);
+  assert.equal('withdrew' in listed(), false, 'มอบหมายคืนแล้วไม่ต้องเตือนอีก');
+  assert.notEqual(now.review.updatedAt, base, 'หน้าจอที่เปิดค้างไว้ต้องรู้ว่าข้อมูลเปลี่ยน');
+  g.call('apiReviewSave', rev, id, { items: { 1.2: { pass: true } } }, now.review.updatedAt);
+  const last = rows(g, 'ประวัติการให้คะแนน').pop().map((v) => String(v).replace(/^'/, ''));
+  assert.deepEqual(last.slice(1, 8), ['admin@example.com', 'ผู้ดูแล', id, 'กรรมการ', REV, REV, 'มอบหมายคืนหลังขอถอนตัว']);
+});
+
+test('มอบหมายคืน: ยังไม่เริ่มให้คะแนน → ยังไม่เริ่ม · ยังรอเอกสารจากผู้สมัคร → รอเอกสารเพิ่ม (KBS-79)', async () => {
+  const fresh = await withdrawn();
+  assert.deepEqual(fresh.assign(fresh.REV, { again: true }).items, [{ id: fresh.id, status: 'todo' }]);
+  const ask = ({ g, rev, id, open }) => g.call('apiDocRequest', rev, id, { items: ['1.1'], message: 'ขอเอกสาร', due: '2026-12-25' }, open().review.updatedAt);
+  const asked = await withdrawn(ask);
+  assert.deepEqual(asked.assign(asked.REV, { again: true }).items, [{ id: asked.id, status: 'waiting' }]);
+  assert.equal(asked.open().review.status, 'waiting');
+});
+
+test('กรรมการที่เคยขอถอนตัว: คำขออยู่กับคนอื่นแล้ว มอบหมายกลับก็ต้องยืนยัน และเริ่มให้คะแนนใหม่ (KBS-79)', async () => {
+  const { id, REV, open, assign, listed } = await withdrawn(scoreOne);
+  assert.deepEqual(assign('any@example.com').items, [{ id, status: 'todo' }], 'คนที่ไม่เคยถอนตัวไม่ต้องยืนยัน');
+  assert.deepEqual(listed().withdrew, [REV]);
+  const r = assign(REV);
+  assert.equal(r.assigned, 0);
+  assert.match(r.skipped[0].reason, /ขอถอนตัวจากคำขอนี้แล้ว/);
+  assert.equal(listed().reviewer, 'any@example.com');
+  assert.deepEqual(assign(REV, { again: true }).items, [{ id, status: 'todo' }]);
+  assert.deepEqual(open().review.items, {});
+  assert.equal('withdrew' in listed(), false);
 });
 
 test('งานของฉัน: กรรมการเห็นเฉพาะงานของตัวเอง · ไม่มีข้อมูลผู้สมัคร · วันครบกำหนดจากแท็บตั้งค่า (ไม่ตั้ง = ไม่แสดง)', async () => {

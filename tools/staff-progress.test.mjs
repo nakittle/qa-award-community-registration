@@ -189,6 +189,35 @@ test('รอเอกสารเพิ่ม: เลยกำหนด · ผ�
   assert.equal(g.call('apiProgressDashboard', admin, {}).apps.find((a) => a.id === id).doc, undefined, 'กรรมการบันทึกหลังผู้สมัครส่งกลับ = เปิดดูแล้ว');
 });
 
+test('ความเคลื่อนไหวล่าสุด: แยกว่าผู้ดูแลหรือกรรมการเป็นคนแก้ข้อ (KBS-79)', async () => {
+  const { g, admin, rev, A } = await setup();
+  const id = A[3].id, base = () => g.call('apiReviewOpen', admin, id).review.updatedAt;
+  const it = g.ctx.QA_AWARDS.annual.sections.flatMap((s) => s.items).find((x) => x.type === 'choice');
+  const [top, low] = it.options.filter((o) => !o.disqualify);
+  g.call('apiReviewSave', rev, id, { items: { [it.id]: { choice: top.id } } }, base());
+  g.call('apiReviewSave', admin, id, { items: { [it.id]: { choice: low.id, note: 'ตรวจซ้ำ' } }, reasons: { [it.id]: 'ตรวจซ้ำ' } }, base());
+  g.call('apiReviewSave', rev, id, { items: { [it.id]: { choice: top.id } } }, base());
+  g.call('apiReviewSave', admin, id, { comment: 'เพิ่มความเห็น', reasons: { comment: 'ตามมติ' } }, base());
+  const seen = g.call('apiProgressDashboard', admin, {}).activity.filter((x) => x.appId === id).map((x) => [x.who, x.what]);
+  assert.deepEqual(seen.slice(0, 3), [
+    ['ทดสอบ ผู้ดูแล', 'ผู้ดูแลแก้ความเห็นรวม'],
+    ['ทดสอบ กรรมการ', 'กรรมการแก้ข้อ ' + it.id],
+    ['ทดสอบ ผู้ดูแล', 'ผู้ดูแลแก้ข้อ ' + it.id]
+  ]);
+});
+
+test('แท็บส่งออก: ตั้งความกว้างคอลัมน์ครั้งเดียวตอนสร้างแท็บ ไม่ทับความกว้างที่ผู้ดูแลปรับเอง (KBS-79)', async () => {
+  const { g, admin } = await setup();
+  g.call('apiProgressExport', admin, {});
+  const sh = g.sheets.get('ส่งออกผลคะแนน');
+  const wide = (label) => sh.widths[sh.rows[1].indexOf(label) + 1];
+  for (const label of sh.rows[1]) assert.ok(wide(label) >= 50, 'ยังไม่ได้ตั้งความกว้าง: ' + label);
+  assert.ok(wide('ชื่อสถานประกอบการ') >= 200 && wide('คะแนนรายด้าน') >= 300, 'คอลัมน์ที่ข้อความยาวต้องกว้าง');
+  sh.setColumnWidth(1, 999);
+  g.call('apiProgressExport', admin, {});
+  assert.equal(sh.widths[1], 999);
+});
+
 test('ส่งออกผล: ผู้ดูแลเท่านั้น · แท็บ "ส่งออกผลคะแนน" ตามตัวกรอง · ไม่มีข้อมูลติดต่อ · ข้อความจากผู้สมัครไม่เป็นสูตร', async () => {
   const { g, admin, viewer, rev, A } = await setup();
   throws(() => g.call('apiProgressExport', viewer, {}), /ไม่มีสิทธิ์/);

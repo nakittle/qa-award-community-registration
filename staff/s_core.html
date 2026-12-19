@@ -219,6 +219,8 @@ var Staff = (function () {
     date: function (key) { return showDate(DF, key); },
     dateShort: function (key) { return key ? showDate(DFS, key) : ''; },
     time: function (ms) { return TF.format(new Date(ms)) + ' น.'; },
+    /** เวลาจากเซิร์ฟเวอร์ (yyyy-MM-ddTHH:mm… เวลากรุงเทพ) → "19 ธ.ค. 2569 21:05 น." */
+    dateTime: function (at) { return at ? fmt.date(at.slice(0, 10)) + ' ' + at.slice(11, 16) + ' น.' : '—'; },
     ago: function (ms) {
       var m = Math.floor((Date.now() - ms) / 60000);
       if (m < 1) return 'อัปเดตเมื่อสักครู่';

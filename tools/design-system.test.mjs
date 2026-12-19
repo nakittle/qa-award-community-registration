@@ -225,6 +225,51 @@ test('คำขอสมุนไพรที่เลือกรูปแบ�
   assert.doesNotMatch(shown(), /ยังไม่เลือกรูปแบบ/);
 });
 
+test('หน้าให้คะแนน: หัวข้อตรวจทานตรงกับสถานะ · แถบเตือนบอกว่าข้อมูลเปลี่ยนเพราะอะไร · ปุ่มไฟล์มีชื่อไฟล์ (KBS-79)', () => {
+  const { Staff, Score, shown } = staffPages();
+  Staff.S.view = 'score';
+  const gate = { id: '1.1', title: 'g', type: 'gate' };
+  const item = { id: '2.1', title: 'x', type: 'choice', max: 1, files: [{ key: 'slot', label: 's' }], options: [{ id: 'a', label: 'a', points: 1 }] };
+  const review = { status: 'doing', items: {}, adminItems: [], submittedAt: '' };
+  const p = Score.P();
+  const d = p.data = { app: { id: 'QA70-A-0001', award: 'A', applicant: {} }, review, role: 'reviewer', canEdit: true,
+    criteria: { sections: [{ items: [gate], max: 0 }, { items: [item], max: 1 }] },
+    answers: {}, self: { 1.1: { ok: true }, 2.1: { answered: true, lo: 1, hi: 1 } }, origItems: {}, summary: {}, thresholds: {},
+    files: { slot: [{ id: 'f1', name: 'แผน "ผลิต".pdf' }] } };
+  const lead = () => { Score.goItem(-1); return /<h2 id="sc-rv-h">(.*?)<\/h2>(?:<p>(.*?)<\/p>)?/.exec(shown()).slice(1).map((x) => x && x.replace(/&quot;/g, '"')); };
+
+  assert.deepEqual(lead(), ['ตรวจทานก่อนส่งผล', 'ยังขาด 2 ข้อ · กดเลขข้อเพื่อไปให้คะแนน ต้องครบทุกข้อจึงส่งผลได้']);
+  review.items = { 1.1: { pass: false, note: 'n' } };
+  assert.match(lead()[1], /มีข้อคุณสมบัติที่ไม่ผ่าน ส่งผลได้โดยไม่ต้องให้คะแนนด้านอื่น/);
+  review.items = { 1.1: { pass: true }, 2.1: { choice: 'a' } };
+  assert.deepEqual(lead(), ['ตรวจทานก่อนส่งผล', 'ให้คะแนนครบทุกข้อแล้ว ตรวจทานแล้วกด "ส่งผลคะแนน"']);
+  d.docReqs = [{ status: 'open', items: ['2.1'], due: '2026-12-25', at: '2026-12-18T12:00:00', by: 'คุณ', message: 'm' }];
+  assert.equal(lead()[1], 'ให้คะแนนครบทุกข้อแล้ว', 'รอเอกสารอยู่ ยังกดส่งผลไม่ได้');
+  d.docReqs = [];
+  review.status = 'done';
+  review.submittedAt = '2026-12-19T21:05:30';
+  d.canEdit = false;
+  assert.deepEqual(lead(), ['ผลคะแนนที่ส่งแล้ว', 'ส่งผลเมื่อ 19 ธ.ค. 2569 21:05 น.']);
+  d.role = 'admin';
+  d.canEdit = true;
+  assert.equal(lead()[1], 'ส่งผลเมื่อ 19 ธ.ค. 2569 21:05 น. · ผู้ดูแลแก้คะแนนได้ ต้องใส่เหตุผล');
+  review.status = 'withdraw';
+  d.canEdit = false;
+  assert.deepEqual(lead(), ['คะแนนที่ให้ไว้ก่อนขอถอนตัว', undefined]);
+
+  review.status = 'doing';
+  d.canEdit = true;
+  Score.goItem(1);
+  assert.match(shown(), /data-pv="f1"[^>]* aria-label="ดูตัวอย่าง แผน &quot;ผลิต&quot;\.pdf"/);
+  assert.match(shown(), /data-dl="f1"[^>]* aria-label="ดาวน์โหลด แผน &quot;ผลิต&quot;\.pdf"/);
+  for (const [why, text] of [['docs', 'ผู้สมัครส่งเอกสารเพิ่มแล้ว'], ['edit', 'มีการแก้ไขจากอีกหน้าจอ']]) {
+    p.conflict = why;
+    Score.goItem(1);
+    assert.match(shown(), new RegExp('class="sc-save err".*' + text + ' — ยังไม่ได้บันทึก'));
+    assert.match(shown(), new RegExp('sc-conflict" role="alert"><span>' + text + ' .*id="sc-reload"'));
+  }
+});
+
 test('staff review markup keeps actions, locked states and escaped evidence', () => {
   const { Staff, Score, Review } = staffPages();
   let html;

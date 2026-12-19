@@ -48,6 +48,8 @@ var Review = (function () {
     });
   }
   function selected() { return A.data ? A.data.apps.filter(function (a) { return A.sel[a.id]; }) : []; }
+  /** กรรมการคนนี้ขอถอนตัวจากคำขอนี้ไว้ (อาจมีส่วนได้เสีย) → ถามยืนยันก่อนมอบหมายให้อีก (KBS-79) */
+  function withdrew(a, email) { return (a.withdrew || []).indexOf(email) >= 0; }
 
   function counts() {
     var c = { all: 0, none: 0, assigned: 0, done: 0, withdraw: 0 };
@@ -130,7 +132,8 @@ var Review = (function () {
     var opts = '<option value="">— เลือกกรรมการ —</option>' + A.data.reviewers.map(function (r) {
       var ok = r.active && (!r.awards.length || need.every(function (c) { return r.awards.indexOf(c) >= 0; }));
       var scope = r.awards.length ? 'ดูแล ' + r.awards.join(', ') : 'ทุกประเภท';
-      return '<option value="' + esc(r.email) + '"' + (ok ? '' : ' disabled') + (A.barRev === r.email ? ' selected' : '') + '>' + esc((r.name || r.email) + ' · ' + scope + ' · งาน ' + r.load + (r.active ? '' : ' · ปิดใช้งาน')) + '</option>';
+      var left = sel.some(function (a) { return withdrew(a, r.email); }) ? ' · เคยขอถอนตัว' : '';
+      return '<option value="' + esc(r.email) + '"' + (ok ? '' : ' disabled') + (A.barRev === r.email ? ' selected' : '') + '>' + esc((r.name || r.email) + ' · ' + scope + ' · งาน ' + r.load + left + (r.active ? '' : ' · ปิดใช้งาน')) + '</option>';
     }).join('');
     return '<div class="s-card r-bar" role="region" aria-label="มอบหมายคำขอที่เลือก"><div class="r-bar-in">' +
       '<b class="r-bar-n tnum" aria-live="polite">' + Staff.icon('list-checks') + ' เลือก ' + fmt.n(sel.length) + ' รายการ</b>' +
@@ -141,10 +144,12 @@ var Review = (function () {
       '<button class="btn btn-primary" type="button" id="r-go"' + (A.busy ? ' disabled aria-busy="true"' : '') + '>' + (A.busy ? 'กำลังมอบหมาย…' : 'มอบหมาย') + '</button></div></div></div>';
   }
 
+  function resultText(r) {
+    return (r.assigned ? 'มอบหมายสำเร็จ ' + fmt.n(r.assigned) + ' รายการ' : 'ยังไม่ได้มอบหมาย') + (r.skipped.length ? ' · ข้าม ' + fmt.n(r.skipped.length) + ' รายการ' : '');
+  }
   function resultBox(r) {
-    var msg = 'มอบหมายสำเร็จ ' + fmt.n(r.assigned) + ' รายการ' + (r.skipped.length ? ' · ข้าม ' + fmt.n(r.skipped.length) + ' รายการ' : '');
     return '<div class="s-msg r-result' + (r.skipped.length ? ' partial' : '') + '" role="status"><strong>' +
-      (r.skipped.length ? Staff.icon('alert-circle') : Staff.icon('check-circle')) + ' ' + esc(msg) + '</strong>' +
+      (r.skipped.length ? Staff.icon('alert-circle') : Staff.icon('check-circle')) + ' ' + esc(resultText(r)) + '</strong>' +
       (r.skipped.length ? '<ul class="r-skip">' + r.skipped.slice(0, 50).map(function (s) { return '<li><b>' + esc(s.id) + '</b> — ' + esc(s.reason) + '</li>'; }).join('') +
         (r.skipped.length > 50 ? '<li>…และอีก ' + fmt.n(r.skipped.length - 50) + ' รายการ</li>' : '') + '</ul>' : '') +
       '<button class="btn btn-sm btn-ghost" type="button" id="r-result-x">' + Staff.icon('x', 16) + ' ปิด</button></div>';
@@ -253,25 +258,48 @@ var Review = (function () {
     var why = ((document.getElementById('r-why') || {}).value || '').trim();
     if (!rev) { Staff.toast('กรุณาเลือกกรรมการ', true); var s = document.getElementById('r-rev'); if (s) s.focus(); return; }
     if (document.getElementById('r-why') && !why) { Staff.toast('กรุณาใส่เหตุผลที่เปลี่ยนกรรมการ', true); document.getElementById('r-why').focus(); return; }
+    var name = '<b>' + esc(revName(rev)) + '</b>';
     var changing = sel.filter(function (a) { return a.reviewer && a.reviewer !== rev; }).length;
-    if (!changing) return assign(sel, rev, why);
-    Staff.modal({ title: 'เปลี่ยนกรรมการ ' + changing + ' รายการ?', body: '<p>รายการที่มอบหมายไว้แล้วจะเปลี่ยนเป็น <b>' + esc(revName(rev)) + '</b></p>', ok: 'เปลี่ยนกรรมการ' })
-      .then(function (r) { if (r) assign(sel, rev, why); });
+    var again = sel.filter(function (a) { return withdrew(a, rev); });
+    if (!changing && !again.length) return assign(sel, rev, why);
+    var back = again.some(function (a) { return a.reviewer === rev; });
+    Staff.modal({
+      title: again.length ? 'มอบหมายให้กรรมการที่ขอถอนตัวไว้?' : 'เปลี่ยนกรรมการ ' + changing + ' รายการ?',
+      body: (again.length ? '<p>' + name + ' ขอถอนตัวจากคำขอ ' + esc(again.map(function (a) { return a.id; }).join(', ')) + ' ไว้แล้ว ถ้าถอนตัวเพราะมีส่วนได้เสีย กรุณาเลือกกรรมการคนอื่น</p>' +
+        (back ? '<p>ถ้ากดถอนตัวผิด มอบหมายคืนได้ คะแนนที่ให้ไว้ยังอยู่</p>' : '') : '') +
+        (changing ? '<p>รายการที่มอบหมายไว้แล้ว' + (again.length ? ' ' + fmt.n(changing) + ' รายการ' : '') + 'จะเปลี่ยนเป็น ' + name + '</p>' : ''),
+      ok: again.length ? 'มอบหมายอีกครั้ง' : 'เปลี่ยนกรรมการ'
+    }).then(function (r) { if (r) assign(sel, rev, why); });
   }
+  /** ผู้ดูแลยืนยันแล้ว → ส่ง again เฉพาะคำขอที่กรรมการคนนี้ขอถอนตัวไว้ (เซิร์ฟเวอร์ข้ามรายการที่ไม่ได้ยืนยัน) */
   function assign(sel, rev, why) {
     A.busy = true; redrawBar();
     var my = A.req;
-    Staff.call('apiAssign', sel.map(function (a) { return { id: a.id, from: a.reviewer }; }), rev, why).then(function (r) {
+    Staff.call('apiAssign', sel.map(function (a) { return { id: a.id, from: a.reviewer, again: withdrew(a, rev) }; }), rev, why).then(function (r) {
       if (my !== A.req) return;
-      A.busy = false; A.result = r; A.barWhy = '';
+      A.busy = false; A.result = r; A.barRev = ''; A.barWhy = '';
+      applyAssigned(r.items, rev);
       A.sel = {};
       r.skipped.forEach(function (s) { A.sel[s.id] = true; }); // ที่ข้ามยังเลือกค้างไว้ให้แก้ต่อ
-      Staff.announce('มอบหมายสำเร็จ ' + r.assigned + ' รายการ');
+      Staff.announce(resultText(r));
       loadAssign();
     }).catch(function (e) {
       if (e.stale || my !== A.req) return;
       A.busy = false; redrawBar();
       Staff.toast(e.message || 'มอบหมายไม่สำเร็จ', true);
+    });
+  }
+
+  /** ผลที่เซิร์ฟเวอร์ตอบ → ตารางและจำนวนงานเปลี่ยนทันที ไม่ต้องรอโหลดรายการใหม่ (KBS-79) */
+  function applyAssigned(items, rev) {
+    var status = {};
+    items.forEach(function (x) { status[x.id] = x.status; });
+    var load = function (email, n) { A.data.reviewers.forEach(function (r) { if (r.email === email) r.load += n; }); };
+    A.data.apps.forEach(function (a) {
+      if (!status[a.id]) return;
+      load(a.reviewer, -1); load(rev, 1);
+      a.reviewer = rev; a.status = status[a.id];
+      a.withdrew = (a.withdrew || []).filter(function (e) { return e !== rev; });
     });
   }
 
