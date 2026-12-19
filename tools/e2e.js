@@ -110,11 +110,19 @@
   test('หน้าแรกแสดงครบ และปุ่มดูเกณฑ์ทำงาน', async function () {
     App.go('home');
     assert($$('.award-card').length === 4, 'ต้องมีการ์ดรางวัล 4 ใบ');
-    assert($$('.menu-card').length === 6, 'ต้องมีเมนู 6 อัน');
+    var steps = $$('#process .process-list > li');
+    var titles = ['ยืนยันอีเมล', 'เลือกประเภทรางวัล', 'กรอกข้อมูลและแนบหลักฐาน', 'ตรวจทานและส่ง', 'ติดตามสถานะ'];
+    assert(steps.length === 5, 'ต้องมีขั้นตอนสมัคร 5 ขั้น');
+    titles.forEach(function (title, i) {
+      assert(steps[i].querySelector('h3').textContent === title && steps[i].querySelector('p').textContent.trim(), 'ขั้นที่ ' + (i + 1) + ' ต้องเป็น ' + title + ' และมีคำอธิบาย');
+    });
     assert($$('.faq details').length > 0, 'ต้องมี FAQ');
     var b = $('[data-crit="annual"]'); b.click();
     assert(!$('#crit-annual').classList.contains('hidden'), 'กดดูเกณฑ์แล้วต้องแสดง');
     assert(/คุณสมบัติ/.test(text('#crit-annual')), 'เกณฑ์ต้องมีหัวข้อคุณสมบัติ');
+    assert(b.getAttribute('aria-expanded') === 'true' && b.textContent === 'ซ่อนเกณฑ์', 'ปุ่มต้องบอกว่าเกณฑ์เปิดอยู่');
+    b.click();
+    assert($('#crit-annual').classList.contains('hidden') && b.getAttribute('aria-expanded') === 'false' && b.textContent === 'ดูเกณฑ์โดยย่อ', 'กดซ่อนเกณฑ์แล้วต้องปิด');
   });
 
   test('อีเมลผิดรูปแบบถูกปฏิเสธ', async function () {
