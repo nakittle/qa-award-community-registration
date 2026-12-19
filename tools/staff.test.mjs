@@ -149,10 +149,16 @@ test('ตัวจำลองแคชไล่รายการเก่า�
 
 test('ขอรหัส: เวลาตอบเท่ากันไม่ว่าอีเมลมีสิทธิ์หรือไม่ (รออย่างน้อย 3 วินาทีก่อนตอบ) (KBS-41)', async () => {
   const g = await staffGas();
-  const took = (email) => { const t0 = g.clock.offset; g.call('apiRequestCode', email); return g.clock.offset - t0; };
+  // เวลาที่ผู้ขอรอ = เวลาทำงานจริง + เวลาที่โค้ดสั่งรอ (นาฬิกาจำลอง) → เครื่องช้าหรือรันหลายชุดพร้อมกันก็ไม่ล้มเอง
+  const took = (email) => {
+    const t0 = g.clock.offset, real0 = Date.now();
+    g.call('apiRequestCode', email);
+    const slept = g.clock.offset - t0;
+    return { slept, ms: slept + Date.now() - real0 };
+  };
   const staff = took('admin@example.com'), nobody = took('nobody@example.com'), cooldown = took('admin@example.com');
   assert.equal(g.mails.length, 1);
-  for (const ms of [staff, nobody, cooldown]) assert.ok(ms >= 2900 && ms <= 3000, 'รอ ' + ms + ' ms');
+  for (const r of [staff, nobody, cooldown]) assert.ok(r.ms >= 3000 && r.slept <= 3000, 'รวม ' + r.ms + ' ms · สั่งรอ ' + r.slept + ' ms');
 });
 
 test('ขอรหัสตอนระบบไม่ว่าง (lock): อีเมลมีสิทธิ์ได้ข้อความเดิมเหมือนอีเมลอื่น ไม่ส่งอีเมล ไม่ล็อกค้าง (KBS-41)', async () => {
@@ -604,7 +610,7 @@ test('ฟังก์ชันสาธารณะของระบบเจ�
   const src = staffGsFiles().map((f) => readFileSync(f, 'utf8')).join('\n');
   const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_')).sort();
   const pure = pub.filter((n) => /^qa[A-Z]/.test(n)); // ฟังก์ชันคำนวณเกณฑ์ (pure) จาก Criteria.gs
-  assert.deepEqual(pub.filter((n) => !pure.includes(n)), ['apiAssign', 'apiAssignList', 'apiDocRequest', 'apiDocRequestCancel', 'apiIntakeDashboard', 'apiLogout', 'apiMe', 'apiMyWork', 'apiProgressDashboard', 'apiProgressExport', 'apiRequestCode', 'apiReviewFile', 'apiReviewOpen', 'apiReviewSave', 'apiReviewSubmit', 'apiReviewUnlock', 'apiReviewWithdraw', 'apiVerifyCode', 'doGet', 'include', 'setupStaff']);
+  assert.deepEqual(pub.filter((n) => !pure.includes(n)), ['apiAssign', 'apiAssignList', 'apiDocRequest', 'apiDocRequestCancel', 'apiIntakeDashboard', 'apiLogout', 'apiMe', 'apiMyWork', 'apiProgressDashboard', 'apiProgressExport', 'apiRequestCode', 'apiReviewFile', 'apiReviewOpen', 'apiReviewSave', 'apiReviewSubmit', 'apiReviewUnlock', 'apiReviewWithdraw', 'apiVerifyCode', 'checkStaffSystem', 'doGet', 'include', 'setupStaff']);
   for (const n of pure) assert.equal(typeof g.ctx[n], 'function');
   throws(() => g.call('include', '../src/Api'), /ไม่พบไฟล์/);
   assert.match(g.call('include', 's_css'), /<style>/);

@@ -38,18 +38,14 @@ function ensureTab_(name, cols) {
 }
 
 /**
- * หัวคอลัมน์ต้องตรงกับ cols ตามลำดับ (โค้ดอ่าน/เขียนตามตำแหน่งคอลัมน์) — KBS-56
- * แท็บที่สร้างด้วยโค้ดรุ่นก่อน (เช่น "การให้คะแนน" รุ่น KBS-47 ยังไม่มี "ข้อที่ผู้ดูแลแก้" / "ผลรางวัล" และ updatedAt อยู่คอลัมน์ 16)
- *   → แทรกคอลัมน์ที่ขาดตรงตำแหน่งที่ถูก ข้อมูลเดิมเลื่อนตามหัวคอลัมน์ของตัวเอง ไม่หาย
- * หัวคอลัมน์ที่ไม่รู้จัก ว่าง หรือสลับลำดับ → หยุดพร้อมบอกผู้ดูแลว่าคอลัมน์ไหน (ไม่เดา ไม่เขียนทับ)
- * คอลัมน์ที่ผู้ดูแลเพิ่มเองต่อท้าย (หลังคอลัมน์สุดท้ายของระบบ) ไม่แตะ · → true ถ้าแก้หัวคอลัมน์
+ * เทียบหัวคอลัมน์กับ cols ตามลำดับ โดยไม่แตะ Sheet (ใช้ก่อนปรับแท็บ และในตัวตรวจระบบ — KBS-69)
+ * → {ops: [{insert, col}] คอลัมน์ที่ขาด, bad: null | {col, want, got} หัวคอลัมน์แรกที่ไม่รู้จัก ว่าง หรือสลับลำดับ}
  */
-function migrateTabCols_(sh, cols) {
+function tabColsPlan_(sh, cols) {
   var want = cols.map(function (c) { return c[1]; });
   var width = Math.max(sh.getLastColumn(), want.length);
   var head = sh.getRange(1, 1, 1, width).getValues()[0].map(function (v) { return String(v == null ? '' : v).trim(); });
   var restEmpty = function (i) { return head.slice(i).every(function (h) { return !h; }); };
-  // วางแผนบนสำเนาก่อน — หัวคอลัมน์ผิดตรงไหนก็หยุดก่อนแตะ Sheet (ไม่แทรกคอลัมน์ไปครึ่งทางแล้วค่อยพบว่าผิด)
   var ops = [];
   for (var i = 0; i < want.length; i++) {
     if (head[i] === want[i]) continue;
@@ -59,16 +55,32 @@ function migrateTabCols_(sh, cols) {
       ops.push({ insert: true, col: i + 1 }); // คอลัมน์ใหม่แทรกกลาง: คอลัมน์เดิมตรงนี้เลื่อนไปทางขวาพร้อมข้อมูล
       head.splice(i, 0, '');
     } else {
-      throw new Error('แท็บ "' + sh.getName() + '" คอลัมน์ที่ ' + (i + 1) + ' ควรเป็น "' + want[i] + '" แต่พบ "' + (head[i] || '(ว่าง)') +
-        '" — ผู้ดูแลกรุณาแก้หัวคอลัมน์ให้ตรง (อย่าเปลี่ยนชื่อหรือสลับคอลัมน์ของระบบ)');
+      return { ops: ops, bad: { col: i + 1, want: want[i], got: head[i] || '' } };
     }
     head[i] = want[i];
   }
-  ops.forEach(function (op) {
+  return { ops: ops, bad: null };
+}
+
+/**
+ * หัวคอลัมน์ต้องตรงกับ cols ตามลำดับ (โค้ดอ่าน/เขียนตามตำแหน่งคอลัมน์) — KBS-56
+ * แท็บที่สร้างด้วยโค้ดรุ่นก่อน (เช่น "การให้คะแนน" รุ่น KBS-47 ยังไม่มี "ข้อที่ผู้ดูแลแก้" / "ผลรางวัล" และ updatedAt อยู่คอลัมน์ 16)
+ *   → แทรกคอลัมน์ที่ขาดตรงตำแหน่งที่ถูก ข้อมูลเดิมเลื่อนตามหัวคอลัมน์ของตัวเอง ไม่หาย
+ * หัวคอลัมน์ที่ไม่รู้จัก ว่าง หรือสลับลำดับ → หยุดพร้อมบอกผู้ดูแลว่าคอลัมน์ไหน (ไม่เดา ไม่เขียนทับ)
+ * คอลัมน์ที่ผู้ดูแลเพิ่มเองต่อท้าย (หลังคอลัมน์สุดท้ายของระบบ) ไม่แตะ · → true ถ้าแก้หัวคอลัมน์
+ */
+function migrateTabCols_(sh, cols) {
+  // วางแผนก่อน — หัวคอลัมน์ผิดตรงไหนก็หยุดก่อนแตะ Sheet (ไม่แทรกคอลัมน์ไปครึ่งทางแล้วค่อยพบว่าผิด)
+  var plan = tabColsPlan_(sh, cols);
+  if (plan.bad) {
+    throw new Error('แท็บ "' + sh.getName() + '" คอลัมน์ที่ ' + plan.bad.col + ' ควรเป็น "' + plan.bad.want + '" แต่พบ "' + (plan.bad.got || '(ว่าง)') +
+      '" — ผู้ดูแลกรุณาแก้หัวคอลัมน์ให้ตรง (อย่าเปลี่ยนชื่อหรือสลับคอลัมน์ของระบบ)');
+  }
+  plan.ops.forEach(function (op) {
     if (op.insert) sh.insertColumnBefore(op.col);
-    sh.getRange(1, op.col).setValue(want[op.col - 1]);
+    sh.getRange(1, op.col).setValue(cols[op.col - 1][1]);
   });
-  var changed = ops.length > 0;
+  var changed = plan.ops.length > 0;
   if (changed) console.warn('migrateTabCols_: ปรับหัวคอลัมน์แท็บ ' + sh.getName());
   return changed;
 }
@@ -167,6 +179,13 @@ function submittedApps_() {
   return out;
 }
 
+/** เลขคำขอทุกสถานะในแท็บ "ใบสมัคร" → {id: true} */
+function appIds_() {
+  var out = bag_(), sh = sheet_(SHEET_APPS), last = sh.getLastRow();
+  if (last >= 2) sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r) { out[String(cellValue_(r[0]))] = true; });
+  return out;
+}
+
 /* ---------------- ผู้ดูแล: มอบหมายงาน ---------------- */
 
 /**
@@ -221,9 +240,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
 
   var apps = bag_();
   submittedApps_().forEach(function (a) { apps[a.id] = a; });
-  var allIds = bag_(); // คำขอทุกสถานะ (แยก "ยังไม่ได้ส่ง" ออกจาก "ไม่พบคำขอ")
-  var shApps = sheet_(SHEET_APPS);
-  if (shApps.getLastRow() >= 2) shApps.getRange(2, 1, shApps.getLastRow() - 1, 1).getValues().forEach(function (r) { allIds[String(cellValue_(r[0]))] = true; });
+  var allIds = appIds_(); // แยก "ยังไม่ได้ส่ง" ออกจาก "ไม่พบคำขอ"
 
   return withStaffLock_(function () {
     var tabs = ensureReviewTabs_();
