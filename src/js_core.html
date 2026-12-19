@@ -231,9 +231,15 @@ var App = (function () {
 
   function header() {
     var st = B.settings, content = B.content;
-    return '<header class="site-header"><div class="wrap">' +
-      '<button class="brand" data-go="home">' + logo() +
-      '<span><b>' + esc(st.siteTitle) + '</b><small>' + esc(st.orgName) + '</small></span></button>' +
+    var brand = '<button class="brand" data-go="home">' + logo() +
+      '<span><b>' + esc(st.siteTitle) + '</b><small>' + esc(st.orgName) + '</small></span></button>';
+    if (S.view === 'portal' && S.token) {
+      return '<header class="site-header account-header"><div class="wrap">' + brand +
+        '<div class="account"><span class="account-email">' + icon('user', 16) + esc(S.email) + '</span>' +
+        (S.apps ? '<div class="logout-btns"><button class="btn btn-ghost btn-sm" id="logout">' + icon('log-out', 16) + 'ออกจากระบบ</button>' +
+          '<button class="link-btn" id="logout-all">ออกจากระบบทุกเครื่อง</button></div>' : '') + '</div></div></header>';
+    }
+    return '<header class="site-header"><div class="wrap">' + brand +
       '<button class="btn menu-toggle" data-toggle-nav aria-label="เมนู" aria-controls="nav" aria-expanded="false">' + icon('menu', 24) + '</button>' +
       '<nav class="nav" id="nav" aria-label="เมนูหลัก">' +
       '<button data-go="home"' + (S.view === 'home' ? ' aria-current="page"' : '') + '>หน้าแรก</button>' +

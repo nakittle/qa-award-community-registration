@@ -40,14 +40,32 @@ var Form = (function () {
   function locked() { return A && A.status === 'ส่งแล้ว'; }
 
   /* ---------- เอกสารเพิ่มเติม (KBS-51): ส่งใบสมัครแล้ว คณะทำงานขอเอกสาร → แนบได้เฉพาะข้อที่ขอ ---------- */
-  var STAGE = { review: 'ตรวจเอกสาร', docs: 'ขอเอกสารเพิ่มเติม', done: 'เสร็จสิ้น' };
   /** การขอที่รอผู้สมัคร {items, message, due, overdue} หรือ null */
   function docReq() { return locked() && A.review && A.review.stage === 'docs' ? A.review.request : null; }
   function asked(itemId) { var r = docReq(); return !!r && r.items.indexOf(itemId) >= 0; }
   function isNewFile(fid) { return !!docReq() && (A.review.newFiles || []).indexOf(fid) >= 0; }
-  function stagePill() {
-    var st = A.review && A.review.stage || 'review';
-    return '<span class="pill ' + (st === 'docs' ? 'pill-amber' : 'pill-green') + '">' + esc(STAGE[st] || 'ส่งแล้ว') + '</span>';
+  function tracking() {
+    var stage = A.review && A.review.stage, done = stage === 'done', docs = stage === 'docs';
+    var summaryStep = S.step === steps.length - 1;
+    var submitted = A.submittedAt ? '<time datetime="' + esc(A.submittedAt) + '">ส่งเมื่อ ' +
+      esc(App.thDate(A.submittedAt, true)) + '</time>' : '';
+    function milestone(state, icon, label, detail) {
+      var current = state === 'current' || state === 'action';
+      return '<li class="' + state + '"' + (current ? ' aria-current="step"' : '') + '>' +
+        App.icon(icon) + '<b>' + label + '</b>' + (detail || '') + '</li>';
+    }
+    return '<section class="card application-tracking" aria-labelledby="tracking-title">' +
+      '<div class="tracking-head"><div><h2 id="tracking-title">' + (summaryStep ? 'ส่งใบสมัครเรียบร้อยแล้ว' : 'ติดตามคำขอ') +
+      '</h2><p>เลขคำขอ <b class="tnum">' + esc(A.id) + '</b></p></div>' + Portal.statusPill(A) + '</div>' +
+      '<ol class="tracking-timeline" aria-label="สถานะการพิจารณา">' +
+      milestone('done', 'check-circle', 'ส่งใบสมัครแล้ว', submitted) +
+      (done ? milestone('done', 'check-circle', 'ตรวจเอกสารแล้ว') :
+        docs ? milestone('action', 'alert-circle', 'ตรวจเอกสาร · กรุณาส่งเอกสารเพิ่มเติม') :
+        milestone('current', 'search', 'กำลังตรวจเอกสาร')) +
+      (done ? milestone('done', 'check-circle', 'เสร็จสิ้น', '<p>คณะทำงานพิจารณาเสร็จแล้ว รอประกาศผลอย่างเป็นทางการ</p>') :
+        milestone('pending', 'clock', 'รอการพิจารณาเสร็จสิ้น')) + '</ol>' +
+      (summaryStep && !docs ? '<p class="tracking-note">ระบบส่งอีเมลยืนยันไปที่ ' + esc(S.email) +
+        ' หากต้องการแก้ไขโปรดติดต่อผู้ดูแลระบบ</p>' : '') + docBanner() + '</section>';
   }
   function docBanner() {
     var r = docReq();
@@ -56,8 +74,8 @@ var Form = (function () {
     return '<div class="notice amber doc-req" id="doc-req" role="region" aria-label="ขอเอกสารเพิ่มเติม"><b class="doc-req-h">คณะทำงานขอเอกสารเพิ่มเติม</b>' +
       '<p class="doc-req-msg">' + esc(r.message) + '</p>' +
       '<p>ข้อที่ขอ: ' + r.items.map(function (id) { return '<a href="#" data-ask-item="' + esc(id) + '">ข้อ ' + esc(id) + '</a>'; }).join(', ') +
-      ' · กำหนดส่ง <b>' + esc(App.thDate(r.due)) + '</b>' + (r.overdue ? ' <span class="pill pill-red">เลยกำหนดแล้ว — ยังส่งได้</span>' : '') + '</p>' +
-      '<p class="muted">แนบไฟล์ได้เฉพาะข้อที่ขอ (แก้คำตอบหรือลบไฟล์เดิมไม่ได้) แล้วกด "ส่งเอกสารเพิ่มเติม" · แนบเพิ่มแล้ว <b id="doc-req-n">' + n + '</b> ไฟล์</p>' +
+      (r.due ? ' · กำหนดส่ง <b>' + esc(App.thDate(r.due)) + '</b>' : '') + (r.overdue ? ' <span class="pill pill-red">เลยกำหนดแล้ว — ยังส่งได้</span>' : '') + '</p>' +
+      '<p class="muted">แนบไฟล์ได้เฉพาะข้อที่ขอ (แก้คำตอบหรือลบไฟล์เดิมไม่ได้) แล้วกด "ส่งเอกสารเพิ่มเติม" · แนบเพิ่มแล้ว <b id="doc-req-n" aria-live="polite">' + esc(n) + '</b> ไฟล์</p>' +
       '<button class="btn btn-forest" id="doc-return" type="button"' + (n ? '' : ' disabled') + '>ส่งเอกสารเพิ่มเติม</button></div>';
   }
   function refreshDocBanner() { var el = document.getElementById('doc-req'); if (el) el.outerHTML = docBanner(); }
@@ -220,7 +238,7 @@ var Form = (function () {
   /* ---------------- ส่วนประกอบ ---------------- */
 
   function band() {
-    var st = locked() ? stagePill() : '<span class="pill pill-amber">ร่าง</span>';
+    var st = locked() ? Portal.statusPill(A) : '<span class="pill pill-amber">ร่าง</span>';
     return '<div class="form-band"><div class="wrap">' +
       '<div class="check"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"/></svg></div>' +
       '<div><p>' + esc(B.settings.siteTitle) + '</p><h1>' + esc(AW.title) + '</h1>' +
@@ -486,12 +504,7 @@ var Form = (function () {
     var rows = sm.sections.map(function (s) {
       return '<tr><td>' + esc(s.title) + '</td><td class="n">' + (s.max ? App.range(s.lo, s.hi) : '-') + '</td><td class="n">' + (s.max || 'ผ่าน/ไม่ผ่าน') + '</td></tr>';
     }).join('');
-    var head = locked()
-      ? '<div class="item success"><div class="big-check"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"/></svg></div>' +
-        '<h2 style="margin:0 0 6px">ส่งใบสมัครเรียบร้อยแล้ว</h2><p class="muted" style="margin:0">เลขคำขอ <b>' + esc(A.id) + '</b> · ส่งเมื่อ ' + esc(App.thDate(A.submittedAt, true)) + '<br>ระบบส่งอีเมลยืนยันไปที่ ' + esc(S.email) + ' หากต้องการแก้ไขโปรดติดต่อผู้ดูแลระบบ</p>' +
-        '<p class="stage-line">สถานะการพิจารณา: ' + stagePill() + (A.review && A.review.stage === 'done' ? ' <span class="muted">คณะทำงานพิจารณาเสร็จแล้ว รอประกาศผลอย่างเป็นทางการ</span>' : '') + '</p></div>'
-      : '';
-    var html = head + '<div class="item"><div class="item-h"><h3>สรุปคะแนนประเมินตนเอง</h3><span class="pill pill-green">' + App.range(sm.lo, sm.hi) + ' / ' + sm.max + '</span></div>' +
+    var html = '<div class="item"><div class="item-h"><h3>สรุปคะแนนประเมินตนเอง</h3><span class="pill pill-green">' + App.range(sm.lo, sm.hi) + ' / ' + sm.max + '</span></div>' +
       '<table class="score-table"><thead><tr><th>ด้าน</th><th class="n">คะแนนที่ได้</th><th class="n">เต็ม</th></tr></thead><tbody>' + rows +
       '<tr class="total"><td>รวม</td><td class="n">' + App.range(sm.lo, sm.hi) + '</td><td class="n">' + sm.max + '</td></tr></tbody></table>' +
       '<p class="muted" style="margin:0;font-size:14px">ช่วงคะแนน (เช่น 9–10) มาจากเกณฑ์ระดับ ซึ่งคณะทำงานจะพิจารณาคะแนนจริงจากหลักฐาน</p></div>';
@@ -528,8 +541,9 @@ var Form = (function () {
       (S.step > 0 ? '<button class="btn btn-ghost" data-nav="-1">← ย้อนกลับ</button>' : '<span></span>') +
       (S.step < steps.length - 1 ? '<button class="btn btn-forest" data-nav="1">' + (locked() ? 'ถัดไป →' : 'บันทึกและถัดไป →') + '</button>' : '') +
       '</div>';
-    return band() + '<div class="wrap">' + stepper() + docBanner() +
-      '<div class="form-grid"><div id="step-body">' + (!docReq() && locked() && S.step < steps.length - 1 ? '<div class="notice blue">ใบสมัครนี้ส่งแล้ว แสดงแบบอ่านอย่างเดียว</div>' : '') + stepBody() + nav + '</div>' +
+    return band() + '<div class="wrap">' + stepper() +
+      '<div class="form-grid"><div id="step-body">' + (locked() ? tracking() : '') +
+      (!docReq() && locked() && S.step < steps.length - 1 ? '<div class="notice blue">ใบสมัครนี้ส่งแล้ว แสดงแบบอ่านอย่างเดียว</div>' : '') + stepBody() + nav + '</div>' +
       '<aside class="panel" id="panel">' + panel() + '</aside></div></div>';
   }
 
