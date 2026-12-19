@@ -243,10 +243,14 @@ var Form = (function () {
   }
 
   function setSave(st) {
+    var justSaved = st === 'saved' && saveState !== 'saved';
     saveState = st;
     var el = document.getElementById('save-state'), mirror = document.getElementById('nav-save');
-    if (el) el.innerHTML = saveLabel();
-    if (mirror) mirror.innerHTML = saveLabel();
+    [el, mirror].forEach(function (node) {
+      if (!node) return;
+      node.innerHTML = saveLabel();
+      if (justSaved && node.firstChild) node.firstChild.classList.add('just'); // เครื่องหมายถูกเด้งเฉพาะตอนบันทึกเสร็จ ไม่ใช่ทุกครั้งที่วาดหน้า
+    });
     var btn = document.getElementById('save-draft');
     if (btn) btn.disabled = submitting === A || st === 'saving' || st === 'saved';
   }
@@ -359,7 +363,22 @@ var Form = (function () {
     var p = document.getElementById('panel-content');
     if (!p) return;
     var sm = summary();
+    // แถบคะแนนเลื่อนจากค่าเดิมไปค่าใหม่ และคะแนนรวมกะพริบสีทองเมื่อเปลี่ยน ให้เห็นว่าคำตอบล่าสุดมีผลตรงไหน
+    var was = [].map.call(p.querySelectorAll('.bar i'), function (b) { return b.style.width; });
+    var total = p.querySelector('.big'), totalWas = total && total.textContent;
     p.innerHTML = panel(sm);
+    var bars = p.querySelectorAll('.bar i');
+    if (bars.length === was.length) {
+      [].forEach.call(bars, function (b, k) {
+        var to = b.style.width;
+        if (was[k] === to) return;
+        b.style.width = was[k];
+        void b.offsetWidth;
+        b.style.width = to;
+      });
+    }
+    total = p.querySelector('.big');
+    if (total && totalWas && total.textContent !== totalWas) total.classList.add('changed');
     refreshSteps(sm);
   }
 
@@ -771,8 +790,15 @@ var Form = (function () {
       return;
     }
     flush();
+    var dir = i - S.step;
     S.step = i;
     App.render();
+    // เนื้อหาขั้นใหม่เข้าจากด้านที่กำลังไป: ถัดไปเข้าจากขวา ย้อนกลับเข้าจากซ้าย
+    var body = document.getElementById('step-body');
+    if (body && dir) {
+      body.classList.add(dir > 0 ? 'enter-next' : 'enter-prev');
+      setTimeout(function () { body.classList.remove('enter-next', 'enter-prev'); }, 400);
+    }
     document.getElementById('stage-title').focus({ preventScroll: true });
     var el = document.querySelector('.stepper');
     if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - 10));

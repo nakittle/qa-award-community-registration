@@ -223,7 +223,8 @@ var Score = (function () {
     var el = document.getElementById('sc-save');
     if (!el) return;
     var s = saveText();
-    el.className = 'sc-save ' + s.cls;
+    // เครื่องหมายถูกเด้งเฉพาะตอนเปลี่ยนเป็น "บันทึกแล้ว" (KBS-78)
+    el.className = 'sc-save ' + s.cls + (s.cls === 'ok' && !el.classList.contains('ok') ? ' just' : '');
     el.querySelector('.t').innerHTML = saveLabel(s);
     el.querySelector('button').hidden = !showRetry();
   }

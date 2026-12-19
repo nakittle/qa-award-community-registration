@@ -367,6 +367,43 @@ test('staff review markup keeps actions, locked states and escaped evidence', ()
   assert.doesNotMatch(html, /data-pv=|data-dl=|id="sc-pv"/);
 });
 
+test('motion: scroll-driven animation อยู่หลัง @supports และ no-preference · ระบบเจ้าหน้าที่ไม่ใช้ · ลดการเคลื่อนไหวปิดทั้งหมด (KBS-78)', () => {
+  const block = (source, at) => { // เนื้อในวงเล็บปีกกาที่เปิดหลังตำแหน่ง at
+    const open = source.indexOf('{', at);
+    for (let i = open, depth = 0; i < source.length; i++) {
+      if (source[i] === '{') depth++;
+      else if (source[i] === '}' && --depth === 0) return source.slice(open + 1, i);
+    }
+    throw new Error('วงเล็บปีกกาไม่ครบ');
+  };
+  const supportsAt = css.indexOf('@supports (animation-timeline: scroll())');
+  assert.ok(supportsAt > 0, 'ต้องมี @supports (animation-timeline: scroll())');
+  const scrollRules = block(css, supportsAt);
+  const count = source => (source.match(/(?<!\()animation-timeline\s*:/g) || []).length; // ไม่นับเงื่อนไขของ @supports เอง
+  assert.ok(count(scrollRules) >= 4, 'ต้องมีกฎที่ผูกกับการเลื่อน');
+  assert.equal(count(css), count(scrollRules), 'animation-timeline ต้องอยู่ใน @supports ทั้งหมด');
+  const calm = Array.from(css.matchAll(/@media \(prefers-reduced-motion: no-preference\)/g), m => block(css, m.index));
+  assert.ok(calm.some(body => body.includes(scrollRules)), '@supports ต้องอยู่ใน prefers-reduced-motion: no-preference');
+  const reduce = block(css, css.indexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.match(reduce, /animation: none !important;\s*transition: none !important;/);
+
+  for (const file of readdirSync(new URL('../staff/', import.meta.url))) {
+    assert.doesNotMatch(read('staff/' + file), /animation-timeline|view-timeline|scroll-timeline/, 'staff/' + file + ' ต้องไม่ใช้ animation ที่ผูกกับการเลื่อน');
+  }
+  // animation ที่วนไม่จบมีได้แค่วงโหลดกับโครงรอข้อมูล และไม่มีเส้นโค้งที่เด้งเกินปลายทาง
+  const all = css + read('staff/s_css.html').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of all.matchAll(/animation:[^;}]*infinite[^;}]*/g)) assert.match(m[0], /\b(spin|skeleton[\w-]*|[\w-]*pulse[\w-]*)\b/, 'วนไม่จบ: ' + m[0]);
+  for (const m of all.matchAll(/cubic-bezier\(([^)]+)\)/g)) {
+    const [, y1, , y2] = m[1].split(',').map(Number);
+    assert.ok(y1 >= 0 && y1 <= 1 && y2 >= 0 && y2 <= 1, 'เส้นโค้งเด้ง: ' + m[0]);
+  }
+  const doc = read('DESIGN_SYSTEM.md');
+  for (const token of ['--dur-overlay', '--dur-focal', '--ease-emphasis']) {
+    assert.ok(definitions(root).has(token), token + ' ต้องประกาศใน :root');
+    assert.ok(doc.includes('`' + token + '`'), token + ' ต้องอยู่ใน DESIGN_SYSTEM.md');
+  }
+});
+
 test('App.icon uses only known names and sizes', () => {
   const context = { window: {}, document: { addEventListener() {} } };
   runInNewContext(read('src/js_core.html').replace(/<\/?script>/g, ''), context);

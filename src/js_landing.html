@@ -159,9 +159,13 @@ var Landing = (function () {
     return '<main class="landing">' + hero() + process() + awards() + schedule() + prepare() + banners() + news() + faq() + cta() + '</main>';
   }
 
-  var observer, carTimer, motion, onMotionChange;
+  var observer, stepObserver, carTimer, motion, onMotionChange, onSpy;
   function unmount() {
     if (observer) observer.disconnect();
+    if (stepObserver) stepObserver.disconnect();
+    stepObserver = null;
+    if (onSpy) window.removeEventListener('scroll', onSpy);
+    onSpy = null;
     if (motion && onMotionChange) motion.removeEventListener('change', onMotionChange);
     clearInterval(carTimer);
     observer = motion = onMotionChange = null;
@@ -176,6 +180,25 @@ var Landing = (function () {
         b.querySelector('span').textContent = hidden ? 'ดูเกณฑ์โดยย่อ' : 'ซ่อนเกณฑ์';
       });
     });
+
+    // เมนูบนเน้นหัวข้อที่กำลังอ่าน: ส่วนล่าสุดที่ขอบบนเลื่อนผ่านระดับ 40% ของจอ · สุดหน้า = ติดต่อเรา
+    var spyLinks = [].slice.call(document.querySelectorAll('#nav [data-scroll]')), spyNow = null, spyFrame = 0;
+    function spy() {
+      spyFrame = 0;
+      var line = window.innerHeight * .4, found = null;
+      var atEnd = window.innerHeight + window.pageYOffset >= document.documentElement.scrollHeight - 2;
+      spyLinks.forEach(function (link, i) {
+        var el = document.getElementById(link.getAttribute('data-scroll'));
+        if (el && (el.getBoundingClientRect().top <= line || (atEnd && window.pageYOffset > 0 && i === spyLinks.length - 1))) found = link;
+      });
+      if (found === spyNow) return;
+      if (spyNow) spyNow.removeAttribute('aria-current');
+      if (found) found.setAttribute('aria-current', 'location');
+      spyNow = found;
+    }
+    onSpy = function () { if (!spyFrame) spyFrame = requestAnimationFrame(spy); };
+    window.addEventListener('scroll', onSpy, { passive: true });
+    spy();
 
     var medal = document.querySelector('.hero .medal-art');
     var car = document.getElementById('carousel');
@@ -202,6 +225,16 @@ var Landing = (function () {
         });
       });
       observer.observe(medal);
+      // เส้นทองของขั้นตอนการสมัคร: ลากครั้งเดียวเมื่อรายการขึ้นมาพ้นขอบล่างของจอราว 1 ใน 5
+      var steps = document.querySelector('.process-list');
+      if (steps) {
+        stepObserver = new IntersectionObserver(function (entries, source) {
+          if (!entries.some(function (entry) { return entry.isIntersecting; })) return;
+          steps.classList.add('drawn');
+          source.disconnect();
+        }, { rootMargin: '0px 0px -20% 0px' });
+        stepObserver.observe(steps);
+      }
     }
     if (!rotate) return;
     motion = window.matchMedia('(prefers-reduced-motion: reduce)');

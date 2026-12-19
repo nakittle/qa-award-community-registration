@@ -84,6 +84,9 @@
     --dur-base: 200ms;
     --dur-slow: 250ms;
     --ease-out: cubic-bezier(.2, 0, 0, 1);
+    --dur-overlay: 320ms;
+    --dur-focal: 640ms;
+    --ease-emphasis: cubic-bezier(.16, 1, .3, 1);
 
     /* Shared controls */
     --button-bg: var(--c-royal);
@@ -179,7 +182,7 @@
   }
   :is(.btn-outline, .btn-secondary, .btn-tertiary, .btn-ghost, .btn-white):where(:hover:not(:disabled, [aria-disabled="true"])) { background-color: var(--info-bg); }
   .btn-danger:where(:hover:not(:disabled, [aria-disabled="true"])) { background-color: var(--error-bg); }
-  .btn:active:where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], .is-loading)) { transform: translateY(0); box-shadow: inset 0 0 0 1px currentColor; }
+  .btn:active:where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"], .is-loading)) { transform: scale(.98); box-shadow: inset 0 0 0 1px currentColor; }
   .btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"], .is-loading) {
     background: var(--page-bg); color: var(--muted-text); border-color: var(--divider); cursor: not-allowed;
   }
@@ -218,10 +221,23 @@
     font-size: var(--text-label); font-weight: 600; cursor: pointer; white-space: nowrap;
     transition: color var(--dur-fast), background-color var(--dur-fast);
   }
-  .nav [aria-current] { color: var(--link-text); text-decoration: underline; text-underline-offset: .45em; }
+  .nav button { position: relative; }
+  .nav button::after {
+    content: ""; position: absolute; inset: auto var(--space-2) var(--space-1); height: 2px; border-radius: var(--radius-pill);
+    background: currentColor; transform: scaleX(0); transition: transform var(--dur-base) var(--ease-out);
+  }
+  .nav [aria-current] { color: var(--link-text); }
+  .nav [aria-current]::after { transform: scaleX(1); }
+  /* เลื่อนอ่านถึงหัวข้อใด เส้นย้ายไปหัวข้อนั้น · "หน้าแรก" ยังเป็น aria-current="page" สำหรับโปรแกรมอ่านจอ */
+  .nav:has([aria-current="location"]) [aria-current="page"] { color: var(--body-text); }
+  .nav:has([aria-current="location"]) [aria-current="page"]::after { transform: scaleX(0); }
   .nav button:is(:hover, :active), .menu-toggle[aria-expanded="true"] { color: var(--info-text); background: var(--info-bg); }
   .menu-toggle { display: none; flex: none; width: var(--control-height); padding: 0; color: var(--c-royal); border-color: var(--divider); }
   @media (max-width: 1099px) {
+    /* เมนูแบบรายการ: ปุ่มกว้างเต็มแถว จึงขีดเส้นใต้เฉพาะข้อความ */
+    .nav button::after { content: none; }
+    .nav [aria-current] { text-decoration: underline; text-underline-offset: .45em; }
+    .nav:has([aria-current="location"]) [aria-current="page"] { text-decoration: none; }
     .nav {
       display: none; position: absolute; top: 100%; inset-inline: 0; flex-direction: column;
       max-height: calc(100dvh - 100%); overflow-y: auto; padding: var(--space-2) var(--space-4) var(--space-4);
@@ -306,7 +322,7 @@
     .hero .medal-face::after { animation: medal-sweep 2.4s .6s ease-in-out both paused; }
     .hero .in-view .medal-face, .hero .in-view .medal-face::after { animation-play-state: running; }
   }
-  @keyframes medal-float { 50% { transform: translateY(calc(-1 * var(--space-3))); } }
+  @keyframes medal-float { 50% { translate: 0 calc(-1 * var(--space-3)); } }
   @keyframes medal-sweep { to { background-position: 0% 50%; } }
   @media (max-width: 1023px) {
     .hero .wrap { padding-block: var(--space-8); }
@@ -347,7 +363,17 @@
     display: flex; align-items: center; gap: var(--space-3); color: var(--gold-text);
     font: 700 var(--text-card)/var(--leading-heading) var(--font-ui);
   }
-  .process-list .tnum::after { content: ""; height: 1px; background: var(--divider); flex: 1; }
+  /* เส้นทองลากผ่าน 5 ขั้นตามลำดับ ครั้งเดียวเมื่อเลื่อนมาถึง (js_landing ใส่ .drawn) · ไม่มี observer = เส้นแบ่งสีเทาเดิม */
+  .process-list .tnum::after {
+    content: ""; height: 1px; flex: 1;
+    background: linear-gradient(var(--c-gold), var(--c-gold)) 0 0 / 0 100% no-repeat var(--divider);
+    transition: background-size var(--dur-focal) var(--ease-out) calc(var(--step, 0) * 120ms);
+  }
+  .process-list.drawn .tnum::after { background-size: 100% 100%; }
+  .process-list li:nth-child(2) { --step: 1; }
+  .process-list li:nth-child(3) { --step: 2; }
+  .process-list li:nth-child(4) { --step: 3; }
+  .process-list li:nth-child(5) { --step: 4; }
   .process-list h3 { font-size: var(--text-body); margin-block: var(--space-2) var(--space-1); }
   .process-list p { color: var(--muted-text); font-size: var(--text-label); }
   .award-grid, .prep {
@@ -452,7 +478,7 @@
     .section .process-list { gap: var(--space-4); }
     .process-list li { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-4); }
     .process-list .tnum { grid-row: 1 / 3; flex-direction: column; gap: var(--space-1); }
-    .process-list .tnum::after { width: 1px; }
+    .process-list .tnum::after { width: 1px; background-size: 100% 0; }
     .process-list h3 { margin-top: 0; }
     .tl { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
     .site-footer .wrap { padding-top: var(--space-6); }
@@ -1013,6 +1039,115 @@
   :is(.empty-state, .error-state) :is(h2, h3, p) { margin: 0; }
   .empty-state :is(h2, h3) { color: var(--body-text); }
   .error-state { background: var(--error-bg); color: var(--error-text); border-color: var(--c-error); }
+
+  /* ---------- Motion (KBS-78) · แสงบนเหรียญทองและเส้นทองนำสายตา ----------
+     ค่าเริ่มต้นของทุกชิ้นคือสถานะที่เห็นเนื้อหาครบ การเคลื่อนไหวเป็นส่วนเสริม เบราว์เซอร์ที่ไม่รองรับจึงแสดงผลตามปกติ
+     ไม่เด้ง ไม่วนซ้ำ · เข้าใช้ --ease-emphasis ออกทันที · ลดการเคลื่อนไหว = ปิดทั้งหมด (กฎท้ายไฟล์) */
+  @keyframes rise-in { from { opacity: 0; translate: 0 var(--space-2); } }
+  @keyframes sink-in { from { opacity: 0; translate: 0 calc(-1 * var(--space-1)); } }
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes modal-in { from { opacity: 0; scale: .96; translate: 0 var(--space-2); } }
+  @keyframes pop-in { from { opacity: 0; scale: .5; } }
+  @keyframes value-flash { from { color: var(--gold-text); } }
+  @keyframes step-in { from { opacity: 0; translate: calc(var(--step-from, 1) * var(--space-4)) 0; } }
+  @keyframes beacon { 50% { scale: 1.2; } }
+
+  /* ตอบรับการกระทำ: ข้อความแจ้ง กล่องยืนยัน ข้อผิดพลาด */
+  .toast { animation: rise-in var(--dur-overlay) var(--ease-emphasis); }
+  .modal-back, .sc-modal-bg { animation: fade-in var(--dur-base) linear; }
+  .modal, .sc-modal { animation: modal-in var(--dur-overlay) var(--ease-emphasis); }
+  #login-feedback.notice, .sc-conflict { animation: sink-in var(--dur-overlay) var(--ease-emphasis); }
+
+  /* ปุ่มที่พาไปข้างหน้าหรือย้อนกลับ: ลูกศรขยับตามทิศ ตัวปุ่มไม่เลื่อนหนีเมาส์ */
+  :is(.hero-actions, .cta-band, .form-nav, .choose-code) .icon { transition: transform var(--dur-fast) var(--ease-out); }
+  :is(.hero-actions .btn-gold, .cta-band .btn, .form-nav [data-nav="1"]):where(:hover:not(:disabled)) .icon,
+  .choose:enabled:hover .choose-code > .icon { transform: translateX(var(--space-1)); }
+  .form-nav [data-nav="-1"]:where(:hover:not(:disabled)) .icon { transform: translateX(calc(-1 * var(--space-1))); }
+
+  /* เนื้อหาที่เปิดออก: เกณฑ์โดยย่อ เมนูจอเล็ก แบนเนอร์ถัดไป */
+  .crit-list { transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-base) var(--ease-out); }
+  .carousel .slide { transition: opacity var(--dur-overlay) var(--ease-out); }
+  .carousel [data-dot]::before { transition: width var(--dur-base) var(--ease-out), background-color var(--dur-fast); }
+  @starting-style {
+    .crit-list { opacity: 0; translate: 0 calc(-1 * var(--space-2)); }
+    .carousel .slide.on { opacity: .3; }
+  }
+  @media (max-width: 1099px) {
+    .nav { transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-base) var(--ease-out); }
+    @starting-style { .nav.open { opacity: 0; translate: 0 calc(-1 * var(--space-2)); } }
+  }
+
+  /* ฟอร์มสมัคร: เปลี่ยนขั้นมีทิศ (ถัดไปเข้าจากขวา ย้อนกลับเข้าจากซ้าย) สถานะบันทึก และคะแนนที่เพิ่งเปลี่ยน */
+  #step-body:is(.enter-next, .enter-prev) { overflow-x: clip; }
+  #step-body:is(.enter-next, .enter-prev) > :not(.form-nav) { animation: step-in var(--dur-overlay) var(--ease-emphasis) backwards; }
+  #step-body.enter-prev { --step-from: -1; }
+  .save-label.just .icon { animation: pop-in var(--dur-overlay) var(--ease-emphasis); }
+  .panel .big.changed { animation: value-flash var(--dur-focal) var(--ease-out); }
+  .tracking-timeline > [aria-current="step"] .icon { animation: beacon 1.2s var(--ease-out) .3s; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* รายการพับของหน้าแรก (เอกสาร คำถามที่พบบ่อย) กางและหุบต่อเนื่อง · ตารางพับของระบบเจ้าหน้าที่ไม่ใช้ เพราะเนื้อหายาวและเลื่อนแนวนอนได้ */
+    @supports (interpolate-size: allow-keywords) {
+      .landing details { interpolate-size: allow-keywords; }
+      .landing details::details-content {
+        block-size: 0; overflow-y: clip;
+        transition: block-size var(--dur-overlay) var(--ease-emphasis), content-visibility var(--dur-overlay) allow-discrete;
+      }
+      .landing details[open]::details-content { block-size: auto; }
+    }
+
+    /* ผูกกับการเลื่อน · ทำงานเฉพาะเบราว์เซอร์ที่รองรับ animation-timeline */
+    @supports (animation-timeline: scroll()) {
+      /* แถบเมนู: เงาขึ้นเมื่อเลื่อนพ้นบนสุด · หน้าแรกมีเส้นทองบอกว่าอ่านมาถึงไหน */
+      .site-header:not(.account-header) {
+        box-shadow: none; animation: header-lift linear both;
+        animation-timeline: scroll(root block); animation-range: 0px var(--space-9);
+      }
+      body:has(.landing) .site-header::before {
+        content: ""; position: absolute; inset: auto 0 -1px; height: 2px; pointer-events: none;
+        background: var(--gradient-gold); transform: scaleX(0); transform-origin: 0 50%;
+        animation: thread-x linear both; animation-timeline: scroll(root block);
+      }
+
+      /* เหรียญ: เอียงรับแสงตามการเลื่อน เป็นจุดเด่นจุดเดียวของหน้าแรก */
+      .hero .medal-art { perspective: 56rem; }
+      .hero .medal-face {
+        rotate: y calc(var(--medal-turn) * -28deg);
+        animation: medal-float 5s ease-in-out both paused, medal-turn linear both;
+        animation-timeline: auto, scroll(root block); animation-range: normal, 0px 34rem;
+      }
+      /* แสงตอนเปิดหน้า (--glint-load) กับแสงตามการเลื่อน (--medal-turn) รวมเป็นตำแหน่งเดียว จึงไม่มี animation สองตัวแย่ง property กัน */
+      .hero .medal-face::after {
+        background-position: calc(var(--glint-load) + var(--medal-turn) * 100%) 50%;
+        animation-name: medal-load;
+      }
+
+      /* หัวข้อแต่ละส่วน: ขีดทองยืดขึ้นเมื่อเข้าจอ */
+      .section h2::before {
+        transform-origin: 50% 100%; animation: mark-in linear both;
+        animation-timeline: view(block); animation-range: entry 0% cover 12%;
+      }
+
+      /* แถบเชิญชวนท้ายหน้า: แสงพาดปุ่มทองเมื่อเลื่อนมาถึง รับกับแสงบนเหรียญตอนเปิดหน้า */
+      .cta-band .btn-gold { position: relative; overflow: clip; }
+      .cta-band .btn-gold::after {
+        content: ""; position: absolute; inset: 0; pointer-events: none;
+        background: var(--medal-glint) 100% 50% / 260% 100% no-repeat;
+        animation: medal-sweep linear both; animation-timeline: view(block); animation-range: entry 0% cover 20%;
+      }
+
+      @media (max-width: 767px) {
+        .hero .medal-face { animation-range: normal, 0px 16rem; }
+      }
+    }
+  }
+  @keyframes header-lift { to { box-shadow: var(--shadow-card); } }
+  @keyframes thread-x { to { transform: scaleX(1); } }
+  @property --medal-turn { syntax: "<number>"; inherits: true; initial-value: 0; }
+  @property --glint-load { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+  @keyframes medal-turn { to { --medal-turn: 1; } }
+  @keyframes medal-load { to { --glint-load: 0%; } }
+  @keyframes mark-in { from { transform: scaleY(0); } }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
