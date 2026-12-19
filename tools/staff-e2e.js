@@ -718,12 +718,20 @@
       return status && status.querySelector('svg.icon[aria-hidden="true"]') && status.innerText.trim() === 'ครบ';
     }) && !/ยังขาด/.test(text('.sc-rv-tbl')), 'ต้องให้คะแนนครบทุกด้าน');
     assert(/ให้คะแนนครบทุกข้อแล้ว/.test(text('.sc-review')), 'ครบแล้วต้องไม่บอกว่ายังต้องให้คะแนน: ' + text('.sc-review .s-card-h'));
+    // พิมพ์ความเห็นรวมแล้วส่งผลต่อทันที
+    $('#sc-comment').value = 'ความเห็นรวมทดสอบ';
+    $('#sc-comment').dispatchEvent(new Event('input', { bubbles: true }));
+    await savedOk();
+    assert($('#sc-save.just'), 'บันทึกความเห็นรวมแล้วเครื่องหมายถูกต้องขยายขึ้น (KBS-81)');
     click('#sc-submit');
     await waitFor(function () { return $('.sc-modal [data-m="1"]'); }, 'กล่องยืนยัน');
     assert($('.sc-modal').getAttribute('role') === 'dialog', 'กล่องยืนยันต้องเป็น dialog');
+    await dev('slow', { name: 'apiReviewSubmit', ms: 500 });
     click('.sc-modal [data-m="1"]');
+    await waitFor(function () { return Score.P().busy; }, 'กำลังส่งผล');
+    assert($('#sc-save.ok') && !$('#sc-save.just'), 'กดส่งผลแล้วเครื่องหมายถูกต้องไม่เล่นซ้ำ (KBS-81)');
     await waitFor(function () { return /ส่งผลแล้ว/.test(text('.sc-head')); }, 'ล็อกหลังส่ง', 12000);
-    assert(!$('#sc-submit') && $('#sc-comment').disabled, 'ส่งแล้วต้องแก้ไม่ได้');
+    assert(!$('#sc-submit') && $('#sc-comment').disabled && $('#sc-comment').value === 'ความเห็นรวมทดสอบ', 'ส่งแล้วต้องแก้ไม่ได้ และความเห็นรวมต้องยังอยู่');
     assert(/^ผลคะแนนที่ส่งแล้ว\s+ส่งผลเมื่อ /.test(text('.sc-review .s-card-h')), 'ส่งแล้วหัวข้อต้องบอกว่าส่งผลเมื่อไร: ' + text('.sc-review .s-card-h'));
     var err = '';
     try { await server('apiReviewSave', Staff.S.token, scoreId, { comment: 'x' }, scoreOpen().data.review.updatedAt); } catch (e) { err = e.message; }

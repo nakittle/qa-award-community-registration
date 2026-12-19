@@ -613,6 +613,7 @@ var Score = (function () {
       var expanded = top.querySelector('.sc-ask details[open]'), save = document.getElementById('sc-save');
       top.innerHTML = headHtml();
       // ป้ายสถานะบันทึกใช้ชิ้นเดิม: โปรแกรมอ่านจออ่านข้อความใหม่ และ setSave() เห็นว่าเพิ่งบันทึกเสร็จ (KBS-81)
+      save.classList.remove('just'); // ใส่กลับเข้าหน้าแล้ว animation เริ่มใหม่ ถ้ายังมี just เครื่องหมายถูกจะเล่นซ้ำ
       document.getElementById('sc-save').replaceWith(save);
       setSave();
       var details = top.querySelector('.sc-ask details');
