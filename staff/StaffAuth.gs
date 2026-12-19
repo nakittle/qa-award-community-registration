@@ -108,16 +108,16 @@ function staffList_() {
     var at = head.indexOf(c[1]);
     idx[c[0]] = at >= 0 ? at : i;
   });
-  return sh.getRange(2, 1, last - 1, width).getValues().map(function (r) {
-    var v = function (k) { return cellValue_(r[idx[k]]); };
-    var role = String(v('role') || '').trim();
-    role = STAFF_ROLES[role.toLowerCase()] ? role.toLowerCase() : (STAFF_ROLE_ALIASES[role] || '');
+  return sh.getRange(2, 1, last - 1, width).getValues().map(function (r, i) {
+    var v = function (k) { return String(cellValue_(r[idx[k]]) || '').trim(); };
+    var text = { role: v('role'), awards: v('awards'), active: v('active') };
     return {
-      email: String(v('email') || '').trim().toLowerCase(),
-      name: String(v('name') || '').trim(),
-      role: role,
-      awards: String(v('awards') || '').toUpperCase().split(/[\s,]+/).filter(function (a) { return /^[ABPE]$/.test(a); }),
-      active: truthy_(v('active'))
+      email: v('email').toLowerCase(),
+      name: v('name'),
+      role: STAFF_ROLES[text.role.toLowerCase()] ? text.role.toLowerCase() : (STAFF_ROLE_ALIASES[text.role] || ''),
+      awards: text.awards.toUpperCase().split(/[\s,]+/).filter(function (a) { return /^[ABPE]$/.test(a); }),
+      active: truthy_(text.active),
+      row: i + 2, text: text // เลขแถวและข้อความตามที่พิมพ์ — ใช้ตรวจการพิมพ์ผิดเท่านั้น (StaffCheck.gs) ห้ามส่งไปหน้าเว็บ
     };
   });
 }
@@ -330,13 +330,19 @@ function apiLogout(token) {
 /* ---------------- ตั้งค่าครั้งแรก (เจ้าของสคริปต์รันจาก Apps Script editor) ---------------- */
 
 /**
- * สร้างแท็บ "เจ้าหน้าที่" (ถ้ายังไม่มี) และใส่แถวแรกเป็นเจ้าของสคริปต์ บทบาท admin — รันซ้ำได้ ไม่ลบข้อมูลเดิม
- * ฟังก์ชันนี้เรียกผ่าน google.script.run ได้ จึงยอมให้เฉพาะเจ้าของสคริปต์ (ผู้ใช้นิรนามได้อีเมลว่าง)
+ * ฟังก์ชันที่รันจาก Apps Script editor ก็เรียกผ่าน google.script.run ได้ จึงยอมให้เฉพาะเจ้าของสคริปต์
+ * (ผู้ใช้นิรนามได้อีเมลว่าง) → อีเมลเจ้าของ
  */
-function setupStaff() {
+function requireOwner_(fnName) {
   var me = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
   var owner = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
-  if (!me || me !== owner) throw new Error('setupStaff ใช้ได้เฉพาะเจ้าของสคริปต์ โดยรันจากหน้า Apps Script editor');
+  if (!me || me !== owner) throw new Error(fnName + ' ใช้ได้เฉพาะเจ้าของสคริปต์ โดยรันจากหน้า Apps Script editor');
+  return owner;
+}
+
+/** สร้างแท็บ "เจ้าหน้าที่" (ถ้ายังไม่มี) และใส่แถวแรกเป็นเจ้าของสคริปต์ บทบาท admin — รันซ้ำได้ ไม่ลบข้อมูลเดิม */
+function setupStaff() {
+  var owner = requireOwner_('setupStaff');
   var ss = staffSs_();
   var sh = ss.getSheetByName(SHEET_STAFF);
   if (!sh) sh = ss.insertSheet(SHEET_STAFF);
