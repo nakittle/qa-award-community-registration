@@ -317,8 +317,8 @@
   .sc-pv-h { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: #fff; border-bottom: 1px solid var(--line); flex-wrap: wrap; font-size: 14px; }
   .sc-pv-h b { overflow-wrap: anywhere; } .sc-pv-h .grow { flex: 1; }
   .sc-pv-img { display: block; max-width: 100%; max-height: clamp(280px, 60vh, 720px); margin: 0 auto; object-fit: contain; }
-  .sc-pv-pdf { display: block; width: 100%; height: clamp(280px, 48vh, 600px); border: 0; background: #fff; }
-  .sc-pv-note { font-size: 13px; color: var(--ink-3); margin: 6px 10px; }
+  .sc-pv-pdf { width: 100%; height: clamp(280px, 48vh, 600px); vertical-align: top; background: #fff; } /* ไม่ตั้ง display: block — แสดงข้อความแทนแล้วต้องสูงเท่าข้อความ */
+  .sc-pv-no { margin: 12px; font-size: 14px; color: var(--ink-2); }
   .sc-pv .loading, .sc-pv .sc-file-msg { margin: 12px; }
   .sc-score-h { display: flex; align-items: baseline; gap: 8px; }
   .sc-score-h h3 { margin: 0; font-size: 18px; color: var(--navy-900); flex: 1; }

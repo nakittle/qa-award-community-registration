@@ -168,6 +168,7 @@ test('ขอรหัสตอนระบบไม่ว่าง (lock): อ�
 
 test('ขอรหัสซ้ำภายใน 1 นาทีไม่ส่งซ้ำ · ส่งได้ไม่เกิน 5 ครั้งต่อชั่วโมง · รหัสใหม่แทนรหัสเดิม', async () => {
   const g = await staffGas();
+  g.setSetting('staffCodesPerEmailDay', '20'); // ดูเฉพาะเพดานต่อชั่วโมง — เพดานต่อวันอยู่ใน staff-code-cap.test.mjs (KBS-46)
   g.call('apiRequestCode', 'admin@example.com');
   const first = lastCode(g, 'admin@example.com');
   g.call('apiRequestCode', 'admin@example.com');
