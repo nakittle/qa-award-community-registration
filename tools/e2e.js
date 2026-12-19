@@ -46,6 +46,11 @@
   function toastText() { var t = $('#toast'); return t && t.style.display !== 'none' ? t.textContent : ''; }
   function clearToast() { var t = $('#toast'); if (t) t.style.display = 'none'; }
   function pill(id) { return text('[data-pts="' + id + '"]'); }
+  // คะแนนรายด้านในแผง อ่านจากแถวของด้านนั้นด้วย textContent — จอแคบกว่า 1024px พับรายละเอียดไว้ innerText จึงมองไม่เห็น
+  function panelRow(title) {
+    var row = $$('#panel-details .bar-row').filter(function (r) { return r.querySelector('.t span').textContent.trim() === title; })[0];
+    return row ? row.querySelector('.t b').textContent.trim() : '';
+  }
   function saved() { return waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกอัตโนมัติ'); }
   function goStepTitled(t) {
     var b = $$('.step').filter(function (x) { return x.textContent.indexOf(t) >= 0; })[0];
@@ -292,7 +297,16 @@
     assert(/พอใช้/.test(text('[data-level-out="2.3"]')), '60 ต้องเป็นพอใช้');
     assert(/ต่ำกว่า/.test(text('[data-level-out="2.4"]')), '59.9 ต้องต่ำกว่าเกณฑ์');
     assert(pill('2.4') === '0 / 12', 'ข้อ 2.4 ต้องได้ 0');
-    assert(/37–42/.test(text('#panel')), 'คะแนนรวมต้องเป็น 37–42 แต่แผงแสดง ' + text('#panel').split('\n')[1]);
+    assert(panelRow('สถานที่ผลิต') === '37–42/60', 'ด้านสถานที่ผลิตต้องได้ 37–42/60 แต่แผงแสดง ' + panelRow('สถานที่ผลิต'));
+    // จอแคบ: รายละเอียดรายด้านพับอยู่ กดปุ่มแล้วต้องเห็น กดอีกครั้งพับกลับ
+    var toggle = $('.panel-toggle'), shown = function () { return getComputedStyle($('#panel-details')).display !== 'none'; };
+    if (getComputedStyle(toggle).display !== 'none') {
+      assert(toggle.getAttribute('aria-expanded') === 'false' && !shown(), 'จอแคบต้องพับรายละเอียดคะแนนไว้ก่อน');
+      click(toggle);
+      assert(toggle.getAttribute('aria-expanded') === 'true' && shown() && /37–42/.test(text('#panel')), 'กดแล้วต้องเห็นคะแนนรายด้าน');
+      click(toggle);
+      assert(toggle.getAttribute('aria-expanded') === 'false' && !shown(), 'กดอีกครั้งต้องพับกลับ');
+    } else assert(shown(), 'จอกว้างต้องเห็นคะแนนรายด้านเสมอ');
   });
 
   test('ด้านผลิตภัณฑ์: checks ไม่เกินคะแนนเต็ม และข้อคำนวณ', async function () {
