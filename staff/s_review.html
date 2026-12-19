@@ -14,6 +14,7 @@ var Review = (function () {
   var PAGE = 100;
   var productLabel = {};
   B.productGroups.forEach(function (p) { productLabel[p.key] = p.label; });
+  productLabel.herb = 'สมุนไพร'; // หน้านี้อ่านจากแท็บใบสมัครซึ่งไม่บอกรูปแบบ ไม่ใช่ "ยังไม่เลือกรูปแบบ" (KBS-72)
 
   function code(c) { return '<span class="s-code ' + esc(c) + '" aria-hidden="true">' + esc(c) + '</span>'; }
   function awardCell(c) { return '<span class="r-aw">' + code(c) + esc(AWARD_CHIP[c] || c) + '</span>'; }
@@ -84,7 +85,7 @@ var Review = (function () {
       ['todo', 'doing', 'waiting', 'done', 'withdraw'].map(function (k) { return [k, STATUS[k].label]; }));
     var prods = {};
     A.data.apps.forEach(function (a) { prods[a.product] = true; });
-    var prOpts = [['all', 'ทุกประเภทผลิตภัณฑ์']].concat(B.productGroups.filter(function (p) { return prods[p.key]; }).map(function (p) { return [p.key, p.label]; }));
+    var prOpts = [['all', 'ทุกประเภทผลิตภัณฑ์']].concat(B.productGroups.filter(function (p) { return prods[p.key]; }).map(function (p) { return [p.key, productLabel[p.key]]; }));
     var rvOpts = [['all', 'ทุกกรรมการ']].concat(A.data.reviewers.map(function (r) { return [r.email, (r.name || r.email) + (r.active ? '' : ' (ปิดใช้งาน)')]; }));
     html += '<section class="s-card r-filters"><div class="s-filters" role="group" aria-label="ตัวกรองประเภทรางวัล"><span class="lbl">ประเภทรางวัล</span>' +
       chips.map(function (it) { return '<button type="button" class="s-chip" data-award="' + esc(it[0]) + '" aria-pressed="' + (f.award === it[0]) + '">' + it[1] + '</button>'; }).join('') + '</div>' +
