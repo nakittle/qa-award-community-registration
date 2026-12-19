@@ -101,6 +101,30 @@
     if (herbForm) { await waitFor(function () { return $('input[data-ap="herbForm"]'); }, 'ตัวเลือกสมุนไพร'); click('input[data-ap="herbForm"][value="' + herbForm + '"]'); }
     Object.keys(APPLICANT).forEach(function (k) { type('[data-ap="' + k + '"]', APPLICANT[k]); });
   }
+  /** คำ (คั่นด้วยช่องว่าง) ที่เบราว์เซอร์ตัดขึ้นบรรทัดใหม่กลางคำ */
+  function brokenWords(el) {
+    var out = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), node;
+    function check(word, at) {
+      var r = document.createRange(), tops = {};
+      r.setStart(node, at); r.setEnd(node, at + word.length);
+      Array.prototype.forEach.call(r.getClientRects(), function (c) { tops[Math.round(c.top)] = 1; });
+      if (Object.keys(tops).length > 1) out.push(word);
+      return word;
+    }
+    while ((node = walk.nextNode())) node.data.replace(/\S+/g, check);
+    return out;
+  }
+  /** คำขอใหม่ที่กรอกครบพร้อมส่ง (คัดลอกคำตอบจาก srcId) — เรียกเซิร์ฟเวอร์ตรง ๆ เหมือนทำจากอีกหน้าจอ */
+  async function readyCopy(srcId) {
+    var t = tok(EMAIL), src = await server('apiGetApp', t, srcId), slots = [];
+    var id = (await server('apiCreateApp', t, src.award)).id;
+    await server('apiSaveApp', t, id, src.data, (await server('apiGetApp', t, id)).updatedAt);
+    App.award(src.award).sections.forEach(function (s) {
+      s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.required) slots.push(f.key); }); });
+    });
+    await Promise.all(slots.map(function (k) { return server('apiUpload', t, id, k, k + '.pdf', 'application/pdf', btoa('%PDF-1.4\n% e2e')); }));
+    return id;
+  }
   async function attachRequired() {
     var slots = $$('.slot').filter(function (s) { return /จำเป็น/.test(s.textContent); }).map(function (s) { return s.getAttribute('data-slot-box'); });
     slots.forEach(function (s) { attach(s, [pdf(s + '.pdf')]); });
@@ -114,6 +138,11 @@
 
   test('หน้าแรกแสดงครบ และปุ่มดูเกณฑ์ทำงาน', async function () {
     App.go('home');
+    // KBS-76: จอแคบ ชื่อเว็บต้องขึ้นบรรทัดใหม่ระหว่างคำ (เดิมได้ "อย. ควอลิตี้ อ" / "วอร์ด 2570")
+    var brand = $('.brand b'), broken = [];
+    for (var em = 4; em <= 12; em += 0.5) { brand.style.width = em + 'em'; broken = broken.concat(brokenWords(brand)); }
+    brand.style.width = '';
+    assert(!broken.length, 'ชื่อเว็บในหัวเว็บถูกตัดกลางคำ: ' + broken.join(', '));
     assert($$('.award-card').length === 4, 'ต้องมีการ์ดรางวัล 4 ใบ');
     var steps = $$('#process .process-list > li');
     var titles = ['ยืนยันอีเมล', 'เลือกประเภทรางวัล', 'กรอกข้อมูลและแนบหลักฐาน', 'ตรวจทานและส่ง', 'ติดตามสถานะ'];
@@ -438,6 +467,9 @@
     var link = $$('[data-step-link]').filter(function (a) { return /ข้อ 5/.test(a.textContent); })[0];
     link.click();
     await waitFor(function () { return $('[data-calc="5"]'); }, 'คลิกปัญหาแล้วไปขั้นที่เกี่ยวข้อง');
+    await waitFor(function () { return document.activeElement.id === 'title-5'; }, 'KBS-76 ต้องไปที่ข้อ 5 เลย ไม่หยุดที่หัวขั้น');
+    var top5 = $('[data-item="5"]').getBoundingClientRect().top;
+    assert(top5 >= -1 && top5 < window.innerHeight - 100, 'KBS-76 ข้อ 5 ต้องอยู่ในจอ (top ' + Math.round(top5) + ' จอสูง ' + window.innerHeight + ')');
     await saved();
     await backToList();
   });
@@ -514,6 +546,114 @@
     var r = await server('apiGetApp', tok(EMAIL), productId);
     assert(r.data.applicant.phone === '0899999999', 'เบอร์ของอีกหน้าจอถูกเขียนทับ');
     assert((r.files[slot] || []).some(function (f) { return f.name === 'tab-b.pdf'; }), 'ไฟล์ที่แนบต้องอยู่');
+  });
+
+  /* KBS-76: หน้านี้ยังเป็นร่าง แต่คำขอถูกส่งหรือแก้ไขไปแล้วที่อื่น */
+  async function openDraft(id) {
+    if ($('.back-link')) await backToList(); else { App.S.apps = null; App.go('portal'); }
+    await waitFor(function () { return $('[data-open="' + id + '"]'); }, 'รายการมี ' + id, 15000);
+    click('[data-open="' + id + '"]');
+    await waitFor(function () { return text('.form-band .pill') === id && $('[data-ap="nameEn"]'); }, 'เปิดร่าง ' + id);
+    clearToast();
+  }
+  async function submitElsewhere(id) {
+    var cur = await server('apiGetApp', tok(EMAIL), id);
+    await server('apiSubmit', tok(EMAIL), id, cur.data, cur.updatedAt);
+  }
+  /** แบบฟอร์มที่ค้างอยู่ต้องเปลี่ยนเป็นหน้าสรุปแบบอ่านอย่างเดียวเอง */
+  async function becomesSummary(why) {
+    await waitFor(function () { return /ส่งใบสมัครเรียบร้อยแล้ว/.test(text('#step-body')); }, why + ' → หน้าสรุปแบบส่งแล้ว');
+    assert(/ส่งแล้ว/.test(text('.app-header-actions')) && !$('#save-draft') && !$('#submit'), why + ' → ต้องเป็นอ่านอย่างเดียว');
+  }
+
+  test('KBS-76 อีกหน้าจอส่งคำขอไปแล้ว: พิมพ์หรือแนบไฟล์ในหน้าที่ค้างอยู่ → เป็นหน้าสรุป ไม่ลองบันทึกซ้ำ', async function () {
+    var ids = await Promise.all([readyCopy(annualId), readyCopy(annualId)]), typed = ids[0], attached = ids[1];
+    var realFetch = window.fetch, saves = 0;
+    window.fetch = function (url) { if (/\/api\/apiSaveApp/.test(String(url))) saves++; return realFetch.apply(this, arguments); };
+    try {
+      await openDraft(typed);
+      await submitElsewhere(typed);
+      type('[data-ap="nameEn"]', 'Old Tab');
+      await becomesSummary('พิมพ์ต่อ');
+      assert(/ส่งแล้ว/.test(toastText()) && /ไม่ถูกบันทึก/.test(toastText()), 'ต้องบอกเหตุผล: ' + toastText());
+      var before = saves;
+      await sleep(2600); // เดิมลองบันทึกใหม่ครั้งแรกที่ 2 วินาที แล้วลองไปเรื่อย ๆ
+      assert(saves === before, 'ต้องไม่ลองบันทึกซ้ำ (บันทึกเพิ่ม ' + (saves - before) + ' ครั้ง)');
+    } finally { window.fetch = realFetch; }
+    await openDraft(attached);
+    goStepTitled('คุณสมบัติ');
+    await waitFor(function () { return $('input[data-up]'); }, 'ขั้นคุณสมบัติ');
+    await submitElsewhere(attached);
+    attach($('input[data-up]').getAttribute('data-up'), [pdf('after-submit.pdf')]);
+    await becomesSummary('แนบไฟล์');
+    assert(!/after-submit/.test(JSON.stringify((await server('apiGetApp', tok(EMAIL), attached)).files)), 'ไฟล์ที่แนบหลังส่งต้องไม่เข้าคำขอ');
+  });
+
+  test('KBS-76 ส่งสำเร็จแต่คำตอบมาไม่ถึง (เน็ตหลุด): กดส่งอีกครั้งต้องเห็นว่าส่งแล้ว ไม่ค้างเป็นร่าง', async function () {
+    var id = await readyCopy(annualId), realFetch = window.fetch, lost = 0;
+    await openDraft(id);
+    goStepTitled('ตรวจทาน');
+    await waitFor(function () { return $('#submit') && !$('#submit').disabled; }, 'พร้อมส่ง');
+    window.fetch = function (url) {
+      var r = realFetch.apply(this, arguments);
+      if (!/\/api\/apiSubmit/.test(String(url)) || lost++) return r;
+      return r.then(function () { throw new TypeError('Failed to fetch'); }); // ถึงเซิร์ฟเวอร์แล้ว แต่หน้าเว็บไม่ได้คำตอบ
+    };
+    try {
+      click('#submit'); await okModal();
+      await waitFor(function () { return /เชื่อมต่ออินเทอร์เน็ตไม่ได้/.test(toastText()) && $('#submit') && !$('#submit').disabled; }, 'แจ้งว่าเน็ตหลุด กดส่งใหม่ได้');
+      click('#submit'); await okModal();
+      await becomesSummary('กดส่งอีกครั้ง');
+    } finally { window.fetch = realFetch; }
+  });
+
+  test('KBS-76 บันทึกล้มเหลวแล้วกดส่งสำเร็จ: กลับหน้ารายการต้องไม่เตือนว่ายังบันทึกไม่สำเร็จ', async function () {
+    var id = await readyCopy(annualId), realFetch = window.fetch, fails = 0;
+    await openDraft(id);
+    goStepTitled('ตรวจทาน');
+    await waitFor(function () { return $('#submit') && !$('#submit').disabled; }, 'พร้อมส่ง');
+    window.fetch = function (url) {
+      if (/\/api\/apiSaveApp/.test(String(url))) { fails++; return Promise.reject(new TypeError('Failed to fetch')); }
+      return realFetch.apply(this, arguments);
+    };
+    try {
+      click('#consent'); click('#consent'); // เอาออกแล้วติ๊กใหม่ → บันทึกอัตโนมัติ (ล้มเหลว)
+      await waitFor(function () { return fails && /บันทึกไม่สำเร็จ/.test(text('#save-state')); }, 'บันทึกล้มเหลว');
+      click('#submit'); await okModal();
+      await waitFor(function () { return /ส่งใบสมัครเรียบร้อยแล้ว/.test(text('#step-body')); }, 'ส่งสำเร็จ');
+      clearToast();
+      await backToList();
+      await waitFor(function () { return $('[data-open="' + id + '"]'); }, 'รายการโหลด', 15000);
+      await sleep(300);
+      assert(!/บันทึกไม่สำเร็จ/.test(toastText()), 'ส่งแล้ว ต้องไม่เตือนว่ายังบันทึกไม่สำเร็จ: ' + toastText());
+    } finally { window.fetch = realFetch; }
+  });
+
+  test('KBS-76 อีกหน้าจอส่ง/แก้คำขอ แล้วหน้านี้พิมพ์และกลับหน้ารายการ: บอกว่าไม่ถูกบันทึก ไม่เด้งกลับเข้าฟอร์ม', async function () {
+    var t = tok(EMAIL), id = await readyCopy(annualId);
+    async function leaveAfterTyping(draft) {
+      type('[data-ap="nameEn"]', 'Stale Leave');
+      await backToList();
+      await waitFor(function () { return /ไม่ถูกบันทึก/.test(toastText()); }, 'บอกว่าการแก้ไขล่าสุดไม่ถูกบันทึก');
+      assert(toastText().indexOf(draft) >= 0, 'ต้องบอกเลขคำขอ: ' + toastText());
+      await sleep(800);
+      assert(App.S.view === 'portal' && $('.choose-grid'), 'ต้องอยู่หน้ารายการ ไม่เด้งกลับเข้าแบบฟอร์ม');
+    }
+    await openDraft(id);
+    await submitElsewhere(id);
+    await leaveAfterTyping(id);
+    assert(/ดูใบสมัคร/.test(text('[data-open="' + id + '"]')), 'รายการต้องแสดงว่าส่งแล้ว');
+    click('[data-open="' + productId + '"]');
+    await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'เปิดร่าง ' + productId);
+    clearToast();
+    var other = await server('apiGetApp', t, productId);
+    other.data.applicant.nameEn = 'From Other Screen';
+    await server('apiSaveApp', t, productId, other.data, other.updatedAt);
+    await leaveAfterTyping(productId);
+    assert((await server('apiGetApp', t, productId)).data.applicant.nameEn === 'From Other Screen', 'ข้อมูลของอีกหน้าจอต้องไม่ถูกเขียนทับ');
+    clearToast();
+    click('[data-open="' + productId + '"]'); // เทสต์ถัดไปเริ่มจากแบบฟอร์มที่เปิดอยู่
+    await waitFor(function () { return $('[data-ap="nameEn"]') && $('[data-ap="nameEn"]').value === 'From Other Screen'; }, 'เปิดร่างอีกครั้งได้ข้อมูลล่าสุด');
   });
 
   test('แนบไฟล์แล้วออกจากระบบทันที: ไฟล์ยังเข้าคำขอเดิม · token เดิมใช้ไม่ได้ · ไม่จำเครื่องถ้าไม่เลือก', async function () {

@@ -31,6 +31,7 @@ var Form = (function () {
   var steps = [];     // [{id, title}]
   var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0;
   var CONFLICT_RE = /หน้าจออื่น/;
+  var SENT_RE = /คำขอนี้ส่งแล้ว/;
   var FILE_TYPES_TEXT = 'PDF, JPG, PNG, Word, Excel, PowerPoint';
   var retryN = 0; // จำนวนครั้งที่บันทึกล้มเหลวติดกัน (เน็ตหลุด/ระบบหนาแน่น) — ลองใหม่เองแบบเว้นระยะเพิ่มขึ้น
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
@@ -134,15 +135,26 @@ var Form = (function () {
   function busy() { return dirty || pending > 0; }
   function anyUploading() { return Object.keys(uploading).some(function (k) { return uploading[k] > 0; }); }
 
-  /** อีกหน้าจอแก้ใบสมัครนี้ไปแล้ว → โหลดฉบับล่าสุดจากเซิร์ฟเวอร์ */
-  function reloadLatest(app, em) {
-    if (A !== app) return;
-    App.toast('ใบสมัครนี้ถูกแก้ไขจากหน้าจออื่น ระบบโหลดข้อมูลล่าสุดแล้ว', true);
+  /** เซิร์ฟเวอร์ปฏิเสธเพราะหน้านี้ถือข้อมูลเก่า: อีกหน้าจอแก้ไข/ส่งไปแล้ว หรือหน้านี้ส่งสำเร็จแต่คำตอบมาไม่ถึง (KBS-76) */
+  function isStale(app, e) {
+    var m = App.errMsg(e);
+    return CONFLICT_RE.test(m) || (app.status !== 'ส่งแล้ว' && SENT_RE.test(m));
+  }
+  /** หน้านี้ถือข้อมูลเก่า → โหลดฉบับล่าสุดจากเซิร์ฟเวอร์ (ส่งแล้ว = หน้าสรุปแบบอ่านอย่างเดียว) */
+  function reloadLatest(app, em, err) {
+    var sent = SENT_RE.test(App.errMsg(err));
+    if (S.token !== em) return; // ออกจากระบบไปแล้ว
+    if (S.app !== app) { // กลับหน้ารายการหรือเปิดคำขออื่นไปแล้ว: แจ้งอย่างเดียว ไม่พากลับเข้าฟอร์ม
+      App.toast('คำขอ ' + app.id + (sent ? ' ส่งแล้ว การแก้ไขหลังจากส่งไม่ถูกบันทึก'
+        : ' ถูกแก้ไขจากหน้าจออื่น การแก้ไขล่าสุดในหน้านี้ไม่ถูกบันทึก กรุณาเปิดคำขอเพื่อดูข้อมูลล่าสุด'), true);
+      return;
+    }
+    App.toast(sent ? 'คำขอนี้ส่งแล้ว การแก้ไขหลังจากส่งไม่ถูกบันทึก' : 'ใบสมัครนี้ถูกแก้ไขจากหน้าจออื่น ระบบโหลดข้อมูลล่าสุดแล้ว', true);
     App.api('apiGetApp', em, app.id).then(function (r) {
-      if (A !== app) return;
+      if (S.app !== app) return;
       var step = S.step;
       open(r);
-      S.step = Math.min(step, steps.length - 1);
+      if (!locked()) S.step = Math.min(step, steps.length - 1);
       App.render();
     }).catch(function (e) { App.toast(App.errMsg(e), true); });
   }
@@ -217,7 +229,7 @@ var Form = (function () {
       delete unsaved[app.id]; // บันทึกทั้งฟอร์มสำเร็จ (ชุดนี้ใหม่กว่าชุดที่ล้มก่อนหน้า เพราะคิวทำทีละคำสั่ง)
       if (A === app && !dirty) setSave('saved');
     }).catch(function (e) {
-      if (CONFLICT_RE.test(App.errMsg(e))) { delete unsaved[app.id]; if (A === app) dirty = false; reloadLatest(app, em); return; }
+      if (isStale(app, e)) { delete unsaved[app.id]; if (A === app) dirty = false; reloadLatest(app, em, e); return; }
       if (!S.token) return; // session หมดอายุ: App.api พาไปหน้าเข้าสู่ระบบแล้ว
       unsaved[app.id] = { data: payload, base: base };
       if (A !== app) { App.toast('บันทึกไม่สำเร็จ: ' + App.errMsg(e), true); return; }
@@ -629,21 +641,22 @@ var Form = (function () {
     var out = [];
     var miss = applicantMissing();
     if (miss.length) out.push({ step: 0, text: 'ข้อมูลผู้สมัครยังไม่ครบ: ' + miss.map(function (k) { return AP_LABELS[k]; }).join(', ') });
-    sm.gates.issues.forEach(function (g) { out.push({ step: stepOfItem(g.id), text: 'ข้อ ' + g.id + ' — ' + g.reason }); });
-    sm.missingRequiredFiles.forEach(function (m) { out.push({ step: stepOfItem(m.split(' ')[0]), text: 'ข้อ ' + m + ' — ยังไม่ได้แนบไฟล์' }); });
+    function add(id, text) { out.push({ step: stepOfItem(id), item: id, text: text }); }
+    sm.gates.issues.forEach(function (g) { add(g.id, 'ข้อ ' + g.id + ' — ' + g.reason); });
+    sm.missingRequiredFiles.forEach(function (m) { add(m.split(' ')[0], 'ข้อ ' + m + ' — ยังไม่ได้แนบไฟล์'); });
     sm.unansweredRequired.forEach(function (id) {
       var it = findItem(id);
-      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ข้อนี้ต้องตอบ (' + ((it && it.requireNote) || 'ไม่มีข้อมูลถือว่าถูกตัดสิทธิ์') + ')' });
+      add(id, 'ข้อ ' + id + ' — ข้อนี้ต้องตอบ (' + ((it && it.requireNote) || 'ไม่มีข้อมูลถือว่าถูกตัดสิทธิ์') + ')');
     });
     sm.disqualify.forEach(function (id) {
       if (sm.gates.issues.some(function (g) { return g.id === id; })) return;
       var it = findItem(id);
-      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ' + (it && it.type === 'level' ? 'ร้อยละต่ำกว่าเกณฑ์ขั้นต่ำ จึงถูกตัดสิทธิ์' : 'เลือกตัวเลือกที่ทำให้ถูกตัดสิทธิ์') });
+      add(id, 'ข้อ ' + id + ' — ' + (it && it.type === 'level' ? 'ร้อยละต่ำกว่าเกณฑ์ขั้นต่ำ จึงถูกตัดสิทธิ์' : 'เลือกตัวเลือกที่ทำให้ถูกตัดสิทธิ์'));
     });
     sm.invalidAnswers.forEach(function (id) {
       var it = findItem(id);
       var why = it && it.type === 'level' ? 'ร้อยละต้องอยู่ระหว่าง 0–100' : (qaItemResult(it, A.data.answers[id], ctx(), B.levelPct).invalidReason || 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ');
-      out.push({ step: stepOfItem(id), text: 'ข้อ ' + id + ' — ' + why });
+      add(id, 'ข้อ ' + id + ' — ' + why);
     });
     return out;
   }
@@ -676,7 +689,9 @@ var Form = (function () {
   function reviewIssues(probs) {
     if (!probs.length) return '<div class="notice green">ข้อมูลและไฟล์ที่จำเป็นครบถ้วนแล้ว</div>';
     return '<div class="notice red"><b>ยังส่งไม่ได้ — กรุณาแก้ไขรายการต่อไปนี้</b><ul class="issues">' +
-      probs.map(function (p) { return '<li><a href="#" data-step-link="' + esc(p.step) + '">' + esc(p.text) + '</a></li>'; }).join('') + '</ul></div>';
+      probs.map(function (p) {
+        return '<li><a href="#" data-step-link="' + esc(p.step) + '"' + (p.item ? ' data-go-item="' + esc(p.item) + '"' : '') + '>' + esc(p.text) + '</a></li>';
+      }).join('') + '</ul></div>';
   }
   function submitDisabled(probs) {
     return !!(submitting === A || probs.length || !A.data.consent || (B.window && !B.window.open));
@@ -761,6 +776,17 @@ var Form = (function () {
     document.getElementById('stage-title').focus({ preventScroll: true });
     var el = document.querySelector('.stepper');
     if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - 10));
+  }
+  /** เปิดขั้นของข้อนั้น แล้วเลื่อนและโฟกัสที่ชื่อข้อ */
+  function goItem(id) {
+    goStep(stepOfItem(id));
+    setTimeout(function () {
+      var title = document.getElementById('title-' + id);
+      if (!title) return;
+      title.setAttribute('tabindex', '-1');
+      title.focus({ preventScroll: true });
+      title.closest('[data-item]').scrollIntoView({ block: 'start' });
+    }, 0);
   }
 
   function refreshReviewFiles() {
@@ -865,7 +891,7 @@ var Form = (function () {
         if (app.review && app.review.stage === 'docs') { app.review.newFiles = (app.review.newFiles || []).concat([r.file.id]); if (A === app) refreshDocBanner(); }
       }).catch(function (e) {
         row.error = file.name + ': ' + App.errMsg(e);
-        App.toast(row.error, true);
+        if (isStale(app, e)) reloadLatest(app, em, e); else App.toast(row.error, true);
       }).then(function () {
         if (!row.error) {
           // ลองแนบชื่อเดิมซ้ำก่อนงานแรกจบ ล้างเฉพาะข้อผิดพลาดก่อนหน้าของไฟล์นั้น
@@ -891,7 +917,7 @@ var Form = (function () {
       app.files[slotKey] = (app.files[slotKey] || []).filter(function (x) { return x.id !== fileId; });
       if (app.review && app.review.newFiles) { app.review.newFiles = app.review.newFiles.filter(function (x) { return x !== fileId; }); if (A === app) refreshDocBanner(); }
       if (A === app) { var it = null; AW.sections.forEach(function (s) { s.items.forEach(function (i) { (i.files || []).forEach(function (fl) { if (fl.key === slotKey) it = i; }); }); }); rerenderItem(it.id, slotKey); }
-    }).catch(function (e) { App.toast(App.errMsg(e), true); });
+    }).catch(function (e) { if (isStale(app, e)) reloadLatest(app, em, e); else App.toast(App.errMsg(e), true); });
   }
 
   /* ---------------- ส่ง ---------------- */
@@ -923,6 +949,7 @@ var Form = (function () {
     var payload = JSON.parse(JSON.stringify(app.data));
     enqueue(function () { return App.api('apiSubmit', em, app.id, payload, app.updatedAt); }).then(function (r) {
       submitting = null;
+      delete unsaved[app.id]; // บันทึกที่ล้มก่อนหน้าไม่ต้องทำต่อ: ข้อมูลทั้งหมดไปกับการส่งแล้ว
       app.status = 'ส่งแล้ว';
       app.submittedAt = r.submittedAt;
       app.updatedAt = r.updatedAt;
@@ -934,7 +961,7 @@ var Form = (function () {
     }).catch(function (e) {
       submitting = null;
       Array.prototype.forEach.call(navButtons, function (el) { el.disabled = false; });
-      if (CONFLICT_RE.test(App.errMsg(e))) { reloadLatest(app, em); return; }
+      if (isStale(app, e)) { delete unsaved[app.id]; reloadLatest(app, em, e); return; }
       App.toast(App.errMsg(e), true);
       if (A === app && wasDirty) markDirty(); // ข้อมูลที่แก้ล่าสุดยังไม่ถูกบันทึก
       var b = document.getElementById('submit');
@@ -980,24 +1007,16 @@ var Form = (function () {
       var nv = t.closest('[data-nav]');
       if (nv) { goStep(S.step + Number(nv.getAttribute('data-nav'))); return; }
       var sl = t.closest('[data-step-link]');
-      if (sl) { ev.preventDefault(); goStep(Number(sl.getAttribute('data-step-link'))); return; }
+      if (sl) {
+        ev.preventDefault();
+        var item = sl.getAttribute('data-go-item');
+        if (item) goItem(item); else goStep(Number(sl.getAttribute('data-step-link')));
+        return;
+      }
       var del = t.closest('[data-del]');
       if (del) { deleteFile(del.getAttribute('data-slot'), del.getAttribute('data-del')); return; }
       var ai = t.closest('[data-ask-item]');
-      if (ai) {
-        ev.preventDefault();
-        var id = ai.getAttribute('data-ask-item');
-        goStep(stepOfItem(id));
-        setTimeout(function () {
-          var title = document.getElementById('title-' + id);
-          if (title) {
-            title.setAttribute('tabindex', '-1');
-            title.focus({ preventScroll: true });
-            title.closest('[data-item]').scrollIntoView({ block: 'start' });
-          }
-        }, 0);
-        return;
-      }
+      if (ai) { ev.preventDefault(); goItem(ai.getAttribute('data-ask-item')); return; }
       if (t.id === 'doc-return') { docReturn(); return; }
       if (t.id === 'submit') submit();
     });
