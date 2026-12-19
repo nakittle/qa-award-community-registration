@@ -46,17 +46,19 @@ var Progress = (function () {
     try { inner = body(); }
     catch (e) {
       console.error('card ' + id, e);
-      inner = '<div class="s-error" role="alert"><span>แสดงส่วนนี้ไม่สำเร็จ</span><button class="btn btn-sm btn-ghost" type="button" data-retry="1">ลองอีกครั้ง</button></div>';
+      inner = '<div class="s-error" role="alert"><span>' + Staff.icon('alert-circle') + ' แสดงส่วนนี้ไม่สำเร็จ</span><button class="btn btn-sm btn-ghost" type="button" data-retry="1">ลองอีกครั้ง</button></div>';
     }
     return '<section class="s-card ' + cls + '" id="card-' + id + '" aria-labelledby="h-' + id + '"><div class="s-card-h"><div class="grow"><h2 id="h-' + id + '">' + esc(title) + '</h2>' +
       (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (controls || '') + '</div>' + inner + '</section>';
   }
   function table(head, rows, cls) {
-    return '<div class="scroll"><table class="s-tbl ' + (cls || '') + '"><thead><tr>' + head.map(function (h) {
-      return '<th scope="col"' + (h.n ? ' class="n"' : '') + '>' + esc(h.t || h) + '</th>';
+    var caption = esc(head.map(function (h) { return h.t || h; }).filter(Boolean).join(' · '));
+    return '<div class="scroll table-scroll" role="region" tabindex="0" aria-label="' + caption + '">' +
+      '<table class="s-tbl data-table compact ' + (cls || '') + '"><caption class="sr">' + caption + '</caption><thead><tr>' + head.map(function (h) {
+      return '<th scope="col"' + (h.n ? ' class="n tnum"' : '') + '>' + esc(h.t || h) + '</th>';
     }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
   }
-  function td(v, n) { return '<td' + (n ? ' class="n"' : '') + '>' + v + '</td>'; }
+  function td(v, n) { return '<td' + (n ? ' class="n tnum"' : '') + '>' + v + '</td>'; }
   function openBtn(id) { return isAdmin() || isReviewer() ? '<button class="btn btn-sm btn-outline" type="button" data-open="' + esc(id) + '" aria-label="เปิดคำขอ ' + esc(id) + '">เปิด</button>' : ''; }
 
   /* ---------------- ข้อมูลตามตัวกรอง ---------------- */
@@ -86,17 +88,18 @@ var Progress = (function () {
 
   /* ---------------- ส่วนบน ---------------- */
   function updHtml() {
-    var d = P.data;
+    var d = P.data, exporting = P.exp && P.exp.state === 'busy';
     return (d ? '<span id="p-ago">' + esc(fmt.ago(d.generatedAt)) + '</span>' : '') +
-      (P.stale ? '<span class="pill pill-stale">! ข้อมูลอาจไม่เป็นปัจจุบัน</span>' : '') +
-      '<button class="btn btn-sm btn-ghost" type="button" id="p-refresh"' + (P.loading ? ' disabled aria-busy="true"' : '') + ' aria-label="รีเฟรชข้อมูล">' + (P.loading ? 'กำลังอัปเดต…' : '↻ รีเฟรช') + '</button>' +
-      (d ? '<button class="btn btn-sm btn-ghost" type="button" id="p-print">พิมพ์ / PDF</button>' : '') +
-      (d && isAdmin() ? '<button class="btn btn-sm btn-outline" type="button" id="p-export">ส่งออกเป็นแท็บใน Sheet</button>' : '');
+      (P.stale ? '<span class="pill pill-stale">' + Staff.icon('alert-circle', 16) + ' ข้อมูลอาจไม่เป็นปัจจุบัน</span>' : '') +
+      '<button class="btn btn-sm btn-ghost" type="button" id="p-refresh"' + (P.loading ? ' disabled aria-busy="true"' : exporting ? ' disabled' : '') + ' aria-label="รีเฟรชข้อมูล">' + (P.loading ? 'กำลังอัปเดต…' : Staff.icon('refresh-cw', 16) + ' รีเฟรช') + '</button>' +
+      (d ? '<button class="btn btn-sm btn-ghost" type="button" id="p-print">' + Staff.icon('printer', 16) + ' พิมพ์ / PDF</button>' : '') +
+      (d && isAdmin() ? '<button class="btn btn-sm btn-primary" type="button" id="p-export"' +
+        (exporting ? ' disabled aria-busy="true"' : P.loading ? ' disabled' : '') + '>ส่งออกเป็นแท็บใน Sheet</button>' : '');
   }
   function head() {
     var t = isReviewer() ? 'ความคืบหน้าของฉัน' : 'ติดตามการให้คะแนน';
     return '<div class="s-head"><h1>' + t + '</h1>' + (isReviewer() ? '' : '<span class="pill pill-stale">ผลเบื้องต้น</span>') +
-      '<span class="grow"></span><div class="s-upd" id="p-upd" aria-live="polite">' + updHtml() + '</div></div>';
+      '<span class="grow"></span><div class="s-upd app-header-actions" id="p-upd" aria-live="polite">' + updHtml() + '</div></div>';
   }
   function printHead() {
     var d = P.data;
@@ -109,12 +112,12 @@ var Progress = (function () {
     if (e.state === 'ask') {
       return '<div class="s-card p-exp" role="region" aria-label="ส่งออกผล"><p><b>ส่งออก ' + fmt.n(n) + ' คำขอ</b> ตามตัวกรองนี้ (' + esc(filterText()) + ') ไปที่แท็บ "ส่งออกผลคะแนน" ใน Google Sheet — เขียนทับข้อมูลเดิมในแท็บนั้น</p>' +
         '<p class="muted">มีเลขคำขอ ประเภท จังหวัด ชื่อสถานประกอบการ (เฉพาะรายที่ส่งผลแล้ว) กรรมการ คะแนน และผลเบื้องต้น · ไม่มีอีเมล เบอร์โทร หรือที่อยู่</p>' +
-        '<div class="p-exp-act"><button class="btn btn-forest btn-sm" type="button" id="p-exp-go"' + (n ? '' : ' disabled') + '>ยืนยันส่งออก</button><button class="btn btn-ghost btn-sm" type="button" id="p-exp-x">ยกเลิก</button></div></div>';
+        '<div class="p-exp-act"><button class="btn btn-gold btn-sm" type="button" id="p-exp-go"' + (n ? '' : ' disabled') + '>ยืนยันส่งออก</button><button class="btn btn-ghost btn-sm" type="button" id="p-exp-x">ยกเลิก</button></div></div>';
     }
-    if (e.state === 'busy') return '<div class="s-card p-exp" aria-busy="true"><p>กำลังส่งออก…</p></div>';
+    if (e.state === 'busy') return '<div class="s-card p-exp" aria-busy="true" role="status"><div class="skeleton" aria-hidden="true"></div><p>กำลังส่งออก…</p></div>';
     if (e.state === 'err') return '<div class="s-error p-exp" role="alert"><span>ส่งออกไม่สำเร็จ: ' + esc(e.msg) + '</span><button class="btn btn-sm btn-ghost" type="button" id="p-exp-x">ปิด</button></div>';
     return '<div class="s-card p-exp" role="status"><p><b>ส่งออกแล้ว ' + fmt.n(e.count) + ' คำขอ</b> ไปที่แท็บ "' + esc(e.sheet) + '"</p><div class="p-exp-act">' +
-      (e.url ? '<a class="btn btn-forest btn-sm" href="' + esc(e.url) + '" target="_blank" rel="noopener">เปิดแท็บใน Google Sheet</a>' : '') +
+      (e.url ? '<a class="btn btn-gold btn-sm" href="' + esc(e.url) + '" target="_blank" rel="noopener">' + Staff.icon('external-link', 16) + ' เปิดแท็บใน Google Sheet</a>' : '') +
       '<button class="btn btn-ghost btn-sm" type="button" id="p-exp-x">ปิด</button></div><p class="muted">ต้องมีสิทธิ์เปิด Google Sheet ของระบบ</p></div>';
   }
   function filters() {
@@ -127,7 +130,7 @@ var Progress = (function () {
       }).join('') + '</select></label>';
     };
     return '<div class="s-filters p-filters" role="group" aria-label="ตัวกรอง"><span class="lbl">ประเภทรางวัล</span>' + aw.map(function (it) {
-      return '<button type="button" class="s-chip" data-f-award="' + it[0] + '" aria-pressed="' + (P.f.award === it[0]) + '">' + it[1] + '</button>';
+      return '<button type="button" class="s-chip" data-f-award="' + esc(it[0]) + '" aria-pressed="' + (P.f.award === it[0]) + '">' + it[1] + '</button>';
     }).join('') + '<div class="r-frow p-frow">' +
       sel('p-f-product', 'ประเภทผลิตภัณฑ์', P.f.product, B.productGroups.filter(function (p) { return prods[p.key] || P.f.product === p.key; }).map(function (p) { return [p.key, p.label]; })) +
       sel('p-f-province', 'จังหวัด', P.f.province, Object.keys(provs).sort(function (a, b) { return a.localeCompare(b, 'th'); }).map(function (p) { return [p, p]; })) +
@@ -141,25 +144,22 @@ var Progress = (function () {
     else if (d.daysLeft > 0) due = { v: 'อีก ' + fmt.n(d.daysLeft) + ' วัน', s: 'ส่งผลภายใน ' + fmt.date(d.due) };
     else if (d.daysLeft === 0) due = { v: 'วันนี้', s: 'ครบกำหนดส่งผล' };
     else due = { v: 'เลยกำหนด', s: 'ครบกำหนด ' + fmt.date(d.due) + ' (' + fmt.n(-d.daysLeft) + ' วัน)' };
-    var box = function (label, v, sub, extra, attrs) {
-      return '<div class="s-kpi' + (extra || '') + '"' + (attrs || '') + '><div class="k">' + label + '</div><div class="v tnum">' + v + '</div><div class="s">' + sub + '</div></div>';
-    };
-    var dueBox = box('ถึงกำหนด <span class="pill pill-sys">ทั้งระบบ</span>', esc(due.v), esc(due.s), d && d.daysLeft != null && d.daysLeft < 0 ? ' p-late' : '');
+    var dueBox = Staff.kpi('calendar', 'ถึงกำหนด <span class="pill pill-sys">ทั้งระบบ</span>', esc(due.v), due.s, d && d.daysLeft != null && d.daysLeft < 0 ? ' p-late' : '');
     if (isReviewer()) {
       return '<div class="s-kpis" id="p-kpis">' +
-        box('ได้รับมอบหมาย', fmt.n(c.n), 'คำขอ') +
-        box('ส่งผลแล้ว', fmt.n(c.done), c.n ? fmt.pct(c.done, c.n) + ' ของงานที่ได้รับ' : 'ยังไม่มีงาน', ' accent') +
-        box('กำลังให้คะแนน', fmt.n(c.doing + c.waiting), 'รอเอกสารเพิ่ม ' + fmt.n(c.waiting)) +
-        box('ยังไม่เริ่ม', fmt.n(c.todo), c.withdraw ? 'ขอถอนตัว ' + fmt.n(c.withdraw) : 'คำขอ') +
-        box('เอกสารที่ขอ', fmt.n(c.docOpen + c.docLate + c.docBack), 'เลยกำหนด ' + fmt.n(c.docLate) + ' · ส่งกลับแล้ว ' + fmt.n(c.docBack)) +
+        Staff.kpi('list-checks', 'ได้รับมอบหมาย', fmt.n(c.n), 'คำขอ') +
+        Staff.kpi('check-circle', 'ส่งผลแล้ว', fmt.n(c.done), c.n ? fmt.pct(c.done, c.n) + ' ของงานที่ได้รับ' : 'ยังไม่มีงาน', ' accent') +
+        Staff.kpi('pencil', 'กำลังให้คะแนน', fmt.n(c.doing + c.waiting), 'รอเอกสารเพิ่ม ' + fmt.n(c.waiting)) +
+        Staff.kpi('clock', 'ยังไม่เริ่ม', fmt.n(c.todo), c.withdraw ? 'ขอถอนตัว ' + fmt.n(c.withdraw) : 'คำขอ') +
+        Staff.kpi('mail', 'เอกสารที่ขอ', fmt.n(c.docOpen + c.docLate + c.docBack), 'เลยกำหนด ' + fmt.n(c.docLate) + ' · ส่งกลับแล้ว ' + fmt.n(c.docBack)) +
         dueBox + '</div>';
     }
     return '<div class="s-kpis" id="p-kpis">' +
-      box('ส่งแล้ว', fmt.n(c.n), 'คำขอที่ส่งใบสมัครแล้ว') +
-      box('มอบหมายแล้ว', fmt.n(c.assigned) + '<small>/' + fmt.n(c.n) + '</small>', c.none ? 'ยังขาด ' + fmt.n(c.none) + ' คำขอ' : 'ครบทุกคำขอ') +
-      box('ครบแล้ว', fmt.n(c.done), c.n ? fmt.pct(c.done, c.n) + ' ของคำขอที่ส่งแล้ว' : '—', ' accent') +
-      box('กำลังทำ', fmt.n(c.doing + c.waiting), 'รอเอกสารเพิ่ม ' + fmt.n(c.waiting)) +
-      box('ยังไม่เริ่ม', fmt.n(c.todo), c.withdraw ? 'ขอถอนตัว ' + fmt.n(c.withdraw) + ' (ต้องมอบหมายใหม่)' : 'มอบหมายแล้วแต่ยังไม่เปิด') +
+      Staff.kpi('file-text', 'ส่งแล้ว', fmt.n(c.n), 'คำขอที่ส่งใบสมัครแล้ว') +
+      Staff.kpi('user', 'มอบหมายแล้ว', fmt.n(c.assigned) + '<small>/' + fmt.n(c.n) + '</small>', c.none ? 'ยังขาด ' + fmt.n(c.none) + ' คำขอ' : 'ครบทุกคำขอ') +
+      Staff.kpi('check-circle', 'ครบแล้ว', fmt.n(c.done), c.n ? fmt.pct(c.done, c.n) + ' ของคำขอที่ส่งแล้ว' : '—', ' accent') +
+      Staff.kpi('pencil', 'กำลังทำ', fmt.n(c.doing + c.waiting), 'รอเอกสารเพิ่ม ' + fmt.n(c.waiting)) +
+      Staff.kpi('clock', 'ยังไม่เริ่ม', fmt.n(c.todo), c.withdraw ? 'ขอถอนตัว ' + fmt.n(c.withdraw) + ' (ต้องมอบหมายใหม่)' : 'มอบหมายแล้วแต่ยังไม่เปิด') +
       dueBox + '</div>';
   }
 
@@ -180,11 +180,11 @@ var Progress = (function () {
       }).filter(function (x) { return x.c.n > 0 || x.r.active; });
       if (!rows.length) return '<div class="s-empty">ยังไม่มีกรรมการหรืองานที่มอบหมาย</div>';
       rows.sort(function (a, b) { return (b.late - a.late) || ((b.c.n - b.c.done) - (a.c.n - a.c.done)) || a.r.name.localeCompare(b.r.name, 'th'); });
-      return table(['กรรมการ', { t: 'ได้รับ', n: 1 }, { t: 'เสร็จ', n: 1 }, { t: 'ทำอยู่', n: 1 }, { t: 'ยังไม่เริ่ม', n: 1 }, 'ความคืบหน้า', { t: 'เวลาเฉลี่ย', n: 1 }, 'ทำล่าสุด', { t: 'เกินกำหนด', n: 1 }], rows.map(function (x) {
+      return table(['กรรมการ', { t: 'ได้รับ', n: 1 }, { t: 'เสร็จ', n: 1 }, { t: 'ทำอยู่', n: 1 }, { t: 'ยังไม่เริ่ม', n: 1 }, { t: 'ความคืบหน้า', n: 1 }, { t: 'เวลาเฉลี่ย', n: 1 }, 'ทำล่าสุด', { t: 'เกินกำหนด', n: 1 }], rows.map(function (x) {
         var pct = x.c.n ? x.c.done / x.c.n * 100 : 0;
         return '<tr><th scope="row" class="p-name">' + esc(x.r.name) + (x.r.active ? '' : ' <span class="pill r-pill st-none">ไม่ใช้งาน</span>') + '</th>' +
           td(fmt.n(x.c.n), 1) + td(fmt.n(x.c.done), 1) + td(fmt.n(x.c.doing + x.c.waiting), 1) + td(fmt.n(x.c.todo), 1) +
-          '<td><div class="p-meter" role="img" aria-label="เสร็จ ' + x.c.done + ' จาก ' + x.c.n + '"><i style="width:' + pct + '%"></i></div><small class="r-muted">' + fmt.pct(x.c.done, x.c.n) + '</small></td>' +
+          '<td class="n tnum"><div class="p-meter" role="img" aria-label="เสร็จ ' + x.c.done + ' จาก ' + x.c.n + '"><i style="width:' + pct + '%"></i></div><small class="r-muted">' + fmt.pct(x.c.done, x.c.n) + '</small></td>' +
           td(dur(x.avg), 1) + td(esc(whenMin(x.last))) + td(x.late ? '<b class="p-red">' + fmt.n(x.late) + '</b>' : '0', 1) + '</tr>';
       }), 'p-tbl');
     });
@@ -199,7 +199,7 @@ var Progress = (function () {
       if (!rows.length) return '<div class="s-empty">ไม่มีคำขอ</div>';
       return '<div class="s-bars stack">' + rows.map(function (r) {
         return '<div class="s-bar"><div class="lb">' + awardLabel(r.code) + '<small>' + fmt.n(r.done) + ' / ' + fmt.n(r.n) + ' คำขอ</small></div>' +
-          '<div class="val">' + fmt.pct(r.done, r.n) + '</div><div class="track" style="grid-column:1/-1" role="img" aria-label="' + esc('ประเภท ' + r.code + ' ส่งผลแล้ว ' + r.done + ' จาก ' + r.n) + '">' +
+          '<div class="val">' + fmt.pct(r.done, r.n) + '</div><div class="track full" role="img" aria-label="' + esc('ประเภท ' + r.code + ' ส่งผลแล้ว ' + r.done + ' จาก ' + r.n) + '">' +
           '<i class="seg-sub" style="width:' + (r.done / r.n * 100) + '%"></i></div></div>';
       }).join('') + '</div>';
     });
@@ -231,11 +231,11 @@ var Progress = (function () {
     var rows = list.filter(function (a) { return a.st === 'done' && a.total != null && a.result !== 'notQualified' && Math.abs(a.total - th[a.award]) <= near; })
       .sort(function (a, b) { return Math.abs(a.total - th[a.award]) - Math.abs(b.total - th[b.award]); });
     return card('near', 's-span-12 s-order-3', 'ใกล้เส้นรางวัล (±' + near + ' คะแนน)', fmt.n(rows.length) + ' คำขอที่ส่งผลแล้ว · ผู้ดูแลทบทวนก่อนยืนยัน (แก้คะแนนได้ ต้องใส่เหตุผล)', '', function () {
-      if (!rows.length) return '<div class="s-empty">ไม่มีคำขอที่คะแนนห่างเส้นรางวัลไม่เกิน ' + near + ' คะแนน</div>';
-      return table(['เลขคำขอ', 'รางวัล', 'คะแนน', { t: 'เส้น', n: 1 }, { t: 'ส่วนต่าง', n: 1 }, ''], rows.map(function (a) {
+      if (!rows.length) return '<div class="s-empty">ไม่มีคำขอที่คะแนนห่างเส้นรางวัลไม่เกิน ' + esc(near) + ' คะแนน</div>';
+      return table(['เลขคำขอ', 'รางวัล', { t: 'คะแนน', n: 1 }, { t: 'เส้น', n: 1 }, { t: 'ส่วนต่าง', n: 1 }, ''], rows.map(function (a) {
         var diff = a.total - th[a.award];
         return '<tr><th scope="row" class="r-id">' + esc(a.id) + '</th>' + td(awardLabel(a.award)) +
-          '<td>' + scoreBar(a.total, th[a.award]) + '</td>' + td(fmt.n(th[a.award]), 1) +
+          '<td class="n tnum">' + scoreBar(a.total, th[a.award]) + '</td>' + td(fmt.n(th[a.award]), 1) +
           td('<b class="' + (diff >= 0 ? 'p-up' : 'p-red') + '">' + signed(diff) + '</b>', 1) +
           td('<button class="btn btn-sm btn-outline" type="button" data-open="' + esc(a.id) + '">ทบทวน</button>') + '</tr>';
       }), 'p-tbl');
@@ -243,7 +243,7 @@ var Progress = (function () {
   }
   function scoreBar(total, line) {
     return '<div class="p-score" role="img" aria-label="' + esc(fmt.d1(total) + ' คะแนน เส้นรางวัล ' + line) + '"><div class="p-track"><i style="width:' + Math.min(100, total) + '%"></i>' +
-      '<b class="p-line" style="left:' + line + '%" title="เกณฑ์ ' + line + ' คะแนน"></b></div><span class="tnum">' + fmt.d1(total) + '</span></div>';
+      '<b class="p-line" style="left:' + esc(line) + '%" title="เกณฑ์ ' + esc(line) + ' คะแนน"></b></div><span class="tnum">' + fmt.d1(total) + '</span></div>';
   }
 
   /* ผลวิเคราะห์ตามประเภทรางวัล (ผู้ดูแล/ผู้บริหาร) */
@@ -257,7 +257,7 @@ var Progress = (function () {
   /** หัวส่วนผลวิเคราะห์: คะแนนเทียบกันได้เฉพาะในประเภทรางวัลเดียวกัน จึงเลือกทีละประเภท (ใช้กับ 3 การ์ดด้านล่าง) */
   function analysisHead(cur) {
     var seg = P.f.award !== 'all' ? '' : '<div class="s-seg" role="group" aria-label="ประเภทรางวัลของผลวิเคราะห์">' + B.awards.map(function (a) {
-      return '<button type="button" data-aw="' + a.code + '" aria-pressed="' + (cur === a.code) + '">' + esc(a.code) + ' ' + esc(AWARD_CHIP[a.code]) + '</button>';
+      return '<button type="button" data-aw="' + esc(a.code) + '" aria-pressed="' + (cur === a.code) + '">' + esc(a.code) + ' ' + esc(AWARD_CHIP[a.code]) + '</button>';
     }).join('') + '</div>';
     return '<div class="s-span-12 s-order-5 p-ahead"><h2>ผลวิเคราะห์คะแนน · ' + esc(aw2(cur)) + '</h2>' + seg + '</div>';
   }
@@ -270,14 +270,14 @@ var Progress = (function () {
     var nq = done.filter(function (a) { return a.result === 'notQualified'; });
     var pass = ok.filter(function (a) { return a.result === 'pass'; }).length;
     return card('rank', 's-span-8 s-order-5', 'ผลเบื้องต้น · ' + aw + ' ' + AWARD_CHIP[aw],
-      'เส้นรางวัล ' + th + ' คะแนน · ผ่านเกณฑ์ ' + fmt.n(pass) + ' จาก ' + fmt.n(done.length) + ' คำขอที่ส่งผลแล้ว' + (nq.length ? ' · ไม่ผ่านคุณสมบัติ ' + fmt.n(nq.length) : ''), '', function () {
+      'เส้นรางวัล ' + esc(th) + ' คะแนน · ผ่านเกณฑ์ ' + fmt.n(pass) + ' จาก ' + fmt.n(done.length) + ' คำขอที่ส่งผลแล้ว' + (nq.length ? ' · ไม่ผ่านคุณสมบัติ ' + fmt.n(nq.length) : ''), '', function () {
         if (!done.length) return '<div class="s-empty">ยังไม่มีคำขอประเภทนี้ที่ส่งผลคะแนน</div>';
         var row = function (a, i) {
-          return '<tr><td class="n">' + (i == null ? '—' : fmt.n(i + 1)) + '</td><th scope="row" class="r-id">' + esc(a.id) + (a.name ? '<small class="p-sub">' + esc(a.name) + '</small>' : '') + '</th>' +
-            '<td>' + scoreBar(a.total, th) + '</td>' + td(pill(RES, a.result)) + '</tr>';
+          return '<tr><td class="n tnum">' + (i == null ? '—' : fmt.n(i + 1)) + '</td><th scope="row" class="r-id">' + esc(a.id) + (a.name ? '<small class="p-sub">' + esc(a.name) + '</small>' : '') + '</th>' +
+            '<td class="n tnum">' + scoreBar(a.total, th) + '</td>' + td(pill(RES, a.result)) + '</tr>';
         };
-        return '<p class="p-legend"><span class="p-line-key"></span>เส้นประ = เกณฑ์ ' + th + ' คะแนน · ใช้คำว่า "ผลเบื้องต้น" จนกว่าจะประกาศ</p>' +
-          table([{ t: 'อันดับ', n: 1 }, 'คำขอ', 'คะแนน (เต็ม 100)', 'ผล'], ok.map(row).concat(nq.length ? ['<tr class="p-group"><td colspan="4">ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร</td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); })), 'p-tbl p-rank');
+        return '<p class="p-legend"><span class="p-line-key"></span>เส้นประ = เกณฑ์ ' + esc(th) + ' คะแนน · ใช้คำว่า "ผลเบื้องต้น" จนกว่าจะประกาศ</p>' +
+          table([{ t: 'อันดับ', n: 1 }, 'คำขอ', { t: 'คะแนน (เต็ม 100)', n: 1 }, 'ผล'], ok.map(row).concat(nq.length ? ['<tr class="p-group"><td colspan="4">ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร</td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); })), 'p-tbl p-rank');
       });
   }
 
@@ -291,7 +291,7 @@ var Progress = (function () {
       if (!rows.length) return '<div class="s-empty">' + (done.length ? 'ยังไม่มีข้อที่กรรมการให้ต่ำกว่าที่ผู้สมัครประเมิน' : 'ยังไม่มีคำขอที่ส่งผลคะแนน') + '</div>';
       return '<div class="s-bars stack">' + rows.map(function (r) {
         return '<div class="s-bar"><div class="lb"><b>ข้อ ' + esc(r.id) + '</b> ' + esc(String(titles[aw + ':' + r.id] || '').slice(0, 70)) + '</div><div class="val">' + fmt.n(r.n) + '<small>/' + fmt.n(done.length) + '</small></div>' +
-          '<div class="track" style="grid-column:1/-1;height:10px" role="img" aria-label="' + esc('ข้อ ' + r.id + ' ถูกลด ' + r.n + ' จาก ' + done.length + ' คำขอ') + '"><i class="seg-one" style="width:' + (r.n / done.length * 100) + '%"></i></div></div>';
+          '<div class="track full" role="img" aria-label="' + esc('ข้อ ' + r.id + ' ถูกลด ' + r.n + ' จาก ' + done.length + ' คำขอ') + '"><i class="seg-one" style="width:' + (r.n / done.length * 100) + '%"></i></div></div>';
       }).join('') + '</div>';
     });
   }
@@ -307,12 +307,12 @@ var Progress = (function () {
         var xs = done.filter(function (a) { return a.secs && a.secs[i]; });
         return { title: s.title, max: s.max, n: xs.length, v: xs.length ? xs.reduce(function (t, a) { return t + (a.secs[i][1] - a.secs[i][0]); }, 0) / xs.length : null };
       });
-      return '<ul class="s-legend"><li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="#fff" stroke="var(--chart-created)" stroke-width="2"/></svg>ประเมินตนเอง</li>' +
+      return '<ul class="s-legend"><li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="var(--surface-bg)" stroke="var(--chart-created)" stroke-width="2"/></svg>ประเมินตนเอง</li>' +
         '<li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="var(--chart-submitted)"/></svg>กรรมการ</li><li class="muted">ต่างมากที่สุด ' + top.length + ' รายการ · เฉลี่ยทุกคำขอ ' + signed(avg) + ' คะแนน</li></ul>' +
         '<div class="s-chart" id="ch-dumb" data-rows="' + esc(JSON.stringify(top.map(function (a) { return [a.id, a.self, a.total]; }))) + '"></div>' +
         '<h3>ส่วนต่างเฉลี่ยรายด้าน</h3><div class="p-div">' + secAvg.map(function (s) {
           var w = s.v == null ? 0 : Math.min(50, Math.abs(s.v) / s.max * 100);
-          return '<div class="p-div-row"><span class="lb">' + esc(s.title) + ' <small class="r-muted">(เต็ม ' + s.max + ')</small></span>' +
+          return '<div class="p-div-row"><span class="lb">' + esc(s.title) + ' <small class="r-muted">(เต็ม ' + esc(s.max) + ')</small></span>' +
             '<span class="p-div-track" role="img" aria-label="' + esc(s.title + ' ' + (s.v == null ? 'ไม่มีข้อมูล' : signed(s.v) + ' คะแนน')) + '"><i class="' + (s.v < 0 ? 'neg' : 'pos') + '" style="width:' + w + '%"></i></span>' +
             '<b class="tnum ' + (s.v < 0 ? 'p-red' : 'p-up') + '">' + (s.v == null ? '—' : signed(s.v)) + '</b></div>';
         }).join('') + '</div>' +
@@ -326,19 +326,19 @@ var Progress = (function () {
     if (!el) return;
     var rows = JSON.parse(el.getAttribute('data-rows'));
     Charts.responsive(el, function (W) {
-      var L = Math.min(130, W * 0.32), R = 14, T = 24, RH = 28, H = T + rows.length * RH + 8;
+      var L = Math.min(132, W * 0.48), R = 16, T = 24, RH = 28, H = T + rows.length * RH + 8;
       var x = function (v) { return L + Math.max(0, Math.min(100, v)) / 100 * (W - L - R); };
       var g = '<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-labelledby="ch-dumb-t ch-dumb-d"><title id="ch-dumb-t">ประเมินตนเองเทียบคะแนนกรรมการ</title>' +
         '<desc id="ch-dumb-d">กราฟจุดคู่ ' + rows.length + ' คำขอที่ต่างกันมากที่สุด แกนคะแนน 0 ถึง 100</desc>';
       [0, 25, 50, 75, 100].forEach(function (t) {
-        g += '<line x1="' + x(t) + '" x2="' + x(t) + '" y1="' + (T - 6) + '" y2="' + (H - 6) + '" stroke="var(--chart-grid)"/><text x="' + x(t) + '" y="' + (T - 10) + '" text-anchor="middle">' + t + '</text>';
+        g += '<line x1="' + x(t) + '" x2="' + x(t) + '" y1="' + (T - 6) + '" y2="' + (H - 6) + '" stroke="var(--chart-grid)" class="s-gridline"/><text x="' + x(t) + '" y="' + (T - 10) + '" text-anchor="middle">' + t + '</text>';
       });
       rows.forEach(function (r, i) {
         var y = T + i * RH + RH / 2;
         g += '<text x="' + (L - 8) + '" y="' + (y + 4) + '" text-anchor="end">' + esc(r[0]) + '</text>' +
-          '<line x1="' + x(r[1]) + '" x2="' + x(r[2]) + '" y1="' + y + '" y2="' + y + '" stroke="#94a3b8" stroke-width="2"/>' +
-          '<circle cx="' + x(r[1]) + '" cy="' + y + '" r="5.5" fill="#fff" stroke="var(--chart-created)" stroke-width="2"><title>' + esc(r[0] + ' ประเมินตนเอง ' + r[1]) + '</title></circle>' +
-          '<circle cx="' + x(r[2]) + '" cy="' + y + '" r="6" fill="var(--chart-submitted)"><title>' + esc(r[0] + ' กรรมการ ' + r[2]) + '</title></circle>';
+          '<line x1="' + x(r[1]) + '" x2="' + x(r[2]) + '" y1="' + y + '" y2="' + y + '" stroke="var(--chart-grid)" stroke-width="2"/>' +
+          '<circle cx="' + x(r[1]) + '" cy="' + y + '" r="7" fill="var(--surface-bg)" stroke="var(--chart-created)" stroke-width="2"><title>' + esc(r[0] + ' ประเมินตนเอง ' + r[1]) + '</title></circle>' +
+          '<circle cx="' + x(r[2]) + '" cy="' + y + '" r="4.5" fill="var(--chart-submitted)"><title>' + esc(r[0] + ' กรรมการ ' + r[2]) + '</title></circle>';
       });
       el.innerHTML = g + '</svg>';
     });
@@ -357,12 +357,12 @@ var Progress = (function () {
   /* ---------------- ประกอบหน้า ---------------- */
   function skeleton() {
     var k = '';
-    for (var i = 0; i < 6; i++) k += '<div class="s-kpi s-skel" style="border:0"></div>';
-    return head() + '<div aria-busy="true"><p class="muted">กำลังโหลดข้อมูล…</p><div class="s-kpis">' + k + '</div><div class="s-grid"><div class="s-span-8 s-skel" style="height:320px"></div><div class="s-span-4 s-skel" style="height:320px"></div></div></div>';
+    for (var i = 0; i < 6; i++) k += '<div class="s-kpi s-skel skeleton" aria-hidden="true"></div>';
+    return head() + '<div aria-busy="true"><p class="muted">กำลังโหลดข้อมูล…</p><div class="s-kpis">' + k + '</div><div class="s-grid"><div class="s-span-8 s-skel skeleton skeleton-block" aria-hidden="true"></div><div class="s-span-4 s-skel skeleton skeleton-block" aria-hidden="true"></div></div></div>';
   }
   function page() {
     if (!P.data) {
-      if (P.error) return head() + '<div class="s-error" role="alert"><span>โหลดข้อมูลไม่สำเร็จ: ' + esc(P.error) + '</span><button class="btn btn-sm btn-ghost" type="button" data-reload="1">ลองอีกครั้ง</button></div>';
+      if (P.error) return head() + '<div class="s-error" role="alert"><span>' + Staff.icon('alert-circle') + ' โหลดข้อมูลไม่สำเร็จ: ' + esc(P.error) + '</span><button class="btn btn-sm btn-ghost" type="button" data-reload="1">ลองอีกครั้ง</button></div>';
       return skeleton();
     }
     var d = P.data;
@@ -372,7 +372,7 @@ var Progress = (function () {
     }
     out += filters();
     var list = apps();
-    if (!list.length) return out + '<div class="s-card"><div class="s-empty">ไม่พบข้อมูลตามเงื่อนไขนี้<br><button class="btn btn-sm btn-outline" type="button" data-clear="1" style="margin-top:10px">ล้างตัวกรอง</button></div></div>';
+    if (!list.length) return out + '<div class="s-card"><div class="s-empty">ไม่พบข้อมูลตามเงื่อนไขนี้<br><button class="btn btn-sm btn-outline" type="button" data-clear="1">ล้างตัวกรอง</button></div></div>';
     var warn = d.unreadable && !isReviewer() ? '<div class="notice s-warn" role="note">อ่านคะแนนของ ' + fmt.n(d.unreadable) + ' คำขอไม่ได้ จึงไม่อยู่ในผลวิเคราะห์ (ดูเลขคำขอใน log ของ Apps Script)</div>' : '';
     out += warn + kpis(count(list)) + '<div class="s-grid">';
     if (isReviewer()) return out + docCard(list) + awardCard(list) + '</div>';

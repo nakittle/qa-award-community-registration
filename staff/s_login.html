@@ -5,25 +5,31 @@ var Login = (function () {
   var st = { email: '', step: 'email', busy: false, msg: '', err: '' };
 
   function render() {
+    var busy = st.busy ? ' disabled aria-busy="true"' : '';
+    var invalid = st.err ? ' aria-invalid="true"' : '';
     var body;
     if (st.step === 'email') {
       body = '<h1>เข้าสู่ระบบเจ้าหน้าที่</h1>' +
         '<p>กรอกอีเมลที่ลงทะเบียนเป็นเจ้าหน้าที่ ระบบจะส่งรหัส 6 หลักไปที่อีเมลนั้น</p>' +
         msgBox() +
         '<form id="s-email-form" novalidate><div class="field"><label for="s-email">อีเมล</label>' +
-        '<input class="input" id="s-email" type="email" autocomplete="email" inputmode="email" required value="' + esc(st.email) + '" aria-describedby="s-login-msg"></div>' +
-        '<div class="actions"><button class="btn btn-forest" type="submit"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'กำลังส่งรหัส…' : 'ส่งรหัสเข้าระบบ') + '</button></div></form>';
+        '<input class="input" id="s-email" type="email" autocomplete="email" inputmode="email" required value="' + esc(st.email) + '" aria-describedby="s-login-msg"' + invalid + '></div>' +
+        '<div class="actions"><button class="btn btn-gold" type="submit"' + busy + '>' + (st.busy ? 'กำลังส่งรหัส…' : 'ส่งรหัสเข้าระบบ') + '</button></div></form>';
     } else {
       body = '<h1>กรอกรหัส 6 หลัก</h1>' +
         '<p>ส่งไปที่ <b>' + esc(st.email) + '</b></p>' +
         msgBox() +
         '<form id="s-code-form" novalidate><div class="field"><label for="s-code">รหัสเข้าระบบ</label>' +
-        '<input class="input code" id="s-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-describedby="s-login-msg"></div>' +
-        '<div class="actions"><button class="btn btn-forest" type="submit"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'กำลังตรวจรหัส…' : 'เข้าสู่ระบบ') + '</button>' +
-        '<div class="row"><button class="link" type="button" id="s-resend">ขอรหัสใหม่</button><button class="link" type="button" id="s-change">เปลี่ยนอีเมล</button></div></div></form>';
+        '<input class="input code otp" id="s-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-describedby="s-login-msg"' + invalid + '></div>' +
+        '<div class="actions"><button class="btn btn-gold" type="submit"' + busy + '>' + (st.busy ? 'กำลังตรวจรหัส…' : 'เข้าสู่ระบบ') + '</button>' +
+        '<div class="row login-links"><button class="link link-btn" type="button" id="s-resend"' + (st.busy ? ' disabled' : '') + '>ขอรหัสใหม่</button><button class="link link-btn" type="button" id="s-change"' + (st.busy ? ' disabled' : '') + '>เปลี่ยนอีเมล</button></div></div></form>';
     }
-    document.getElementById('app').innerHTML = Staff.header() +
-      '<main id="main" class="s-main" tabindex="-1"><div class="s-login"><div class="card">' + body + '</div></div></main>';
+    var medal = window.QA_IMG && QA_IMG.award ? '<span class="medal-art"><span class="medal-face"><img class="medal" src="' +
+      esc(QA_IMG.award) + '" alt="ตรา อย. ควอลิตี้ อวอร์ด" width="360" height="354"></span></span>' : '';
+    document.getElementById('app').innerHTML =
+      '<main id="main" class="s-main" tabindex="-1"><div class="s-wrap"><div class="s-login login-card">' +
+      '<div class="login-art">' + medal + Staff.header() + '</div>' +
+      '<div class="login-work"><div class="login-inner">' + body + '</div></div></div></div></main>';
     bind();
   }
 
