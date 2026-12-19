@@ -84,13 +84,25 @@ function setup() {
   ss.getSheetByName(SHEET_APPS).setFrozenColumns(1);
   // ไม่ตั้งรูปแบบ "ข้อความธรรมดา" ให้แท็บใบสมัคร/ไฟล์แนบ — โค้ดเก็บค่าเป็นข้อความด้วย ' นำหน้าอยู่แล้ว
 
-  ui.alert('ตั้งค่าเรียบร้อย\n\nขั้นต่อไป: Deploy > New deployment > Web app\n(Execute as: Me, Who has access: Anyone)');
+  ui.alert('ตั้งค่าเรียบร้อย\n\nขั้นต่อไป: Deploy > New deployment > Web app\n(Execute as: Me, Who has access: Anyone)\n' +
+    'แล้วเพิ่มแถว applicantUrl ในแท็บ "ตั้งค่า" ใส่ลิงก์ /exec ที่ได้');
+}
+
+/**
+ * ลิงก์เว็บแอปสำหรับผู้สมัคร = applicantUrl ในแท็บ "ตั้งค่า" · ไม่มีหรือผู้สมัครเปิดไม่ได้ → throw พร้อมวิธีแก้
+ * ห้ามใช้ลิงก์จาก ScriptApp: เรียกจากเมนูใน Sheet แล้ว Google คืนลิงก์ที่เปิดไม่ได้ (404 — KBS-77)
+ */
+function applicantUrl_() {
+  var url = String(getSetting_('applicantUrl', '')).trim();
+  if (/^https:\/\//.test(url) && !/\/dev\/?([?#]|$)/.test(url)) return url;
+  throw new Error((url ? 'ลิงก์ที่ใส่ไว้ผู้สมัครเปิดไม่ได้' : 'ยังไม่ได้ใส่ลิงก์เว็บแอป') +
+    ' — แถว applicantUrl ในแท็บ "ตั้งค่า" ต้องเป็นลิงก์ที่ลงท้ายด้วย /exec จาก Deploy > Manage deployments');
 }
 
 function showWebAppUrl() {
-  var ui = requireMenu_();
-  var url = ScriptApp.getService().getUrl();
-  ui.alert(url ? 'ลิงก์หน้าเว็บ:\n' + url : 'ยังไม่ได้ Deploy เป็น Web app');
+  var ui = requireMenu_(), msg;
+  try { msg = 'ลิงก์สำหรับผู้สมัคร:\n' + applicantUrl_(); } catch (e) { msg = e.message; }
+  ui.alert(msg);
 }
 
 function ensureSheet_(ss, name, headers) {

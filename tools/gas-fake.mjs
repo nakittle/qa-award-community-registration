@@ -164,8 +164,9 @@ export function makeGas(opts = {}) {
     getSheetByName: (n) => sheets.get(n) || null,
     insertSheet: (n) => { const s = new FakeSheet(n); sheets.set(n, s); return s; }
   };
+  const alerts = []; // ข้อความในกล่อง ui.alert ตามลำดับ
   const ui = {
-    alert: () => {},
+    alert: (msg) => { alerts.push(String(msg)); },
     createMenu() { return { addItem() { return this; }, addToUi() {} }; }
   };
   const dv = { requireValueInList() { return this; }, build() { return {}; } };
@@ -297,7 +298,7 @@ export function makeGas(opts = {}) {
         return { bytes, mime, name, length: bytes.length, getBytes: () => bytes };
       }
     },
-    ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/FAKE/exec' }) },
+    // ไม่มี ScriptApp: getService().getUrl() ของจริงคืนลิงก์ที่เปิดไม่ได้เมื่อเรียกจากเมนูใน Sheet (KBS-77)
     HtmlService: {
       XFrameOptionsMode: { ALLOWALL: 'ALLOWALL', DEFAULT: 'DEFAULT' },
       createHtmlOutputFromFile: (n) => {
@@ -330,7 +331,7 @@ export function makeGas(opts = {}) {
     vm.runInContext(readFileSync(f, 'utf8'), ctx, { filename: f.split(/[\\/]/).pop() });
   }
   return {
-    ctx, sheets, props, mails, drive, lockState, clock, cache, sleeps, flushes,
+    ctx, sheets, props, mails, alerts, drive, lockState, clock, cache, sleeps, flushes,
     /** รัน fn ในฐานะเจ้าของที่เปิดเมนูใน Sheet (ฟังก์ชันเมนูปฏิเสธผู้ใช้เว็บแอป — KBS-33) */
     asOwner(fn) {
       const prev = opts.activeUser;
