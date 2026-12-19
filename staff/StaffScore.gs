@@ -18,7 +18,8 @@ var REVIEW_COMMENT_MAX = 5000;
 var REVIEW_ITEMS_JSON_MAX = 45000;
 var REVIEW_RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
 var REVIEW_APPLICANT_HIDDEN = ['phone', 'coordinator', 'email']; // กรรมการไม่ติดต่อผู้สมัครเอง (ขอเอกสารผ่านระบบ)
-var MSG_REVIEW_CONFLICT = 'มีการแก้ไขจากอีกหน้าจอ กรุณาโหลดข้อมูลล่าสุดก่อนแก้ต่อ (ระบบไม่ได้บันทึกครั้งนี้)';
+var MSG_REVIEW_STALE = ' กรุณาโหลดข้อมูลล่าสุดก่อนแก้ต่อ (ระบบไม่ได้บันทึกครั้งนี้)';
+var MSG_REVIEW_CONFLICT = 'มีการแก้ไขจากอีกหน้าจอ' + MSG_REVIEW_STALE;
 
 /* ---------------- ตรวจและคิดคะแนนรายข้อ (pure) ---------------- */
 
@@ -216,7 +217,12 @@ function reviewFresh_(ax, base) {
   var rec = reviewRows_(ax.tabs.reviews).byId[ax.id];
   if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + ax.id + ' ยังไม่ได้มอบหมายให้กรรมการ');
   if (ax.me.role === 'reviewer' && rec.obj.reviewer !== ax.me.email) throw new Error('คำขอ ' + ax.id + ' ไม่ได้รับมอบหมายให้คุณแล้ว');
-  if (String(base == null ? '' : base) !== String(rec.obj.updatedAt || '')) throw new Error(MSG_REVIEW_CONFLICT);
+  var seen = String(base == null ? '' : base);
+  if (seen !== String(rec.obj.updatedAt || '')) {
+    // ผู้สมัครส่งเอกสารกลับหลังหน้านี้โหลด → บอกตรง ๆ กรรมการจะได้รู้ว่าเอกสารที่รอมาแล้ว (KBS-79)
+    var back = docReqRows_(ax.tabs.docs, ax.id).some(function (r) { return r.obj.statusKey === 'returned' && String(r.obj.returnedAt || '') > seen; });
+    throw new Error(back ? 'ผู้สมัครส่งเอกสารเพิ่มแล้ว' + MSG_REVIEW_STALE : MSG_REVIEW_CONFLICT);
+  }
   return rec;
 }
 

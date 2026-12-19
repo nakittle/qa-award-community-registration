@@ -112,6 +112,7 @@ class FakeSheet {
   getSheetId() { return this.id; }
   setFrozenRows() { return this; }
   setFrozenColumns() { return this; }
+  setColumnWidth(c, px) { (this.widths = this.widths || {})[c] = px; return this; }
   /** อ่านทั้งแท็บเป็น object (ใช้ในการทดสอบ) */
   objects() {
     const [head, ...body] = this.rows.slice(0, this.getLastRow());

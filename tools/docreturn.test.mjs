@@ -123,7 +123,8 @@ test('แนบเอกสารเพิ่ม: เฉพาะข้อที
 });
 
 test('ส่งเอกสารเพิ่มกลับ → เจ้าหน้าที่: ส่งกลับแล้ว · กำลังให้คะแนน · ไฟล์ "ส่งเพิ่ม" · อีเมลถึงกรรมการ · ส่งผลได้', async () => {
-  const { s } = await requested();
+  const { s, reviewer: before } = await requested();
+  const page = s.call('apiReviewOpen', before, APP.id).review.updatedAt; // หน้ากรรมการที่เปิดค้างไว้ก่อนผู้สมัครส่งกลับ
   const a = applicantFrom(s.exportState(), s.clock.offset + 3600 * 1000);
   const me = applicantOf(a, APP.id);
   throws(() => a.call('apiDocReturn', me.token, APP.id), /ยังไม่ได้แนบไฟล์เพิ่ม/);
@@ -161,6 +162,7 @@ test('ส่งเอกสารเพิ่มกลับ → เจ้าห
   assert.equal(o.docReqs[0].returnedAt, r.returnedAt);
   const files = Object.values(o.files).flat();
   assert.deepEqual(files.filter((f) => f.extra).map((f) => f.id), [up.file.id], 'ไฟล์ใหม่มีป้ายส่งเพิ่ม');
+  throws(() => s2.call('apiReviewSave', reviewer, APP.id, { items: {} }, page), /^ผู้สมัครส่งเอกสารเพิ่มแล้ว กรุณาโหลดข้อมูลล่าสุด/); // KBS-79
   // ให้คะแนนแล้วส่งผลได้ → ผู้สมัครเห็น "เสร็จสิ้น"
   let sv = s2.call('apiReviewSave', reviewer, APP.id, { items: { '1.1': { pass: false, note: 'ไม่มีหนังสือรับรอง' } } }, o.review.updatedAt);
   sv = s2.call('apiReviewSubmit', reviewer, APP.id, sv.review.updatedAt);

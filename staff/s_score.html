@@ -6,11 +6,27 @@
 var Score = (function () {
   var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B, modal = Staff.modal;
   var SAVE_DELAY = 700, TEXT_DELAY = 1200;
-  var CONFLICT = /มีการแก้ไขจากอีกหน้าจอ/;
+  var CONFLICT = /กรุณาโหลดข้อมูลล่าสุดก่อนแก้ต่อ/; // MSG_REVIEW_STALE ใน StaffScore.gs
   var P = blank();
   function blank() {
     return { id: '', from: 'mywork', data: null, error: '', req: 0, idx: 0, pend: {}, pendComment: undefined, local: {}, reasons: {},
-      timer: null, saving: false, save: { st: 'idle', at: 0, msg: '' }, conflict: false, files: {}, shown: {}, busy: false, localComment: undefined };
+      timer: null, saving: false, save: { st: 'idle', at: 0, msg: '' }, conflict: '', files: {}, shown: {}, busy: false, localComment: undefined };
+  }
+  /* ข้อมูลบน Sheet เปลี่ยนไปแล้ว (เซิร์ฟเวอร์ไม่บันทึก): หน้าล็อกจนกว่าจะโหลดใหม่ · P.conflict = สาเหตุ 'docs' | 'edit' (KBS-79) */
+  function isConflict(e) {
+    var msg = String(e && e.message || '');
+    if (!CONFLICT.test(msg)) return false;
+    P.conflict = /ผู้สมัครส่งเอกสาร/.test(msg) ? 'docs' : 'edit';
+    return true;
+  }
+  function conflictText() { return P.conflict === 'docs' ? 'ผู้สมัครส่งเอกสารเพิ่มแล้ว' : 'มีการแก้ไขจากอีกหน้าจอ'; }
+  /** เรียกเซิร์ฟเวอร์จากในกล่อง: ข้อผิดพลาดแสดงในกล่อง (ข้อความที่พิมพ์ไว้ไม่หาย) แล้วขึ้นแถบให้โหลดใหม่เมื่อปิดกล่อง */
+  function boxCall() { return Staff.call.apply(null, arguments).catch(function (e) { isConflict(e); throw e; }); }
+  function showConflict() {
+    if (!P.conflict) return;
+    draw();
+    var b = document.getElementById('sc-reload');
+    if (b) b.focus();
   }
   function revokeAll() { Object.keys(P.files).forEach(function (k) { if (P.files[k].url) URL.revokeObjectURL(P.files[k].url); }); }
   Staff.onReset(function () { clearTimeout(P.timer); revokeAll(); P = blank(); });
@@ -174,7 +190,7 @@ var Score = (function () {
       // คืนค่าที่ยังไม่ได้บันทึกเข้าคิว (ถ้าระหว่างนั้นไม่มีค่าใหม่กว่า)
       Object.keys(items).forEach(function (id) { if (!Object.prototype.hasOwnProperty.call(P.pend, id)) P.pend[id] = items[id]; });
       if (comment !== undefined && P.pendComment === undefined) P.pendComment = comment;
-      if (CONFLICT.test(e.message)) { P.conflict = true; P.save = { st: 'conflict', at: 0, msg: e.message }; }
+      if (isConflict(e)) P.save = { st: 'conflict', at: 0, msg: e.message };
       else P.save = { st: 'err', at: 0, msg: e.message || 'บันทึกไม่สำเร็จ' };
       redrawSoft();
       return false;
@@ -189,7 +205,7 @@ var Score = (function () {
 
   function saveText() {
     var bad = blocked();
-    if (P.conflict) return { cls: 'err', t: 'มีการแก้ไขจากอีกหน้าจอ — ยังไม่ได้บันทึก' };
+    if (P.conflict) return { cls: 'err', t: conflictText() + ' — ยังไม่ได้บันทึก' };
     if (P.saving) return { cls: 'busy', t: 'กำลังบันทึก…' };
     if (bad.length) return { cls: 'warn', t: 'ยังไม่บันทึก ข้อ ' + bad.join(', ') + ': ' + itemErr(bad[0]) };
     if (P.save.st === 'err') return { cls: 'err', t: 'บันทึกไม่สำเร็จ: ' + P.save.msg };
@@ -197,7 +213,7 @@ var Score = (function () {
     if (P.save.st === 'ok') return { cls: 'ok', t: 'บันทึกแล้ว ' + fmt.time(P.save.at) };
     var rv = P.data && P.data.review;
     if (!rv || !rv.startedAt) return { cls: 'busy', t: 'ยังไม่ได้ให้คะแนน · บันทึกอัตโนมัติเมื่อเลือกคะแนน' };
-    return { cls: 'ok', t: 'บันทึกล่าสุด ' + fmt.date(rv.updatedAt.slice(0, 10)) + ' ' + rv.updatedAt.slice(11, 16) + ' น.' };
+    return { cls: 'ok', t: 'บันทึกล่าสุด ' + fmt.dateTime(rv.updatedAt) };
   }
   function saveLabel(s) {
     var icon = s.cls === 'ok' ? Staff.icon('check-circle', 16) : s.cls === 'busy' ? Staff.icon('clock', 16) : Staff.icon('alert-circle', 16);
@@ -339,8 +355,8 @@ var Score = (function () {
           return '<div class="sc-file' + (!locked && P.shown[it.id] === f.id ? ' on' : '') + '"><span class="sc-kind">' + esc(kind) + '</span><span class="sc-fname">' + esc(f.name) + (f.extra ? ' <span class="sc-extra">ส่งเพิ่ม</span>' : '') + '<small class="tnum">' +
             esc(sizeTxt(f.sizeKb)) + (f.uploadedAt ? ' · ' + esc(fmt.date(String(f.uploadedAt).slice(0, 10))) : '') + '</small></span>' +
             (st && st.state === 'err' ? '<span class="sc-bad sc-ferr">เปิดไม่ได้</span>' : '') +
-            (locked ? '' : '<div class="sc-file-act">' + (canPv ? '<button class="btn btn-sm btn-ghost" type="button" data-pv="' + esc(f.id) + '" aria-pressed="' + (P.shown[it.id] === f.id) + '">' + Staff.icon('eye', 16) + ' ดูตัวอย่าง</button>' : '') +
-            '<button class="btn btn-sm btn-ghost" type="button" data-dl="' + esc(f.id) + '">' + Staff.icon('download', 16) + ' ดาวน์โหลด</button></div>') + '</div>';
+            (locked ? '' : '<div class="sc-file-act">' + (canPv ? '<button class="btn btn-sm btn-ghost" type="button" data-pv="' + esc(f.id) + '" aria-pressed="' + (P.shown[it.id] === f.id) + '" aria-label="ดูตัวอย่าง ' + esc(f.name) + '">' + Staff.icon('eye', 16) + ' ดูตัวอย่าง</button>' : '') +
+            '<button class="btn btn-sm btn-ghost" type="button" data-dl="' + esc(f.id) + '" aria-label="ดาวน์โหลด ' + esc(f.name) + '">' + Staff.icon('download', 16) + ' ดาวน์โหลด</button></div>') + '</div>';
         }).join('') + '</div>';
     }).join('');
     return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ ' + fmt.n(n) + ' ไฟล์</h3>' +
@@ -480,7 +496,7 @@ var Score = (function () {
       '<div class="sc-head-2"><span>ตรวจแล้ว <b class="tnum" id="sc-count">' + c + '/' + total + '</b> ข้อ</span>' +
       '<span class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + c + '" aria-label="ตรวจแล้ว ' + c + ' จาก ' + total + ' ข้อ"><i style="width:' + pct + '%"></i></span>' +
       '<span class="grow"></span><span id="sc-save" class="sc-save ' + s.cls + '" aria-live="polite"><span class="t">' + saveLabel(s) + '</span> <button class="btn btn-sm btn-ghost" type="button" id="sc-retry"' + (showRetry() ? '' : ' hidden') + '>ลองอีกครั้ง</button></span></div></div>' +
-      (P.conflict ? '<div class="s-error sc-conflict" role="alert"><span>มีการแก้ไขคำขอนี้จากอีกหน้าจอ ระบบยังไม่ได้บันทึกค่าล่าสุดของคุณ — โหลดข้อมูลล่าสุดแล้วตรวจอีกครั้งก่อนแก้ต่อ</span><button class="btn btn-sm" type="button" id="sc-reload">โหลดข้อมูลล่าสุด</button></div>' : '') +
+      (P.conflict ? '<div class="s-error sc-conflict" role="alert"><span>' + conflictText() + ' ระบบไม่ได้บันทึกสิ่งที่คุณทำครั้งล่าสุด — โหลดข้อมูลล่าสุดแล้วตรวจอีกครั้งก่อนแก้ต่อ</span><button class="btn btn-sm" type="button" id="sc-reload">โหลดข้อมูลล่าสุด</button></div>' : '') +
       (!d.canEdit && st === 'done' ? '<p class="s-msg sc-locked">' + Staff.icon('lock', 16) + ' ส่งผลคะแนนแล้ว — อ่านอย่างเดียว' + (isAdmin() ? ' · ผู้ดูแลปลดล็อกได้ (ต้องใส่เหตุผล)' : ' · ถ้าต้องแก้ ติดต่อผู้ดูแลให้ปลดล็อก') + '</p>' : '') +
       (st === 'withdraw' ? '<p class="s-msg sc-locked">' + (isAdmin() ? 'กรรมการขอถอนตัวแล้ว — มอบหมายกรรมการคนใหม่ที่เมนู "มอบหมายงาน"' : 'คุณขอถอนตัวจากคำขอนี้แล้ว ผู้ดูแลจะมอบหมายกรรมการคนอื่น') + '</p>' : '') +
       (oq ? askBanner(oq) : '');
@@ -519,6 +535,19 @@ var Score = (function () {
     var d = P.data;
     return isAdmin() && !P.conflict && d.canEdit && P.localComment !== undefined && P.localComment !== d.review.comment ? '<label class="sc-note-l" for="sc-creason">เหตุผลที่ผู้ดูแลแก้ความเห็นรวม *</label><input id="sc-creason" class="input sc-reason" maxlength="500" aria-required="true" value="' + esc(P.reasons.comment || '') + '">' : '';
   }
+  /** หัวส่วนตรวจทาน: บอกสิ่งที่ทำได้จริงในสถานะนั้น (KBS-79) */
+  function reviewHead(anyFail) {
+    var rv = P.data.review, title = 'ตรวจทานก่อนส่งผล', lead = '';
+    var missing = flat().filter(function (x) { return !effective(x.it.id); }).length;
+    if (rv.status === 'withdraw') title = 'คะแนนที่ให้ไว้ก่อนขอถอนตัว';
+    else if (rv.status === 'done') {
+      title = 'ผลคะแนนที่ส่งแล้ว';
+      lead = 'ส่งผลเมื่อ ' + fmt.dateTime(rv.submittedAt) + (P.data.canEdit ? ' · ผู้ดูแลแก้คะแนนได้ ต้องใส่เหตุผล' : '');
+    } else if (anyFail) lead = 'กดเลขข้อเพื่อกลับไปแก้ · มีข้อคุณสมบัติที่ไม่ผ่าน ส่งผลได้โดยไม่ต้องให้คะแนนด้านอื่น';
+    else if (missing) lead = 'ยังขาด ' + fmt.n(missing) + ' ข้อ · กดเลขข้อเพื่อไปให้คะแนน ต้องครบทุกข้อจึงส่งผลได้';
+    else lead = 'ให้คะแนนครบทุกข้อแล้ว' + (openReq() ? '' : ' ตรวจทานแล้วกด "ส่งผลคะแนน"');
+    return '<h2 id="sc-rv-h">' + title + '</h2>' + (lead ? '<p>' + esc(lead) + '</p>' : '');
+  }
   function reviewHtml() {
     var d = P.data, s = d.summary, total = 0, max = 0;
     var rows = d.criteria.sections.map(function (sec, si) {
@@ -546,8 +575,7 @@ var Score = (function () {
         r.status === 'returned' ? '<span class="pill r-pill st-todo">ส่งกลับแล้ว ' + esc(fmt.dateShort(r.returnedAt.slice(0, 10))) + '</span>' : '<span class="pill r-pill st-none">ยกเลิก</span>';
       return '<li><span class="tnum">' + esc(fmt.dateShort(r.at.slice(0, 10))) + '</span> · ข้อ ' + r.items.map(goLink).join(', ') + ' · กำหนดส่ง ' + esc(fmt.dateShort(r.due)) + ' · ' + esc(r.by) + ' ' + st + '</li>';
     }).join('');
-    return '<section class="s-card sc-review" aria-labelledby="sc-rv-h"><div class="s-card-h"><div class="grow"><h2 id="sc-rv-h">ตรวจทานก่อนส่งผล</h2>' +
-      '<p>กดเลขข้อเพื่อกลับไปแก้ · ' + (anyFail ? 'มีข้อคุณสมบัติที่ไม่ผ่าน ส่งผลได้โดยไม่ต้องให้คะแนนด้านอื่น' : 'ต้องให้คะแนนครบทุกข้อจึงส่งผลได้') + '</p></div></div>' +
+    return '<section class="s-card sc-review" aria-labelledby="sc-rv-h"><div class="s-card-h"><div class="grow">' + reviewHead(anyFail) + '</div></div>' +
       '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="sc-rv-h"><table class="s-tbl data-table compact score-table sc-rv-tbl"><caption class="sr">คะแนนรายด้าน</caption><thead><tr><th scope="col">ด้าน</th><th scope="col" class="n">คะแนนเต็ม</th><th scope="col" class="n">คะแนนกรรมการ</th><th scope="col">สถานะ</th></tr></thead><tbody>' + rows +
       '</tbody><tfoot><tr><th scope="row">รวม</th><td class="n tnum">' + fmt.n(max) + '</td><td class="n tnum"><b id="sc-total">' + fmt.n(total) + '</b></td><td>' + result + '</td></tr></tfoot></table></div>' +
       (dq.length ? '<p class="sc-bad">' + Staff.icon('alert-triangle', 16) + ' ข้อตัดสิทธิ์: ' + dq.map(goLink).join(', ') + ' — ไม่ผ่านคุณสมบัติไม่ว่าคะแนนเท่าไร</p>' : '') +
@@ -792,7 +820,7 @@ var Score = (function () {
   /** บันทึกค่าที่ค้างให้หมดก่อนทำขั้นตอนสำคัญ */
   function settle() {
     if (blocked().length) { Staff.toast('ยังบันทึกไม่ได้: ข้อ ' + blocked().join(', ') + ' — ' + itemErr(blocked()[0]), true); return Promise.resolve(false); }
-    if (P.conflict) { Staff.toast('มีการแก้ไขจากอีกหน้าจอ กรุณาโหลดข้อมูลล่าสุดก่อน', true); return Promise.resolve(false); }
+    if (P.conflict) { Staff.toast(conflictText() + ' กรุณาโหลดข้อมูลล่าสุดก่อน', true); return Promise.resolve(false); }
     if (!hasPending() && !P.saving) return Promise.resolve(true);
     return new Promise(function (resolve) {
       (function wait() {
@@ -826,9 +854,8 @@ var Score = (function () {
         }).catch(function (e) {
           if (e.stale || my !== P.req) return;
           P.busy = false;
-          if (CONFLICT.test(e.message)) P.conflict = true;
           Staff.toast(e.message || 'ส่งผลไม่สำเร็จ', true);
-          draw();
+          if (isConflict(e)) showConflict(); else draw();
         });
       });
     });
@@ -866,10 +893,10 @@ var Score = (function () {
           if (!req.items.length) throw Object.assign(new Error('เลือกข้อที่ต้องการเอกสารเพิ่มอย่างน้อย 1 ข้อ'), { focus: '[name="sc-ask-item"]' });
           if (!req.message) throw Object.assign(new Error('พิมพ์ข้อความถึงผู้สมัคร'), { focus: '#sc-ask-msg' });
           if (!req.due) throw Object.assign(new Error('เลือกกำหนดส่ง'), { focus: '#sc-ask-due' });
-          return Staff.call('apiDocRequest', P.id, req, P.data.review.updatedAt, true).then(function (mail) { return { req: req, mail: mail }; });
+          return boxCall('apiDocRequest', P.id, req, P.data.review.updatedAt, true).then(function (mail) { return { req: req, mail: mail }; });
         }
       }).then(function (r) {
-        if (!r) return;
+        if (!r) return showConflict();
         askConfirm(r.value.req, r.value.mail);
       });
       // ข้อปัจจุบันที่เลือกไว้ให้อาจอยู่ล่างรายการ → เลื่อนให้เห็น
@@ -882,10 +909,10 @@ var Score = (function () {
       title: 'ตัวอย่างอีเมลถึงผู้สมัคร', wide: true, back: 'แก้ไข', ok: 'ยืนยันส่งคำขอเอกสาร',
       body: '<p class="sc-mail-to">ถึง: อีเมลที่ผู้สมัครใช้เข้าระบบรับสมัคร (คำขอ ' + esc(P.id) + ')</p><div class="sc-mail"><b class="sc-mail-sub">' + esc(mail.subject) + '</b><pre>' + esc(mail.body) + '</pre></div>',
       onOk: function () {
-        return Staff.call('apiDocRequest', P.id, req, P.data.review.updatedAt);
+        return boxCall('apiDocRequest', P.id, req, P.data.review.updatedAt);
       }
     }).then(function (r) {
-      if (!r) return;
+      if (!r || P.conflict) return showConflict();
       if (r.back) return askDocs(req);
       var out = r.value;
       applyState(out.state);
@@ -902,9 +929,9 @@ var Score = (function () {
         title: 'ยกเลิกการขอเอกสารเพิ่มเติม',
         body: '<p>ผู้สมัครจะไม่เห็นการขอนี้อีก (ระบบไม่ส่งอีเมลแจ้ง) สถานะกลับเป็น "กำลังให้คะแนน" และส่งผลได้ เหตุผลเก็บในประวัติการให้คะแนน</p>',
         reason: 'เหตุผลที่ยกเลิก', ok: 'ยกเลิกการขอ', danger: true,
-        onOk: function (box) { return Staff.call('apiDocRequestCancel', P.id, box.querySelector('#sc-m-why').value.trim(), P.data.review.updatedAt); }
+        onOk: function (box) { return boxCall('apiDocRequestCancel', P.id, box.querySelector('#sc-m-why').value.trim(), P.data.review.updatedAt); }
       }).then(function (r) {
-        if (!r) return;
+        if (!r) return showConflict();
         applyState(r.value.state);
         P.data.docReqs = r.value.docReqs;
         Staff.toast('ยกเลิกการขอเอกสารแล้ว');
@@ -926,7 +953,7 @@ var Score = (function () {
           applyState(st); P.local = {}; P.pend = {};
           Staff.toast('ส่งคำขอถอนตัวถึงผู้ดูแลแล้ว');
           draw();
-        }).catch(function (e) { if (!e.stale) Staff.toast(e.message || 'ขอถอนตัวไม่สำเร็จ', true); });
+        }).catch(function (e) { if (!e.stale) { Staff.toast(e.message || 'ขอถอนตัวไม่สำเร็จ', true); if (isConflict(e)) showConflict(); } });
       });
     });
   }
@@ -943,7 +970,7 @@ var Score = (function () {
         applyState(st);
         Staff.toast('ปลดล็อกแล้ว');
         draw();
-      }).catch(function (e) { if (!e.stale) Staff.toast(e.message || 'ปลดล็อกไม่สำเร็จ', true); });
+      }).catch(function (e) { if (!e.stale) { Staff.toast(e.message || 'ปลดล็อกไม่สำเร็จ', true); if (isConflict(e)) showConflict(); } });
     });
   }
 
@@ -969,7 +996,7 @@ var Score = (function () {
   function reloadFresh() {
     var idx = P.idx;
     clearTimeout(P.timer);
-    P.local = {}; P.pend = {}; P.pendComment = undefined; P.localComment = undefined; P.reasons = {}; P.conflict = false; P.save = { st: 'idle' };
+    P.local = {}; P.pend = {}; P.pendComment = undefined; P.localComment = undefined; P.reasons = {}; P.conflict = ''; P.save = { st: 'idle' };
     var my = ++P.req;
     Staff.call('apiReviewOpen', P.id).then(function (d) {
       if (my !== P.req) return;

@@ -189,13 +189,31 @@ function appIds_() {
 /* ---------------- ผู้ดูแล: มอบหมายงาน ---------------- */
 
 /**
+ * กรรมการที่ขอถอนตัวจากคำขอ และหลังจากนั้นยังไม่ได้รับมอบหมายคืน (แท็บประวัติเรียงตามเวลา) → {เลขคำขอ: {อีเมล: true}}
+ * ใช้ถามผู้ดูแลก่อนให้คำขอกับคนที่อาจมีส่วนได้เสีย (KBS-79)
+ */
+function reviewWithdrawn_(logSh) {
+  var out = bag_(), last = logSh.getLastRow();
+  if (last < 2) return out;
+  logSh.getRange(2, 1, last - 1, REVIEW_LOG_COLS.length).getValues().forEach(function (r) {
+    var o = rowToObj_(REVIEW_LOG_COLS, r);
+    var id = String(o.appId || '').trim(), item = String(o.item || '').trim();
+    if (item === 'ขอถอนตัว') (out[id] = out[id] || bag_())[String(o.by || '').trim().toLowerCase()] = true;
+    if (item === 'กรรมการ' && out[id]) delete out[id][String(o.to || '').trim().toLowerCase()];
+  });
+  return out;
+}
+
+/**
  * รายการคำขอที่ส่งแล้วพร้อมกรรมการที่ได้รับมอบหมาย + รายชื่อกรรมการ (ผู้ดูแลเท่านั้น)
  * status: none (ยังไม่มอบหมาย) | todo | doing | waiting | done | withdraw
+ * withdrew: อีเมลกรรมการที่ขอถอนตัวจากคำขอนี้ไว้ (มีเฉพาะคำขอที่มีคนถอนตัว)
  */
 function apiAssignList(token) {
   requireStaff_(token, ['admin']);
   var tabs = reviewTabs_();
   var rv = reviewRows_(tabs.reviews);
+  var gone = reviewWithdrawn_(tabs.log);
   var load = bag_();
   var apps = submittedApps_().map(function (a) {
     var r = rv.byId[a.id];
@@ -204,6 +222,8 @@ function apiAssignList(token) {
     a.reviewer = o ? o.reviewer : '';
     a.status = o && o.reviewer ? o.statusKey : 'none';
     a.assignedAt = o ? dayKey_(o.assignedAt) : '';
+    var withdrew = Object.keys(gone[a.id] || {});
+    if (withdrew.length) a.withdrew = withdrew;
     return a;
   });
   var reviewers = staffList_().filter(function (s) { return s.role === 'reviewer' && s.email; }).map(function (s) {
@@ -214,10 +234,11 @@ function apiAssignList(token) {
 
 /**
  * มอบหมายคำขอให้กรรมการ 1 คน (ผู้ดูแลเท่านั้น)
- * items: [{id, from}] — from = อีเมลกรรมการที่ผู้ดูแลเห็นตอนเลือก ('' = ยังไม่มอบหมาย)
+ * items: [{id, from, again}] — from = อีเมลกรรมการที่ผู้ดูแลเห็นตอนเลือก ('' = ยังไม่มอบหมาย)
  *        ถ้าไม่ตรงกับใน Sheet (มีคนมอบหมายจากหน้าจออื่นไปแล้ว) ข้ามรายการนั้น ไม่เขียนทับ
+ *        again = true: ผู้ดูแลยืนยันให้กรรมการที่ขอถอนตัวจากคำขอนี้ไว้ทำต่อ (ไม่ยืนยัน = ข้าม) — KBS-79
  * reason: บังคับเมื่อเปลี่ยนกรรมการของคำขอที่เริ่มให้คะแนนแล้ว
- * → {assigned, skipped: [{id, reason}]}
+ * → {assigned, items: [{id, status}] ที่มอบหมายสำเร็จ, skipped: [{id, reason}] ทุกรายการที่ไม่ได้มอบหมาย}
  */
 function apiAssign(token, items, reviewerEmail, reason) {
   var me = requireStaff_(token, ['admin']);
@@ -235,7 +256,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
     var id = String(it && it.id || '').trim();
     if (!id || seen[id]) return;
     seen[id] = true;
-    wanted.push({ id: id, from: String(it.from == null ? '' : it.from).trim().toLowerCase() });
+    wanted.push({ id: id, from: String(it.from == null ? '' : it.from).trim().toLowerCase(), again: it.again === true });
   });
 
   var apps = bag_();
@@ -245,8 +266,9 @@ function apiAssign(token, items, reviewerEmail, reason) {
   return withStaffLock_(function () {
     var tabs = ensureReviewTabs_();
     var rv = reviewRows_(tabs.reviews);
+    var gone = reviewWithdrawn_(tabs.log);
     var now = staffNow_();
-    var out = { assigned: 0, skipped: [] };
+    var out = { assigned: 0, items: [], skipped: [] };
     var skip = function (id, msg) { out.skipped.push({ id: id, reason: msg }); };
     // ตรวจทุกรายการก่อนเขียน: ต้องใส่เหตุผลแต่ไม่ได้ใส่ → ไม่เขียนอะไรเลย
     var plan = [];
@@ -257,10 +279,12 @@ function apiAssign(token, items, reviewerEmail, reason) {
       var cur = rv.byId[w.id];
       var curRev = cur ? cur.obj.reviewer : '';
       if (curRev !== w.from) return skip(w.id, 'มีการมอบหมายจากหน้าจออื่นแล้ว กรุณาโหลดรายการใหม่');
-      if (curRev === email) return; // คนเดิม ไม่ต้องทำอะไร
       var st = cur && curRev ? cur.obj.statusKey : 'todo';
+      var back = curRev === email && st === 'withdraw'; // คนเดิมที่ขอถอนตัว ได้งานคืน
       if (st === 'done') return skip(w.id, 'ส่งผลคะแนนแล้ว เปลี่ยนกรรมการไม่ได้');
-      plan.push({ id: w.id, cur: cur, curRev: curRev, started: st === 'doing' || st === 'waiting' });
+      if (curRev === email && !back) return skip(w.id, 'มอบหมายให้กรรมการคนนี้อยู่แล้ว');
+      if (!w.again && (back || (gone[w.id] || {})[email])) return skip(w.id, 'กรรมการคนนี้ขอถอนตัวจากคำขอนี้แล้ว เลือกคนอื่น หรือมอบหมายอีกครั้งเพื่อยืนยัน');
+      plan.push({ id: w.id, cur: cur, curRev: curRev, back: back, started: st === 'doing' || st === 'waiting' });
     });
     if (plan.some(function (p) { return p.started; }) && !why) {
       throw new Error('คำขอที่กรรมการเริ่มให้คะแนนแล้ว ต้องใส่เหตุผลที่เปลี่ยนกรรมการ');
@@ -268,6 +292,17 @@ function apiAssign(token, items, reviewerEmail, reason) {
     plan.forEach(function (p) {
       var o = p.cur ? p.cur.obj : {};
       var draft = p.cur ? String(o.items || '') : '';
+      out.assigned++;
+      if (p.back) {
+        // คืนเฉพาะสถานะ: คะแนน วันที่มอบหมาย และข้อที่ผู้ดูแลแก้ยังเป็นของเดิม
+        var st = docReqOpen_(docReqRows_(tabs.docs, p.id)) ? 'waiting' : draft || o.startedAt ? 'doing' : 'todo';
+        var put = function (key, v) { tabs.reviews.getRange(p.cur.row, colIndex_(REVIEW_COLS, key) + 1).setValue(cellSafe_(v)); };
+        put('status', REVIEW_STATUS[st]);
+        put('updatedAt', reviewStamp_(o.updatedAt));
+        reviewLog_(tabs.log, me, p.id, 'กรรมการ', email, email, why || 'มอบหมายคืนหลังขอถอนตัว');
+        out.items.push({ id: p.id, status: st });
+        return;
+      }
       var next = {};
       REVIEW_COLS.forEach(function (c) { next[c[0]] = ''; });
       next.appId = p.id;
@@ -282,7 +317,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
       reviewLog_(tabs.log, me, p.id, 'กรรมการ', p.curRev, email, why);
       // กรรมการใหม่เริ่มให้คะแนนใหม่ — ร่างของกรรมการเดิมเก็บไว้ในประวัติ ไม่หาย
       if (draft) reviewLog_(tabs.log, me, p.id, 'ร่างคะแนนของกรรมการเดิม', draft.slice(0, 45000), '', why);
-      out.assigned++;
+      out.items.push({ id: p.id, status: 'todo' });
     });
     return out;
   });
