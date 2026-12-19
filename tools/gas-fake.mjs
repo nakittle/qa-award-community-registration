@@ -66,7 +66,7 @@ class FakeRange {
 }
 
 class FakeSheet {
-  constructor(name) { this.name = name; this.rows = []; this.writes = 0; }
+  constructor(name) { this.name = name; this.rows = []; this.writes = 0; this.id = FakeSheet.seq = (FakeSheet.seq || 0) + 1; }
   get(r, c) { const row = this.rows[r - 1]; return row && row[c - 1] !== undefined ? row[c - 1] : ''; }
   set(r, c, v) {
     while (this.rows.length < r) this.rows.push([]);
@@ -108,6 +108,8 @@ class FakeSheet {
   deleteRow(r) { this.rows.splice(r - 1, 1); return this; }
   deleteRows(r, n) { this.rows.splice(r - 1, n); return this; }
   hideSheet() { this.hidden = true; return this; }
+  clearContents() { this.rows = []; return this; }
+  getSheetId() { return this.id; }
   setFrozenRows() { return this; }
   setFrozenColumns() { return this; }
   /** อ่านทั้งแท็บเป็น object (ใช้ในการทดสอบ) */
@@ -157,6 +159,7 @@ export function makeGas(opts = {}) {
 
   const ss = {
     getId: () => 'SS1',
+    getUrl: () => 'https://docs.google.com/spreadsheets/d/SS1/edit',
     getSheetByName: (n) => sheets.get(n) || null,
     insertSheet: (n) => { const s = new FakeSheet(n); sheets.set(n, s); return s; }
   };

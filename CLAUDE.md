@@ -7,7 +7,7 @@
   - **แอปผู้สมัคร** `src/` → clasp `.clasp.json` (rootDir `src`) · ลิงก์จริงใช้งานแล้ว
     deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @16, 19 ธ.ค. 69 — ดูของจริงด้วย `npx clasp list-deployments`)
     · Sheet id = `parentId` ใน `.clasp.json`
-  - **ระบบเจ้าหน้าที่** `staff/` + ไฟล์ร่วมจาก `src/` → build เป็น `staff-dist/` → clasp `-P .clasp-staff.json` (ไฟล์ที่ราก repo, rootDir `staff-dist` · ยังไม่มี scriptId = ยังไม่สร้างโปรเจกต์)
+  - **ระบบเจ้าหน้าที่** `staff/` + ไฟล์ร่วมจาก `src/` → build เป็น `staff-dist/` → clasp `-P .clasp-staff.json` (ไฟล์ที่ราก repo, rootDir `staff-dist` · สร้างโปรเจกต์และ push แล้ว 19 ธ.ค. 69 · ยังไม่ได้ตั้งค่า/deploy)
 - ไฟล์ร่วม (ทั้งสองโปรเจกต์ใช้): `src/Criteria.gs` `Store.gs` `Config.gs` `Regions.gs` `ReviewTabs.gs` `css.html` `assets.html` — รายการอยู่ที่ `SHARED` ใน `tools/staff-files.mjs`
 - เกณฑ์ทางการ 18.12.69 · รางวัล A ประจำปี / B Best of the best / P เศรษฐกิจฐานราก / E ส่งออก · เลขคำขอ `QA70-A-0001`
 - เอกสารทีม (Obsidian vault) อยู่ใน `docs/` — แผนระบบเจ้าหน้าที่: `docs/แผนระบบเจ้าหน้าที่ (ให้คะแนน + Dashboard).md`
