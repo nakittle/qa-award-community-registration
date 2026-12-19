@@ -156,11 +156,8 @@ function reviewSelf_(award, data, files) {
   return out;
 }
 
-/** ให้ต่ำกว่าที่ผู้สมัครประเมินตนเองต้องมีความเห็น (D10 — ปิดได้: แท็บตั้งค่า reviewNoteBelowSelf = FALSE) */
-function reviewNoteBelowSelfOn_() {
-  var v = getSetting_('reviewNoteBelowSelf', true);
-  return v === true || truthy_(v);
-}
+/** บังคับความเห็นเมื่อให้ต่ำกว่าที่ผู้สมัครประเมินตนเองไหม — ค่าเริ่มต้นไม่บังคับ (D10) · บังคับได้: แท็บตั้งค่า reviewNoteBelowSelf = TRUE */
+function reviewNoteBelowSelfOn_() { return truthy_(getSetting_('reviewNoteBelowSelf', false)); }
 function reviewCheckNote_(item, v, self, productType) {
   if (!v || item.type === 'gate' || v.note || !self || !self.answered) return;
   var sc = reviewItemScore_(item, v, productType).score;
