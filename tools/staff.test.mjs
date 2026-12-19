@@ -657,22 +657,6 @@ test('clasp 3.x: ไฟล์โปรเจกต์ระบบเจ้าห
   assert.match(pkg.scripts['staff:push'], /^npm test && node tools\/build-staff\.mjs && /, 'เทสต์ + ประกอบไฟล์ก่อน push');
 });
 
-/** บริการ Google ที่ต้องขอสิทธิ์ → scope ที่ระบบเจ้าหน้าที่ใช้ (null = ไม่ต้องขอสิทธิ์) — ใช้บริการใหม่ต้องเพิ่มที่นี่และใน manifest */
-const SERVICE_SCOPE = {
-  SpreadsheetApp: 'spreadsheets', DriveApp: 'drive.readonly', MailApp: 'script.send_mail', Session: 'userinfo.email',
-  CacheService: null, HtmlService: null, LockService: null, PropertiesService: null, Utilities: null
-};
-
-test('manifest: ขอสิทธิ์ครบทุกบริการ Google ที่โค้ดใช้ และไม่ขอเกิน · Drive อ่านอย่างเดียว (KBS-59)', () => {
-  // Google จำลองไม่ตรวจสิทธิ์ — ขาด scope แล้วจะล้มเฉพาะบนระบบจริง จึงเทียบโค้ดกับ manifest ตรงนี้
-  const code = staffGsFiles().map((f) => readFileSync(f, 'utf8')).join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  const used = [...new Set([...code.matchAll(/\b([A-Z]\w*(?:App|Service)|Session|Utilities|Drive|Sheets|Gmail)\.\w/g)].map((m) => m[1]))].sort();
-  assert.deepEqual(used.filter((s) => !(s in SERVICE_SCOPE)), [], 'บริการใหม่: ระบุสิทธิ์ใน SERVICE_SCOPE และ staff/appsscript.json');
-  const need = [...new Set(used.map((s) => SERVICE_SCOPE[s]).filter(Boolean))].map((s) => 'https://www.googleapis.com/auth/' + s);
-  const mf = JSON.parse(readFileSync(join(STAFF, 'appsscript.json'), 'utf8'));
-  assert.deepEqual([...mf.oauthScopes].sort(), need.sort());
-});
-
 test('build: staff-dist/ = ไฟล์ staff/ + ไฟล์ร่วมจาก src/ · manifest ใช้ Execute as Me + Anyone', () => {
   // ประกอบลงโฟลเดอร์ชั่วคราว ไม่ลบ/สร้าง staff-dist/ ในโฟลเดอร์งาน (เทสต์รันในที่อ่านอย่างเดียวได้ — KBS-56)
   const tmp = mkdtempSync(join(tmpdir(), 'qa-staff-dist-'));

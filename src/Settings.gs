@@ -35,15 +35,16 @@ function onOpen() {
 
 /**
  * ฟังก์ชันเมนูเป็นฟังก์ชันสาธารณะ (ชื่อไม่ลงท้าย _) เว็บแอปแบบ Execute as Me + Anyone จึงเรียกผ่าน google.script.run ได้ (KBS-33)
- * ให้ทำงานเฉพาะเมื่อผู้เรียกคือบัญชีที่สคริปต์ทำงานในนามของ (เปิดจากเมนูใน Sheet เอง) — ผู้ใช้เว็บแอปได้ activeUser ว่างหรือคนละบัญชี
+ * ให้ทำงานเฉพาะเมื่อเปิดจาก Google Sheet: getUi() ใช้ได้เฉพาะจาก Sheet ที่เปิดอยู่ เรียกจากเว็บแอปล้มเสมอ ไม่ว่าเป็นบัญชีใคร
+ * ห้ามใช้ Session ตรงนี้ — ต้องมีสิทธิ์ userinfo.email ซึ่ง manifest ไม่ได้ขอ เมนูเคยใช้ไม่ได้ทั้ง 3 รายการเพราะเรื่องนี้ (KBS-71)
  */
-function requireMenuUser_() {
-  var me = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
-  var runAs = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
-  if (!me || me !== runAs) throw new Error('ใช้ได้จากเมนู QA Award ใน Google Sheet เท่านั้น');
+function requireMenu_() {
+  try { return SpreadsheetApp.getUi(); } catch (e) {
+    console.warn('requireMenu_: ' + (e && e.message || e));
+    throw new Error('ใช้ได้จากเมนู QA Award ใน Google Sheet เท่านั้น');
+  }
 }
 
-/** สร้างแท็บ/หัวตาราง/โฟลเดอร์ Drive — รันซ้ำได้ ไม่ลบข้อมูลเดิม */
 /** แท็บตั้งค่าที่มีอยู่แล้ว: เติมแถวค่าตั้งค่าใหม่ที่ยังไม่มี (เช่น maxTotalGb / maxEmailGb — KBS-36) ไม่แตะค่าเดิม */
 function addMissingSettings_(st) {
   var have = {};
@@ -53,8 +54,9 @@ function addMissingSettings_(st) {
   settingsCache_ = null;
 }
 
+/** สร้างแท็บ/หัวตาราง/โฟลเดอร์ Drive — รันซ้ำได้ ไม่ลบข้อมูลเดิม */
 function setup() {
-  requireMenuUser_();
+  var ui = requireMenu_();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var props = PropertiesService.getScriptProperties();
   props.setProperty('SPREADSHEET_ID', ss.getId());
@@ -82,13 +84,13 @@ function setup() {
   ss.getSheetByName(SHEET_APPS).setFrozenColumns(1);
   // ไม่ตั้งรูปแบบ "ข้อความธรรมดา" ให้แท็บใบสมัคร/ไฟล์แนบ — โค้ดเก็บค่าเป็นข้อความด้วย ' นำหน้าอยู่แล้ว
 
-  SpreadsheetApp.getUi().alert('ตั้งค่าเรียบร้อย\n\nขั้นต่อไป: Deploy > New deployment > Web app\n(Execute as: Me, Who has access: Anyone)');
+  ui.alert('ตั้งค่าเรียบร้อย\n\nขั้นต่อไป: Deploy > New deployment > Web app\n(Execute as: Me, Who has access: Anyone)');
 }
 
 function showWebAppUrl() {
-  requireMenuUser_();
+  var ui = requireMenu_();
   var url = ScriptApp.getService().getUrl();
-  SpreadsheetApp.getUi().alert(url ? 'ลิงก์หน้าเว็บ:\n' + url : 'ยังไม่ได้ Deploy เป็น Web app');
+  ui.alert(url ? 'ลิงก์หน้าเว็บ:\n' + url : 'ยังไม่ได้ Deploy เป็น Web app');
 }
 
 function ensureSheet_(ss, name, headers) {

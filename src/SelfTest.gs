@@ -5,8 +5,7 @@
  */
 
 function runSelfTest() {
-  requireMenuUser_(); // ก่อนทำอะไรทั้งนั้น — selfTest_ เขียน/ลบข้อมูลใน Sheet และ Drive จริง (KBS-33)
-  var ui = SpreadsheetApp.getUi(); // เรียกนอกเมนู (ไม่มีหน้าจอ Sheet) จะ error ที่นี่ ก่อนเริ่มทดสอบ
+  var ui = requireMenu_(); // ก่อนทำอะไรทั้งนั้น — selfTest_ เขียน/ลบข้อมูลใน Sheet และ Drive จริง (KBS-33)
   var lines = selfTest_();
   var ok = lines.every(function (l) { return l.indexOf('✗') !== 0; });
   ui.alert((ok ? 'ผ่านทุกข้อ ✓' : 'พบปัญหา ✗') + '\n\n' + lines.join('\n'));
