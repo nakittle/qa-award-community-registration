@@ -387,7 +387,9 @@ var Staff = (function () {
 
   function shell(inner) {
     if (shellNav !== S.nav) drawer(false);
-    var main = '<main id="main" class="s-main" tabindex="-1"' + (drawerOpen ? ' inert' : '') + '><div class="s-wrap">' + breadcrumbs() + inner + '</div></main>';
+    // เปลี่ยนหน้า เนื้อหาเลื่อนขึ้นครั้งเดียว · วาดซ้ำในหน้าเดิม (กรอง รีเฟรชอัตโนมัติ) ไม่เล่นซ้ำ
+    var enter = shellNav !== S.nav ? ' view-enter' : '';
+    var main = '<main id="main" class="s-main' + enter + '" tabindex="-1"' + (drawerOpen ? ' inert' : '') + '><div class="s-wrap">' + breadcrumbs() + inner + '</div></main>';
     // ระหว่างรอข้อมูลเปลี่ยนเฉพาะ main เพื่อให้เมนูและโฟกัสในลิ้นชักอยู่ที่เดิม
     if (shellNav === S.nav) {
       var old = document.getElementById('main'), focused = document.activeElement === old;

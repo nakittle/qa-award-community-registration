@@ -279,6 +279,7 @@ var App = (function () {
       '</div></footer>';
   }
 
+  var lastViewKey = '';
   function render() {
     var root = document.getElementById('app');
     var changingEmail = document.getElementById('code-form') && S.auth && S.auth.step === 'email';
@@ -287,6 +288,10 @@ var App = (function () {
     if (S.view === 'home') html = header() + Landing.render() + footer();
     else if (S.view === 'portal') html = header() + Portal.render();
     else html = Form.render();
+    // เปลี่ยนหน้า (หรือเพิ่งเข้าระบบ) เนื้อหาเลื่อนขึ้นครั้งเดียว · วาดซ้ำในหน้าเดิมไม่เล่นซ้ำ
+    var viewKey = S.view + (S.token ? ':in' : '');
+    root.classList.toggle('view-enter', viewKey !== lastViewKey);
+    lastViewKey = viewKey;
     root.innerHTML = html;
     var feedback = document.getElementById('login-feedback');
     if (feedback && loginError) {
