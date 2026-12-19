@@ -102,6 +102,43 @@ test('staff shell keeps role menus, names, icons and the score parent', () => {
   }
 });
 
+test('staff sidebar starts by window width and follows it on resize; filters and modal errors stay accessible', () => {
+  let wide = true;
+  const handlers = {};
+  const side = { collapsed: null, classList: { toggle(name, on) { if (name === 'is-collapsed') side.collapsed = on; } } };
+  const button = { expanded: null, setAttribute(name, value) { if (name === 'aria-expanded') button.expanded = value; } };
+  const context = {
+    window: {
+      BOOT: { siteTitle: 'T' }, addEventListener(name, fn) { handlers[name] = fn; },
+      matchMedia: query => ({ matches: /1536px/.test(query) ? wide : true })
+    },
+    document: { getElementById: id => id === 's-sidebar' ? side : id === 's-collapse' ? button : null }
+  };
+  const core = read('staff/s_core.html');
+  runInNewContext(core.replace(/<\/?script>/g, ''), context);
+  const { S, header } = context.Staff;
+  S.me = { role: 'admin', email: 'a@example.com', name: 'A', roleLabel: 'admin' };
+  S.view = 'intake';
+  assert.doesNotMatch(header(), /staff-sidebar is-collapsed/);
+  assert.match(header(), /id="s-collapse"[^>]*aria-expanded="true"/);
+  wide = false;
+  handlers.resize();
+  assert.equal(side.collapsed, true);
+  assert.equal(button.expanded, 'false');
+  assert.match(header(), /staff-sidebar is-collapsed/);
+  wide = true;
+  handlers.resize();
+  assert.equal(side.collapsed, false);
+  assert.equal(button.expanded, 'true');
+  // กดพับ/ขยายเองแล้วต้องไม่ถูกขนาดหน้าต่างเปลี่ยนกลับ
+  assert.match(core, /getElementById\('s-collapse'\)\.addEventListener\('click', function \(\) \{\s*picked = true;/);
+  assert.match(core, /if \(!picked && collapsed !== null && autoCollapsed\(\) !== collapsed\)/);
+  // ช่องเหตุผลในกล่องยืนยัน: เว้นว่างแล้วต้องบอกเครื่องอ่านจอว่าช่องนี้ผิด
+  assert.match(core, /whyEl\.setAttribute\('aria-invalid', 'true'\)/);
+  // ตัวกรองหน้าติดตามการให้คะแนนใช้ช่องกรอกมาตรฐาน (สูงอย่างน้อย 44px)
+  assert.match(read('staff/s_progress.html'), /<select class="input" id="' \+ id \+ '">/);
+});
+
 test('staff assignment, work and scoring use registered Lucide icons', () => {
   const context = { window: { BOOT: {}, addEventListener() {} } };
   runInNewContext(read('staff/s_core.html').replace(/<\/?script>/g, ''), context);

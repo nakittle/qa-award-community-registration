@@ -181,8 +181,9 @@ var Staff = (function () {
       if (o.back) box.querySelector('[data-m="back"]').addEventListener('click', function () { close({ back: true }); });
       var okBtn = box.querySelector('[data-m="1"]'), err = box.querySelector('#sc-m-err');
       okBtn.addEventListener('click', function () {
-        var why = o.reason ? box.querySelector('#sc-m-why').value.trim() : '';
-        if (o.reason && !why) { err.textContent = 'กรุณาใส่' + o.reason; box.querySelector('#sc-m-why').focus(); return; }
+        var whyEl = box.querySelector('#sc-m-why'), why = o.reason ? whyEl.value.trim() : '';
+        if (whyEl) whyEl.removeAttribute('aria-invalid');
+        if (o.reason && !why) { err.textContent = 'กรุณาใส่' + o.reason; whyEl.setAttribute('aria-invalid', 'true'); whyEl.focus(); return; }
         if (!o.onOk) return close({ why: why });
         // ตรวจ/เรียกเซิร์ฟเวอร์ก่อนปิด — ผิดพลาดแสดงในกล่อง ไม่ปิด
         err.textContent = '';
@@ -276,7 +277,7 @@ var Staff = (function () {
 
   var navIcons = { intake: 'file-text', assign: 'user', mywork: 'list-checks', progress: 'chart-column' };
   // null = ยังไม่ได้กดเอง: จอ 1280–1535px เริ่มแบบพับ (เหลือที่ให้ตาราง) จอกว้างกว่านั้นเริ่มแบบขยาย
-  var collapsed = null, shellNav = -1, drawerOpen = false;
+  var collapsed = null, picked = false, shellNav = -1, drawerOpen = false;
   function currentMenu() {
     var v = views[S.view];
     return v && v.parent ? v.parent() : S.view;
@@ -288,7 +289,7 @@ var Staff = (function () {
   function header() {
     var me = S.me;
     if (!me) return '<header class="s-top">' + brand() + '</header>';
-    if (collapsed === null) collapsed = !!window.matchMedia && !window.matchMedia('(min-width: 1536px)').matches;
+    if (!picked) collapsed = autoCollapsed();
     var cur = currentMenu();
     return '<header class="s-top">' + brand() +
       '<button id="s-menu" type="button" aria-label="เปิดเมนู" aria-expanded="false" aria-controls="s-sidebar">' + icon('menu', 24) + '</button></header>' +
@@ -337,16 +338,24 @@ var Staff = (function () {
       if (!closeModal) (menu.offsetWidth ? menu : document.getElementById('s-collapse')).focus();
     }
   }
-  onReset(function () { drawer(false); collapsed = null; });
+  // ยังไม่ได้กดพับ/ขยายเอง: จอ 1280–1535px พับ (เหลือที่ให้ตาราง) จอกว้างกว่านั้นขยาย และตามขนาดหน้าต่างเมื่อย่อ/ขยาย
+  function autoCollapsed() { return !!window.matchMedia && !window.matchMedia('(min-width: 1536px)').matches; }
+  function setCollapsed(c) {
+    collapsed = c;
+    var side = document.getElementById('s-sidebar'), btn = document.getElementById('s-collapse');
+    if (side) side.classList.toggle('is-collapsed', c);
+    if (btn) btn.setAttribute('aria-expanded', String(!c));
+  }
+  onReset(function () { drawer(false); collapsed = null; picked = false; });
   window.addEventListener('resize', function () {
     if (drawerOpen && window.matchMedia('(min-width: 1280px)').matches) drawer(false);
+    if (!picked && collapsed !== null && autoCollapsed() !== collapsed) setCollapsed(!collapsed);
   });
 
   function bindHeader() {
     document.getElementById('s-collapse').addEventListener('click', function () {
-      collapsed = !collapsed;
-      this.setAttribute('aria-expanded', String(!collapsed));
-      document.getElementById('s-sidebar').classList.toggle('is-collapsed', collapsed);
+      picked = true;
+      setCollapsed(!collapsed);
     });
     document.getElementById('s-menu').addEventListener('click', function () { drawer(true); });
     document.getElementById('s-close').addEventListener('click', function () { drawer(false); });
