@@ -25,7 +25,7 @@ var App = (function () {
     return new Promise(function (resolve, reject) {
       var run = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (err) {
         var e = err instanceof Error ? err : new Error(String(err && err.message || err));
-        if (SESSION_RE.test(e.message) && args[0] && args[0] === S.token) sessionLost(e.message);
+        if (SESSION_RE.test(e.message) && args[0] && args[0] === S.token) sessionLost(errMsg(e)); // ของจริงมี "Error: " นำหน้า (KBS-73)
         reject(e);
       });
       run[name].apply(run, args);

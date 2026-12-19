@@ -360,7 +360,7 @@ function apiReviewFile(token, appId, fileId) {
   var blob = file.getBlob();
   var mime = String(file.getMimeType() || blob.getContentType() || 'application/octet-stream');
   return {
-    id: fid, name: String(rec.name || file.getName() || 'ไฟล์'), mime: mime, size: size,
+    id: fid, name: safeFileName_(rec.name || file.getName(), mime), mime: mime, size: size, // นามสกุลตรงกับชนิดไฟล์เสมอ (KBS-73)
     preview: REVIEW_FILE_PREVIEW.test(mime), b64: Utilities.base64Encode(blob.getBytes())
   };
 }

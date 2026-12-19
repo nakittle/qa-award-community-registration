@@ -11,7 +11,7 @@
  *
  * session เก็บในแท็บซ่อน "การเข้าระบบ" (ถาวร — CacheService เก็บได้ไม่เกิน 6 ชั่วโมงและถูกไล่ออกได้) โดยเก็บแค่ hash ของ token
  * แคชใช้แค่ช่วยให้เร็ว: ไม่มีในแคช → อ่านจากแท็บ
- * บทเรียนจากระบบเจ้าหน้าที่ (KBS-41): เพดานรวมทั้งระบบเก็บใน Script Properties · ระยะรอ 1 นาทีแยกจากระเบียนรหัส (ผิดครบแล้วไม่หาย)
+ * บทเรียนจากระบบเจ้าหน้าที่ (KBS-41): เพดานรวมทั้งระบบเก็บใน Script Properties · ระยะรอ 1 นาทีแยกจากระเบียนรหัส (ผิดครบแล้วไม่หาย · เข้าระบบสำเร็จแล้วขอใหม่ได้ทันที)
  */
 
 var SHEET_SESSIONS = 'การเข้าระบบ';
@@ -26,6 +26,7 @@ var AP_MIN_MAIL_QUOTA = 50;          // เหลือโควตาไว้�
 var AP_SESSION_LONG_MS = 30 * 24 * 3600 * 1000; // จำเครื่อง 30 วัน (นับจากเข้าระบบ ไม่ต่ออายุ)
 var AP_SESSION_SHORT_MS = 12 * 3600 * 1000;     // ไม่จำเครื่อง 12 ชั่วโมง
 var AP_CACHE_MAX_S = 21600;
+var AP_REVOKED_S = 600;              // เครื่องหมาย "ออกจากระบบแล้ว" อยู่นานกว่าคำสั่งที่ค้างอยู่ (Apps Script ทำงานได้ไม่เกิน 6 นาที)
 var AP_SESSIONS_PRUNE_AT = 300;      // แท็บยาวเกินนี้ → ลบแถวที่หมดอายุทิ้ง (ทำตอนเข้าระบบใหม่)
 
 var MSG_AP_SESSION = 'หมดเวลาเข้าระบบ กรุณาเข้าสู่ระบบใหม่ด้วยรหัสทางอีเมล';
@@ -128,7 +129,8 @@ function apiVerifyCode_(email, code, remember) {
       cache.put(key, JSON.stringify(rec), Math.max(1, Math.ceil((rec.exp - now) / 1000)));
       throw new Error('รหัสไม่ถูกต้อง (ใส่ได้อีก ' + (AP_OTP_MAX_TRIES - rec.tries) + ' ครั้ง)');
     }
-    cache.remove(key); // รหัสใช้ได้ครั้งเดียว (ระยะรอ 1 นาทียังอยู่)
+    cache.remove(key); // รหัสใช้ได้ครั้งเดียว
+    cache.remove(authKey_('otpw', e)); // ออกแล้วเข้าใหม่ทันทีต้องได้รหัสใหม่ ไม่ใช่ "ใช้รหัสเดิม" ที่ใช้ไปแล้ว (KBS-73 · ยังนับใน 5 ครั้ง/ชั่วโมง)
     return createSession_(e, remember !== false);
   });
 }
@@ -174,7 +176,11 @@ function pruneSessions_(sh, now) {
   removeSessionRows_(sh, function (s) { return s.exp <= now; });
 }
 
-/** ลบแถว session ที่ตรงเงื่อนไข → รายการที่ลบ (ลบออกจากแคชด้วย) */
+/**
+ * ลบแถว session ที่ตรงเงื่อนไข → รายการที่ลบ (ลบออกจากแคชด้วย)
+ * คำสั่งอื่นที่ถือ token เดิมอาจอ่านแท็บอยู่พอดีแล้วเขียนแคชกลับ (ใช้ต่อได้ถึง 6 ชั่วโมง) จึงต้องทำตามลำดับนี้ (KBS-73):
+ * เขียน Sheet ให้เสร็จจริง → ทำเครื่องหมาย "ออกจากระบบแล้ว" → ลบแคช · sessionEmail_ ดูเครื่องหมายซ้ำหลังเขียนแคช
+ */
 function removeSessionRows_(sh, match) {
   var rows = sessionRows_(sh);
   var keep = [], gone = [];
@@ -186,8 +192,13 @@ function removeSessionRows_(sh, match) {
     }));
   }
   sh.deleteRows(keep.length + 2, gone.length);
-  var cache = authCache_();
-  gone.forEach(function (s) { cache.remove('apsess:' + s.hash); });
+  SpreadsheetApp.flush();
+  var cache = authCache_(), now = Date.now();
+  gone.forEach(function (s) {
+    if (s.exp <= now) return; // หมดอายุแล้วใช้ไม่ได้อยู่แล้ว (pruneSessions_ ลบทีละหลายร้อยแถว)
+    cache.put('aprev:' + s.hash, '1', AP_REVOKED_S);
+    cache.remove('apsess:' + s.hash);
+  });
   return gone;
 }
 
@@ -202,9 +213,10 @@ function sessionEmail_(token) {
   if (!s) {
     var sh = ss_().getSheetByName(SHEET_SESSIONS);
     var hit = sh ? sessionRows_(sh).filter(function (r) { return r.hash === hash; })[0] : null;
-    if (hit) {
+    if (hit && hit.exp > now) {
       s = { e: hit.email, exp: hit.exp };
-      if (s.exp > now) cache.put('apsess:' + hash, JSON.stringify(s), Math.min(AP_CACHE_MAX_S, Math.ceil((s.exp - now) / 1000)));
+      cache.put('apsess:' + hash, JSON.stringify(s), Math.min(AP_CACHE_MAX_S, Math.ceil((s.exp - now) / 1000)));
+      if (cache.get('aprev:' + hash)) { cache.remove('apsess:' + hash); s = null; } // ออกจากระบบระหว่างที่คำสั่งนี้อ่านแท็บ (ดู removeSessionRows_)
     }
   }
   if (!s || s.exp <= now) throw new Error(MSG_AP_SESSION);
