@@ -78,7 +78,13 @@ var Form = (function () {
       '<p class="muted">แนบไฟล์ได้เฉพาะข้อที่ขอ (แก้คำตอบหรือลบไฟล์เดิมไม่ได้) แล้วกด "ส่งเอกสารเพิ่มเติม" · แนบเพิ่มแล้ว <b id="doc-req-n" aria-live="polite">' + esc(n) + '</b> ไฟล์</p>' +
       '<button class="btn btn-forest" id="doc-return" type="button"' + (n ? '' : ' disabled') + '>ส่งเอกสารเพิ่มเติม</button></div>';
   }
-  function refreshDocBanner() { var el = document.getElementById('doc-req'); if (el) el.outerHTML = docBanner(); }
+  function refreshDocBanner() {
+    var count = document.getElementById('doc-req-n'), btn = document.getElementById('doc-return');
+    if (!count || !docReq()) return;
+    var n = (A.review.newFiles || []).length;
+    count.textContent = n;
+    if (!btn.hasAttribute('aria-busy')) btn.disabled = !n;
+  }
   function docReturn() {
     if (anyUploading()) { App.toast('กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง', true); return; }
     App.ask('ส่งเอกสารเพิ่มเติมของคำขอ ' + A.id + ' ?\nเมื่อส่งแล้วจะแนบไฟล์เพิ่มไม่ได้', 'ส่งเอกสารเพิ่มเติม').then(function (ok) {
@@ -88,6 +94,7 @@ var Form = (function () {
       enqueue(function () { return App.api('apiDocReturn', em, app.id); }).then(function () {
         app.review = { stage: 'review', request: null, newFiles: [] };
         if (A !== app) return;
+        clearFileUI();
         App.render();
         window.scrollTo(0, 0);
         App.toast('ส่งเอกสารเพิ่มเติมแล้ว คณะทำงานจะพิจารณาต่อ');
@@ -264,10 +271,9 @@ var Form = (function () {
       if (issues.some(function (p) { return p.step === i; })) return 'incomplete';
       if (i > 0) {
         var sec = sm.sections[i - 1];
-        var waiting = AW.sections[i - 1].items.some(function (it) {
-          return asked(it.id) || (it.files || []).some(function (f) { return uploading[f.key]; });
-        });
-        if (waiting) return 'incomplete';
+        var items = AW.sections[i - 1].items;
+        if (items.some(function (it) { return asked(it.id); })) return 'asked';
+        if (items.some(function (it) { return (it.files || []).some(function (f) { return uploading[f.key]; }); })) return 'incomplete';
         if (sec.answered < sec.scored) return 'partial';
       }
       return 'done';
@@ -277,6 +283,7 @@ var Form = (function () {
     if (state === 'sent') return App.icon('check-circle', 16) + 'ส่งแล้ว';
     if (state === 'done') return App.icon('check-circle', 16) + 'ครบแล้ว';
     if (state === 'incomplete') return App.icon('alert-circle', 16) + 'ยังไม่ครบ';
+    if (state === 'asked') return App.icon('upload', 16) + 'ขอเอกสารเพิ่ม';
     if (state === 'partial') return App.icon('info', 16) + 'เว้นข้อไม่บังคับ';
     return App.icon('clock', 16) + 'รอส่ง';
   }
@@ -333,7 +340,7 @@ var Form = (function () {
       html += '<div class="bar-row"><div class="t"><span>' + esc(s.title) + '</span><b>' + esc(App.range(s.lo, s.hi)) + '/' + esc(s.max) + '</b></div>' +
         '<div class="bar"><i style="width:' + esc(pct) + '%"></i></div></div>';
     });
-    return html + '<hr><div class="meta">' + App.icon('paperclip', 16) + ' ไฟล์แนบ <b>' + attachmentCount() + '</b> ไฟล์</div>' +
+    return html + '<hr><div class="meta">' + App.icon('paperclip', 16) + ' ไฟล์แนบ <b>' + esc(attachmentCount()) + '</b> ไฟล์</div>' +
       '<p class="muted">คะแนนเป็นการประเมินตนเองเบื้องต้น คณะทำงานจะพิจารณาจากหลักฐานอีกครั้ง</p></div>';
   }
   function refreshPanel() {
@@ -386,7 +393,8 @@ var Form = (function () {
       { start: 'coordinator', title: 'ผู้ประสานงาน', icon: 'user' }
     ];
     var html = '<div class="item applicant">' + (locked() ? '' : '<p class="desc">กรอกช่องที่มี <span class="req">*</span> ให้ครบก่อนไปขั้นถัดไป</p>') +
-      (S.apGate && !locked() && applicantMissing().length ? '<div class="notice red" tabindex="-1" id="ap-gate">' + esc(applicantMissingText()) + '</div>' : '');
+      (S.apGate && !locked() ? '<div class="notice red" tabindex="-1" id="ap-gate"' +
+        (applicantMissing().length ? '>' + esc(applicantMissingText()) : ' hidden>') + '</div>' : '');
     APPLICANT_FIELDS.forEach(function (f) {
       groups.forEach(function (group, i) {
         if (f.key !== group.start) return;
@@ -440,23 +448,23 @@ var Form = (function () {
       error ? 'alert-triangle' : (r.answered ? 'check' : 'clock'), (r.disqualify ? 'ตัดสิทธิ์ · ' : '') + points);
   }
 
-  function optionsHtml(item, multi) {
+  function optionsHtml(item, multi, uid) {
     var a = A.data.answers[item.id] || {};
     var checks = a.checks || [];
-    return '<div class="opts" role="group" aria-labelledby="title-' + esc(item.id) + '"' +
-      (multi ? ' aria-describedby="limit-' + esc(item.id) + '"' : '') + '>' + item.options.map(function (o, i) {
-      var id = 'opt-' + esc(item.id) + '-' + i;
+    return '<div class="opts" role="group" aria-labelledby="title-' + uid + '"' +
+      (multi ? ' aria-describedby="limit-' + uid + '"' : '') + '>' + item.options.map(function (o, i) {
+      var id = 'opt-' + uid + '-' + i;
       var on = multi ? checks.indexOf(o.id) >= 0 : a.choice === o.id;
       var pts = o.points != null ? '<span class="pts">' + (o.points ? (multi ? '+' : '') + esc(o.points) + ' คะแนน' : '0 คะแนน') + '</span>' : '';
-      return '<label class="opt' + (o.disqualify ? ' dq' : '') + '" for="' + id + '"><input id="' + id + '" type="' + (multi ? 'checkbox' : 'radio') + '" name="o-' + esc(item.id) + '" value="' + esc(o.id) + '" data-opt="' + esc(item.id) + '"' + (on ? ' checked' : '') + dis() + '>' +
+      return '<label class="opt' + (o.disqualify ? ' dq' : '') + '" for="' + id + '"><input id="' + id + '" type="' + (multi ? 'checkbox' : 'radio') + '" name="o-' + uid + '" value="' + esc(o.id) + '" data-opt="' + esc(item.id) + '"' + (on ? ' checked' : '') + dis() + '>' +
         '<span>' + esc(o.label) + '</span>' + pts + '</label>';
     }).join('') + '</div>';
   }
 
-  function fieldsHtml(item) {
+  function fieldsHtml(item, uid) {
     var a = A.data.answers[item.id] || {};
     return (item.fields || []).map(function (f) {
-      var id = 'field-' + esc(item.id) + '-' + esc(f.key);
+      var id = 'field-' + uid + '-' + esc(f.key);
       return '<div class="field"><label for="' + id + '">' + esc(f.label) + '</label><input id="' + id + '" class="input" maxlength="300" data-field="' + esc(item.id) + '" data-key="' + esc(f.key) + '" value="' + esc(a[f.key]) + '"' + dis() + '></div>';
     }).join('');
   }
@@ -466,7 +474,7 @@ var Form = (function () {
     var cv = qaCalcValue(item, a, ap(), B.refMs);
     var c = item.calc, txt;
     var ir = qaItemResult(item, a, ctx(), B.levelPct);
-    if (ir.invalid) txt = '<span class="lvl below" role="alert">' + esc(ir.invalidReason || 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ') + '</span>';
+    if (ir.invalid) txt = '<span class="lvl below">' + esc(ir.invalidReason || 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ') + '</span>';
     else if (cv.value === null) txt = '<span class="muted">กรอกข้อมูลเพื่อคำนวณ</span>';
     else if (c.kind === 'years') txt = 'คำนวณได้ ' + esc(App.num(Math.floor(cv.value * 10) / 10)) + ' ปี';
     else if (c.kind === 'ratio') txt = 'คำนวณได้ร้อยละ ' + esc(App.num(Math.round(cv.value * 1000) / 10));
@@ -480,7 +488,7 @@ var Form = (function () {
     return '<div class="calc-out">' + txt + '</div>' + opts;
   }
 
-  function calcHtml(item) {
+  function calcHtml(item, uid) {
     var a = A.data.answers[item.id] || {};
     var c = item.calc, inputs = '';
     if (c.from === 'applicant.establishedDate') {
@@ -488,35 +496,35 @@ var Form = (function () {
     } else {
       inputs = '<div class="inline-row">' + c.inputs.map(function (inp) {
         var attrs = inp.type === 'date' ? ' type="date" min="1950-01-01" max="' + todayIso() + '"' : ' type="text" inputmode="decimal" maxlength="20" placeholder="' + esc(inp.placeholder || 'เช่น 120000') + '"';
-        var id = 'calc-' + esc(item.id) + '-' + esc(inp.key);
+        var id = 'calc-' + uid + '-' + esc(inp.key);
         return '<div class="field"><label for="' + id + '">' + esc(inp.label) + '</label><input id="' + id + '" class="input"' + attrs +
-          ' aria-describedby="result-' + esc(item.id) + '"' +
+          ' aria-describedby="result-' + uid + '"' +
           ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '" value="' + esc(a[inp.key]) + '"' + dis() + '></div>';
       }).join('') + '</div>';
     }
-    return inputs + '<div id="result-' + esc(item.id) + '" aria-live="polite" data-calc-out="' + esc(item.id) + '">' + calcOut(item) + '</div>';
+    return inputs + '<div id="result-' + uid + '" aria-live="polite" data-calc-out="' + esc(item.id) + '">' + calcOut(item) + '</div>';
   }
 
   function levelOut(item) {
     var r = qaItemResult(item, A.data.answers[item.id], ctx(), B.levelPct);
     if (r.below) return '<span class="lvl below">' + (r.disqualify ? 'ต่ำกว่าเกณฑ์ขั้นต่ำ — ตัดสิทธิ์' : 'ต่ำกว่าระดับพอใช้ — 0 คะแนน') + '</span>';
-    if (r.invalid) return '<span class="lvl below" role="alert">ร้อยละต้องอยู่ระหว่าง 0–100</span>';
+    if (r.invalid) return '<span class="lvl below">ร้อยละต้องอยู่ระหว่าง 0–100</span>';
     if (!r.answered) return '<span class="lvl none">ยังไม่ได้ประเมิน</span>';
     var lv = item.levels.filter(function (l) { return l.id === r.choice; })[0];
     return '<span class="lvl ' + esc(lv.id) + '">ระดับ' + esc(lv.label) + ' — ' + esc(App.range(lv.lo, lv.hi)) + ' คะแนน</span>';
   }
 
-  function levelHtml(item) {
+  function levelHtml(item, id) {
     var a = A.data.answers[item.id] || {};
     var pt = ap().productType;
     if (!pt) return '<div class="notice amber">เลือกประเภทผลิตภัณฑ์ในขั้นตอน "ข้อมูลผู้สมัคร" ก่อน</div>';
     var rk = refKey();
     var ref = rk && item.refs ? item.refs[rk] : '';
     var html = ref ? '<div class="ref">อ้างอิง: ' + esc(ref) + '</div>' : (pt === 'herb' ? '<div class="notice amber">เลือกรูปแบบผลิตภัณฑ์สมุนไพร (ใช้ภายนอก/ภายใน) ในขั้นตอนข้อมูลผู้สมัคร</div>' : '');
-    var th = B.levelPct[pt], id = esc(item.id);
+    var th = B.levelPct[pt];
     if (th) {
       html += '<div class="inline-row"><div class="field"><label for="pct-' + id + '">ร้อยละคะแนนจากผลตรวจ</label><input id="pct-' + id + '" aria-describedby="level-' + id + ' hint-' + id + '" class="input" type="text" inputmode="decimal" maxlength="10" placeholder="0–100" data-pct="' + esc(item.id) + '" value="' + esc(a.pct) + '"' + dis() + '></div>' +
-        '<div id="level-' + id + '" data-level-out="' + id + '" aria-live="polite">' + levelOut(item) + '</div></div>' +
+        '<div id="level-' + id + '" data-level-out="' + esc(item.id) + '" aria-live="polite">' + levelOut(item) + '</div></div>' +
         '<div class="hint" id="hint-' + id + '">' + item.levels.map(function (l, i) { return esc(l.label) + ' ≥ ร้อยละ ' + esc(th[i]) + ' (' + esc(App.range(l.lo, l.hi)) + ' คะแนน)'; }).join(' · ') + '</div>';
     } else {
       html += '<div class="opts" role="group" aria-labelledby="title-' + id + '" aria-describedby="hint-' + id + '">' + item.levels.map(function (l, i) {
@@ -529,56 +537,40 @@ var Form = (function () {
   }
 
   // ข้อมูลแสดงผลเท่านั้น ไม่ปนใน A.data / A.files หรือคิวบันทึก
-  var previews = Object.create(null), uploadRows = Object.create(null);
-  function releasePreview(id) {
-    if (previews[id]) URL.revokeObjectURL(previews[id]);
-    delete previews[id];
-  }
-  function clearFileUI() {
-    Object.keys(previews).forEach(releasePreview);
-    uploadRows = Object.create(null);
-  }
-  function localPreview(id, file, mime) {
-    // API ไม่มี URL สำหรับผู้สมัคร ใช้สำเนาในเครื่องหลังเซิร์ฟเวอร์ตรวจไฟล์แล้วเท่านั้น
-    if (!window.URL || !URL.createObjectURL) return;
-    try { previews[id] = URL.createObjectURL(file.slice(0, file.size, mime)); }
-    catch (e) { /* เครื่องที่ไม่รองรับยังแสดงชื่อและขนาดได้ */ }
-  }
-  function fileRow(slot, f) {
-    var url = previews[f.id], name = esc(f.name), type = String(f.name).split('.').pop().toUpperCase();
-    var link = url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer"' +
-      (/^(PDF|JPG|JPEG|PNG)$/.test(type) ? '' : ' download="' + name + '"') +
-      ' aria-label="เปิดสำเนาจากเครื่อง ' + name + '">สำเนาจากเครื่อง ' + App.icon('external-link', 16) + '</a>' : '';
+  var uploadRows = Object.create(null);
+  function clearFileUI() { uploadRows = Object.create(null); }
+  function fileRow(slotKey, f) {
+    var name = esc(f.name), type = String(f.name).split('.').pop().toUpperCase();
     return '<li class="file"><span class="file-type">' + App.icon('file-text') + esc(type) + '</span>' +
       '<div class="file-detail"><span class="fname">' + name + '</span>' +
       (isNewFile(f.id) ? ' <span class="pill pill-amber">ส่งเพิ่ม</span>' : '') +
-      '<div class="muted">' + esc(f.sizeKb) + ' KB ' + link + '</div></div>' +
+      '<div class="muted">' + esc(f.sizeKb) + ' KB</div></div>' +
       (!locked() || isNewFile(f.id) ? '<button class="btn btn-danger x" aria-label="ลบ ' + name + '" data-del="' +
-        esc(f.id) + '" data-slot="' + esc(slot.key) + '">' + App.icon('trash', 16) + 'ลบ</button>' : '') + '</li>';
+        esc(f.id) + '" data-slot="' + esc(slotKey) + '">' + App.icon('trash', 16) + 'ลบ</button>' : '') + '</li>';
   }
-  function fileListHtml(slot) {
-    var list = A.files[slot.key] || [], rows = uploadRows[slot.key] || [];
-    var files = list.map(function (f) { return fileRow(slot, f); }).join('');
+  function fileListHtml(slotKey) {
+    var list = A.files[slotKey] || [], rows = uploadRows[slotKey] || [];
+    var files = list.map(function (f) { return fileRow(slotKey, f); }).join('');
     var up = rows.map(function (row) {
       return row.error ? '<li class="upload-error">' + App.icon('alert-circle', 16) + esc(row.error) + '</li>' :
         '<li class="uploading"><span class="spinner"></span>กำลังอัปโหลด ' + esc(row.name) + '…</li>';
     }).join('');
-    return (files || (uploading[slot.key] ? '' : '<li class="empty">ยังไม่มีไฟล์</li>')) + up;
+    return (files || (uploading[slotKey] ? '' : '<li class="empty">ยังไม่มีไฟล์</li>')) + up;
   }
-  function slotHtml(slot, item) {
+  function slotHtml(slot, item, uid) {
     var canUp = !locked() || asked(item.id), key = esc(slot.key);
-    var files = fileListHtml(slot);
+    var files = fileListHtml(slot.key);
     return '<fieldset class="file-uploader slot' + (slot.required ? '' : ' opt-slot') + (canUp ? '' : ' readonly') +
       '" data-slot-box="' + key + '" aria-busy="' + !!uploading[slot.key] + '"><legend>' + esc(slot.label) +
       (slot.required ? ' <span class="req">* จำเป็น</span>' : ' <span class="muted">(ถ้ามี)</span>') + '</legend>' +
-      (canUp ? '<div class="info"><div class="slot-hint" id="file-hint-' + key + '">' + esc(FILE_TYPES_TEXT) + ' · ไม่เกิน ' +
-        esc(B.maxFileMb) + ' MB ต่อไฟล์</div><label for="up-' + key + '" class="btn btn-outline">' + App.icon('upload') +
-        (locked() ? 'แนบไฟล์เพิ่ม' : 'แนบไฟล์') + '<input id="up-' + key + '" type="file" class="sr" multiple accept="' +
-        esc(ACCEPT) + '" aria-describedby="file-hint-' + key + '" data-up="' + key + '"></label></div>' : '') +
+      (canUp ? '<div class="info"><div class="slot-hint" id="file-hint-' + uid + '">' + esc(FILE_TYPES_TEXT) + ' · ไม่เกิน ' +
+        esc(B.maxFileMb) + ' MB ต่อไฟล์</div><label for="up-' + uid + '" class="btn btn-outline">' + App.icon('upload') +
+        (locked() ? 'แนบไฟล์เพิ่ม' : 'แนบไฟล์') + '<input id="up-' + uid + '" type="file" class="sr" multiple accept="' +
+        esc(ACCEPT) + '" aria-describedby="file-hint-' + uid + '" data-up="' + key + '"></label></div>' : '') +
       '<ul class="files file-list" aria-live="polite">' + files + '</ul></fieldset>';
   }
 
-  function itemHtml(item) {
+  function itemHtml(item, uid, slotId) {
     var pt = ap().productType;
     var body = '';
     if (item.byType) body += '<div class="bytype">' + (pt ? '<b>' + esc(typeLabel(pt)) + ':</b> ' + esc(item.byType[pt]) : 'เลือกประเภทผลิตภัณฑ์ในขั้นตอนข้อมูลผู้สมัคร เพื่อดูเอกสารที่ต้องใช้') + '</div>';
@@ -586,22 +578,33 @@ var Form = (function () {
       var yrs = qaYearsBetween(ap().establishedDate, B.refMs);
       if (yrs !== null && yrs < item.warnYears) body += '<div class="notice amber">วันที่จัดตั้งที่กรอกไว้ (' + esc(App.thDate(ap().establishedDate)) + ') ยังไม่ถึง ' + esc(item.warnYears) + ' ปี — โปรดตรวจสอบคุณสมบัติข้อนี้</div>';
     }
-    body += fieldsHtml(item);
-    if (item.type === 'gate' && item.options) body += optionsHtml(item, false);
-    else if (item.type === 'choice') body += optionsHtml(item, false);
-    else if (item.type === 'checks') body += optionsHtml(item, true) + '<div class="hint" id="limit-' + esc(item.id) + '">คะแนนรวมไม่เกิน ' + esc(item.max) + ' คะแนน</div>';
-    else if (item.type === 'calc') body += calcHtml(item);
-    else if (item.type === 'level') body += levelHtml(item);
+    body += fieldsHtml(item, uid);
+    if (item.type === 'gate' && item.options) body += optionsHtml(item, false, uid);
+    else if (item.type === 'choice') body += optionsHtml(item, false, uid);
+    else if (item.type === 'checks') body += optionsHtml(item, true, uid) + '<div class="hint" id="limit-' + uid + '">คะแนนรวมไม่เกิน ' + esc(item.max) + ' คะแนน</div>';
+    else if (item.type === 'calc') body += calcHtml(item, uid);
+    else if (item.type === 'level') body += levelHtml(item, uid);
     if (asked(item.id)) body += '<div class="notice amber asked">คณะทำงานขอเอกสารเพิ่มในข้อนี้ — แนบไฟล์เพิ่มด้านล่าง</div>';
-    body += (item.files || []).map(function (sl) { return slotHtml(sl, item); }).join('');
-    return '<div class="item' + (asked(item.id) ? ' item-asked' : '') + '" data-item="' + esc(item.id) + '"><div class="item-h"><h3 id="title-' + esc(item.id) + '"><span class="no">' + esc(item.id) + '</span>' + esc(item.title) + (item.requireAnswer ? requiredMark() : '') + '</h3>' +
+    body += (item.files || []).map(function (sl) { return slotHtml(sl, item, slotId(sl.key)); }).join('');
+    return '<div class="item' + (asked(item.id) ? ' item-asked' : '') + '" data-item="' + esc(item.id) + '"><div class="item-h"><h3 id="title-' + uid + '"><span class="no">' + esc(item.id) + '</span>' + esc(item.title) + (item.requireAnswer ? requiredMark() : '') + '</h3>' +
       '<span aria-live="polite" data-pts="' + esc(item.id) + '">' + ptsPill(item) + '</span></div>' +
       (item.desc ? '<p class="desc">' + esc(item.desc) + '</p>' : '') + body + '</div>';
   }
 
+  // แยก id สำหรับ label และ ARIA ต่อการวาดหนึ่งขั้น คงรหัสเกณฑ์จริงใน data-* เสมอ
+  function uniqueDomId() {
+    var used = Object.create(null);
+    return function (key) {
+      var id = key, n = 1;
+      while (used[id]) id = key + '--' + (++n);
+      used[id] = true;
+      return esc(id);
+    };
+  }
   function stepSection(sec) {
     var note = sec.note ? '<div class="notice amber">' + esc(sec.note) + '</div>' : '';
-    return note + sec.items.map(itemHtml).join('');
+    var itemId = uniqueDomId(), slotId = uniqueDomId();
+    return note + sec.items.map(function (it) { return itemHtml(it, itemId(it.id), slotId); }).join('');
   }
 
   /* ---------- ตรวจทานและส่ง ---------- */
@@ -666,20 +669,19 @@ var Form = (function () {
       (a.productType === 'herb' ? pair(AP_LABELS.herbForm, herb && herb.label) : '') +
       APPLICANT_FIELDS.map(function (f) {
         return pair(f.label || AW.productLabel, f.type === 'date' && a[f.key] ? App.thDate(a[f.key]) : a[f.key]);
-      }).join('') + pair('อีเมลผู้ประสานงาน', S.email) + pair('ไฟล์แนบ', attachmentCount() + ' ไฟล์') + '</dl></section>';
+      }).join('') + pair('อีเมลผู้ประสานงาน', S.email) +
+      '<div><dt>ไฟล์แนบ</dt><dd id="recap-files">' + esc(attachmentCount()) + ' ไฟล์</dd></div></dl></section>';
   }
 
-  function stepReview() {
-    var sm = summary(), probs = problems(sm);
-    var unanswered = [], below = [];
-    AW.sections.forEach(function (sec) {
-      sec.items.forEach(function (it) {
-        if (it.type === 'gate') return;
-        var r = qaItemResult(it, A.data.answers[it.id], ctx(), B.levelPct);
-        if (!r.answered) unanswered.push(it.id);
-        if (r.below && !r.disqualify) below.push(it.id);
-      });
-    });
+  function reviewIssues(probs) {
+    if (!probs.length) return '<div class="notice green">ข้อมูลและไฟล์ที่จำเป็นครบถ้วนแล้ว</div>';
+    return '<div class="notice red"><b>ยังส่งไม่ได้ — กรุณาแก้ไขรายการต่อไปนี้</b><ul class="issues">' +
+      probs.map(function (p) { return '<li><a href="#" data-step-link="' + esc(p.step) + '">' + esc(p.text) + '</a></li>'; }).join('') + '</ul></div>';
+  }
+  function submitDisabled(probs) {
+    return !!(submitting === A || probs.length || !A.data.consent || (B.window && !B.window.open));
+  }
+  function stepReview(sm) {
     var rows = sm.sections.map(function (s) {
       return '<tr><th scope="row">' + esc(s.title) + '</th><td class="n">' + (s.max ? esc(App.range(s.lo, s.hi)) :
         '–') + '</td><td class="n">' + esc(s.max || 'ผ่าน/ไม่ผ่าน') + '</td></tr>';
@@ -691,30 +693,36 @@ var Form = (function () {
       '<p class="hint">ช่วงคะแนน (เช่น 9–10) มาจากเกณฑ์ระดับ ซึ่งคณะทำงานจะพิจารณาคะแนนจริงจากหลักฐาน</p></section>';
     if (locked()) return html + recap();
 
-    if (probs.length) {
-      html += '<div class="notice red"><b>ยังส่งไม่ได้ — กรุณาแก้ไขรายการต่อไปนี้</b><ul class="issues">' +
-        probs.map(function (p) { return '<li><a href="#" data-step-link="' + p.step + '">' + esc(p.text) + '</a></li>'; }).join('') + '</ul></div>';
-    } else {
-      html += '<div class="notice green">ข้อมูลและไฟล์ที่จำเป็นครบถ้วนแล้ว</div>';
-    }
+    var probs = problems(sm), unanswered = [], below = [];
+    AW.sections.forEach(function (sec) {
+      sec.items.forEach(function (it) {
+        if (it.type === 'gate') return;
+        var r = qaItemResult(it, A.data.answers[it.id], ctx(), B.levelPct);
+        if (!r.answered) unanswered.push(it.id);
+        if (r.below && !r.disqualify) below.push(it.id);
+      });
+    });
+    html += '<div id="review-issues">' + reviewIssues(probs) + '</div>';
     if (below.length) html += '<div class="notice amber">ข้อ ' + esc(below.join(', ')) + ' ร้อยละต่ำกว่าระดับพอใช้ — โปรดตรวจสอบว่าผลตรวจประเมินยังผ่านคุณสมบัติตามเกณฑ์หรือไม่</div>';
     if (unanswered.length) html += '<div class="notice amber">ข้อที่ยังไม่ได้ประเมิน (จะได้ 0 คะแนน): ข้อ ' + esc(unanswered.join(', ')) + '</div>';
     html += recap() + '<section class="item confirmation"><h3>รับรองข้อมูลและส่งใบสมัคร</h3>' +
       '<label class="consent" for="consent"><input type="checkbox" id="consent"' + (submitting === A ? ' disabled' : '') + (A.data.consent ? ' checked' : '') + '>' +
       '<span>ข้าพเจ้ารับรองว่าข้อมูลและเอกสารที่แนบเป็นความจริง และยินยอมให้สำนักงานคณะกรรมการอาหารและยาและสำนักงานสาธารณสุขจังหวัดเก็บและใช้ข้อมูลส่วนบุคคลนี้เพื่อการพิจารณารางวัล อย. ควอลิตี้ อวอร์ด เท่านั้น</span></label>' +
       (B.window && !B.window.open ? '<div class="notice red">' + esc(B.window.reason || 'ปิดรับสมัคร') + '</div>' : '') +
-      '<button class="btn btn-forest btn-lg" id="submit"' + (submitting === A ? ' disabled aria-busy="true"' : (probs.length || !A.data.consent || (B.window && !B.window.open) ? ' disabled' : '')) +
+      '<button class="btn btn-forest btn-lg" id="submit"' + (submitting === A ? ' disabled aria-busy="true"' : (submitDisabled(probs) ? ' disabled' : '')) +
       '>' + (submitting === A ? 'กำลังส่ง…' : 'ส่งใบสมัคร') + '</button><p class="hint">เมื่อส่งแล้วจะแก้ไขไม่ได้</p></section>';
     return html;
   }
 
   /* ---------------- render ---------------- */
 
-  function stepBody() {
+  function stepBody(sm) {
     var st = steps[S.step];
-    if (st.id === 'applicant') return stepApplicant();
-    if (st.id === 'review') return stepReview();
-    return stepSection(AW.sections[S.step - 1]);
+    if (st.id === 'review') return stepReview(sm);
+    var body = st.id === 'applicant' ? stepApplicant() : stepSection(AW.sections[S.step - 1]);
+    if (!locked()) return body;
+    return '<div class="screen-step">' + (!docReq() ? '<div class="notice blue">ใบสมัครนี้ส่งแล้ว แสดงแบบอ่านอย่างเดียว</div>' : '') +
+      body + '</div><div class="print-summary">' + stepReview(sm) + '</div>';
   }
 
   function render() {
@@ -731,8 +739,7 @@ var Form = (function () {
       '<button class="panel-toggle" aria-controls="panel-details" aria-expanded="false" aria-label="รายละเอียดคะแนนประเมินตนเอง">' +
       App.icon('chevron-down') + '</button><div id="panel-content">' + panel(sm) + '</div></aside>' +
       '<div id="step-body">' + (locked() ? tracking() : '') +
-      (!docReq() && locked() && S.step < steps.length - 1 ? '<div class="notice blue">ใบสมัครนี้ส่งแล้ว แสดงแบบอ่านอย่างเดียว</div>' : '') +
-      stepBody() + nav + '</div></div></main></div>';
+      stepBody(sm) + nav + '</div></div></main></div>';
   }
 
   function goStep(i) {
@@ -756,29 +763,48 @@ var Form = (function () {
     if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.pageYOffset - 10));
   }
 
+  function refreshReviewFiles() {
+    // ผู้ใช้อาจเปลี่ยนขั้นขณะรอคิวแนบหรือลบไฟล์
+    var count = document.getElementById('recap-files');
+    if (count) count.textContent = attachmentCount() + ' ไฟล์';
+    var issues = document.getElementById('review-issues');
+    if (issues) {
+      var probs = problems(), active = issues.contains(document.activeElement) && document.activeElement.textContent;
+      issues.innerHTML = reviewIssues(probs);
+      document.getElementById('submit').disabled = submitDisabled(probs);
+      if (active) Array.prototype.forEach.call(issues.querySelectorAll('a'), function (a) {
+        if (a.textContent === active) a.focus({ preventScroll: true });
+      });
+    }
+  }
   /** เปลี่ยนเฉพาะรายการไฟล์ เก็บช่องกรอกและโฟกัสเดิมไว้ */
   function rerenderItem(id, slotKey) {
-    var it = findItem(id);
-    (it.files || []).forEach(function (slot) {
-      if (slot.key !== slotKey) return;
-      var input = document.getElementById('up-' + slot.key);
-      if (!input) return;
-      var box = input.closest('.slot'), list = box.querySelector('.files');
-      var focused = list.contains(document.activeElement);
-      box.setAttribute('aria-busy', String(!!uploading[slot.key]));
-      list.innerHTML = fileListHtml(slot);
-      if (focused) input.focus({ preventScroll: true });
+    refreshReviewFiles();
+    Array.prototype.forEach.call(document.querySelectorAll('[data-slot-box]'), function (box) {
+      if (box.getAttribute('data-slot-box') !== slotKey) return;
+      var list = box.querySelector('.files'), active = document.activeElement;
+      var focused = list.contains(active) && active.getAttribute('data-del');
+      box.setAttribute('aria-busy', String(!!uploading[slotKey]));
+      list.innerHTML = fileListHtml(slotKey);
+      if (focused) {
+        var target = box.querySelector('[data-up]');
+        Array.prototype.forEach.call(list.querySelectorAll('[data-del]'), function (btn) {
+          if (btn.getAttribute('data-del') === focused) target = btn;
+        });
+        if (target) target.focus({ preventScroll: true });
+      }
     });
     refreshItemBits(id);
   }
   function refreshItemBits(id) {
-    var it = findItem(id);
-    var p = document.querySelector('[data-pts="' + id + '"]');
-    if (p) p.innerHTML = ptsPill(it);
-    var c = document.querySelector('[data-calc-out="' + id + '"]');
-    if (c) c.innerHTML = calcOut(it);
-    var l = document.querySelector('[data-level-out="' + id + '"]');
-    if (l) l.innerHTML = levelOut(it);
+    Array.prototype.forEach.call(document.querySelectorAll('#step-body [data-item]'), function (box, i) {
+      if (box.getAttribute('data-item') !== id) return;
+      var it = AW.sections[S.step - 1].items[i];
+      box.querySelector('[data-pts]').innerHTML = ptsPill(it);
+      var c = box.querySelector('[data-calc-out]'), l = box.querySelector('[data-level-out]');
+      if (c) c.innerHTML = calcOut(it);
+      if (l) l.innerHTML = levelOut(it);
+    });
     refreshPanel();
   }
 
@@ -835,16 +861,20 @@ var Form = (function () {
       enqueue(function () {
         return readB64(file).then(function (b64) { return App.api('apiUpload', em, app.id, slotKey, file.name, mime, b64); });
       }).then(function (r) {
-        if (S.app === app) localPreview(r.file.id, file, mime);
         (app.files[slotKey] = app.files[slotKey] || []).push(r.file); // ไม่รับเวอร์ชันใหม่จากการแนบไฟล์ (KBS-37)
         if (app.review && app.review.stage === 'docs') { app.review.newFiles = (app.review.newFiles || []).concat([r.file.id]); if (A === app) refreshDocBanner(); }
       }).catch(function (e) {
         row.error = file.name + ': ' + App.errMsg(e);
         App.toast(row.error, true);
       }).then(function () {
-        if (!row.error) rows.splice(rows.indexOf(row), 1);
+        if (!row.error) {
+          // ลองแนบชื่อเดิมซ้ำก่อนงานแรกจบ ล้างเฉพาะข้อผิดพลาดก่อนหน้าของไฟล์นั้น
+          for (var j = rows.indexOf(row); j >= 0; j--) {
+            if (rows[j] === row || (rows[j].error && rows[j].name === row.name)) rows.splice(j, 1);
+          }
+        }
         uploading[slotKey] = Math.max(0, (uploading[slotKey] || 1) - 1);
-        if (A === app) { rerenderItem(item.id, slotKey); if (steps[S.step].id === 'review' && S.view === 'form') renderWithFocus(document.activeElement.id); }
+        if (A === app) rerenderItem(item.id, slotKey);
       });
     });
   }
@@ -858,7 +888,6 @@ var Form = (function () {
 
   function doDelete(app, em, slotKey, fileId) {
     enqueue(function () { return App.api('apiDeleteFile', em, app.id, fileId); }).then(function () {
-      if (A === app) releasePreview(fileId);
       app.files[slotKey] = (app.files[slotKey] || []).filter(function (x) { return x.id !== fileId; });
       if (app.review && app.review.newFiles) { app.review.newFiles = app.review.newFiles.filter(function (x) { return x !== fileId; }); if (A === app) refreshDocBanner(); }
       if (A === app) { var it = null; AW.sections.forEach(function (s) { s.items.forEach(function (i) { (i.files || []).forEach(function (fl) { if (fl.key === slotKey) it = i; }); }); }); rerenderItem(it.id, slotKey); }
@@ -897,6 +926,7 @@ var Form = (function () {
       app.status = 'ส่งแล้ว';
       app.submittedAt = r.submittedAt;
       app.updatedAt = r.updatedAt;
+      if (A === app) clearFileUI();
       steps[steps.length - 1].title = 'สรุปใบสมัคร';
       App.render();
       window.scrollTo(0, 0);
@@ -910,7 +940,7 @@ var Form = (function () {
       var b = document.getElementById('submit');
       if (b && A === app) {
         document.getElementById('consent').disabled = false;
-        b.disabled = !!(problems().length || !A.data.consent || (B.window && !B.window.open));
+        b.disabled = submitDisabled(problems());
         b.removeAttribute('aria-busy');
         b.textContent = 'ส่งใบสมัคร';
       }
@@ -920,10 +950,12 @@ var Form = (function () {
   /* ---------------- events ---------------- */
 
   function renderWithFocus(id) {
-    var toggle = document.querySelector('.panel-toggle');
-    var expanded = toggle && toggle.getAttribute('aria-expanded') === 'true';
+    var expanded = document.querySelectorAll('.application button[aria-expanded="true"][aria-controls]');
     App.render();
-    if (expanded) document.querySelector('.panel-toggle').setAttribute('aria-expanded', 'true');
+    Array.prototype.forEach.call(expanded, function (toggle) {
+      var button = document.querySelector('.application button[aria-controls="' + toggle.getAttribute('aria-controls') + '"]');
+      if (button) button.setAttribute('aria-expanded', 'true');
+    });
     var el = id && document.getElementById(id);
     if (el) el.focus({ preventScroll: true });
   }

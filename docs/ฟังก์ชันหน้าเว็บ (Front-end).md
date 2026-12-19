@@ -40,12 +40,12 @@
 - `busy()` มีงานค้างไหม (ใช้เตือนตอนปิดแท็บ) · `reloadLatest` โหลดข้อมูลล่าสุดเมื่อถูกแก้จากหน้าจออื่น
 - `band()` ใช้ชื่อเต็มและชื่อย่อจากรางวัล `setSave()` อัปเดตทั้งหัวและแถบมือถือ ปุ่มบันทึกร่างเรียก `flush()` โดยตรง
 - `stepper()` แสดงขั้นจริงและแถบความคืบหน้า `stepStates(sm)` ใช้ `sectionProblems(sm)` ร่วมกับ `problems(sm)` และจำนวนข้อประเมินที่ตอบแล้วแยกข้อบังคับจากข้อที่เว้นได้ `refreshPanel()` วาดคะแนนและเรียก `refreshSteps(sm)` โดยไม่สร้างช่องกรอกใหม่
-- `stepApplicant()` สร้างกลุ่มจาก APPLICANT_FIELDS และ `productOptions()` เมื่อ S.apGate เป็นจริง `refreshApplicantErrors()` แสดงสิ่งที่ขาดตาม `applicantMissing()` ส่วน `renderWithFocus()` คืนโฟกัสให้ตัวเลือกและรักษาการเปิดแผงคะแนน
+- `stepApplicant()` สร้างกลุ่มจาก APPLICANT_FIELDS และ `productOptions()` เมื่อ S.apGate เป็นจริง `refreshApplicantErrors()` แสดงสิ่งที่ขาดตาม `applicantMissing()` ส่วน `renderWithFocus()` คืนโฟกัสให้ตัวเลือกและรักษาการเปิดแผงคะแนนกับรายการขั้น
 - `stepSection()` วาดเกณฑ์ทีละด้าน `stepReview()` แสดงตารางคะแนนและ `recap()` ในร่างและฉบับส่งแล้ว ร่างมีรายการปัญหา คำรับรองและการยืนยันส่งด้วย App.ask ป้องกันการกดซ้ำระหว่างยืนยันและรอผลผ่าน confirming และ submitting
-- `tracking()` วางเส้นเวลาเหนือเนื้อหาเมื่อ `locked()` เท่านั้น ใช้ `submittedAt` และ `review.stage` หลังส่งครั้งแรกที่ยังไม่มีขั้นใช้ตรวจเอกสารตามเดิม `docBanner()` ใช้ `review.request` และ `review.newFiles` ในขั้น `docs` โดย `refreshDocBanner()` วาดเฉพาะกล่องเดิมเมื่อแนบหรือลบไฟล์ และ `docReturn()` ยืนยันส่งเอกสารเพิ่ม
+- `tracking()` วางเส้นเวลาเหนือเนื้อหาเมื่อ `locked()` เท่านั้น ใช้ `submittedAt` และ `review.stage` หลังส่งครั้งแรกที่ยังไม่มีขั้นใช้ตรวจเอกสารตามเดิม `docBanner()` ใช้ `review.request` และ `review.newFiles` ในขั้น `docs` โดย `refreshDocBanner()` อัปเดตจำนวนไฟล์และปุ่มส่งในกล่องเดิม และ `docReturn()` ยืนยันส่งเอกสารเพิ่ม
 - วาดข้อ: `itemHtml`, `optionsHtml`, `fieldsHtml`, `calcHtml`/`calcOut`, `levelHtml`/`levelOut`, `slotHtml` (ไฟล์แนบ), `ptsPill` (คะแนนของข้อ), `panel` (แผงคะแนนด้านขวา)
 - `problems()` รายการที่ยังส่งไม่ได้ (คลิกแล้วพาไปขั้นตอนนั้น)
 - `uploadFiles` ตรวจชนิด/ขนาด/จำนวนไฟล์ครบ `B.maxFiles` (100, นับรวมที่กำลังอัปโหลดด้วย `fileTotal`) แล้วอ่านไฟล์ **เมื่อถึงคิว** (มือถือไม่ค้าง) · `deleteFile` → ยืนยัน → `doDelete`
-- `fileListHtml()` รวมไฟล์จริงกับแถวแสดงผลระหว่างอัปโหลดและข้อความล้มเหลว `rerenderItem()` เปลี่ยนเฉพาะรายการในช่องและผลคะแนน `localPreview()` ใช้สำเนาในเครื่องตาม MIME ที่อัปโหลดสำเร็จโดยไม่เก็บลงข้อมูลใบสมัคร `releasePreview()` และ `clearFileUI()` คืน blob URL เมื่อจบการใช้งาน
+- `fileListHtml()` รวมไฟล์จริงกับสถานะรายไฟล์จาก `uploadRows` ซึ่งแยกจากข้อมูลใบสมัครและล้างด้วย `clearFileUI()` เมื่อเปิด ออก รีเซ็ต หรือส่งใบสมัครหรือเอกสารเพิ่มสำเร็จ ไม่มีลิงก์สำเนาไฟล์ `rerenderItem()` อัปเดตรายการในช่องและผลคะแนน ส่วน `refreshReviewFiles()` อัปเดตจำนวนไฟล์ ปัญหาและปุ่มส่งเมื่อผู้ใช้เปลี่ยนขั้นระหว่างรอ
 - `submit()` → ยืนยัน → `doSubmit` (ปุ่มส่งกดไม่ได้ระหว่างไฟล์กำลังอัปโหลด)
 - ช่องตัวเลขเป็นช่องข้อความ (inputmode ตัวเลข) จึงพิมพ์ 120,000 ได้ · ช่องข้อความมี maxlength ตรงกับเซิร์ฟเวอร์
