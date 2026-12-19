@@ -16,7 +16,7 @@ var Review = (function () {
   B.productGroups.forEach(function (p) { productLabel[p.key] = p.label; });
 
   function code(c) { return '<span class="s-code ' + esc(c) + '" aria-hidden="true">' + esc(c) + '</span>'; }
-  function awardCell(c) { return code(c) + '<span class="r-aw">' + esc(AWARD_CHIP[c] || c) + '</span>'; }
+  function awardCell(c) { return '<span class="r-aw">' + code(c) + esc(AWARD_CHIP[c] || c) + '</span>'; }
   function pill(st) { var s = STATUS[st] || STATUS.todo; return '<span class="pill r-pill ' + s.cls + '">' + esc(s.label) + '</span>'; }
   function errBox(msg) {
     return '<div class="s-error" role="alert"><span>' + esc(msg) + '</span><button class="btn btn-sm btn-ghost" type="button" data-retry="1">ลองอีกครั้ง</button></div>';
@@ -59,20 +59,23 @@ var Review = (function () {
     return c;
   }
 
+  function pageHead(title, lead, id, loading) {
+    return '<div class="s-head r-head"><div><h1>' + esc(title) + '</h1><p class="r-lead">' + esc(lead) + '</p></div>' +
+      '<div class="s-upd app-header-actions" aria-live="polite"><button class="btn btn-sm btn-ghost" type="button" id="' + esc(id) + '"' +
+      (loading ? ' disabled aria-busy="true"' : '') + '>' + (loading ? 'กำลังโหลด…' : Staff.icon('refresh-cw', 16) + ' โหลดใหม่') + '</button></div></div>';
+  }
+
   function assignHead() {
-    return '<div class="s-head"><h1>มอบหมายงานให้กรรมการ</h1><span class="grow"></span>' +
-      '<button class="btn btn-sm btn-ghost" type="button" id="r-reload"' + (A.loading ? ' disabled aria-busy="true"' : '') + '>' + (A.loading ? 'กำลังโหลด…' : '↻ โหลดใหม่') + '</button></div>' +
-      '<p class="r-lead">เลือกคำขอที่ส่งแล้ว แล้วมอบหมายให้กรรมการ 1 คน · กรรมการเห็นเฉพาะคำขอที่ได้รับมอบหมาย · รายการนี้ไม่มีชื่อหรือข้อมูลติดต่อผู้สมัคร</p>';
+    return pageHead('มอบหมายงานให้กรรมการ', 'เลือกคำขอที่ส่งแล้ว แล้วมอบหมายให้กรรมการ 1 คน · กรรมการเห็นเฉพาะคำขอที่ได้รับมอบหมาย · รายการนี้ไม่มีชื่อหรือข้อมูลติดต่อผู้สมัคร', 'r-reload', A.loading);
   }
 
   function assignBody() {
     var c = counts(), f = A.f;
-    var kpi = function (label, v, sub) { return '<div class="s-kpi"><div class="k">' + label + '</div><div class="v tnum">' + fmt.n(v) + '</div><div class="s">' + sub + '</div></div>'; };
     var html = '<div class="s-kpis r-kpis">' +
-      kpi('ส่งแล้วทั้งหมด', c.all, 'คำขอที่มอบหมายได้') +
-      kpi('ยังไม่มอบหมาย', c.none, c.all ? fmt.pct(c.none, c.all) + ' ของทั้งหมด' : '—') +
-      kpi('มอบหมายแล้ว', c.assigned, 'ส่งผลแล้ว ' + fmt.n(c.done)) +
-      kpi('ขอถอนตัว', c.withdraw, 'รอมอบหมายใหม่') + '</div>';
+      Staff.kpi('file-text', 'ส่งแล้วทั้งหมด', fmt.n(c.all), 'คำขอที่มอบหมายได้', ' accent') +
+      Staff.kpi('clock', 'ยังไม่มอบหมาย', fmt.n(c.none), c.all ? fmt.pct(c.none, c.all) + ' ของทั้งหมด' : '—') +
+      Staff.kpi('user', 'มอบหมายแล้ว', fmt.n(c.assigned), 'ส่งผลแล้ว ' + fmt.n(c.done)) +
+      Staff.kpi('alert-circle', 'ขอถอนตัว', fmt.n(c.withdraw), 'รอมอบหมายใหม่') + '</div>';
 
     // ตัวกรอง
     var chips = [['all', 'ทั้งหมด']].concat(B.awards.map(function (a) { return [a.code, '<span class="code">' + esc(a.code) + '</span> ' + esc(AWARD_CHIP[a.code])]; }));
@@ -84,12 +87,12 @@ var Review = (function () {
     var prOpts = [['all', 'ทุกประเภทผลิตภัณฑ์']].concat(B.productGroups.filter(function (p) { return prods[p.key]; }).map(function (p) { return [p.key, p.label]; }));
     var rvOpts = [['all', 'ทุกกรรมการ']].concat(A.data.reviewers.map(function (r) { return [r.email, (r.name || r.email) + (r.active ? '' : ' (ปิดใช้งาน)')]; }));
     html += '<section class="s-card r-filters"><div class="s-filters" role="group" aria-label="ตัวกรองประเภทรางวัล"><span class="lbl">ประเภทรางวัล</span>' +
-      chips.map(function (it) { return '<button type="button" class="s-chip" data-award="' + it[0] + '" aria-pressed="' + (f.award === it[0]) + '">' + it[1] + '</button>'; }).join('') + '</div>' +
+      chips.map(function (it) { return '<button type="button" class="s-chip" data-award="' + esc(it[0]) + '" aria-pressed="' + (f.award === it[0]) + '">' + it[1] + '</button>'; }).join('') + '</div>' +
       '<div class="r-frow">' +
-      '<label>สถานะ<select id="r-f-status">' + stOpts.map(function (o) { return opt(o[0], o[1], f.status); }).join('') + '</select></label>' +
-      '<label>ผลิตภัณฑ์<select id="r-f-product">' + prOpts.map(function (o) { return opt(o[0], o[1], f.product); }).join('') + '</select></label>' +
-      '<label>กรรมการ<select id="r-f-reviewer">' + rvOpts.map(function (o) { return opt(o[0], o[1], f.reviewer); }).join('') + '</select></label>' +
-      '<label>ค้นหาเลขคำขอ<input id="r-f-q" type="search" inputmode="search" autocomplete="off" placeholder="เช่น 0042" value="' + esc(f.q) + '"></label>' +
+      '<label>สถานะ<select class="input" id="r-f-status">' + stOpts.map(function (o) { return opt(o[0], o[1], f.status); }).join('') + '</select></label>' +
+      '<label>ผลิตภัณฑ์<select class="input" id="r-f-product">' + prOpts.map(function (o) { return opt(o[0], o[1], f.product); }).join('') + '</select></label>' +
+      '<label>กรรมการ<select class="input" id="r-f-reviewer">' + rvOpts.map(function (o) { return opt(o[0], o[1], f.reviewer); }).join('') + '</select></label>' +
+      '<label>ค้นหาเลขคำขอ<input class="input" id="r-f-q" type="search" inputmode="search" autocomplete="off" placeholder="เช่น 0042" value="' + esc(f.q) + '"></label>' +
       '</div></section>';
 
     if (A.result) html += resultBox(A.result);
@@ -99,15 +102,15 @@ var Review = (function () {
     var allSel = list.length > 0 && list.every(function (a) { return A.sel[a.id]; });
     var rows = list.slice(0, A.shown).map(function (a) {
       var rv = a.reviewer ? '<span class="r-rev">' + esc(revName(a.reviewer)) + '</span>' : '<span class="r-muted">—</span>';
-      return '<tr' + (A.sel[a.id] ? ' class="sel"' : '') + '><td class="r-ck"><input type="checkbox" data-pick="' + esc(a.id) + '"' + (A.sel[a.id] ? ' checked' : '') + ' aria-label="เลือก ' + esc(a.id) + '"></td>' +
+      return '<tr' + (A.sel[a.id] ? ' class="sel"' : '') + '><td class="r-ck"><label><input type="checkbox" data-pick="' + esc(a.id) + '"' + (A.sel[a.id] ? ' checked' : '') + ' aria-label="เลือก ' + esc(a.id) + '"></label></td>' +
         '<th scope="row" class="r-id">' + esc(a.id) + '</th><td>' + awardCell(a.award) + '</td><td>' + esc(productLabel[a.product] || a.product) + '</td>' +
         '<td>' + (a.province ? esc(a.province) : '<span class="r-muted">ไม่ระบุ</span>') + '</td><td class="n">' + esc(fmt.date(a.sent)) + '</td>' +
-        '<td>' + rv + '</td><td>' + pill(a.status) + '</td><td>' + (a.reviewer ? '<button class="btn btn-sm btn-ghost" type="button" data-open="' + esc(a.id) + '" aria-label="เปิดคะแนนคำขอ ' + esc(a.id) + '">เปิด</button>' : '') + '</td></tr>';
+        '<td>' + rv + '</td><td>' + pill(a.status) + '</td><td>' + (a.reviewer ? '<button class="btn btn-sm btn-outline" type="button" data-open="' + esc(a.id) + '" aria-label="เปิดคะแนนคำขอ ' + esc(a.id) + '">เปิด</button>' : '') + '</td></tr>';
     }).join('');
     html += '<section class="s-card r-list" aria-labelledby="r-list-h"><div class="s-card-h"><div class="grow"><h2 id="r-list-h">คำขอที่ส่งแล้ว</h2><p id="r-count">แสดง ' +
       fmt.n(Math.min(A.shown, list.length)) + ' จาก ' + fmt.n(list.length) + ' รายการที่ตรงตัวกรอง</p></div></div>' +
-      (list.length ? '<div class="scroll"><table class="s-tbl r-tbl"><thead><tr><th class="r-ck" scope="col"><input type="checkbox" id="r-all"' + (allSel ? ' checked' : '') +
-        ' aria-label="เลือกทั้งหมดที่ตรงตัวกรอง (' + fmt.n(list.length) + ' รายการ)"></th><th scope="col">เลขคำขอ</th><th scope="col">รางวัล</th><th scope="col">ผลิตภัณฑ์</th><th scope="col">จังหวัด</th><th scope="col" class="n">ส่งเมื่อ</th><th scope="col">กรรมการ</th><th scope="col">สถานะ</th><th scope="col"><span class="sr">คะแนน</span></th></tr></thead><tbody>' +
+      (list.length ? '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="r-list-h"><table class="s-tbl r-tbl data-table compact"><caption class="sr">คำขอที่ส่งแล้ว</caption><thead><tr><th class="r-ck" scope="col"><label><input type="checkbox" id="r-all"' + (allSel ? ' checked' : '') +
+        ' aria-label="เลือกทั้งหมดที่ตรงตัวกรอง (' + fmt.n(list.length) + ' รายการ)"></label></th><th scope="col">เลขคำขอ</th><th scope="col">รางวัล</th><th scope="col">ผลิตภัณฑ์</th><th scope="col">จังหวัด</th><th scope="col" class="n">ส่งเมื่อ</th><th scope="col">กรรมการ</th><th scope="col">สถานะ</th><th scope="col"><span class="sr">คะแนน</span></th></tr></thead><tbody>' +
         rows + '</tbody></table></div>' +
         (list.length > A.shown ? '<div class="r-more"><button class="btn btn-ghost" type="button" id="r-more">แสดงเพิ่มอีก ' + fmt.n(Math.min(PAGE, list.length - A.shown)) + ' รายการ</button></div>' : '')
         : '<div class="s-empty">' + (A.data.apps.length ? 'ไม่มีคำขอที่ตรงตัวกรอง' : 'ยังไม่มีคำขอที่ส่งแล้ว') + '</div>') + '</section>';
@@ -128,21 +131,34 @@ var Review = (function () {
       var scope = r.awards.length ? 'ดูแล ' + r.awards.join(', ') : 'ทุกประเภท';
       return '<option value="' + esc(r.email) + '"' + (ok ? '' : ' disabled') + (A.barRev === r.email ? ' selected' : '') + '>' + esc((r.name || r.email) + ' · ' + scope + ' · งาน ' + r.load + (r.active ? '' : ' · ปิดใช้งาน')) + '</option>';
     }).join('');
-    return '<div class="r-bar" role="region" aria-label="มอบหมายคำขอที่เลือก"><div class="s-wrap r-bar-in">' +
-      '<b class="r-bar-n">เลือก ' + fmt.n(sel.length) + ' รายการ</b>' +
-      '<label class="r-bar-rev"><span class="sr">มอบหมายให้</span><select id="r-rev">' + opts + '</select></label>' +
-      (started ? '<label class="r-bar-why">เหตุผลที่เปลี่ยนกรรมการ (' + fmt.n(started) + ' รายการเริ่มให้คะแนนแล้ว) *<input id="r-why" maxlength="500" value="' + esc(A.barWhy || '') + '"></label>' : '') +
+    return '<div class="s-card r-bar" role="region" aria-label="มอบหมายคำขอที่เลือก"><div class="r-bar-in">' +
+      '<b class="r-bar-n tnum" aria-live="polite">' + Staff.icon('list-checks') + ' เลือก ' + fmt.n(sel.length) + ' รายการ</b>' +
+      '<label class="r-bar-rev"><span class="sr">มอบหมายให้</span><select class="input" id="r-rev">' + opts + '</select></label>' +
+      (started ? '<label class="r-bar-why">เหตุผลที่เปลี่ยนกรรมการ (' + fmt.n(started) + ' รายการเริ่มให้คะแนนแล้ว) *<input class="input" id="r-why" aria-required="true" maxlength="500" value="' + esc(A.barWhy || '') + '"></label>' : '') +
       (done ? '<span class="r-bar-note">' + fmt.n(done) + ' รายการส่งผลแล้ว จะถูกข้าม</span>' : '') +
-      '<span class="grow"></span><button class="btn btn-ghost" type="button" id="r-clear">ล้างที่เลือก</button>' +
-      '<button class="btn btn-primary" type="button" id="r-go"' + (A.busy ? ' disabled aria-busy="true"' : '') + '>' + (A.busy ? 'กำลังมอบหมาย…' : 'มอบหมาย') + '</button></div></div>';
+      '<div class="r-actions"><button class="btn btn-ghost" type="button" id="r-clear">ล้างที่เลือก</button>' +
+      '<button class="btn btn-primary" type="button" id="r-go"' + (A.busy ? ' disabled aria-busy="true"' : '') + '>' + (A.busy ? 'กำลังมอบหมาย…' : 'มอบหมาย') + '</button></div></div></div>';
   }
 
   function resultBox(r) {
     var msg = 'มอบหมายสำเร็จ ' + fmt.n(r.assigned) + ' รายการ' + (r.skipped.length ? ' · ข้าม ' + fmt.n(r.skipped.length) + ' รายการ' : '');
-    return '<div class="s-msg r-result" role="status">' + esc(msg) +
+    return '<div class="s-msg r-result' + (r.skipped.length ? ' partial' : '') + '" role="status"><strong>' +
+      (r.skipped.length ? Staff.icon('alert-circle') : Staff.icon('check-circle')) + ' ' + esc(msg) + '</strong>' +
       (r.skipped.length ? '<ul class="r-skip">' + r.skipped.slice(0, 50).map(function (s) { return '<li><b>' + esc(s.id) + '</b> — ' + esc(s.reason) + '</li>'; }).join('') +
         (r.skipped.length > 50 ? '<li>…และอีก ' + fmt.n(r.skipped.length - 50) + ' รายการ</li>' : '') + '</ul>' : '') +
-      '<button class="btn btn-sm btn-ghost" type="button" id="r-result-x">ปิด</button></div>';
+      '<button class="btn btn-sm btn-ghost" type="button" id="r-result-x">' + Staff.icon('x', 16) + ' ปิด</button></div>';
+  }
+
+  // คืนโฟกัสให้ตัวกรองเดิมเมื่อสร้างรายการใหม่ โดยไม่ต่อค่าจากข้อมูลเป็น selector
+  function restoreFilter(el, attr) {
+    var target = el.id ? document.getElementById(el.id) : null;
+    if (attr) {
+      var value = el.getAttribute(attr);
+      target = Array.prototype.filter.call(document.querySelectorAll('[' + attr + ']'), function (b) {
+        return b.getAttribute(attr) === value;
+      })[0];
+    }
+    if (target) target.focus({ preventScroll: true });
   }
 
   function drawAssign() {
@@ -166,10 +182,10 @@ var Review = (function () {
     on('r-reload', 'click', function () { loadAssign(); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-retry]'), function (b) { b.addEventListener('click', function () { loadAssign(); }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-award]'), function (b) {
-      b.addEventListener('click', function () { A.f.award = b.getAttribute('data-award'); A.shown = PAGE; drawAssign(); });
+      b.addEventListener('click', function () { A.f.award = b.getAttribute('data-award'); A.shown = PAGE; drawAssign(); restoreFilter(b, 'data-award'); });
     });
     [['r-f-status', 'status'], ['r-f-product', 'product'], ['r-f-reviewer', 'reviewer']].forEach(function (p) {
-      on(p[0], 'change', function (e) { A.f[p[1]] = e.target.value; A.shown = PAGE; drawAssign(); });
+      on(p[0], 'change', function (e) { A.f[p[1]] = e.target.value; A.shown = PAGE; drawAssign(); restoreFilter(e.target); });
     });
     var qt;
     on('r-f-q', 'input', function (e) {
@@ -181,6 +197,7 @@ var Review = (function () {
     on('r-all', 'change', function (e) {
       filtered().forEach(function (a) { if (e.target.checked) A.sel[a.id] = true; else delete A.sel[a.id]; });
       drawAssign();
+      restoreFilter(e.target);
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-pick]'), function (c) {
       c.addEventListener('change', function () {
@@ -190,6 +207,10 @@ var Review = (function () {
         var all = document.getElementById('r-all');
         if (all) all.checked = filtered().every(function (a) { return A.sel[a.id]; });
         redrawBar();
+        var bar = document.querySelector('.r-bar');
+        if (bar && document.activeElement === c && c.getBoundingClientRect().bottom >= bar.getBoundingClientRect().top) {
+          c.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
       });
     });
     Array.prototype.forEach.call(document.querySelectorAll('.r-tbl [data-open]'), function (b) {
@@ -269,7 +290,7 @@ var Review = (function () {
   var ORDER = { doing: 0, waiting: 1, todo: 2, withdraw: 3, done: 4 };
 
   function dueLine(d) {
-    if (d.dueInvalid) return '<span class="pill pill-stale">! ตั้งค่าวันครบกำหนดไม่ถูกต้อง แจ้งผู้ดูแล</span>';
+    if (d.dueInvalid) return '<span class="pill pill-stale">' + Staff.icon('alert-triangle', 16) + ' ตั้งค่าวันครบกำหนดไม่ถูกต้อง แจ้งผู้ดูแล</span>';
     if (!d.due) return '<span class="r-muted">ยังไม่กำหนดวันส่งผลคะแนน</span>';
     var left = d.daysLeft > 0 ? 'อีก ' + fmt.n(d.daysLeft) + ' วัน' : d.daysLeft === 0 ? 'วันนี้' : 'เลยกำหนด ' + fmt.n(-d.daysLeft) + ' วัน';
     return 'ครบกำหนดส่งผล <b>' + esc(fmt.date(d.due)) + '</b> <span class="pill ' + (d.daysLeft < 0 ? 'pill-stale' : 'r-pill st-todo') + '">' + esc(left) + '</span>';
@@ -277,41 +298,45 @@ var Review = (function () {
 
   function workBody() {
     var d = W.data;
+    var due = Staff.icon('calendar', 16) + dueLine(d);
     var cnt = {};
     CARDS.forEach(function (c) { cnt[c.key] = d.items.filter(function (it) { return c.has.indexOf(it.status) >= 0; }).length; });
-    var html = '<p class="r-due" id="r-due">' + dueLine(d) + '</p>' +
-      '<div class="r-cards" role="group" aria-label="กรองตามสถานะ">' + CARDS.map(function (c) {
-        return '<button type="button" class="r-card" data-card="' + c.key + '" aria-pressed="' + (W.card === c.key) + '"><span class="k">' + esc(c.label) +
-          '</span><span class="v tnum">' + fmt.n(cnt[c.key]) + '</span><span class="s">รายการ</span></button>';
-      }).join('') + '</div>';
+    var html = '<div class="s-kpis r-kpis r-cards" role="group" aria-label="กรองตามสถานะ">' + CARDS.map(function (c) {
+      var symbol = { todo: 'clock', doing: 'pencil', done: 'check-circle' }[c.key];
+      return Staff.kpi(symbol, esc(c.label), fmt.n(cnt[c.key]), 'รายการ', c.key === 'done' ? ' r-card accent' : ' r-card',
+        { key: c.key, pressed: W.card === c.key });
+    }).join('') + '</div>';
+
     var awards = {};
     d.items.forEach(function (it) { awards[it.award] = true; });
     var codes = B.awards.filter(function (a) { return awards[a.code]; });
     if (codes.length > 1) {
       html += '<div class="s-filters" role="group" aria-label="ตัวกรองประเภทรางวัล"><span class="lbl">ประเภทรางวัล</span>' +
         [['all', 'ทั้งหมด']].concat(codes.map(function (a) { return [a.code, '<span class="code">' + esc(a.code) + '</span> ' + esc(AWARD_CHIP[a.code])]; })).map(function (it) {
-          return '<button type="button" class="s-chip" data-waward="' + it[0] + '" aria-pressed="' + (W.award === it[0]) + '">' + it[1] + '</button>';
+          return '<button type="button" class="s-chip" data-waward="' + esc(it[0]) + '" aria-pressed="' + (W.award === it[0]) + '">' + it[1] + '</button>';
         }).join('') + '</div>';
     }
     var card = CARDS.filter(function (c) { return c.key === W.card; })[0];
     var list = d.items.filter(function (it) {
       return (!card || card.has.indexOf(it.status) >= 0) && (W.award === 'all' || it.award === W.award);
     }).sort(function (a, b) { return (ORDER[a.status] - ORDER[b.status]) || (a.assignedAt < b.assignedAt ? -1 : a.assignedAt > b.assignedAt ? 1 : (a.id < b.id ? -1 : 1)); });
+    if (!list.length) html += '<p class="r-due" id="r-due">' + due + '</p>';
     if (!d.items.length) {
       return html + '<section class="s-card"><div class="s-empty">ยังไม่มีงานที่ได้รับมอบหมาย<br>เมื่อผู้ดูแลมอบหมายคำขอให้ รายการจะแสดงที่นี่</div></section>';
     }
     var act = { todo: 'เริ่มให้คะแนน', withdraw: 'ดูคำขอ', doing: 'ทำต่อ', waiting: 'ทำต่อ', done: 'ดูผลที่ส่ง' };
-    html += '<section class="s-card r-work" aria-labelledby="r-work-h"><div class="s-card-h"><div class="grow"><h2 id="r-work-h">' + esc(card ? card.label : 'งานทั้งหมด') + '</h2>' +
+    html += '<section class="r-work" aria-labelledby="r-work-h"><div class="s-card-h"><div class="grow"><h2 id="r-work-h">' + esc(card ? card.label : 'งานทั้งหมด') + '</h2>' +
       '<p>' + fmt.n(list.length) + ' รายการ</p></div>' +
       (W.card !== 'all' ? '<button class="btn btn-sm btn-ghost" type="button" data-card="all">ดูทั้งหมด</button>' : '') + '</div>' +
-      (list.length ? '<ul class="r-items">' + list.map(function (it) {
+      (list.length ? '<ul class="r-items">' + list.map(function (it, i) {
         var pct = it.total ? Math.round(it.checked / it.total * 100) : 0;
-        return '<li class="r-item"><div class="r-item-main"><b class="r-id">' + esc(it.id) + '</b> ' + awardCell(it.award) + ' ' + pill(it.status) +
+        return '<li class="r-item s-card"><div class="r-item-main"><div class="r-item-h"><b class="r-id tnum">' + esc(it.id) + '</b> ' + awardCell(it.award) + ' ' + pill(it.status) + '</div>' +
           '<div class="r-sub">' + esc(productLabel[it.product] || it.product) + ' · มอบหมาย ' + esc(fmt.date(it.assignedAt)) +
-          (it.submittedAt ? ' · ส่งผล ' + esc(fmt.date(it.submittedAt)) : '') + '</div></div>' +
+          (it.submittedAt ? ' · ส่งผล ' + esc(fmt.date(it.submittedAt)) : '') + '</div>' +
+          '<div class="r-due"' + (i ? '' : ' id="r-due"') + '>' + due + '</div></div>' +
           '<div class="r-prog"><span>ตรวจแล้ว <b class="tnum">' + fmt.n(it.checked) + '/' + fmt.n(it.total) + '</b> ข้อ</span>' +
-          '<span class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + it.total + '" aria-valuenow="' + it.checked + '" aria-label="ตรวจแล้ว ' + it.checked + ' จาก ' + it.total + ' ข้อ"><i style="width:' + pct + '%"></i></span></div>' +
-          '<button class="btn btn-sm' + (it.status === 'todo' || it.status === 'doing' || it.status === 'waiting' ? ' btn-primary' : '') + '" type="button" data-open="' + esc(it.id) + '">' + esc(act[it.status] || 'เปิด') + '</button></li>';
+          '<span class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + esc(it.total) + '" aria-valuenow="' + esc(it.checked) + '" aria-label="ตรวจแล้ว ' + esc(it.checked) + ' จาก ' + esc(it.total) + ' ข้อ"><i style="width:' + pct + '%"></i></span></div>' +
+          '<button class="btn btn-primary" type="button" data-open="' + esc(it.id) + '">' + esc(act[it.status] || 'เปิด') + Staff.icon('chevron-right', 16) + '</button></li>';
       }).join('') + '</ul>' : '<div class="s-empty">ไม่มีรายการในสถานะนี้</div>') + '</section>';
     return html;
   }
@@ -322,16 +347,15 @@ var Review = (function () {
     if (W.error && !W.data) body = errBox(W.error);
     else if (!W.data) body = loadingBox('กำลังโหลดงานของฉัน…');
     else body = workBody();
-    Staff.shell('<div class="s-head"><h1>งานของฉัน</h1><span class="grow"></span><button class="btn btn-sm btn-ghost" type="button" id="r-wreload"' +
-      (W.loading ? ' disabled aria-busy="true"' : '') + '>' + (W.loading ? 'กำลังโหลด…' : '↻ โหลดใหม่') + '</button></div>' + body);
+    Staff.shell(pageHead('งานของฉัน', 'เลือกสถานะเพื่อกรองงานที่ได้รับมอบหมาย แล้วเปิดคำขอเพื่อตรวจหลักฐานและให้คะแนน', 'r-wreload', W.loading) + body);
     var on = function (id, fn) { var el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
     on('r-wreload', loadWork);
     Array.prototype.forEach.call(document.querySelectorAll('[data-retry]'), function (b) { b.addEventListener('click', loadWork); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-card]'), function (b) {
-      b.addEventListener('click', function () { var k = b.getAttribute('data-card'); W.card = W.card === k ? 'all' : k; drawWork(); });
+      b.addEventListener('click', function () { var k = b.getAttribute('data-card'); W.card = W.card === k ? 'all' : k; drawWork(); restoreFilter(b, 'data-card'); });
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-waward]'), function (b) {
-      b.addEventListener('click', function () { W.award = b.getAttribute('data-waward'); drawWork(); });
+      b.addEventListener('click', function () { W.award = b.getAttribute('data-waward'); drawWork(); restoreFilter(b, 'data-waward'); });
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-open]'), function (b) {
       b.addEventListener('click', function () { Staff.go('score', { id: b.getAttribute('data-open'), from: 'mywork' }); });
