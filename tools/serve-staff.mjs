@@ -215,6 +215,7 @@ createServer(async (req, res) => {
         return json(res, { ok: true, prev });
       }
       if (url.pathname === '/dev/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); gg.ctx.progressCacheClear_(); }
+      if (url.pathname === '/dev/mail-quota') { const left = Number(form.get('n')); gg.ctx.MailApp.getRemainingDailyQuota = () => left; } // KBS-80: โควตาอีเมลหมด
       if (url.pathname === '/dev/clear-otp') clearOtp(gg, form.get('only') === 'day');
       if (url.pathname === '/dev/reviews-clear') for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม']) { gg.sheets.delete(t); gg.ctx.progressCacheClear_(); } // KBS-47
       if (url.pathname === '/dev/seed-reviews') seedReviews(gg); // KBS-30: มอบหมาย/คะแนน/ขอเอกสารจำลอง

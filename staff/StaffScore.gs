@@ -485,14 +485,16 @@ function apiReviewSubmit(token, appId, base) {
   });
 }
 
-/** ผู้ดูแลปลดล็อกผลที่ส่งแล้ว (ต้องมีเหตุผล) → กรรมการแก้ต่อได้ */
+/** ผู้ดูแลปลดล็อกผลที่ส่งแล้ว (ต้องมีเหตุผล) → กรรมการแก้ต่อได้ และได้อีเมลแจ้งพร้อมเหตุผล (KBS-80) → {...สถานะ, mailed, mailError} */
 function apiReviewUnlock(token, appId, reason, base) {
   var why = String(reason == null ? '' : reason).trim().slice(0, REVIEW_REASON_MAX);
   var ax = reviewAccess_(token, appId, ['admin']);
   if (!why) throw new Error('กรุณาใส่เหตุผลที่ปลดล็อก');
-  return withStaffLock_(function () {
+  var reviewer = '';
+  var out = withStaffLock_(function () {
     var rec = reviewFresh_(ax, base);
     var o = rec.obj;
+    reviewer = o.reviewer;
     if (o.statusKey !== 'done') throw new Error('คำขอนี้ยังไม่ได้ส่งผลคะแนน');
     var items = readJson_(o.items) || {};
     o.status = REVIEW_STATUS.doing;
@@ -502,6 +504,14 @@ function apiReviewUnlock(token, appId, reason, base) {
     reviewLog_(ax.tabs.log, ax.me, ax.id, 'ปลดล็อก', REVIEW_STATUS.done, REVIEW_STATUS.doing, why);
     return reviewState_(ax, o, s);
   });
+  out.mailError = reviewMailReviewer_(reviewer, 'ปลดล็อกผลคะแนน คำขอ ' + ax.id, [
+    'ผู้ดูแลปลดล็อกผลคะแนนของคำขอ ' + ax.id + ' (' + ax.award.title + ') แล้ว',
+    'เหตุผล: ' + why,
+    '',
+    'คุณแก้คะแนนได้อีกครั้ง แก้เสร็จแล้วต้องกด "ส่งผลคะแนน" อีกครั้ง'
+  ]);
+  out.mailed = !out.mailError;
+  return out;
 }
 
 /** กรรมการขอถอนตัว (มีส่วนได้เสีย) → แจ้งผู้ดูแลทางอีเมลให้มอบหมายคนอื่น */
@@ -525,9 +535,39 @@ function apiReviewWithdraw(token, appId, reason, base) {
     'กรรมการ ' + (ax.me.name || ax.me.email) + ' (' + ax.me.email + ') ขอถอนตัวจากการให้คะแนนคำขอ ' + ax.id,
     'เหตุผล: ' + why,
     '',
-    'กรุณาเข้าระบบเจ้าหน้าที่ เมนู "มอบหมายงาน" เพื่อมอบหมายกรรมการคนใหม่'
+    'กรุณามอบหมายกรรมการคนใหม่ · ' + reviewMailOpen_('มอบหมายงาน')
   ].join('\n'));
   return out;
+}
+
+/** บรรทัดบอกวิธีเข้าระบบในอีเมลถึงเจ้าหน้าที่: เมนูที่ต้องเปิด + ลิงก์ (ถ้าตั้ง staffUrl ไว้) */
+function reviewMailOpen_(menu) {
+  var url = String(getSetting_('staffUrl', '') || '').trim();
+  return 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้ แล้วเปิดเมนู "' + menu + '"' + (/^https:\/\//.test(url) ? '\n' + url : '');
+}
+
+/**
+ * อีเมลถึงกรรมการ 1 คน (KBS-80) · เรียกหลังปลดล็อกเสมอ · ส่งไม่สำเร็จไม่ทำให้งานที่บันทึกแล้วล้ม
+ * ห้ามใส่ชื่อ/ข้อมูลติดต่อผู้สมัคร และคะแนน — ใส่ได้แค่เลขคำขอ ประเภทรางวัล และเหตุผลที่ผู้ดูแลพิมพ์
+ * → '' = ส่งแล้ว · ข้อความ = สาเหตุที่ไม่ได้ส่ง (หน้าเว็บแสดงให้ผู้ดูแลแจ้งกรรมการเอง)
+ */
+function reviewMailReviewer_(email, subject, lines, tail) {
+  try {
+    var to = findStaff_(email), due = reviewDue_().due;
+    if (!to || to.role !== 'reviewer') return 'ไม่ได้ส่งอีเมลแจ้ง เพราะกรรมการคนนี้ถูกปิดใช้งานหรือเปลี่ยนบทบาทแล้ว';
+    if (MailApp.getRemainingDailyQuota() < 1) throw new Error('โควตาอีเมลวันนี้หมด');
+    var site = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570');
+    var body = ['เรียน ' + (to.name || 'กรรมการ'), ''].concat(lines, '');
+    if (due) body.push('ครบกำหนดส่งผลคะแนน: ' + docReqThaiDate_(due), '');
+    body.push(reviewMailOpen_('งานของฉัน'), '');
+    if (tail) body = body.concat(tail, '');
+    body.push('อีเมลนี้ส่งจากระบบอัตโนมัติ', site);
+    MailApp.sendEmail(to.email, '[' + site + '] ' + subject, body.join('\n'));
+    return '';
+  } catch (e) {
+    console.warn('reviewer mail failed: ' + e);
+    return 'ส่งอีเมลแจ้งกรรมการไม่สำเร็จ (' + String(e && e.message || e).slice(0, 120) + ') — กรุณาแจ้งกรรมการเอง';
+  }
 }
 
 /** อีเมลถึงผู้ดูแลที่ใช้งานอยู่ทุกคน (ส่งหลังปลดล็อก · ส่งไม่สำเร็จไม่ทำให้คำขอล้ม) */

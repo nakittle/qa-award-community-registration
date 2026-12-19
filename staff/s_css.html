@@ -305,7 +305,8 @@
   .r-more { text-align: center; padding-top: var(--space-3); }
   .r-result { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); align-items: center; color: var(--success-text); background: var(--success-bg); }
   .r-result.partial { color: var(--warning-text); background: var(--warning-bg); }
-  .r-skip { flex-basis: 100%; order: 1; margin: 0; padding-left: var(--space-5); color: var(--body-text); }
+  .r-mail, .r-skip { flex-basis: 100%; order: 1; margin: 0; color: var(--body-text); }
+  .r-skip { padding-left: var(--space-5); }
   #r-bar-slot, .sc-bar { position: sticky; bottom: calc(var(--space-2) + env(safe-area-inset-bottom, 0px)); z-index: 5; }
   .r-bar, .sc-bar-in { box-shadow: var(--shadow-raised); margin-top: var(--space-3); padding: var(--space-3); }
   .r-bar { display: block; max-height: 42dvh; overflow: auto; scroll-padding: var(--space-2); }

@@ -36,6 +36,17 @@ const rows = (g, tab) => { const sh = g.sheets.get(tab); return sh ? sh.rows.sli
 const head = (g, tab) => g.sheets.get(tab).rows[0];
 const col = (g, tab, label) => head(g, tab).indexOf(label);
 const pick = (list, n) => list.slice(0, n).map((m) => ({ id: m.id, from: '' }));
+/** ชื่อ ที่อยู่ เบอร์ อีเมลของผู้สมัครทุกราย — ห้ามอยู่บนหน้าเว็บหรือในอีเมลถึงกรรมการ */
+function applicantValues(g) {
+  const apps = g.sheets.get('ใบสมัคร'), H = apps.rows[0];
+  return ['ชื่อสถานประกอบการ', 'ที่ตั้งสถานที่ผลิต', 'โทรศัพท์', 'อีเมล', 'ผู้ประสานงาน', 'ประธาน/ผู้รับอนุญาต']
+    .flatMap((h) => apps.rows.slice(1).map((row) => String(row[H.indexOf(h)]).replace(/^'/, ''))).filter((v) => v.length > 3);
+}
+/** เรียก fn แล้วคืน {r: ผลลัพธ์, mails: อีเมลที่ส่งระหว่างนั้น} */
+function mailed(g, fn) {
+  const n = g.mails.length, r = fn();
+  return { r, mails: g.mails.slice(n) };
+}
 
 test('แท็บใหม่ 3 แท็บ: สร้างเองเมื่อใช้ครั้งแรก หัวคอลัมน์ตามแผน · setupStaff สร้างให้ด้วยและรันซ้ำไม่ลบข้อมูล', async () => {
   const g = await staffGas({ activeUser: 'owner@example.com', effectiveUser: 'owner@example.com' });
@@ -66,11 +77,8 @@ test('รายการมอบหมาย: เฉพาะผู้ดูแ
   for (const a of r.apps) for (const k of Object.keys(a)) assert.ok(allowed.includes(k), 'คีย์ที่ไม่ควรส่ง: ' + k);
   assert.deepEqual(Object.keys(r.apps[0]).sort(), allowed.slice().sort());
   // ไม่มีข้อมูลผู้สมัครหลุดไปหน้าเว็บ
-  const apps = g.sheets.get('ใบสมัคร'), H = apps.rows[0];
-  const leak = ['ชื่อสถานประกอบการ', 'ที่ตั้งสถานที่ผลิต', 'โทรศัพท์', 'อีเมล', 'ผู้ประสานงาน', 'ประธาน/ผู้รับอนุญาต']
-    .flatMap((h) => apps.rows.slice(1).map((row) => String(row[H.indexOf(h)]).replace(/^'/, ''))).filter((v) => v.length > 3);
   const out = JSON.stringify(r);
-  for (const v of leak) assert.equal(out.includes(v), false, 'ข้อมูลผู้สมัครหลุด: ' + v);
+  for (const v of applicantValues(g)) assert.equal(out.includes(v), false, 'ข้อมูลผู้สมัครหลุด: ' + v);
   // รายชื่อกรรมการ: เฉพาะบทบาทกรรมการ บอกว่าดูแลประเภทไหน ใช้งานอยู่ไหม และมีงานกี่รายการ
   assert.deepEqual(r.reviewers.map((x) => x.email).sort(), ['any@example.com', 'off@example.com', 'pe@example.com', 'reviewer@example.com']);
   const pe = r.reviewers.find((x) => x.email === 'pe@example.com');
@@ -139,6 +147,8 @@ test('เปลี่ยนกรรมการ: ต้องตรงกับ
   throws(() => g.call('apiAssign', admin, [{ id: a[1].id, from: 'reviewer@example.com' }], 'any@example.com', ''), /เหตุผล/);
   r = g.call('apiAssign', admin, [{ id: a[1].id, from: 'reviewer@example.com' }, { id: a[2].id, from: 'reviewer@example.com' }], 'any@example.com', 'กรรมการเดิมมีส่วนได้เสีย');
   assert.equal(r.assigned, 1);
+  assert.equal(g.mails.at(-1).to, 'any@example.com');
+  assert.doesNotMatch(g.mails.at(-1).body, /กรรมการเดิม|reviewer@example\.com/, 'เหตุผลที่เปลี่ยนและชื่อกรรมการคนเดิมไม่อยู่ในอีเมลถึงคนใหม่ (KBS-80)');
   assert.deepEqual(r.skipped, [{ id: a[2].id, reason: 'ส่งผลคะแนนแล้ว เปลี่ยนกรรมการไม่ได้' }]);
   // กรรมการใหม่เริ่มใหม่ ร่างเดิมเก็บไว้ในประวัติ
   assert.equal(rowOf(a[1].id)[st], 'ยังไม่เริ่ม');
@@ -148,6 +158,64 @@ test('เปลี่ยนกรรมการ: ต้องตรงกับ
   const last = log.slice(-2);
   assert.deepEqual(last[0].slice(3, 8).map((v) => String(v).replace(/^'/, '')), [a[1].id, 'กรรมการ', 'reviewer@example.com', 'any@example.com', 'กรรมการเดิมมีส่วนได้เสีย']);
   assert.deepEqual(last[1].slice(3, 6).map((v) => String(v).replace(/^'/, '')), [a[1].id, 'ร่างคะแนนของกรรมการเดิม', '{"1.1":{"pass":true}}']);
+});
+
+/* ---------------- อีเมลถึงกรรมการเมื่อได้งาน (KBS-80) ---------------- */
+
+test('มอบหมายแล้วอีเมลถึงกรรมการ 1 ฉบับต่อครั้ง: ครบทุกคำขอที่ได้ วันครบกำหนด ลิงก์ · ไม่มีข้อมูลผู้สมัคร · ส่งหลังปลดล็อก (KBS-80)', async () => {
+  const g = await staffGas();
+  const url = 'https://script.google.com/macros/s/STAFF/exec';
+  g.setSetting('staffUrl', url);
+  g.setSetting('reviewDueDate', '28/02/2570');
+  const admin = login(g, 'admin@example.com');
+  const a = sentOf('A'), p = sentOf('P');
+  let { r, mails } = mailed(g, () => g.call('apiAssign', admin, [...pick(a, 2), ...pick(p, 1)], 'reviewer@example.com', ''));
+  assert.deepEqual([r.assigned, r.mailed, r.mailError], [2, true, '']);
+  assert.deepEqual(mails.map((m) => m.to), ['reviewer@example.com'], 'รวมทุกคำขอในฉบับเดียว');
+  const m = mails[0];
+  assert.equal(m.lockHeld, false, 'ส่งอีเมลหลังปลดล็อก');
+  assert.match(m.subject, /มอบหมายงานให้คะแนน 2 คำขอ$/);
+  assert.match(m.body, /^เรียน ทดสอบ กรรมการ/);
+  for (const x of a.slice(0, 2)) assert.ok(m.body.includes('- ' + x.id + ' ' + g.ctx.QA_AWARDS.annual.title), 'ต้องมีเลขคำขอและประเภทรางวัล: ' + m.body);
+  assert.equal(m.body.includes(p[0].id), false, 'คำขอที่ข้ามต้องไม่อยู่ในอีเมล');
+  assert.match(m.body, /ครบกำหนดส่งผลคะแนน: 28 กุมภาพันธ์ 2570/);
+  assert.ok(m.body.includes(url));
+  assert.match(m.body, /"งานของฉัน"/);
+  assert.match(m.body, /"มีส่วนได้เสีย \/ ขอถอนตัว"/, 'บอกวิธีขอถอนตัว');
+  for (const v of applicantValues(g)) assert.equal((m.subject + m.body).includes(v), false, 'ข้อมูลผู้สมัครหลุดในอีเมล: ' + v);
+
+  // คำขอเดียว: เลขคำขออยู่ในหัวเรื่อง
+  ({ r, mails } = mailed(g, () => g.call('apiAssign', admin, [{ id: a[2].id, from: '' }], 'any@example.com', '')));
+  assert.deepEqual(mails.map((x) => x.to), ['any@example.com']);
+  assert.ok(mails[0].subject.endsWith('มอบหมายงานให้คะแนน คำขอ ' + a[2].id), mails[0].subject);
+
+  // ไม่มีรายการไหนมอบหมายได้ = ไม่ส่งอีเมล
+  ({ r, mails } = mailed(g, () => g.call('apiAssign', admin, [{ id: a[2].id, from: 'any@example.com' }], 'any@example.com', '')));
+  assert.deepEqual([r.assigned, r.mailed, r.mailError, mails.length], [0, false, '', 0]);
+});
+
+test('อีเมลถึงกรรมการ: ยังไม่ตั้งลิงก์หรือวันครบกำหนด → ไม่มีบรรทัดนั้น และบอกให้เข้าระบบด้วยอีเมลนี้ (KBS-80)', async () => {
+  const g = await staffGas();
+  const admin = login(g, 'admin@example.com');
+  const { mails } = mailed(g, () => g.call('apiAssign', admin, pick(sentOf('A'), 1), 'reviewer@example.com', ''));
+  assert.match(mails[0].body, /เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้/);
+  assert.doesNotMatch(mails[0].body, /ครบกำหนด|https?:|undefined|null|NaN/);
+});
+
+test('ส่งอีเมลถึงกรรมการไม่ได้: งานยังมอบหมายแล้ว และบอกสาเหตุให้ผู้ดูแลแจ้งเอง (KBS-80)', async () => {
+  const g = await staffGas();
+  const admin = login(g, 'admin@example.com');
+  const a = sentOf('A');
+  g.ctx.MailApp.getRemainingDailyQuota = () => 0;
+  let { r, mails } = mailed(g, () => g.call('apiAssign', admin, pick(a, 1), 'reviewer@example.com', ''));
+  assert.deepEqual([r.assigned, r.mailed, mails.length], [1, false, 0]);
+  assert.match(r.mailError, /ส่งอีเมลแจ้งกรรมการไม่สำเร็จ.*โควตาอีเมลวันนี้หมด.*แจ้งกรรมการเอง/);
+  g.ctx.MailApp.getRemainingDailyQuota = () => 100;
+  g.ctx.MailApp.sendEmail = () => { throw new Error('Service invoked too many times for one day: email.'); };
+  r = g.call('apiAssign', admin, [{ id: a[1].id, from: '' }], 'reviewer@example.com', '');
+  assert.deepEqual([r.assigned, r.mailed], [1, false]);
+  assert.match(r.mailError, /แจ้งกรรมการเอง/);
+  assert.equal(g.call('apiAssignList', admin).apps.filter((x) => x.reviewer === 'reviewer@example.com').length, 2);
 });
 
 /** คำขอ A 1 รายการที่กรรมการให้คะแนนไป 1 ข้อแล้วขอถอนตัว → ฟังก์ชันช่วยของสถานการณ์นี้ */
@@ -175,9 +243,12 @@ test('มอบหมายคืนให้กรรมการที่เ�
   assert.match(r.skipped[0].reason, /ขอถอนตัวจากคำขอนี้แล้ว/);
   assert.equal(listed().status, 'withdraw');
 
-  r = assign(REV, { again: true });
+  let mails;
+  ({ r, mails } = mailed(g, () => assign(REV, { again: true })));
   assert.equal(r.assigned, 1);
   assert.deepEqual(r.items, [{ id, status: 'doing' }], 'บอกสถานะใหม่ให้หน้าเว็บเปลี่ยนตารางได้ทันที');
+  assert.deepEqual(mails.map((m) => m.to), [REV]);
+  assert.match(mails[0].body, new RegExp(id + '.*มอบหมายคืน.*คะแนนที่ให้ไว้ยังอยู่'), 'อีเมลบอกว่าได้งานเดิมคืน (KBS-80)');
   const now = open();
   assert.equal(now.review.status, 'doing');
   assert.equal(now.canEdit, true);

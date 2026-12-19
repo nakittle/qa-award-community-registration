@@ -166,7 +166,7 @@ function checkSettings_(p) {
 function checkMailLinks_(p) {
   var links = [
     ['applicantUrl', 'อีเมลขอเอกสารเพิ่มจะไม่มีลิงก์ให้ผู้สมัครกด'],
-    ['staffUrl', 'อีเมลแจ้งกรรมการเมื่อผู้สมัครส่งเอกสารเพิ่มจะไม่มีลิงก์']
+    ['staffUrl', 'อีเมลแจ้งกรรมการ (ได้งานใหม่ ปลดล็อก ผู้สมัครส่งเอกสารเพิ่ม) จะไม่มีลิงก์']
   ].map(function (l) {
     var url = String(getSetting_(l[0], '')).trim();
     if (!url) p.warn(l[0] + ' ยังว่าง — ' + l[1]);
