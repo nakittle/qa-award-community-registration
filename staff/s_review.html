@@ -282,8 +282,9 @@ var Review = (function () {
   /* ======================= กรรมการ: งานของฉัน ======================= */
   var W = { data: null, loading: false, error: '', req: 0, card: 'all', award: 'all' };
   Staff.onReset(function () { W.req++; W.data = null; W.loading = false; W.error = ''; W.card = 'all'; W.award = 'all'; });
+  // ขอถอนตัวแล้ว = ไม่ใช่งานที่ต้องทำ: ไม่นับในการ์ดใด เห็นใน "งานทั้งหมด" พร้อมป้ายสถานะ (KBS-68)
   var CARDS = [
-    { key: 'todo', label: 'ยังไม่เริ่ม', has: ['todo', 'withdraw'] },
+    { key: 'todo', label: 'ยังไม่เริ่ม', has: ['todo'] },
     { key: 'doing', label: 'กำลังให้คะแนน', has: ['doing', 'waiting'] },
     { key: 'done', label: 'ส่งผลแล้ว', has: ['done'] }
   ];
