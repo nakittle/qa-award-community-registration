@@ -229,10 +229,20 @@ var App = (function () {
       esc((window.QA_IMG && QA_IMG.award) || '') + '" alt="ตรา อย. ควอลิตี้ อวอร์ด คุณภาพ ปลอดภัย ใส่ใจสังคม" width="360" height="354"></span></span>';
   }
 
+  /**
+   * ข้อความที่ขึ้นบรรทัดใหม่ได้เฉพาะตรงเว้นวรรค — เบราว์เซอร์ตัดคำทับศัพท์กลางคำ เช่น "อ" / "วอร์ด" (KBS-76)
+   * คำยาวเกิน 14 ตัวอักษรให้เบราว์เซอร์ตัดตามเดิม กันล้นจอเล็ก
+   */
+  function keepWords(text) {
+    return String(text == null ? '' : text).split(/(\s+)/).map(function (w) {
+      return /\S/.test(w) && w.length <= 14 ? '<span class="nowrap">' + esc(w) + '</span>' : esc(w);
+    }).join('');
+  }
+
   function header() {
     var st = B.settings, content = B.content;
     var brand = '<button class="brand" data-go="home">' + logo() +
-      '<span><b>' + esc(st.siteTitle) + '</b><small>' + esc(st.orgName) + '</small></span></button>';
+      '<span><b>' + keepWords(st.siteTitle) + '</b><small>' + esc(st.orgName) + '</small></span></button>';
     if (S.view === 'portal' && S.token) {
       return '<header class="site-header account-header"><div class="wrap">' + brand +
         '<div class="account"><span class="account-email">' + icon('user', 16) + esc(S.email) + '</span>' +
