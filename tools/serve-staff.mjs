@@ -1,5 +1,6 @@
 // เซิร์ฟเวอร์ preview ของระบบเจ้าหน้าที่: รันโค้ด staff/*.gs + ไฟล์ร่วมจาก src/ บน Google Sheet/Drive/Mail จำลอง
-//   http://127.0.0.1:5174/          หน้าเว็บเจ้าหน้าที่ (เหมือน /exec)
+//   http://127.0.0.1:5174/          หน้าเว็บเจ้าหน้าที่ (ไม่มีกรอบ)
+//   http://127.0.0.1:5174/exec      หน้าเว็บในกรอบคนละโดเมนที่จำกัดสิทธิ์ เหมือนลิงก์ /exec จริง (ดูด้วยตาก่อนส่งงาน — KBS-62)
 //   http://127.0.0.1:5174/?e2e=1    ทดสอบแบบผู้ใช้จริงอัตโนมัติ (tools/staff-e2e.js)
 //   http://127.0.0.1:5174/admin     หลังบ้านจำลอง: รหัสที่ส่งทางอีเมล, รายชื่อเจ้าหน้าที่, ตั้งค่า, ล้าง/สร้างข้อมูลปลอมใหม่
 // ข้อมูลปลอมจาก tools/seed.mjs (300 คำขอ ชื่อขึ้นต้น "ทดสอบ") เก็บใน preview-data-staff/ (ไม่ขึ้น git)
@@ -13,10 +14,13 @@ import { ROOT, SRC, STAFF, SHARED, makeStaffGas } from './staff-files.mjs';
 import { seedState, STAFF_SEED } from './seed.mjs';
 import { seedReviews } from './seed-reviews.mjs';
 
-const DATA = join(ROOT, 'preview-data-staff');
+const DATA = join(ROOT, 'preview-data-staff' + (process.env.PREVIEW_DATA ? '-' + process.env.PREVIEW_DATA.replace(/[^\w-]/g, '') : '')); // เปิดหลายตัวพร้อมกัน: คนละ PORT + PREVIEW_DATA
 const STATE = join(DATA, 'state.json');
 const port = Number(process.env.PORT || 5174);
 const LATENCY = Number(process.env.LATENCY ?? 300);
+// หน้า /exec จริงอยู่ในกรอบ <iframe sandbox="…"> ของ Apps Script คนละโดเมนกับหน้าหลัก (คัดจากหน้าจริง 19 ธ.ค. 2569 — KBS-62)
+// เช่น เบราว์เซอร์ไม่แสดง PDF ในหน้า · E2E ได้สิทธิ์ชุดเดียวกันทาง CSP (ต่างจากกรอบจริงข้อเดียว: แท็บใหม่ที่เปิดจากหน้า E2E ติดข้อจำกัดไปด้วย)
+const FRAME_SANDBOX = 'allow-downloads allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts allow-top-navigation-by-user-activation allow-storage-access-by-user-activation';
 mkdirSync(DATA, { recursive: true });
 
 let g = null, loadedAt = 0, backup = null, failNext = 0, slowNext = null;
@@ -100,6 +104,12 @@ async function renderPage(e2e) {
   return html.replace('<script>window.BOOT', () => extra + '\n<script>window.BOOT');
 }
 
+function framePage(host) {
+  const other = /^localhost\b/.test(host) ? '127.0.0.1' : 'localhost'; // คนละชื่อ = คนละโดเมนสำหรับเบราว์เซอร์
+  return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ระบบเจ้าหน้าที่ (ในกรอบแบบ /exec จริง)</title>
+<style>iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style></head><body><iframe title="ระบบเจ้าหน้าที่" sandbox="${FRAME_SANDBOX}" src="http://${other}:${port}/"></iframe></body></html>`;
+}
+
 function lastCode(email) {
   const m = g.mails.filter((x) => x.to === email).pop();
   const hit = m && /\b(\d{6})\b/.exec(m.body);
@@ -168,7 +178,7 @@ createServer(async (req, res) => {
         if (!/^[A-Za-z]\w*[^_]$/.test(name) || typeof gg.ctx[name] !== 'function') throw new Error('ไม่มีฟังก์ชัน ' + name);
         out = { ok: true, result: gg.call(name, ...JSON.parse(body)) };
       } catch (e) {
-        out = { ok: false, error: e.message };
+        out = { ok: false, error: String(e) }; // ของจริงส่ง "Error: ข้อความ" มาเป็น message (KBS-62)
       }
       persist();
       // E2E: เซิร์ฟเวอร์ทำงานเสร็จแล้วแต่คำตอบมาถึงหน้าเว็บช้า (KBS-42)
@@ -208,6 +218,10 @@ createServer(async (req, res) => {
       if (url.pathname === '/dev/clear-otp') clearOtp(gg, form.get('only') === 'day');
       if (url.pathname === '/dev/reviews-clear') for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม']) { gg.sheets.delete(t); gg.ctx.progressCacheClear_(); } // KBS-47
       if (url.pathname === '/dev/seed-reviews') seedReviews(gg); // KBS-30: มอบหมาย/คะแนน/ขอเอกสารจำลอง
+      if (url.pathname === '/dev/age-cache') { // เหมือนรอ 11 วินาทีจริง: ให้ปุ่มรีเฟรชคำนวณใหม่ได้ (เซิร์ฟเวอร์ใช้ข้อมูลเดิมถ้ารีเฟรชถี่กว่า 10 วินาที)
+        const e = gg.cache.get('intake:v1');
+        if (e) { const d = JSON.parse(e.v); d.generatedAt -= 11000; e.v = JSON.stringify(d); e.exp -= 11000; }
+      }
       if (url.pathname === '/dev/kill-sessions') for (const k of [...gg.cache.keys()]) if (k.startsWith('sess:')) gg.cache.delete(k);
       if (url.pathname === '/dev/scenario') {
         const name = form.get('name');
@@ -259,8 +273,15 @@ createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(await adminPage());
       return;
     }
-    if (url.pathname === '/' || url.pathname === '/exec') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(await renderPage(url.searchParams.get('e2e') === '1'));
+    if (url.pathname === '/exec') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(framePage(req.headers.host || ''));
+      return;
+    }
+    if (url.pathname === '/') {
+      const e2e = url.searchParams.get('e2e') === '1';
+      const head = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
+      if (e2e) head['Content-Security-Policy'] = 'sandbox ' + FRAME_SANDBOX;
+      res.writeHead(200, head).end(await renderPage(e2e));
       return;
     }
     res.writeHead(404).end('not found');
@@ -271,6 +292,7 @@ createServer(async (req, res) => {
 }).listen(port, '127.0.0.1', async () => {
   await gas();
   console.log(`ระบบเจ้าหน้าที่ (preview): http://127.0.0.1:${port}/`);
+  console.log(`แบบอยู่ในกรอบเหมือนจริง:   http://127.0.0.1:${port}/exec`);
   console.log(`หลังบ้านจำลอง:            http://127.0.0.1:${port}/admin`);
   console.log('เข้าระบบด้วย admin@example.com — ดูรหัสที่ /admin');
 });
