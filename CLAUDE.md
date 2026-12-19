@@ -20,6 +20,7 @@
 - ห้าม commit `~/.clasprc.json` หรือไฟล์ export (`*.xlsx`, `*.csv`)
 
 ## วิธีทำงาน
+- งาน UI ทุกครั้งต้องอ่านและทำตาม [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) ทั้งหน้าที่สร้างใหม่และหน้าที่แก้ไข
 - งานอยู่ใน Linear workspace `kbs-app` ทีม `Kbs-app` (`KBS-xx`) · สถานะใช้ภาษาอังกฤษ (Todo / In Progress / Done)
 - 1 issue = 1 branch จาก `origin/main` ล่าสุด (ชื่อมี `kbs-xx`) → PR มีบรรทัด `Fixes KBS-xx` → **Squash merge**
 - **merge / push ขึ้น Apps Script / deploy ต้องได้คำอนุญาตจากผู้ใช้ทุกครั้ง** · deploy จาก `main` เท่านั้น · ห้ามแก้โค้ดใน Apps Script editor
