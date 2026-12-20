@@ -1,0 +1,223 @@
+<script>
+/* ===== จัดการคำขอ (KBS-83): ภาพรวมทุกคำขอที่ส่งแล้ว เปลี่ยนกรรมการ แก้คะแนน เปิดโฟลเดอร์ใน Google Drive — ผู้ดูแลเท่านั้น
+   ใช้รายการคำขอชุดเดียวกับหน้า "มอบหมายงาน" (Review.A.data) ตัวกรองแยกกัน ===== */
+var Manage = (function () {
+  var esc = Staff.esc, fmt = Staff.fmt, R = Review, A = Review.A;
+  var DRIVE = 'https://drive.google.com/drive/folders/';
+  var RESULT = { pass: ['ผ่านเกณฑ์', 'm-pass'], fail: ['ไม่ผ่านเกณฑ์', 'r-muted'], notQualified: ['ไม่ผ่านคุณสมบัติ', 'm-fail'] };
+  // ปุ่มที่วาดใหม่แล้วต้องได้โฟกัสคืน
+  var KEYS = ['data-card', 'data-award', 'data-assign', 'data-score'];
+
+  function blankF() { return { card: 'all', award: 'all', region: 'all', product: 'all', reviewer: 'all', q: '' }; }
+  // root: id โฟลเดอร์รวมใน Drive · null = ยังไม่ได้ถาม · '' = ไม่มี
+  var M = {};
+  function reset() { M.f = blankF(); M.shown = R.PAGE; M.result = null; M.root = null; }
+  reset();
+  Staff.onReset(reset);
+
+  /** การ์ดของคำขอ — คำขอหนึ่งอยู่การ์ดเดียว ยอดทุกการ์ดรวมกันเท่ากับทั้งหมด */
+  function group(a) {
+    if (a.status === 'none' || a.status === 'done') return a.status;
+    return a.status === 'withdraw' || R.stuck(a) ? 'again' : 'wait';
+  }
+  function filtered() {
+    var f = M.f;
+    return A.data.apps.filter(function (a) {
+      return (f.card === 'all' || group(a) === f.card) && (f.award === 'all' || a.award === f.award) && (f.product === 'all' || a.product === f.product) &&
+        R.inRegion(a, f.region) && (f.reviewer === 'all' || a.reviewer === f.reviewer) && R.hit(a, f.q);
+    });
+  }
+  function isFiltered() { var b = blankF(); return Object.keys(b).some(function (k) { return M.f[k].trim() !== b[k]; }); }
+
+  /* ---------------- ส่วนบน ---------------- */
+  function rootButton() {
+    if (M.root === '') return '';
+    var label = Staff.icon('external-link', 16) + ' โฟลเดอร์ทั้งหมดใน Google Drive';
+    return M.root ? '<a class="btn btn-sm btn-ghost" href="' + DRIVE + esc(M.root) + '" target="_blank" rel="noopener">' + label + '</a>' :
+      '<button class="btn btn-sm btn-ghost" type="button" disabled aria-busy="true">' + label + '</button>';
+  }
+  function head() {
+    return R.pageHead('จัดการคำขอ', 'ภาพรวมทุกคำขอที่ส่งแล้ว เปลี่ยนกรรมการ แก้คะแนน และเปิดโฟลเดอร์ของผู้สมัครใน Google Drive ได้จากหน้านี้ · Google Drive ต้องใช้บัญชี Google ที่มีสิทธิ์เปิดโฟลเดอร์',
+      'm-reload', A.loading, '<span id="m-root">' + rootButton() + '</span>');
+  }
+  function cards() {
+    var n = { none: 0, again: 0, wait: 0, done: 0, withdraw: 0, stuck: 0, todo: 0, pass: 0 };
+    A.data.apps.forEach(function (a) {
+      var g = group(a);
+      n[g]++;
+      if (g === 'again') n[a.status === 'withdraw' ? 'withdraw' : 'stuck']++;
+      if (g === 'wait' && a.status === 'todo') n.todo++;
+      if (a.result === 'pass') n.pass++;
+    });
+    return '<div class="s-kpis r-kpis" role="group" aria-label="กรองตามสถานะ">' + [
+      ['none', 'clock', 'ยังไม่มอบหมาย', 'รอเลือกกรรมการ'],
+      ['again', 'alert-circle', 'ต้องมอบหมายใหม่', 'ขอถอนตัว ' + fmt.n(n.withdraw) + ' · กรรมการไม่ใช้งาน ' + fmt.n(n.stuck)],
+      ['wait', 'pencil', 'รอผลคะแนน', 'เริ่มแล้ว ' + fmt.n(n.wait - n.todo) + ' · ยังไม่เริ่ม ' + fmt.n(n.todo)],
+      ['done', 'check-circle', 'ส่งผลแล้ว', 'ผ่านเกณฑ์ ' + fmt.n(n.pass)]
+    ].map(function (c) {
+      return Staff.kpi(c[1], c[2], fmt.n(n[c[0]]), c[3], c[0] === 'done' ? ' r-card accent' : ' r-card', { key: c[0], pressed: M.f.card === c[0] });
+    }).join('') + '</div>';
+  }
+  function filters() {
+    var f = M.f;
+    return '<section class="s-card r-filters">' + R.awardChips(f.award) + '<div class="r-frow">' +
+      '<label>เขตสุขภาพ<select class="input" id="m-f-region">' + R.regionOptions(f.region) + '</select></label>' +
+      '<label>ประเภทผลิตภัณฑ์<select class="input" id="m-f-product">' + R.productOptions(f.product) + '</select></label>' +
+      '<label>กรรมการ<select class="input" id="m-f-reviewer">' + R.reviewerFilter(f.reviewer) + '</select></label>' +
+      '<label>ค้นหาเลขคำขอหรือชื่อ<input class="input" id="m-f-q" type="search" inputmode="search" autocomplete="off" placeholder="เช่น 0042" value="' + esc(f.q) + '"></label>' +
+      '</div></section>';
+  }
+
+  /* ---------------- ตาราง (จอแคบกว่า 1280px เป็นการ์ด ใช้ data-l เป็นป้ายของแต่ละช่อง) ---------------- */
+  function sub(html) { return '<small class="p-sub">' + html + '</small>'; }
+  function row(a) {
+    var id = esc(a.id), rv = a.reviewer && R.reviewerOf(a.reviewer);
+    var mine = a.reviewer && Staff.S.me && a.reviewer === Staff.S.me.email;
+    var res = RESULT[a.result];
+    var button = function (kind, label, cls) {
+      return '<button class="btn btn-sm ' + cls + '" type="button" data-' + kind + '="' + id + '" aria-label="' + label + 'คำขอ ' + id + '">' + label + '</button>';
+    };
+    // งานของตัวเองที่ยังไม่ส่งผล = ให้คะแนนแบบกรรมการ · คำขอที่ขอถอนตัวต้องมอบหมายใหม่ก่อนจึงแก้ได้
+    var score = !a.reviewer ? '' : button('score', a.status === 'withdraw' ? 'ดูคะแนน' : mine && a.status !== 'done' ? 'ให้คะแนน' : 'แก้คะแนน', 'btn-outline');
+    return '<tr data-id="' + id + '"><th scope="row" class="m-id"><b class="r-id tnum">' + id + '</b>' + R.awardCell(a.award) + '</th>' +
+      '<td class="r-name"><b>' + R.orNone(a.name) + '</b>' + sub((a.productName ? esc(a.productName) : 'ไม่ระบุชื่อผลิตภัณฑ์') + ' · ' + esc(R.productLabel[a.product] || a.product)) + '</td>' +
+      '<td data-l="จังหวัด">' + R.orNone(a.province) + (a.region ? sub(esc(R.regionText(a))) : '') + '</td>' +
+      '<td data-l="กรรมการ">' + R.reviewerCell(a) + (rv && rv.role === 'admin' ? sub('ผู้ดูแล') : '') + '</td>' +
+      '<td data-l="สถานะ">' + R.pill(a.status) + sub(a.status === 'none' ? 'ส่งเมื่อ ' + esc(fmt.date(a.sent)) : 'ตรวจแล้ว ' + fmt.n(a.checked) + '/' + fmt.n(a.items) + ' ข้อ') + '</td>' +
+      '<td class="m-score" data-l="คะแนน">' + (a.status === 'done' && a.score != null ? '<b class="tnum">' + fmt.d1(a.score) + '</b>' + (res ? '<small class="' + res[1] + '">' + res[0] + '</small>' : '') : '<span class="r-muted">—</span>') + '</td>' +
+      '<td class="m-act"><div>' + button('assign', a.reviewer ? 'เปลี่ยนกรรมการ' : 'มอบหมาย', a.reviewer ? 'btn-outline' : 'btn-primary') + score +
+      (a.folder ? '<a class="btn btn-sm btn-ghost" href="' + DRIVE + esc(a.folder) + '" target="_blank" rel="noopener" aria-label="เปิดโฟลเดอร์คำขอ ' + id + ' ใน Google Drive (แท็บใหม่)">' + Staff.icon('external-link', 16) + ' Google Drive</a>' :
+        '<span class="r-muted">ยังไม่มีโฟลเดอร์</span>') + '</div></td></tr>';
+  }
+  function list() {
+    var all = filtered();
+    return '<section class="s-card m-list" aria-labelledby="m-list-h"><div class="s-card-h"><div class="grow"><h2 id="m-list-h">คำขอที่ส่งแล้ว</h2><p>แสดง ' +
+      fmt.n(Math.min(M.shown, all.length)) + ' จาก ' + fmt.n(all.length) + ' รายการ' + (isFiltered() ? 'ที่ตรงตัวกรอง' : '') + '</p></div>' +
+      (isFiltered() ? '<button class="btn btn-sm btn-ghost" type="button" id="m-clear">' + Staff.icon('x', 16) + ' ล้างตัวกรอง</button>' : '') + '</div>' +
+      (all.length ? '<table class="s-tbl data-table compact m-tbl"><caption class="sr">คำขอที่ส่งแล้ว</caption><thead><tr><th scope="col">คำขอ</th><th scope="col">สถานประกอบการ / ผลิตภัณฑ์</th><th scope="col">จังหวัด</th>' +
+        '<th scope="col">กรรมการ</th><th scope="col">สถานะ</th><th scope="col">คะแนน</th><th scope="col" class="m-act">จัดการ</th></tr></thead><tbody>' + all.slice(0, M.shown).map(row).join('') + '</tbody></table>' +
+        (all.length > M.shown ? '<div class="r-more"><button class="btn btn-ghost" type="button" id="m-more">แสดงเพิ่มอีก ' + fmt.n(Math.min(R.PAGE, all.length - M.shown)) + ' รายการ</button></div>' : '')
+        : '<div class="s-empty">' + (A.data.apps.length ? 'ไม่มีคำขอที่ตรงตัวกรอง' : 'ยังไม่มีคำขอที่ส่งแล้ว') + '</div>') + '</section>';
+  }
+
+  /* ---------------- วาดและผูกปุ่ม ---------------- */
+  function draw() {
+    if (Staff.S.view !== 'manage') return;
+    var el = document.activeElement, y = window.scrollY;
+    Staff.shell(head() + (A.data ? cards() + filters() + (M.result ? R.resultBox(M.result, M.result.text) : '') + list() :
+      A.error ? R.errBox(A.error) : R.loadingBox('กำลังโหลดรายการคำขอ…')));
+    window.scrollTo(0, y);
+    bind();
+    if (el && el.isConnected === false) R.restoreFilter(el, KEYS.filter(function (k) { return el.hasAttribute(k); })[0]);
+  }
+  function button(attr, id) {
+    return Array.prototype.filter.call(document.querySelectorAll('[' + attr + ']'), function (b) { return b.getAttribute(attr) === id; })[0];
+  }
+  function bind() {
+    var on = function (id, ev, fn) { var el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+    var each = function (attr, fn) {
+      Array.prototype.forEach.call(document.querySelectorAll('#main [' + attr + ']'), function (b) { b.addEventListener('click', function () { fn(b.getAttribute(attr)); }); });
+    };
+    var filter = function (key, value) { M.f[key] = value; M.shown = R.PAGE; draw(); };
+    on('m-reload', 'click', load);
+    each('data-retry', load);
+    each('data-card', function (k) { filter('card', M.f.card === k ? 'all' : k); });
+    each('data-award', function (c) { filter('award', c); });
+    ['region', 'product', 'reviewer'].forEach(function (k) { on('m-f-' + k, 'change', function (e) { filter(k, e.target.value); }); });
+    var wait;
+    on('m-f-q', 'input', function (e) {
+      M.f.q = e.target.value; clearTimeout(wait);
+      wait = setTimeout(function () {
+        filter('q', M.f.q);
+        var q = document.getElementById('m-f-q');
+        if (q && q === document.activeElement) q.setSelectionRange(q.value.length, q.value.length);
+      }, 250);
+    });
+    on('m-clear', 'click', function () { M.f = blankF(); M.shown = R.PAGE; draw(); document.getElementById('m-list-h').scrollIntoView({ block: 'nearest' }); });
+    on('m-more', 'click', function () { M.shown += R.PAGE; draw(); });
+    on('r-result-x', 'click', function () { M.result = null; draw(); });
+    each('data-assign', assignDialog);
+    each('data-score', function (id) { Staff.go('score', { id: id, from: 'manage' }); });
+  }
+  function load() { R.load(draw); }
+  /** โฟลเดอร์รวมใน Drive: ถามครั้งเดียวต่อการเข้าระบบ ระหว่างรอใช้หน้านี้ได้ตามปกติ */
+  function loadRoot() {
+    if (M.root !== null || M.asking) return;
+    var gen = Staff.S.gen;
+    M.asking = true;
+    Staff.api('apiDriveRoot', Staff.S.token).then(function (r) { return r.id; }, function () { return ''; }).then(function (id) {
+      M.asking = false;
+      if (gen !== Staff.S.gen) return;
+      M.root = id;
+      var slot = document.getElementById('m-root');
+      if (slot) slot.innerHTML = rootButton();
+    });
+  }
+
+  /* ---------------- มอบหมาย / เปลี่ยนกรรมการ ---------------- */
+  function assignDialog(id) {
+    var a = A.data.apps.filter(function (x) { return x.id === id; })[0];
+    if (!a) return;
+    if (M.result) { M.result = null; draw(); }
+    var done = a.status === 'done', started = a.status === 'doing' || a.status === 'waiting', away = a.status === 'withdraw';
+    var name = '<b>' + esc(R.revName(a.reviewer)) + '</b>', kept = ' คะแนนเดิมเก็บไว้ในแท็บ "ประวัติการให้คะแนน"';
+    var now = done ? '<p>' + name + ' ส่งผลแล้ว ' + fmt.d1(a.score) + ' คะแนน ถ้าเปลี่ยนกรรมการ คนใหม่ต้องให้คะแนนใหม่ทั้งหมด' + kept + '</p><p>ถ้าต้องการแก้เฉพาะบางข้อ ให้ใช้ปุ่ม "แก้คะแนน" แทน</p>' :
+      started ? '<p>' + name + ' ตรวจแล้ว ' + fmt.n(a.checked) + '/' + fmt.n(a.items) + ' ข้อ คนใหม่จะเริ่มให้คะแนนใหม่ทั้งหมด' + kept + '</p>' :
+      away ? '<p>' + name + ' ขอถอนตัวจากคำขอนี้</p>' : a.reviewer ? '<p>กรรมการตอนนี้: ' + name + ' (ยังไม่เริ่ม)</p>' : '';
+    Staff.modal({
+      title: (a.reviewer ? 'เปลี่ยนกรรมการ' : 'มอบหมาย') + 'คำขอ ' + a.id,
+      body: '<p>' + R.orNone(a.name) + '</p>' + now +
+        '<label class="sc-note-l" for="m-rev">มอบหมายให้ *</label><select class="input" id="m-rev" aria-required="true" aria-describedby="m-note sc-m-err">' +
+        R.assignOptions([a], '', away ? '' : a.reviewer) + '</select><p class="m-note" id="m-note" aria-live="polite"></p><p class="sc-hint-s">ระบบส่งอีเมลแจ้งผู้ที่ได้รับมอบหมายทันที</p>',
+      ok: a.reviewer ? 'เปลี่ยนกรรมการ' : 'มอบหมาย', danger: done, focus: '#m-rev', reason: done || started ? 'เหตุผลที่เปลี่ยนกรรมการ' : '',
+      onOk: function (box) { return assign(a, box, done); }
+    }).then(function () {
+      // รายการถูกวาดใหม่ระหว่างที่กล่องเปิดอยู่ ปุ่มที่กดไว้ไม่มีแล้ว → โฟกัสแถวเดิม หรือผลการมอบหมายถ้าแถวหลุดจากตัวกรอง
+      if (Staff.S.view !== 'manage' || document.activeElement !== document.body) return;
+      var next = button('data-assign', a.id) || document.getElementById('r-result-x');
+      if (next) next.focus();
+    });
+    var sel = document.getElementById('m-rev');
+    if (sel) sel.addEventListener('change', function () {
+      sel.removeAttribute('aria-invalid');
+      document.getElementById('m-note').innerHTML = note(a, sel.value);
+    });
+  }
+  /** คำเตือนตามคนที่เลือก */
+  function note(a, rev) {
+    if (R.withdrew(a, rev)) {
+      return Staff.icon('alert-triangle', 16) + ' ' + esc(R.revName(rev)) + ' ขอถอนตัวจากคำขอนี้ไว้ ถ้าถอนตัวเพราะมีส่วนได้เสีย กรุณาเลือกคนอื่น' +
+        (a.status === 'withdraw' && a.reviewer === rev ? ' · ถ้ากดถอนตัวผิด มอบหมายคืนได้ คะแนนที่ให้ไว้ยังอยู่' : '');
+    }
+    return rev && Staff.S.me && rev === Staff.S.me.email ? 'คุณจะให้คะแนนคำขอนี้เองที่เมนู "งานของฉัน"' : '';
+  }
+  function assign(a, box, redo) {
+    var sel = box.querySelector('#m-rev'), why = box.querySelector('#sc-m-why'), rev = sel.value;
+    if (!rev) { sel.setAttribute('aria-invalid', 'true'); throw Object.assign(new Error('กรุณาเลือกกรรมการหรือผู้ดูแล'), { focus: '#m-rev' }); }
+    return R.send([a], rev, why ? why.value.trim() : '', redo).then(function (r) {
+      if (!r.assigned) { load(); throw new Error(r.skipped[0].reason); } // เช่น มีคนมอบหมายจากหน้าจออื่นไปก่อน → โหลดรายการล่าสุดไว้ข้างหลังกล่อง
+      var to = R.revName(rev);
+      M.result = { skipped: [], mailError: r.mailError, text: 'มอบหมายคำขอ ' + a.id + ' ให้ ' + to + ' แล้ว' + (r.mailed ? ' · ส่งอีเมลแจ้งแล้ว' : '') };
+      Staff.announce(M.result.text + (r.mailError ? ' · ' + r.mailError : ''));
+      load();
+    }, function (e) {
+      if (!e.stale && !box.isConnected) Staff.toast(e.message || 'มอบหมายไม่สำเร็จ', true); // ปิดกล่องไปก่อนรู้ผล
+      throw e;
+    });
+  }
+
+  Staff.views.manage = {
+    /** arg.back = เลขคำขอที่เพิ่งกลับจากหน้าให้คะแนน → โฟกัสแถวเดิม */
+    show: function (arg) {
+      M.result = null;
+      load();
+      loadRoot();
+      var b = arg && arg.back && button('data-score', arg.back);
+      if (b) b.focus();
+    },
+    leave: function () { A.req++; A.loading = false; }
+  };
+
+  return { M: M, filtered: filtered };
+})();
+</script>

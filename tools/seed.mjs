@@ -36,10 +36,10 @@ export function rng(seed) {
 }
 
 export const STAFF_SEED = [
-  { email: 'admin@example.com', name: 'ทดสอบ ผู้ดูแล', role: 'admin', awards: '', active: true },
-  { email: 'viewer@example.com', name: 'ทดสอบ ผู้บริหาร', role: 'ผู้บริหาร', awards: '', active: true },
-  { email: 'reviewer@example.com', name: 'ทดสอบ กรรมการ', role: 'reviewer', awards: 'A,B', active: true },
-  { email: 'inactive@example.com', name: 'ทดสอบ เลิกใช้งาน', role: 'admin', awards: '', active: false }
+  { email: 'admin@example.com', name: 'ทดสอบ ผู้ดูแล', role: 'admin', regions: '', active: true },
+  { email: 'viewer@example.com', name: 'ทดสอบ ผู้บริหาร', role: 'ผู้บริหาร', regions: '', active: true },
+  { email: 'reviewer@example.com', name: 'ทดสอบ กรรมการ', role: 'reviewer', regions: '', active: true },
+  { email: 'inactive@example.com', name: 'ทดสอบ เลิกใช้งาน', role: 'admin', regions: '', active: false }
 ];
 
 const PDF = Buffer.from('%PDF-1.4 seed').toString('base64');
@@ -238,8 +238,8 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
   const closeDate = addDays(endDay, closeInDays);
   g.setSetting('closeDate', closeDate);
   const sh = g.sheets.get('เจ้าหน้าที่') || g.ctx.ss_().insertSheet('เจ้าหน้าที่');
-  sh.appendRow(['อีเมล', 'ชื่อ', 'บทบาท', 'ประเภทรางวัลที่ดูแล', 'ใช้งานอยู่', 'หมายเหตุ']);
-  for (const s of STAFF_SEED) sh.appendRow([s.email, s.name, s.role, s.awards, s.active ? 'TRUE' : 'FALSE', 'ข้อมูลทดสอบ']);
+  sh.appendRow(['อีเมล', 'ชื่อ', 'บทบาท', 'เขตสุขภาพที่ดูแล', 'ใช้งานอยู่', 'หมายเหตุ']);
+  for (const s of STAFF_SEED) sh.appendRow([s.email, s.name, s.role, s.regions, s.active ? 'TRUE' : 'FALSE', 'ข้อมูลทดสอบ']);
   g.props.set('SPREADSHEET_ID', 'SS1');
   g.mails.length = 0; // ไม่ต้องเก็บอีเมลยืนยันของผู้สมัครปลอม
   g.sheets.delete(g.ctx.SHEET_SESSIONS);

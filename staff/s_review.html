@@ -1,5 +1,6 @@
 <script>
-/* ===== ระยะ 2.1 (KBS-47): ผู้ดูแลมอบหมายงาน + กรรมการดูงานของฉัน (แผนหัวข้อ 5, 8.4) — ไม่มีชื่อหรือข้อมูลติดต่อผู้สมัคร ===== */
+/* ===== ระยะ 2.1 (KBS-47): ผู้ดูแลมอบหมายงาน + กรรมการดูงานของฉัน (แผนหัวข้อ 5, 8.4)
+   ไม่มีข้อมูลติดต่อผู้สมัคร · ผู้ดูแลเห็นชื่อสถานประกอบการและผลิตภัณฑ์ งานของฉันไม่มีชื่อ (KBS-83) ===== */
 var Review = (function () {
   var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B;
   var AWARD_CHIP = { A: 'ประจำปี', B: 'Best of the best', P: 'เศรษฐกิจฐานราก', E: 'ส่งออก' };
@@ -25,10 +26,11 @@ var Review = (function () {
   function loadingBox(msg) { return '<div class="loading" aria-busy="true"><div class="spinner"></div>' + esc(msg) + '</div>'; }
 
   /* ======================= ผู้ดูแล: มอบหมายงาน ======================= */
-  var A = { data: null, loading: false, error: '', req: 0, sel: {}, f: { award: 'all', status: 'all', product: 'all', reviewer: 'all', q: '' }, shown: PAGE, result: null, busy: false };
+  var A = { data: null, loading: false, error: '', req: 0, sel: {}, f: blankF(), shown: PAGE, result: null, busy: false };
+  function blankF() { return { award: 'all', status: 'all', product: 'all', region: 'all', reviewer: 'all', q: '' }; }
   function resetA() {
     A.req++; A.data = null; A.loading = false; A.error = ''; A.sel = {}; A.shown = PAGE; A.result = null; A.busy = false; A.barRev = ''; A.barWhy = '';
-    A.f = { award: 'all', status: 'all', product: 'all', reviewer: 'all', q: '' };
+    A.f = blankF();
   }
   Staff.onReset(resetA);
 
@@ -43,15 +45,20 @@ var Review = (function () {
     var r = reviewerOf(a.reviewer);
     return !r || !r.active;
   }
+  /** ค้นหาในเลขคำขอ ชื่อสถานประกอบการ และชื่อผลิตภัณฑ์ */
+  function hit(a, q) {
+    q = q.replace(/\s+/g, ' ').trim().toLowerCase();
+    return !q || [a.id, a.name, a.productName].join('\n').toLowerCase().indexOf(q) >= 0;
+  }
   function filtered() {
-    var f = A.f, q = f.q.trim().toUpperCase();
+    var f = A.f;
     return A.data.apps.filter(function (a) {
       if (f.award !== 'all' && a.award !== f.award) return false;
       if (f.status === 'assigned' ? a.status === 'none' : f.status !== 'all' && a.status !== f.status) return false;
       if (f.product !== 'all' && a.product !== f.product) return false;
+      if (!inRegion(a, f.region)) return false;
       if (f.reviewer !== 'all' && a.reviewer !== f.reviewer) return false;
-      if (q && a.id.toUpperCase().indexOf(q) < 0) return false;
-      return true;
+      return hit(a, f.q);
     });
   }
   function selected() { return A.data ? A.data.apps.filter(function (a) { return A.sel[a.id]; }) : []; }
@@ -69,14 +76,60 @@ var Review = (function () {
     return c;
   }
 
-  function pageHead(title, lead, id, loading) {
+  /** extra = HTML ของปุ่มอื่นก่อน "โหลดใหม่" */
+  function pageHead(title, lead, id, loading, extra) {
     return '<div class="s-head r-head"><div><h1>' + esc(title) + '</h1><p class="r-lead">' + esc(lead) + '</p></div>' +
-      '<div class="s-upd app-header-actions" aria-live="polite"><button class="btn btn-sm btn-ghost" type="button" id="' + esc(id) + '"' +
+      '<div class="s-upd app-header-actions" aria-live="polite">' + (extra || '') + '<button class="btn btn-sm btn-ghost" type="button" id="' + esc(id) + '"' +
       (loading ? ' disabled aria-busy="true"' : '') + '>' + (loading ? 'กำลังโหลด…' : Staff.icon('refresh-cw', 16) + ' โหลดใหม่') + '</button></div></div>';
   }
 
   function assignHead() {
-    return pageHead('มอบหมายงานให้กรรมการ', 'เลือกคำขอที่ส่งแล้ว แล้วมอบหมายให้กรรมการ 1 คน ระบบส่งอีเมลแจ้งกรรมการทันที · กรรมการเห็นเฉพาะคำขอที่ได้รับมอบหมาย · รายการนี้ไม่มีชื่อหรือข้อมูลติดต่อผู้สมัคร', 'r-reload', A.loading);
+    return pageHead('มอบหมายงานให้กรรมการ', 'เลือกคำขอที่ส่งแล้ว แล้วมอบหมายให้กรรมการหรือผู้ดูแล 1 คน ระบบส่งอีเมลแจ้งทันที · กรรมการเห็นเฉพาะคำขอที่ได้รับมอบหมาย', 'r-reload', A.loading);
+  }
+
+  /* ---- ส่วนที่ใช้ร่วมกับหน้า "จัดการคำขอ" (s_manage.html — KBS-83) ---- */
+  function opt(v, label, cur, off) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + (off ? ' disabled' : '') + '>' + esc(label) + '</option>'; }
+  function awardChips(cur) {
+    return '<div class="s-filters" role="group" aria-label="ตัวกรองประเภทรางวัล"><span class="lbl">ประเภทรางวัล</span>' +
+      [['all', 'ทั้งหมด']].concat(B.awards.map(function (a) { return [a.code, '<span class="code">' + esc(a.code) + '</span> ' + esc(AWARD_CHIP[a.code])]; })).map(function (it) {
+        return '<button type="button" class="s-chip" data-award="' + esc(it[0]) + '" aria-pressed="' + (cur === it[0]) + '">' + it[1] + '</button>';
+      }).join('') + '</div>';
+  }
+  function productOptions(cur) {
+    var has = {};
+    A.data.apps.forEach(function (a) { has[a.product] = true; });
+    return opt('all', 'ทุกประเภท', cur) + B.productGroups.filter(function (p) { return has[p.key]; }).map(function (p) { return opt(p.key, productLabel[p.key], cur); }).join('');
+  }
+  /** ตัวกรองเขตสุขภาพ: เฉพาะเขตที่มีคำขอ · 'none' = คำขอที่ไม่รู้จังหวัด */
+  function regionOptions(cur) {
+    var has = {};
+    A.data.apps.forEach(function (a) { has[a.region || 'none'] = true; });
+    return opt('all', 'ทุกเขต', cur) + Object.keys(has).sort(function (a, b) { return (Number(a) || 99) - (Number(b) || 99); })
+      .map(function (r) { return opt(r, r === 'none' ? 'ไม่ระบุ' : 'เขต ' + r, cur); }).join('');
+  }
+  function inRegion(a, want) { return want === 'all' || String(a.region || 'none') === want; }
+  /** ตัวกรองกรรมการ: กรรมการทุกคน + ผู้ดูแลเฉพาะคนที่มีงาน */
+  function reviewerFilter(cur) {
+    return opt('all', 'ทุกคน', cur) + A.data.reviewers.filter(function (r) { return r.role !== 'admin' || r.load; }).map(function (r) {
+      return opt(r.email, (r.name || r.email) + (r.role === 'admin' ? ' (ผู้ดูแล)' : '') + (r.active ? '' : ' (ไม่ใช้งาน)'), cur);
+    }).join('');
+  }
+  /** คนที่มอบหมายคำขอ apps ให้ได้ (ดูแลเขตของทุกคำขอที่เลือก) แยกกลุ่มกรรมการ/ผู้ดูแล · busy = อีเมลคนที่ดูแลอยู่แล้ว (เลือกซ้ำไม่ได้) */
+  function assignOptions(apps, cur, busy) {
+    var me = Staff.S.me && Staff.S.me.email;
+    return opt('', '— เลือกกรรมการ —', cur) + [['reviewer', 'กรรมการ'], ['admin', 'ผู้ดูแล']].map(function (g) {
+      var list = A.data.reviewers.filter(function (r) { return r.role === g[0]; });
+      return !list.length ? '' : '<optgroup label="' + g[1] + '">' + list.map(function (r) {
+        var ok = r.active && r.email !== busy && (!r.regions.length || apps.every(function (a) { return r.regions.indexOf(a.region) >= 0; }));
+        return opt(r.email, (r.name || r.email) + (r.email === me ? ' (คุณ)' : '') + ' · ' + (r.regions.length ? 'เขต ' + r.regions.join(', ') : 'ทุกเขต') + ' · งาน ' + r.load +
+          (apps.some(function (a) { return withdrew(a, r.email); }) ? ' · เคยขอถอนตัว' : '') + (r.active ? '' : ' · ไม่ใช้งาน') + (r.email === busy ? ' · ดูแลอยู่แล้ว' : ''), cur, !ok);
+      }).join('') + '</optgroup>';
+    }).join('');
+  }
+  function orNone(v) { return v ? esc(v) : '<span class="r-muted">ไม่ระบุ</span>'; }
+  function regionText(a) { return a.region ? 'เขต ' + a.region : ''; }
+  function reviewerCell(a) {
+    return a.reviewer ? '<span class="r-rev">' + esc(revName(a.reviewer)) + '</span>' + (stuck(a) ? ' <span class="pill r-pill pill-amber">ไม่ใช้งาน</span>' : '') : '<span class="r-muted">—</span>';
   }
 
   function assignBody() {
@@ -88,21 +141,14 @@ var Review = (function () {
       Staff.kpi('alert-circle', 'ขอถอนตัว', fmt.n(c.withdraw), 'รอมอบหมายใหม่') + '</div>';
 
     // ตัวกรอง
-    var chips = [['all', 'ทั้งหมด']].concat(B.awards.map(function (a) { return [a.code, '<span class="code">' + esc(a.code) + '</span> ' + esc(AWARD_CHIP[a.code])]; }));
-    var opt = function (v, label, cur) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(label) + '</option>'; };
     var stOpts = [['all', 'ทุกสถานะ'], ['none', 'ยังไม่มอบหมาย'], ['assigned', 'มอบหมายแล้ว (ทุกสถานะ)']].concat(
       ['todo', 'doing', 'waiting', 'done', 'withdraw'].map(function (k) { return [k, STATUS[k].label]; }));
-    var prods = {};
-    A.data.apps.forEach(function (a) { prods[a.product] = true; });
-    var prOpts = [['all', 'ทุกประเภทผลิตภัณฑ์']].concat(B.productGroups.filter(function (p) { return prods[p.key]; }).map(function (p) { return [p.key, productLabel[p.key]]; }));
-    var rvOpts = [['all', 'ทุกกรรมการ']].concat(A.data.reviewers.map(function (r) { return [r.email, (r.name || r.email) + (r.active ? '' : ' (ไม่ใช้งาน)')]; }));
-    html += '<section class="s-card r-filters"><div class="s-filters" role="group" aria-label="ตัวกรองประเภทรางวัล"><span class="lbl">ประเภทรางวัล</span>' +
-      chips.map(function (it) { return '<button type="button" class="s-chip" data-award="' + esc(it[0]) + '" aria-pressed="' + (f.award === it[0]) + '">' + it[1] + '</button>'; }).join('') + '</div>' +
-      '<div class="r-frow">' +
+    html += '<section class="s-card r-filters">' + awardChips(f.award) + '<div class="r-frow r-f5">' +
       '<label>สถานะ<select class="input" id="r-f-status">' + stOpts.map(function (o) { return opt(o[0], o[1], f.status); }).join('') + '</select></label>' +
-      '<label>ผลิตภัณฑ์<select class="input" id="r-f-product">' + prOpts.map(function (o) { return opt(o[0], o[1], f.product); }).join('') + '</select></label>' +
-      '<label>กรรมการ<select class="input" id="r-f-reviewer">' + rvOpts.map(function (o) { return opt(o[0], o[1], f.reviewer); }).join('') + '</select></label>' +
-      '<label>ค้นหาเลขคำขอ<input class="input" id="r-f-q" type="search" inputmode="search" autocomplete="off" placeholder="เช่น 0042" value="' + esc(f.q) + '"></label>' +
+      '<label>ประเภทผลิตภัณฑ์<select class="input" id="r-f-product">' + productOptions(f.product) + '</select></label>' +
+      '<label>เขตสุขภาพ<select class="input" id="r-f-region">' + regionOptions(f.region) + '</select></label>' +
+      '<label>กรรมการ<select class="input" id="r-f-reviewer">' + reviewerFilter(f.reviewer) + '</select></label>' +
+      '<label>ค้นหาเลขคำขอหรือชื่อ<input class="input" id="r-f-q" type="search" inputmode="search" autocomplete="off" placeholder="เช่น 0042" value="' + esc(f.q) + '"></label>' +
       '</div></section>';
 
     if (A.result) html += resultBox(A.result);
@@ -111,16 +157,16 @@ var Review = (function () {
     var list = filtered();
     var allSel = list.length > 0 && list.every(function (a) { return A.sel[a.id]; });
     var rows = list.slice(0, A.shown).map(function (a) {
-      var rv = a.reviewer ? '<span class="r-rev">' + esc(revName(a.reviewer)) + '</span>' + (stuck(a) ? ' <span class="pill r-pill pill-amber">ไม่ใช้งาน</span>' : '') : '<span class="r-muted">—</span>';
       return '<tr' + (A.sel[a.id] ? ' class="sel"' : '') + '><td class="r-ck"><label><input type="checkbox" data-pick="' + esc(a.id) + '"' + (A.sel[a.id] ? ' checked' : '') + ' aria-label="เลือก ' + esc(a.id) + '"></label></td>' +
-        '<th scope="row" class="r-id">' + esc(a.id) + '</th><td>' + awardCell(a.award) + '</td><td>' + esc(productLabel[a.product] || a.product) + '</td>' +
-        '<td>' + (a.province ? esc(a.province) : '<span class="r-muted">ไม่ระบุ</span>') + '</td><td class="n">' + esc(fmt.date(a.sent)) + '</td>' +
-        '<td>' + rv + '</td><td>' + pill(a.status) + '</td><td>' + (a.reviewer ? '<button class="btn btn-sm btn-outline" type="button" data-open="' + esc(a.id) + '" aria-label="เปิดคะแนนคำขอ ' + esc(a.id) + '">เปิด</button>' : '') + '</td></tr>';
+        '<th scope="row"><b class="r-id tnum">' + esc(a.id) + '</b>' + awardCell(a.award) + '</th><td class="r-name">' + orNone(a.name) + '</td>' +
+        '<td class="r-name">' + orNone(a.productName) + '<small class="p-sub">' + esc(productLabel[a.product] || a.product) + '</small></td>' +
+        '<td>' + orNone(a.province) + '</td><td>' + orNone(regionText(a)) + '</td><td class="n">' + esc(fmt.date(a.sent)) + '</td>' +
+        '<td>' + reviewerCell(a) + '</td><td>' + pill(a.status) + '</td><td>' + (a.reviewer ? '<button class="btn btn-sm btn-outline" type="button" data-open="' + esc(a.id) + '" aria-label="เปิดคะแนนคำขอ ' + esc(a.id) + '">เปิด</button>' : '') + '</td></tr>';
     }).join('');
     html += '<section class="s-card r-list" aria-labelledby="r-list-h"><div class="s-card-h"><div class="grow"><h2 id="r-list-h">คำขอที่ส่งแล้ว</h2><p id="r-count">แสดง ' +
       fmt.n(Math.min(A.shown, list.length)) + ' จาก ' + fmt.n(list.length) + ' รายการที่ตรงตัวกรอง</p></div></div>' +
       (list.length ? '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="r-list-h"><table class="s-tbl r-tbl data-table compact"><caption class="sr">คำขอที่ส่งแล้ว</caption><thead><tr><th class="r-ck" scope="col"><label><input type="checkbox" id="r-all"' + (allSel ? ' checked' : '') +
-        ' aria-label="เลือกทั้งหมดที่ตรงตัวกรอง (' + fmt.n(list.length) + ' รายการ)"></label></th><th scope="col">เลขคำขอ</th><th scope="col">รางวัล</th><th scope="col">ผลิตภัณฑ์</th><th scope="col">จังหวัด</th><th scope="col" class="n">ส่งเมื่อ</th><th scope="col">กรรมการ</th><th scope="col">สถานะ</th><th scope="col"><span class="sr">คะแนน</span></th></tr></thead><tbody>' +
+        ' aria-label="เลือกทั้งหมดที่ตรงตัวกรอง (' + fmt.n(list.length) + ' รายการ)"></label></th><th scope="col">เลขคำขอ</th><th scope="col">สถานประกอบการ</th><th scope="col">ชื่อผลิตภัณฑ์</th><th scope="col">จังหวัด</th><th scope="col">เขตสุขภาพ</th><th scope="col" class="n">ส่งเมื่อ</th><th scope="col">กรรมการ</th><th scope="col">สถานะ</th><th scope="col"><span class="sr">คะแนน</span></th></tr></thead><tbody>' +
         rows + '</tbody></table></div>' +
         (list.length > A.shown ? '<div class="r-more"><button class="btn btn-ghost" type="button" id="r-more">แสดงเพิ่มอีก ' + fmt.n(Math.min(PAGE, list.length - A.shown)) + ' รายการ</button></div>' : '')
         : '<div class="s-empty">' + (A.data.apps.length ? 'ไม่มีคำขอที่ตรงตัวกรอง' : 'ยังไม่มีคำขอที่ส่งแล้ว') + '</div>') + '</section>';
@@ -131,20 +177,11 @@ var Review = (function () {
   function actionBar() {
     var sel = selected();
     if (!sel.length) return '';
-    var awards = {};
-    sel.forEach(function (a) { awards[a.award] = true; });
-    var need = Object.keys(awards);
     var started = sel.filter(function (a) { return a.status === 'doing' || a.status === 'waiting'; }).length;
     var done = sel.filter(function (a) { return a.status === 'done'; }).length;
-    var opts = '<option value="">— เลือกกรรมการ —</option>' + A.data.reviewers.map(function (r) {
-      var ok = r.active && (!r.awards.length || need.every(function (c) { return r.awards.indexOf(c) >= 0; }));
-      var scope = r.awards.length ? 'ดูแล ' + r.awards.join(', ') : 'ทุกประเภท';
-      var left = sel.some(function (a) { return withdrew(a, r.email); }) ? ' · เคยขอถอนตัว' : '';
-      return '<option value="' + esc(r.email) + '"' + (ok ? '' : ' disabled') + (A.barRev === r.email ? ' selected' : '') + '>' + esc((r.name || r.email) + ' · ' + scope + ' · งาน ' + r.load + left + (r.active ? '' : ' · ไม่ใช้งาน')) + '</option>';
-    }).join('');
     return '<div class="s-card r-bar" role="region" aria-label="มอบหมายคำขอที่เลือก"><div class="r-bar-in">' +
       '<b class="r-bar-n tnum" aria-live="polite">' + Staff.icon('list-checks') + ' เลือก ' + fmt.n(sel.length) + ' รายการ</b>' +
-      '<label class="r-bar-rev"><span class="sr">มอบหมายให้</span><select class="input" id="r-rev">' + opts + '</select></label>' +
+      '<label class="r-bar-rev"><span class="sr">มอบหมายให้</span><select class="input" id="r-rev">' + assignOptions(sel, A.barRev || '') + '</select></label>' +
       (started ? '<label class="r-bar-why">เหตุผลที่เปลี่ยนกรรมการ (' + fmt.n(started) + ' รายการเริ่มให้คะแนนแล้ว) *<input class="input" id="r-why" aria-required="true" maxlength="500" value="' + esc(A.barWhy || '') + '"></label>' : '') +
       (done ? '<span class="r-bar-note">' + fmt.n(done) + ' รายการส่งผลแล้ว จะถูกข้าม</span>' : '') +
       '<div class="r-actions"><button class="btn btn-ghost" type="button" id="r-clear">ล้างที่เลือก</button>' +
@@ -155,10 +192,10 @@ var Review = (function () {
     return (r.assigned ? 'มอบหมายสำเร็จ ' + fmt.n(r.assigned) + ' รายการ' : 'ยังไม่ได้มอบหมาย') + (r.mailed ? ' · ส่งอีเมลแจ้งกรรมการแล้ว' : '') +
       (r.skipped.length ? ' · ข้าม ' + fmt.n(r.skipped.length) + ' รายการ' : '');
   }
-  function resultBox(r) {
+  function resultBox(r, text) {
     var warn = r.skipped.length || r.mailError;
     return '<div class="s-msg r-result' + (warn ? ' partial' : '') + '" role="status"><strong>' +
-      (warn ? Staff.icon('alert-circle') : Staff.icon('check-circle')) + ' ' + esc(resultText(r)) + '</strong>' +
+      (warn ? Staff.icon('alert-circle') : Staff.icon('check-circle')) + ' ' + esc(text || resultText(r)) + '</strong>' +
       (r.mailError ? '<p class="r-mail">' + esc(r.mailError) + '</p>' : '') +
       (r.skipped.length ? '<ul class="r-skip">' + r.skipped.slice(0, 50).map(function (s) { return '<li><b>' + esc(s.id) + '</b> — ' + esc(s.reason) + '</li>'; }).join('') +
         (r.skipped.length > 50 ? '<li>…และอีก ' + fmt.n(r.skipped.length - 50) + ' รายการ</li>' : '') + '</ul>' : '') +
@@ -200,7 +237,7 @@ var Review = (function () {
     Array.prototype.forEach.call(document.querySelectorAll('[data-award]'), function (b) {
       b.addEventListener('click', function () { A.f.award = b.getAttribute('data-award'); A.shown = PAGE; drawAssign(); restoreFilter(b, 'data-award'); });
     });
-    [['r-f-status', 'status'], ['r-f-product', 'product'], ['r-f-reviewer', 'reviewer']].forEach(function (p) {
+    [['r-f-status', 'status'], ['r-f-product', 'product'], ['r-f-region', 'region'], ['r-f-reviewer', 'reviewer']].forEach(function (p) {
       on(p[0], 'change', function (e) { A.f[p[1]] = e.target.value; A.shown = PAGE; drawAssign(); restoreFilter(e.target); });
     });
     var qt;
@@ -242,10 +279,12 @@ var Review = (function () {
     on('r-go', 'click', doAssign);
   }
 
-  function loadAssign() {
+  function loadAssign() { load(drawAssign); }
+  /** โหลดรายการคำขอ · draw = วาดหน้าที่เปิดอยู่ (หน้า "จัดการคำขอ" ใช้รายการเดียวกัน) */
+  function load(draw) {
     var my = ++A.req;
     A.loading = true; A.error = '';
-    drawAssign();
+    draw();
     Staff.call('apiAssignList').then(function (d) {
       if (my !== A.req) return;
       A.data = d; A.loading = false;
@@ -253,12 +292,12 @@ var Review = (function () {
       var keep = {};
       d.apps.forEach(function (a) { if (A.sel[a.id]) keep[a.id] = true; });
       A.sel = keep;
-      drawAssign();
+      draw();
     }).catch(function (e) {
       if (e.stale || my !== A.req) return;
       A.loading = false; A.error = e.message || 'โหลดรายการไม่สำเร็จ';
       if (A.data) Staff.toast(A.error, true);
-      drawAssign();
+      draw();
     });
   }
 
@@ -285,19 +324,23 @@ var Review = (function () {
   function assign(sel, rev, why) {
     A.busy = true;
     if (A.result) { A.result = null; drawAssign(); } else redrawBar(); // ผลของครั้งก่อนไม่ค้างระหว่างรอครั้งนี้ (KBS-80)
-    var my = A.req;
-    Staff.call('apiAssign', sel.map(function (a) { return { id: a.id, from: a.reviewer, again: withdrew(a, rev) }; }), rev, why).then(function (r) {
-      if (my !== A.req) return;
+    send(sel, rev, why).then(function (r) {
       A.busy = false; A.result = r; A.barRev = ''; A.barWhy = '';
-      applyAssigned(r.items, rev);
       A.sel = {};
       r.skipped.forEach(function (s) { A.sel[s.id] = true; }); // ที่ข้ามยังเลือกค้างไว้ให้แก้ต่อ
       Staff.announce(resultText(r) + (r.mailError ? ' · ' + r.mailError : ''));
       loadAssign();
     }).catch(function (e) {
-      if (e.stale || my !== A.req) return;
+      if (e.stale) return;
       A.busy = false; redrawBar();
       Staff.toast(e.message || 'มอบหมายไม่สำเร็จ', true);
+    });
+  }
+  /** ส่งการมอบหมายแล้วปรับรายการในหน้าเว็บตามคำตอบ · redo = ให้คนใหม่ให้คะแนนใหม่ทั้งที่ส่งผลแล้ว (เฉพาะหน้า "จัดการคำขอ") */
+  function send(apps, rev, why, redo) {
+    return Staff.call('apiAssign', apps.map(function (a) { return { id: a.id, from: a.reviewer, again: withdrew(a, rev), redo: !!redo }; }), rev, why).then(function (r) {
+      applyAssigned(r.items, rev);
+      return r;
     });
   }
 
@@ -305,10 +348,11 @@ var Review = (function () {
   function applyAssigned(items, rev) {
     var status = {};
     items.forEach(function (x) { status[x.id] = x.status; });
-    var load = function (email, n) { A.data.reviewers.forEach(function (r) { if (r.email === email) r.load += n; }); };
+    var work = function (email, n) { A.data.reviewers.forEach(function (r) { if (r.email === email) r.load += n; }); };
     A.data.apps.forEach(function (a) {
       if (!status[a.id]) return;
-      load(a.reviewer, -1); load(rev, 1);
+      work(a.reviewer, -1); work(rev, 1);
+      if (a.reviewer !== rev) { a.checked = 0; a.score = null; a.result = ''; } // คนใหม่เริ่มให้คะแนนใหม่
       a.reviewer = rev; a.status = status[a.id];
       a.withdrew = (a.withdrew || []).filter(function (e) { return e !== rev; });
     });
@@ -421,6 +465,12 @@ var Review = (function () {
     leave: function () { W.req++; W.loading = false; }
   };
 
-  return { A: A, W: W, filtered: filtered, awardCell: awardCell, pill: pill };
+  return {
+    A: A, W: W, PAGE: PAGE, filtered: filtered, awardCell: awardCell, pill: pill, productLabel: productLabel,
+    // ใช้ในหน้า "จัดการคำขอ"
+    load: load, send: send, hit: hit, stuck: stuck, withdrew: withdrew, reviewerOf: reviewerOf, revName: revName, reviewerCell: reviewerCell, orNone: orNone, regionText: regionText,
+    pageHead: pageHead, errBox: errBox, loadingBox: loadingBox, resultBox: resultBox, restoreFilter: restoreFilter,
+    opt: opt, awardChips: awardChips, productOptions: productOptions, regionOptions: regionOptions, inRegion: inRegion, reviewerFilter: reviewerFilter, assignOptions: assignOptions
+  };
 })();
 </script>

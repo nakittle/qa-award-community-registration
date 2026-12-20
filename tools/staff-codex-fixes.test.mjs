@@ -38,9 +38,7 @@ const cell = (g, id, label) => reviewRow(g, id)[head(g, REVIEWS).indexOf(label)]
 
 async function setup(code = 'A') {
   const g = await staffGas();
-  g.sheets.get('เจ้าหน้าที่').rows.push(['other@example.com', 'ทดสอบ กรรมการ อื่น', 'reviewer', '', 'TRUE', '']); // ดูแลทุกประเภท
-  const app = firstOf(code);
-  const who = code === 'P' || code === 'E' ? 'other@example.com' : 'reviewer@example.com'; // reviewer@ ดูแลเฉพาะ A/B (seed)
+  const app = firstOf(code), who = 'reviewer@example.com';
   const admin = login(g, 'admin@example.com');
   const reviewer = login(g, who);
   g.call('apiAssign', admin, [{ id: app.id, from: '' }], who, '');

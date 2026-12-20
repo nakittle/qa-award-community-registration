@@ -28,7 +28,7 @@ class FakeRange {
   getDisplayValues() {
     const fmt = (v) => {
       if (v === '' || v == null) return '';
-      if (Object.prototype.toString.call(v) === '[object Date]') return `${v.getDate()}/${v.getMonth() + 1}/${v.getFullYear()}`;
+      if (Object.prototype.toString.call(v) === '[object Date]') return v.shown || `${v.getDate()}/${v.getMonth() + 1}/${v.getFullYear()}`;
       if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
       return String(v);
     };
@@ -94,6 +94,7 @@ class FakeSheet {
     for (let i = this.rows.length; i > 0; i--) if ((this.rows[i - 1] || []).some((v) => v !== '' && v != null)) return i;
     return 0;
   }
+  getMaxRows() { return 1000; }
   getLastColumn() { return Math.max(0, ...this.rows.slice(0, this.getLastRow()).map((r) => { let n = r.length; while (n > 0 && (r[n - 1] === '' || r[n - 1] == null)) n--; return n; })); }
   getRange(a, b, c, d) {
     if (typeof a === 'string') {

@@ -24,18 +24,18 @@ async function staffGas(opts = {}) {
   g.clock.offset = Date.parse(END_DAY + 'T12:00:00+07:00') - Date.now();
   return g;
 }
-/** ระบบที่ตั้งค่าครบทุกอย่าง: แท็บครบ · กรรมการครบทุกประเภทรางวัล · ลิงก์ในอีเมลครบ */
+/** ระบบที่ตั้งค่าครบทุกอย่าง: แท็บครบ · กรรมการครบทุกเขตสุขภาพ · ลิงก์ในอีเมลครบ */
 async function readyGas(opts = {}) {
   const g = await staffGas(opts);
   g.call('setupStaff');
-  addStaff(g, 'any@example.com', 'ทดสอบ กรรมการ ทุกประเภท', 'กรรมการ', '', 'TRUE');
+  addStaff(g, 'any@example.com', 'ทดสอบ กรรมการ ทุกเขต', 'กรรมการ', '', 'TRUE');
   g.setSetting('applicantUrl', APP_URL);
   g.setSetting('staffUrl', STAFF_URL);
   return g;
 }
 /** เพิ่มแถวในแท็บ "เจ้าหน้าที่" → เลขแถว */
-function addStaff(g, email, name, role, awards, active) {
-  return g.sheets.get('เจ้าหน้าที่').rows.push([email, name, role, awards, active, '']);
+function addStaff(g, email, name, role, regions, active) {
+  return g.sheets.get('เจ้าหน้าที่').rows.push([email, name, role, regions, active, '']);
 }
 /** เพิ่มแถวในแท็บ "การให้คะแนน" → เลขแถว */
 function addReview(g, appId, reviewer, status) {
@@ -161,8 +161,10 @@ test('ตัวตรวจระบบ: รายชื่อเจ้าหน
   const mail = addStaff(g, 'r2 example.com', 'ทดสอบ', 'reviewer', '', 'TRUE');
   const dup = addStaff(g, 'Admin@Example.com', 'ทดสอบ', 'viewer', '', 'TRUE');
   const act = addStaff(g, 'r3@example.com', 'ทดสอบ', 'reviewer', '', 'เปิด');
-  const part1 = addStaff(g, 'r4@example.com', 'ทดสอบ', 'reviewer', 'A, ส่งออก', 'TRUE');
-  const none = addStaff(g, 'r5@example.com', 'ทดสอบ', 'reviewer', 'ประจำปี', 'TRUE');
+  const part1 = addStaff(g, 'r4@example.com', 'ทดสอบ', 'reviewer', '4, 5-6, ภาคเหนือ', 'TRUE');
+  const none = addStaff(g, 'r5@example.com', 'ทดสอบ', 'reviewer', 'A,B', 'TRUE'); // รหัสรางวัลจากคอลัมน์เดิม
+  const boss = addStaff(g, 'r7@example.com', 'ทดสอบ', 'ผู้ดูแล', '14', 'TRUE'); // ผู้ดูแลรับงานได้ ช่องนี้จึงมีผล (KBS-83)
+  const view = addStaff(g, 'r8@example.com', 'ทดสอบ', 'ผู้บริหาร', '4', 'TRUE');
   const off = addStaff(g, 'r6@example.com', 'ทดสอบ', 'อะไรก็ได้', 'zzz', 'FALSE');
   g.sheets.get('เจ้าหน้าที่').rows.push(['', '', '', '', '', ''], ['', '', '', '', '', 'โน้ตของทีม']);
   const p = part(check(g), 'รายชื่อเจ้าหน้าที่');
@@ -171,24 +173,27 @@ test('ตัวตรวจระบบ: รายชื่อเจ้าหน
   has(p, new RegExp('^! แถว ' + mail + ': .*อีเมล.*เข้าระบบไม่ได้'));
   has(p, new RegExp('^! แถว ' + dup + ': อีเมลซ้ำ'));
   has(p, new RegExp('^! แถว ' + act + ': .*"ใช้งานอยู่".*ปิดใช้งาน'));
-  has(p, new RegExp('^! แถว ' + part1 + ': .*"ประเภทรางวัลที่ดูแล".*อ่านได้เป็น A$'));
-  has(p, new RegExp('^! แถว ' + none + ': .*"ประเภทรางวัลที่ดูแล".*อ่านได้เป็น ทุกประเภท$'));
+  has(p, new RegExp('^! แถว ' + part1 + ': .*"เขตสุขภาพที่ดูแล".*อ่านได้เป็น เขต 4, 5, 6$'));
+  has(p, new RegExp('^! แถว ' + none + ': .*"เขตสุขภาพที่ดูแล".*อ่านได้เป็น ทุกเขต$'));
+  has(p, new RegExp('^! แถว ' + boss + ': .*"เขตสุขภาพที่ดูแล".*อ่านได้เป็น ทุกเขต$'));
+  has(p, new RegExp('^! แถว ' + view + ': ผู้บริหารเห็นทุกเขต.*"เขตสุขภาพที่ดูแล" ไม่มีผล$'));
   assert.ok(!p.details.some((d) => d.includes('แถว ' + off)), 'คนที่ปิดใช้งานและแถวว่างไม่ต้องเตือน');
-  assert.equal(p.details.length, 6, p.details.join('\n'));
+  assert.equal(p.details.length, 8, p.details.join('\n'));
 });
 
-test('ตัวตรวจระบบ: ไม่มีผู้ดูแล → ต้องแก้ · รางวัลที่ยังไม่มีกรรมการ → ควรดู · หัวคอลัมน์หาย → ควรดู', async () => {
+test('ตัวตรวจระบบ: ไม่มีผู้ดูแล → ต้องแก้ · เขตที่ยังไม่มีกรรมการ → ควรดู · หัวคอลัมน์หาย → ควรดู', async () => {
   const g = await staffGas();
   const sh = g.sheets.get('เจ้าหน้าที่');
   sh.rows.find((r) => r[0] === 'admin@example.com')[4] = 'FALSE';
-  sh.rows[0][3] = 'รางวัล';
+  sh.rows.find((r) => r[0] === 'reviewer@example.com')[3] = '1-11';
+  sh.rows[0][3] = 'ประเภทรางวัลที่ดูแล';
   const p = part(check(g), 'รายชื่อเจ้าหน้าที่');
   assert.equal(p.mark, '✗');
   has(p, /^✗ ไม่มีผู้ดูแลที่ใช้งานอยู่/);
-  has(p, /^! ยังไม่มีกรรมการดูแลรางวัล P, E$/);
-  has(p, /^! ไม่พบหัวคอลัมน์ "ประเภทรางวัลที่ดูแล"/);
+  has(p, /^! ยังไม่มีกรรมการดูแลเขตสุขภาพที่ 12, 13$/);
+  has(p, /^! ไม่พบหัวคอลัมน์ "เขตสุขภาพที่ดูแล"/);
   sh.rows.find((r) => r[0] === 'reviewer@example.com')[4] = 'FALSE';
-  has(part(check(g), 'รายชื่อเจ้าหน้าที่'), /^! ยังไม่มีกรรมการที่ใช้งานอยู่/);
+  has(part(check(g), 'รายชื่อเจ้าหน้าที่'), /^! ยังไม่มีกรรมการที่ใช้งานอยู่ — มอบหมายได้เฉพาะผู้ดูแล$/);
   g.sheets.delete('เจ้าหน้าที่');
   const gone = part(check(g), 'รายชื่อเจ้าหน้าที่');
   assert.equal(gone.mark, '✗');
@@ -315,8 +320,9 @@ test('ตัวตรวจระบบ: Dashboard — คำขอที่ป�
 test('ตัวตรวจระบบ: งานที่มอบหมาย — แถวทดสอบที่ค้าง เลขคำขอซ้ำ กรรมการที่ไม่ใช้งาน และสถานะที่อ่านไม่ออก', async () => {
   const g = await readyGas();
   assert.match(part(check(g), 'งานที่มอบหมาย').text, /^✓ .*ยังไม่มีการมอบหมาย/);
-  const [a, b, c, d] = SENT;
+  const [a, b, c, d, e] = SENT;
   addReview(g, a.id, 'any@example.com', 'ส่งผลแล้ว');
+  addReview(g, e.id, 'admin@example.com', 'กำลังให้คะแนน'); // ผู้ดูแลเป็นกรรมการได้ (KBS-83) ไม่ต้องเตือน
   const dup1 = addReview(g, b.id, 'any@example.com', 'ยังไม่เริ่ม');
   const dup2 = addReview(g, b.id, 'any@example.com', 'ยังไม่เริ่ม');
   const gone = addReview(g, 'QA70-A-9998', 'any@example.com', 'ยังไม่เริ่ม');
@@ -326,7 +332,7 @@ test('ตัวตรวจระบบ: งานที่มอบหมาย
   const doc = docs.rows.push(['QA70-B-9998', 'any@example.com', '', '1.1', 'x', '2026-12-25', '', 'รอผู้สมัคร']);
   const p = part(check(g), 'งานที่มอบหมาย');
   assert.equal(p.mark, '!');
-  assert.match(p.text, /มอบหมายแล้ว 5 รายการ.*ส่งผลแล้ว 1/);
+  assert.match(p.text, /มอบหมายแล้ว 6 รายการ.*ส่งผลแล้ว 1/);
   has(p, new RegExp('"การให้คะแนน" แถว ' + gone + ': ไม่มีคำขอเลขนี้.*ลบ.*ก่อนเปิดรับ'));
   has(p, new RegExp('"ขอเอกสารเพิ่ม" แถว ' + doc + ': ไม่มีคำขอเลขนี้'));
   has(p, new RegExp('"การให้คะแนน" แถว ' + dup1 + ', ' + dup2 + ': เลขคำขอซ้ำ'));

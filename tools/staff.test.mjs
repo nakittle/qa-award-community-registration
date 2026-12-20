@@ -66,7 +66,7 @@ test('ยืนยันรหัส: ถูกต้อง → session 8 ชั
   const code = lastCode(g, 'admin@example.com');
   const r = g.call('apiVerifyCode', 'ADMIN@example.com', ' ' + code + ' ');
   assert.match(r.token, /^[0-9a-f]{64}$/);
-  assert.deepEqual(r.me, { email: 'admin@example.com', name: 'ทดสอบ ผู้ดูแล', role: 'admin', roleLabel: 'ผู้ดูแล', awards: [] });
+  assert.deepEqual(r.me, { email: 'admin@example.com', name: 'ทดสอบ ผู้ดูแล', role: 'admin', roleLabel: 'ผู้ดูแล', regions: [] });
   assert.equal(r.expiresAt - Date.parse(END_DAY + 'T12:00:00+07:00') >= 8 * HOUR - 1000, true);
   throws(() => g.call('apiVerifyCode', 'admin@example.com', code), MSG_BAD);
   assert.equal(g.call('apiMe', r.token).role, 'admin');
@@ -282,7 +282,6 @@ test('สิทธิ์: ผู้ดูแลและผู้บริหา
   throws(() => g.call('apiIntakeDashboard', reviewer), /ไม่มีสิทธิ์/);
   const me = g.call('apiMe', viewer);
   assert.equal(me.role, 'viewer', 'บทบาทภาษาไทย "ผู้บริหาร" ใช้ได้');
-  assert.deepEqual(g.call('apiMe', reviewer).awards, ['A', 'B']);
 });
 
 test('ปิดใช้งาน/เปลี่ยนบทบาทในแท็บ "เจ้าหน้าที่" มีผลทันทีกับ session ที่เข้าอยู่', async () => {
@@ -294,6 +293,24 @@ test('ปิดใช้งาน/เปลี่ยนบทบาทในแ�
   throws(() => g.call('apiMe', t), /หมดเวลาเข้าระบบ/);
   g.call('apiRequestCode', 'admin@example.com');
   assert.equal(g.mails.length, 1, 'ปิดใช้งานแล้วไม่ได้รหัสใหม่');
+});
+
+test('เขตสุขภาพที่ดูแล (KBS-83): อ่านเลข ช่วง คำว่า "เขต" และเลขไทย · เว้นว่างหรืออ่านไม่ออก = ทุกเขต', async () => {
+  const g = await staffGas();
+  const t = login(g, 'reviewer@example.com');
+  const read = (v) => { setStaff(g, 'reviewer@example.com', 'เขตสุขภาพที่ดูแล', v); return g.call('apiMe', t).regions; };
+  // พิมพ์ "4, 5" "4-6" หรือ "4/5" แล้ว Google Sheet เก็บเป็นวันที่ แต่ช่องยังแสดงตามที่พิมพ์ (ลองกับ Sheet จริงแล้ว)
+  const date = (shown) => Object.assign(new Date('2026-05-04T00:00:00+07:00'), { shown });
+  for (const [v, want] of [
+    ['', []], ['ทุกเขต', []], ['ทุกเขตสุขภาพ', []], ['ทั้งหมด', []],
+    [4, [4]], ['12,4, 4', [4, 12]], ['1-3', [1, 2, 3]], ['1 – 3; 13', [1, 2, 3, 13]], ['เขต 4 และ 5', [4, 5]], ['เขตสุขภาพที่ ๑๐ ถึง ๑๒', [10, 11, 12]],
+    [date('4, 5'), [4, 5]], [date('4-6'), [4, 5, 6]], [date('4/5'), [4, 5]],
+    ['A, B', []], ['0, 14', []], [45, []], ['5-4', []], ['4, ภาคเหนือ', [4]]
+  ]) assert.deepEqual(read(v), want, String(v.shown || v));
+  // Sheet ที่ยังใช้หัวคอลัมน์เดิมและมีรหัสรางวัลค้างอยู่ ต้องมอบหมายงานได้ต่อ
+  g.sheets.get('เจ้าหน้าที่').rows[0][3] = 'ประเภทรางวัลที่ดูแล';
+  setStaff(g, 'reviewer@example.com', 'ประเภทรางวัลที่ดูแล', 'A,B');
+  assert.deepEqual(g.call('apiMe', t).regions, []);
 });
 
 test('setupStaff: เฉพาะเจ้าของสคริปต์ · สร้างแท็บ + แถวผู้ดูแลแรก · รันซ้ำไม่ซ้ำแถว', async () => {
@@ -313,6 +330,24 @@ test('setupStaff: เฉพาะเจ้าของสคริปต์ · �
   assert.equal(rows[0]['ใช้งานอยู่'], true);
   g.call('apiRequestCode', 'owner@example.com');
   assert.ok(g.call('apiVerifyCode', 'owner@example.com', lastCode(g, 'owner@example.com')).token);
+});
+
+test('setupStaff: เปลี่ยนหัวคอลัมน์เดิม "ประเภทรางวัลที่ดูแล" เป็น "เขตสุขภาพที่ดูแล" และให้ช่องเก็บตามที่พิมพ์ ไม่แปลงเป็นวันที่ (KBS-83)', async () => {
+  const g = await staffGas({ activeUser: 'owner@example.com', effectiveUser: 'owner@example.com' });
+  const sh = g.sheets.get('เจ้าหน้าที่');
+  // ผู้ดูแลสลับคอลัมน์ไว้: เขต/รางวัลอยู่คอลัมน์ที่ 6
+  for (const r of sh.rows) r.splice(5, 1, ...r.splice(3, 1, r[5]));
+  sh.rows[0][5] = 'ประเภทรางวัลที่ดูแล';
+  sh.rows[3][5] = 'A';
+  const was = JSON.stringify(sh.rows.slice(1));
+  g.call('setupStaff');
+  assert.deepEqual(sh.rows[0], ['อีเมล', 'ชื่อ', 'บทบาท', 'หมายเหตุ', 'ใช้งานอยู่', 'เขตสุขภาพที่ดูแล']);
+  assert.equal(JSON.stringify(sh.rows.slice(1)), was, 'ไม่แก้ค่าที่ทีมพิมพ์ไว้');
+  assert.deepEqual([...sh.textCols], [6]);
+  // มีหัวคอลัมน์ใหม่อยู่แล้ว → ไม่เปลี่ยนชื่อคอลัมน์อื่น
+  sh.rows[0][3] = 'ประเภทรางวัลที่ดูแล';
+  g.call('setupStaff');
+  assert.equal(sh.rows[0][3], 'ประเภทรางวัลที่ดูแล');
 });
 
 test('ยังไม่ตั้ง SPREADSHEET_ID: ขอรหัสได้ข้อความเดิม (ไม่เปิดเผยสถานะระบบ) แต่ไม่มีใครเข้าระบบได้', async () => {
@@ -618,7 +653,7 @@ test('ฟังก์ชันสาธารณะของระบบเจ�
   const src = staffGsFiles().map((f) => readFileSync(f, 'utf8')).join('\n');
   const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_')).sort();
   const pure = pub.filter((n) => /^qa[A-Z]/.test(n)); // ฟังก์ชันคำนวณเกณฑ์ (pure) จาก Criteria.gs
-  assert.deepEqual(pub.filter((n) => !pure.includes(n)), ['apiAssign', 'apiAssignList', 'apiDocRequest', 'apiDocRequestCancel', 'apiIntakeDashboard', 'apiLogout', 'apiMe', 'apiMyWork', 'apiProgressDashboard', 'apiProgressExport', 'apiRequestCode', 'apiReviewFile', 'apiReviewOpen', 'apiReviewSave', 'apiReviewSubmit', 'apiReviewUnlock', 'apiReviewWithdraw', 'apiVerifyCode', 'checkStaffSystem', 'doGet', 'include', 'setupStaff']);
+  assert.deepEqual(pub.filter((n) => !pure.includes(n)), ['apiAssign', 'apiAssignList', 'apiDocRequest', 'apiDocRequestCancel', 'apiDriveRoot', 'apiIntakeDashboard', 'apiLogout', 'apiMe', 'apiMyWork', 'apiProgressDashboard', 'apiProgressExport', 'apiRequestCode', 'apiReviewFile', 'apiReviewOpen', 'apiReviewSave', 'apiReviewSubmit', 'apiReviewUnlock', 'apiReviewWithdraw', 'apiVerifyCode', 'checkStaffSystem', 'doGet', 'include', 'setupStaff']);
   for (const n of pure) assert.equal(typeof g.ctx[n], 'function');
   throws(() => g.call('include', '../src/Api'), /ไม่พบไฟล์/);
   assert.match(g.call('include', 's_css'), /<style>/);

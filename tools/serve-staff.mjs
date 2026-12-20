@@ -23,6 +23,7 @@ const LATENCY = Number(process.env.LATENCY ?? 300);
 const FRAME_SANDBOX = 'allow-downloads allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts allow-top-navigation-by-user-activation allow-storage-access-by-user-activation';
 mkdirSync(DATA, { recursive: true });
 
+const STAFF_CELLS = { '/dev/staff-role': ['บทบาท', 'role'], '/dev/staff-active': ['ใช้งานอยู่', 'active'], '/dev/staff-regions': ['เขตสุขภาพที่ดูแล', 'regions'] };
 let g = null, loadedAt = 0, backup = null, failNext = 0, slowNext = null;
 // E2E รันได้ทีละแท็บ (KBS-45): ทุกแท็บใช้ข้อมูลจำลองชุดเดียวกัน ถ้ารันซ้อน ตัวช่วย /dev/* จะชนกันจนล้มปลอม
 // แท็บที่ถือสิทธิ์ต่ออายุทุก 5 วินาที · หมดอายุเองถ้าไม่ต่อเกิน 90 วินาที (เผื่อแท็บเบื้องหลังที่ timer ถูกหน่วง)
@@ -136,7 +137,7 @@ async function adminPage() {
   <p><a class="btn" href="/" target="_blank">เปิดหน้าเว็บเจ้าหน้าที่</a><a class="btn" href="/?e2e=1" target="_blank">รันทดสอบอัตโนมัติ (E2E)</a></p>
   <section><h2>เข้าระบบ: รหัสที่ส่งทางอีเมลล่าสุด</h2>${STAFF_SEED.map((s) => `<div>${esc(s.email)} → <b>${esc(lastCode(s.email)) || '—'}</b></div>`).join('')}
   <form method="post" action="/admin/clear-otp"><button>ล้างเพดานขอรหัส (ต่อชั่วโมง/ต่อวัน)</button></form></section>
-  <section><h2>แท็บ "เจ้าหน้าที่"</h2><table><tr><th>อีเมล</th><th>ชื่อ</th><th>บทบาท</th><th>ประเภทรางวัล</th><th>ใช้งานอยู่</th><th>หมายเหตุ</th></tr>${staffRows}</table></section>
+  <section><h2>แท็บ "เจ้าหน้าที่"</h2><table><tr><th>อีเมล</th><th>ชื่อ</th><th>บทบาท</th><th>เขตสุขภาพ</th><th>ใช้งานอยู่</th><th>หมายเหตุ</th></tr>${staffRows}</table></section>
   <section><h2>ตั้งค่า</h2>${settings.map((r) => `<div><code>${esc(r[0])}</code> = ${esc(r[1])}</div>`).join('')}
   <form method="post" action="/admin/setting"><select name="key"><option>isOpen</option><option>closeDate</option><option>openDate</option></select><input name="value" placeholder="เช่น FALSE หรือ 2027-01-31"><button>บันทึก</button></form>
   <form method="post" action="/admin/clear-cache"><button>ล้างแคช Dashboard</button></form>
@@ -206,8 +207,8 @@ createServer(async (req, res) => {
       const gg = await gas();
       if (url.pathname === '/dev/fail') failNext = Number(form.get('n') || 1);
       if (url.pathname === '/dev/slow') slowNext = { name: form.get('name'), ms: Number(form.get('ms') || 1500), n: Number(form.get('n') || 1) };
-      if (url.pathname === '/dev/staff-role' || url.pathname === '/dev/staff-active') { // แก้บทบาท / "ใช้งานอยู่" ในแท็บ "เจ้าหน้าที่" → ตอบค่าเดิม (ไว้คืนค่า)
-        const [head, key] = url.pathname === '/dev/staff-role' ? ['บทบาท', 'role'] : ['ใช้งานอยู่', 'active'];
+      if (STAFF_CELLS[url.pathname]) { // แก้บทบาท / "ใช้งานอยู่" / เขตที่ดูแล ในแท็บ "เจ้าหน้าที่" → ตอบค่าเดิม (ไว้คืนค่า)
+        const [head, key] = STAFF_CELLS[url.pathname];
         const sh = gg.sheets.get('เจ้าหน้าที่'), ci = sh.rows[0].indexOf(head);
         const row = sh.rows.find((r) => String(r[0]).toLowerCase() === form.get('email'));
         const prev = row[ci];

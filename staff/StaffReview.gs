@@ -6,13 +6,20 @@
  *  - "ประวัติการให้คะแนน"  1 แถว = การเปลี่ยนแปลง 1 ครั้ง (มอบหมาย/เปลี่ยนกรรมการ/แก้คะแนน)
  *  - "ขอเอกสารเพิ่ม"       1 แถว = การขอ 1 ครั้ง (ใช้ในงาน 2.4)
  *
- * ข้อมูลที่ส่งไปหน้าเว็บไม่มีชื่อ ที่อยู่ เบอร์โทร หรืออีเมลของผู้สมัคร — เฉพาะเลขคำขอ ประเภทรางวัล/ผลิตภัณฑ์ จังหวัด
+ * ข้อมูลที่ส่งไปหน้าเว็บ: เลขคำขอ ประเภทรางวัล/ผลิตภัณฑ์ จังหวัด · ไม่มีที่อยู่ เบอร์โทร อีเมล หรือชื่อบุคคลของผู้สมัคร
+ * ชื่อสถานประกอบการ ชื่อผลิตภัณฑ์ และโฟลเดอร์ใน Drive ส่งให้ผู้ดูแลเท่านั้น (apiAssignList — KBS-83) · "งานของฉัน" ไม่มี
  * ชื่อแท็บ/คอลัมน์/สถานะอยู่ใน src/ReviewTabs.gs — แอปผู้สมัครอ่านสถานะ และเขียนตอนส่งเอกสารเพิ่มกลับ (KBS-51)
  */
 
 // ชื่อแท็บ คอลัมน์ และสถานะ อยู่ใน src/ReviewTabs.gs (ไฟล์ร่วมกับแอปผู้สมัคร — KBS-51)
 var REVIEW_ASSIGN_MAX = 300; // มอบหมายได้ครั้งละไม่เกินนี้ (กันคำขอเดียวใช้เวลานานเกินโควตา)
 var REVIEW_REASON_MAX = 500;
+var REVIEW_LABEL_MAX = 120; // ชื่อสถานประกอบการ/ผลิตภัณฑ์ที่แสดงในตาราง ยาวกว่านี้ตัดท้าย
+
+/** บทบาทที่รับงานให้คะแนนได้ (KBS-83) */
+var REVIEWER_ROLES = ['reviewer', 'admin'];
+/** เจ้าหน้าที่คนนี้ทำงานให้คะแนนได้ตอนนี้ไหม (ใช้งานอยู่และบทบาทถูกต้อง) */
+function canReview_(s) { return !!s && s.active && REVIEWER_ROLES.indexOf(s.role) >= 0; }
 
 /** เวลาปัจจุบันแบบข้อความ (เวลากรุงเทพ) — เก็บใน Sheet เป็นข้อความ ส่งกลับหน้าเว็บได้ */
 function staffNow_() {
@@ -135,6 +142,8 @@ function reviewRows_(sh) {
   return out;
 }
 
+/** ท้ายชื่อ "ข้อ" ของแถวประวัติที่เก็บคะแนนของกรรมการคนก่อน — เป็นสำเนา ไม่ใช่ความเคลื่อนไหว (StaffProgress.gs ข้าม) */
+var REVIEW_OLD_SUFFIX = 'ของกรรมการเดิม';
 function reviewLog_(sh, by, appId, item, from, to, reason) {
   sh.appendRow(objToRow_(REVIEW_LOG_COLS, {
     at: staffNow_(), by: by.email, role: STAFF_ROLES[by.role] || by.role, appId: appId, item: item,
@@ -156,12 +165,21 @@ function reviewChecked_(json) {
   return o && typeof o === 'object' ? Object.keys(o).length : 0;
 }
 
-/** คำขอที่ส่งแล้ว (ไม่อ่านคอลัมน์ข้อมูลผู้สมัครที่ไม่ต้องใช้ และไม่อ่าน JSON) → [{id, award, product, province, sent}] */
-function submittedApps_() {
+/** ข้อความที่ผู้สมัครพิมพ์ → บรรทัดเดียว ไม่เกิน REVIEW_LABEL_MAX ตัวอักษร */
+function reviewLabel_(v) {
+  var s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  return s.length > REVIEW_LABEL_MAX ? s.slice(0, REVIEW_LABEL_MAX) + '…' : s;
+}
+
+/**
+ * คำขอที่ส่งแล้ว (ไม่อ่าน JSON) → [{id, award, product, province, region, sent}]
+ * forAdmin = true: เพิ่ม name, productName และ folder (id โฟลเดอร์ของคำขอใน Drive) — ส่งให้ผู้ดูแลเท่านั้น (KBS-83)
+ */
+function submittedApps_(forAdmin) {
   var sh = sheet_(SHEET_APPS);
   var last = sh.getLastRow();
   if (last < 2) return [];
-  var need = ['id', 'award', 'status', 'submittedAt', 'productType', 'province'];
+  var need = ['id', 'award', 'status', 'submittedAt', 'productType', 'province'].concat(forAdmin ? ['name', 'productName', 'folder'] : []);
   var width = 0;
   need.forEach(function (k) { width = Math.max(width, colIndex_(APP_COLS, k) + 1); });
   var cols = APP_COLS.slice(0, width);
@@ -171,10 +189,16 @@ function submittedApps_() {
     var award = intakeAward_(o);
     if (!o.id || !award || o.status !== STATUS_SUBMITTED) return;
     var prov = staffProvinceOf_(o.province);
-    out.push({
+    var a = {
       id: String(o.id), award: award.code, product: intakeProduct_({}, o.productType),
       province: prov, region: prov ? qaRegionOf_(prov) : null, sent: dayKey_(o.submittedAt)
-    });
+    };
+    if (forAdmin) {
+      a.name = reviewLabel_(o.name);
+      a.productName = reviewLabel_(o.productName);
+      a.folder = (/\/folders\/([\w-]+)/.exec(String(o.folder || '')) || [])[1] || '';
+    }
+    out.push(a);
   });
   return out;
 }
@@ -205,9 +229,13 @@ function reviewWithdrawn_(logSh) {
 }
 
 /**
- * รายการคำขอที่ส่งแล้วพร้อมกรรมการที่ได้รับมอบหมาย + รายชื่อกรรมการ (ผู้ดูแลเท่านั้น)
+ * รายการคำขอที่ส่งแล้วพร้อมกรรมการที่ได้รับมอบหมาย + รายชื่อคนที่รับงานได้ (ผู้ดูแลเท่านั้น)
+ * ใช้ทั้งหน้า "มอบหมายงาน" และ "จัดการคำขอ" (KBS-83)
  * status: none (ยังไม่มอบหมาย) | todo | doing | waiting | done | withdraw
+ * checked / items: จำนวนข้อที่ให้คะแนนแล้ว / ทั้งหมด
+ * score, result: เฉพาะคำขอที่ส่งผลแล้ว คิดจากคะแนนรายข้อด้วยเกณฑ์ชุดเดียวกับหน้าให้คะแนนและหน้าติดตาม (ไม่อ่านช่องสรุปใน Sheet)
  * withdrew: อีเมลกรรมการที่ขอถอนตัวจากคำขอนี้ไว้ (มีเฉพาะคำขอที่มีคนถอนตัว)
+ * reviewers: กรรมการทุกคน + ผู้ดูแลที่ใช้งานอยู่หรือยังมีงาน
  */
 function apiAssignList(token) {
   requireStaff_(token, ['admin']);
@@ -215,29 +243,74 @@ function apiAssignList(token) {
   var rv = reviewRows_(tabs.reviews);
   var gone = reviewWithdrawn_(tabs.log);
   var load = bag_();
-  var apps = submittedApps_().map(function (a) {
+  var apps = submittedApps_(true).map(function (a) {
     var r = rv.byId[a.id];
     var o = r ? r.obj : null;
+    var award = QA_AWARDS[awardIdOf_(a.award)];
     if (o && o.reviewer) load[o.reviewer] = (load[o.reviewer] || 0) + 1;
     a.reviewer = o ? o.reviewer : '';
     a.status = o && o.reviewer ? o.statusKey : 'none';
     a.assignedAt = o ? dayKey_(o.assignedAt) : '';
+    a.checked = a.status === 'none' ? 0 : reviewChecked_(o.items);
+    a.items = reviewItemCount_(award);
+    a.score = null;
+    a.result = '';
+    if (a.status === 'done') {
+      var scored = readJson_(o.items);
+      var sum = reviewSummary_(award, scored && typeof scored === 'object' ? scored : {}, a.product);
+      a.score = round1_(sum.total);
+      a.result = sum.result;
+    }
     var withdrew = Object.keys(gone[a.id] || {});
     if (withdrew.length) a.withdrew = withdrew;
     return a;
   });
-  var reviewers = staffList_().filter(function (s) { return s.role === 'reviewer' && s.email; }).map(function (s) {
-    return { email: s.email, name: s.name, awards: s.awards, active: s.active, load: load[s.email] || 0 };
+  var reviewers = staffList_().filter(function (s) {
+    return s.email && (s.role === 'reviewer' || s.role === 'admin' && (s.active || load[s.email]));
+  }).map(function (s) {
+    return { email: s.email, name: s.name, role: s.role, regions: s.regions, active: s.active, load: load[s.email] || 0 };
   });
   return { apps: apps, reviewers: reviewers, generatedAt: Date.now() };
 }
 
 /**
- * มอบหมายคำขอให้กรรมการ 1 คน (ผู้ดูแลเท่านั้น)
- * items: [{id, from, again}] — from = อีเมลกรรมการที่ผู้ดูแลเห็นตอนเลือก ('' = ยังไม่มอบหมาย)
+ * โฟลเดอร์รวมของทุกคำขอใน Drive (ผู้ดูแลเท่านั้น · KBS-83) → {id} · หาไม่พบ = {id: ''}
+ * โปรเจกต์นี้ไม่มี ROOT_FOLDER_ID (อยู่ในแอปผู้สมัคร) จึงไล่ขึ้นจากโฟลเดอร์คำขอตามโครงใน src/Folders.gs
+ * คืนเฉพาะ id — ระบบไม่แชร์โฟลเดอร์ให้ใคร ผู้ดูแลต้องมีสิทธิ์ใน Drive ด้วยบัญชี Google ของตัวเอง
+ */
+function apiDriveRoot(token) {
+  requireStaff_(token, ['admin']);
+  var tries = submittedApps_(true).filter(function (a) { return a.folder; }).slice(0, 5);
+  for (var i = 0; i < tries.length; i++) {
+    try {
+      var id = driveRootOf_(tries[i].folder);
+      if (id) return { id: id };
+    } catch (e) {
+      console.warn('drive root ' + tries[i].id + ': ' + e);
+    }
+  }
+  return { id: '' };
+}
+
+/** คำขอ → สถานประกอบการ → จังหวัด → เขตสุขภาพที่ NN → โฟลเดอร์รวม · โครงไม่ตรง = '' */
+function driveRootOf_(folderId) {
+  var f = DriveApp.getFolderById(folderId);
+  for (var up = 0; f && up < 6; up++) {
+    var region = /^เขตสุขภาพที่ \d\d/.test(f.getName());
+    var it = f.getParents();
+    f = it.hasNext() ? it.next() : null;
+    if (region) return f ? f.getId() : '';
+  }
+  return '';
+}
+
+/**
+ * มอบหมายคำขอให้กรรมการหรือผู้ดูแล 1 คน (ผู้ดูแลเท่านั้นที่มอบหมายได้)
+ * items: [{id, from, again, redo}] — from = อีเมลกรรมการที่ผู้ดูแลเห็นตอนเลือก ('' = ยังไม่มอบหมาย)
  *        ถ้าไม่ตรงกับใน Sheet (มีคนมอบหมายจากหน้าจออื่นไปแล้ว) ข้ามรายการนั้น ไม่เขียนทับ
  *        again = true: ผู้ดูแลยืนยันให้กรรมการที่ขอถอนตัวจากคำขอนี้ไว้ทำต่อ (ไม่ยืนยัน = ข้าม) — KBS-79
- * reason: บังคับเมื่อเปลี่ยนกรรมการของคำขอที่เริ่มให้คะแนนแล้ว
+ *        redo = true: ผู้ดูแลยืนยันให้คนใหม่ให้คะแนนใหม่ทั้งที่ส่งผลแล้ว (ไม่ยืนยัน = ข้าม) — KBS-83
+ * reason: บังคับเมื่อเปลี่ยนกรรมการของคำขอที่เริ่มให้คะแนนหรือส่งผลแล้ว
  * มอบหมายได้อย่างน้อย 1 รายการ → อีเมลถึงกรรมการ 1 ฉบับรวมทุกคำขอ (KBS-80)
  * → {assigned, items: [{id, status}] ที่มอบหมายสำเร็จ, skipped: [{id, reason}] ทุกรายการที่ไม่ได้มอบหมาย, mailed, mailError}
  */
@@ -247,8 +320,8 @@ function apiAssign(token, items, reviewerEmail, reason) {
   if (items.length > REVIEW_ASSIGN_MAX) throw new Error('มอบหมายได้ครั้งละไม่เกิน ' + REVIEW_ASSIGN_MAX + ' รายการ');
   var email = String(reviewerEmail || '').trim().toLowerCase();
   var rev = null;
-  staffList_().forEach(function (s) { if (s.email === email && s.role === 'reviewer') rev = s; });
-  if (!rev) throw new Error('ไม่พบกรรมการ ' + email + ' ในแท็บ "' + SHEET_STAFF + '"');
+  staffList_().forEach(function (s) { if (s.email === email && REVIEWER_ROLES.indexOf(s.role) >= 0) rev = s; });
+  if (!rev) throw new Error('ไม่พบกรรมการหรือผู้ดูแล ' + email + ' ในแท็บ "' + SHEET_STAFF + '"');
   if (!rev.active) throw new Error('กรรมการ ' + email + ' ถูกปิดใช้งานอยู่');
   var why = String(reason == null ? '' : reason).trim().slice(0, REVIEW_REASON_MAX);
   var wanted = [];
@@ -257,7 +330,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
     var id = String(it && it.id || '').trim();
     if (!id || seen[id]) return;
     seen[id] = true;
-    wanted.push({ id: id, from: String(it.from == null ? '' : it.from).trim().toLowerCase(), again: it.again === true });
+    wanted.push({ id: id, from: String(it.from == null ? '' : it.from).trim().toLowerCase(), again: it.again === true, redo: it.redo === true });
   });
 
   var apps = bag_();
@@ -277,19 +350,21 @@ function apiAssign(token, items, reviewerEmail, reason) {
     wanted.forEach(function (w) {
       var a = apps[w.id];
       if (!a) return skip(w.id, allIds[w.id] ? 'ยังไม่ได้ส่งใบสมัคร' : 'ไม่พบคำขอ');
-      if (rev.awards.length && rev.awards.indexOf(a.award) < 0) return skip(w.id, 'กรรมการคนนี้ไม่ได้ดูแลประเภท ' + a.award);
+      if (rev.regions.length && rev.regions.indexOf(a.region) < 0) {
+        return skip(w.id, a.region ? 'กรรมการคนนี้ไม่ได้ดูแลเขตสุขภาพที่ ' + a.region : 'ไม่รู้เขตสุขภาพของคำขอนี้ เลือกคนที่ดูแลทุกเขต');
+      }
       var cur = rv.byId[w.id];
       var curRev = cur ? cur.obj.reviewer : '';
       if (curRev !== w.from) return skip(w.id, 'มีการมอบหมายจากหน้าจออื่นแล้ว กรุณาโหลดรายการใหม่');
       var st = cur && curRev ? cur.obj.statusKey : 'todo';
       var back = curRev === email && st === 'withdraw'; // คนเดิมที่ขอถอนตัว ได้งานคืน
-      if (st === 'done') return skip(w.id, 'ส่งผลคะแนนแล้ว เปลี่ยนกรรมการไม่ได้');
+      if (st === 'done' && !w.redo) return skip(w.id, 'ส่งผลคะแนนแล้ว เปลี่ยนกรรมการไม่ได้');
       if (curRev === email && !back) return skip(w.id, 'มอบหมายให้กรรมการคนนี้อยู่แล้ว');
       if (!w.again && (back || (gone[w.id] || {})[email])) return skip(w.id, 'กรรมการคนนี้ขอถอนตัวจากคำขอนี้แล้ว เลือกคนอื่น หรือมอบหมายอีกครั้งเพื่อยืนยัน');
-      plan.push({ id: w.id, cur: cur, curRev: curRev, back: back, started: st === 'doing' || st === 'waiting' });
+      plan.push({ id: w.id, cur: cur, curRev: curRev, back: back, done: st === 'done', started: st === 'doing' || st === 'waiting' || st === 'done' });
     });
     if (plan.some(function (p) { return p.started; }) && !why) {
-      throw new Error('คำขอที่กรรมการเริ่มให้คะแนนแล้ว ต้องใส่เหตุผลที่เปลี่ยนกรรมการ');
+      throw new Error('คำขอที่กรรมการเริ่มให้คะแนนหรือส่งผลแล้ว ต้องใส่เหตุผลที่เปลี่ยนกรรมการ');
     }
     plan.forEach(function (p) {
       var o = p.cur ? p.cur.obj : {};
@@ -318,8 +393,9 @@ function apiAssign(token, items, reviewerEmail, reason) {
       if (p.cur) tabs.reviews.getRange(p.cur.row, 1, 1, REVIEW_COLS.length).setValues([row]);
       else tabs.reviews.appendRow(row);
       reviewLog_(tabs.log, me, p.id, 'กรรมการ', p.curRev, email, why);
-      // กรรมการใหม่เริ่มให้คะแนนใหม่ — ร่างของกรรมการเดิมเก็บไว้ในประวัติ ไม่หาย
-      if (draft) reviewLog_(tabs.log, me, p.id, 'ร่างคะแนนของกรรมการเดิม', draft.slice(0, 45000), '', why);
+      // กรรมการใหม่เริ่มให้คะแนนใหม่ — คะแนนและความเห็นรวมของกรรมการเดิมเก็บไว้ในประวัติ ไม่หาย
+      if (draft) reviewLog_(tabs.log, me, p.id, (p.done ? 'ผลคะแนน' : 'ร่างคะแนน') + REVIEW_OLD_SUFFIX, draft.slice(0, 45000), '', why);
+      if (o.comment) reviewLog_(tabs.log, me, p.id, 'ความเห็นรวม' + REVIEW_OLD_SUFFIX, String(o.comment), '', why);
       out.items.push({ id: p.id, status: 'todo' });
     });
     return out;

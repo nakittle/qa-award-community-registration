@@ -201,6 +201,7 @@ var Score = (function () {
     P.data.review = r.review;
     P.data.summary = r.summary;
     P.data.canEdit = r.canEdit;
+    if (r.role) P.data.role = r.role; // ผู้ดูแลที่ให้คะแนนงานของตัวเอง: ส่งผลแล้วกลับเป็นผู้ดูแล (KBS-83)
   }
 
   function saveText() {
@@ -491,7 +492,7 @@ var Score = (function () {
       oq ? '<span class="pill r-pill st-wait">รอเอกสารเพิ่ม · ครบกำหนด ' + esc(fmt.dateShort(oq.due)) + '</span>' : Review.pill(st);
     var due = d.due && d.due.due ? '<span class="sc-due">ครบกำหนด <b>' + esc(fmt.date(d.due.due)) + '</b>' + (d.due.daysLeft < 0 ? ' <span class="pill pill-stale">' + Staff.icon('alert-triangle', 16) + ' เลยกำหนด</span>' : '') + '</span>' : '';
     var s = saveText();
-    return '<div class="s-card sc-head"><div class="sc-head-1"><button class="btn btn-sm btn-ghost" type="button" id="sc-back">' + Staff.icon('chevron-left', 16) + esc(P.from === 'assign' ? 'มอบหมายงาน' : P.from === 'progress' ? (Staff.S.me && Staff.S.me.role === 'reviewer' ? 'ความคืบหน้าของฉัน' : 'ติดตามการให้คะแนน') : 'งานของฉัน') + '</button>' +
+    return '<div class="s-card sc-head"><div class="sc-head-1"><button class="btn btn-sm btn-ghost" type="button" id="sc-back">' + Staff.icon('chevron-left', 16) + esc(P.from === 'assign' ? 'มอบหมายงาน' : P.from === 'manage' ? 'จัดการคำขอ' : P.from === 'progress' ? (Staff.S.me && Staff.S.me.role === 'reviewer' ? 'ความคืบหน้าของฉัน' : 'ติดตามการให้คะแนน') : 'งานของฉัน') + '</button>' +
       '<h1>คำขอ <span class="tnum">' + esc(d.app.id) + '</span></h1>' + Review.awardCell(d.app.award) +
       '<span class="r-sub">' + esc(productLabel[d.app.product] || d.app.product || '') + '</span>' + lock + '<span class="grow"></span>' + due + '</div>' +
       '<div class="sc-head-2"><span>ตรวจแล้ว <b class="tnum" id="sc-count">' + c + '/' + total + '</b> ข้อ</span>' +
@@ -499,7 +500,7 @@ var Score = (function () {
       '<span class="grow"></span><span id="sc-save" class="sc-save ' + s.cls + '" aria-live="polite"><span class="t">' + saveLabel(s) + '</span> <button class="btn btn-sm btn-ghost" type="button" id="sc-retry"' + (showRetry() ? '' : ' hidden') + '>ลองอีกครั้ง</button></span></div></div>' +
       (P.conflict ? '<div class="s-error sc-conflict" role="alert"><span>' + conflictText() + ' ระบบไม่ได้บันทึกสิ่งที่คุณทำครั้งล่าสุด — โหลดข้อมูลล่าสุดแล้วตรวจอีกครั้งก่อนแก้ต่อ</span><button class="btn btn-sm" type="button" id="sc-reload">โหลดข้อมูลล่าสุด</button></div>' : '') +
       (!d.canEdit && st === 'done' ? '<p class="s-msg sc-locked">' + Staff.icon('lock', 16) + ' ส่งผลคะแนนแล้ว — อ่านอย่างเดียว' + (isAdmin() ? ' · ผู้ดูแลปลดล็อกได้ (ต้องใส่เหตุผล)' : ' · ถ้าต้องแก้ ติดต่อผู้ดูแลให้ปลดล็อก') + '</p>' : '') +
-      (st === 'withdraw' ? '<p class="s-msg sc-locked">' + (isAdmin() ? 'กรรมการขอถอนตัวแล้ว — มอบหมายกรรมการคนใหม่ที่เมนู "มอบหมายงาน"' : 'คุณขอถอนตัวจากคำขอนี้แล้ว ผู้ดูแลจะมอบหมายกรรมการคนอื่น') + '</p>' : '') +
+      (st === 'withdraw' ? '<p class="s-msg sc-locked">' + (isAdmin() ? 'กรรมการขอถอนตัวแล้ว — มอบหมายกรรมการคนใหม่ที่เมนู "จัดการคำขอ"' : 'คุณขอถอนตัวจากคำขอนี้แล้ว ผู้ดูแลจะมอบหมายกรรมการคนอื่น') + '</p>' : '') +
       (oq ? askBanner(oq) : '');
   }
   function askBanner(r) {
@@ -1012,9 +1013,9 @@ var Score = (function () {
   }
   function back() {
     var to = P.from;
-    if (!blocked().length) return Staff.go(to);
+    if (!blocked().length) return Staff.go(to, { back: P.id });
     modal({ title: 'ออกจากหน้านี้?', body: '<p>ข้อ ' + esc(blocked().join(', ')) + ' ยังไม่ได้บันทึก: ' + esc(itemErr(blocked()[0])) + '</p><p>ถ้าออกตอนนี้ ค่าที่ยังไม่ได้บันทึกจะหายไป</p>', ok: 'ออกจากหน้านี้', danger: true })
-      .then(function (r) { if (r) Staff.go(to); });
+      .then(function (r) { if (r) Staff.go(to, { back: P.id }); });
   }
   /** ออกจากหน้า: ส่งค่าที่ค้าง (ไม่รอผล) */
   function leave() {
@@ -1025,8 +1026,8 @@ var Score = (function () {
       if (P.pendComment !== undefined) { patch.comment = P.pendComment; if (P.reasons.comment) patch.reasons.comment = String(P.reasons.comment).trim(); }
       var id = P.id;
       Staff.api('apiReviewSave', Staff.S.token, id, patch, P.data.review.updatedAt).then(function () {
-        // รายการงานของฉันอาจโหลดก่อนบันทึกเสร็จ → โหลดใหม่ให้ความคืบหน้าตรง
-        if (Staff.S.view === 'mywork') Staff.views.mywork.show();
+        // รายการอาจโหลดก่อนบันทึกเสร็จ → โหลดใหม่ให้ความคืบหน้าและคะแนนตรง
+        if (['mywork', 'manage', 'assign'].indexOf(Staff.S.view) >= 0) Staff.views[Staff.S.view].show();
       }).catch(function (e) { Staff.toast('บันทึกค่าสุดท้ายของคำขอ ' + id + ' ไม่สำเร็จ: ' + e.message, true); });
     }
     P.req++;
@@ -1044,7 +1045,7 @@ var Score = (function () {
       revokeAll();
       P = blank();
       P.id = String(arg.id || '');
-      P.from = arg.from === 'assign' || arg.from === 'progress' ? arg.from : 'mywork';
+      P.from = ['assign', 'manage', 'progress'].indexOf(arg.from) >= 0 ? arg.from : 'mywork';
       load();
     },
     leave: leave,

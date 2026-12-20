@@ -103,6 +103,37 @@ test('ผู้ดูแล: สถานะทุกคำขอที่ส่
   assert.equal(json.includes('ขอภาพถ่ายเพิ่ม'), false, 'ไม่มีข้อความถึงผู้สมัคร');
 });
 
+test('รายการของผู้ดูแลบอกความคืบหน้าและผลคะแนน (KBS-83): ตรงกับหน้าติดตามทุกคำขอ แม้มีคนแก้ช่องสรุปใน Sheet', async () => {
+  const { g, admin, rev, A, P } = await setup();
+  setCell(g, 'การให้คะแนน', A[0].id, 'คะแนนรวม', 12);
+  setCell(g, 'การให้คะแนน', A[0].id, 'ผลรางวัล', 'พิมพ์เอง');
+  const byId = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
+  const list = byId(g.call('apiAssignList', admin).apps), prog = byId(g.call('apiProgressDashboard', admin, {}).apps);
+  assert.equal(Object.keys(list).length, SENT.length);
+  for (const id of Object.keys(list)) {
+    assert.deepEqual([list[id].status, list[id].score, list[id].result], [prog[id].st, prog[id].total ?? null, prog[id].result ?? ''], id);
+  }
+  const of = (m) => { const x = list[m.id]; return [x.status, x.checked, x.score, x.result]; };
+  assert.deepEqual(of(A[0]), ['done', list[A[0].id].items, 100, 'pass']);
+  assert.deepEqual(of(A[3]), ['todo', 0, null, '']);
+  assert.deepEqual(of(P), ['doing', 1, null, ''], 'ยังไม่ส่งผล ไม่แสดงคะแนนที่ยังไม่ครบ');
+  const mine = g.call('apiMyWork', rev).items.find((x) => x.id === A[1].id);
+  assert.deepEqual([list[A[1].id].checked, list[A[1].id].items], [mine.checked, mine.total], 'จำนวนข้อตรงกับงานของฉัน');
+});
+
+test('ผู้ดูแลที่มีงานให้คะแนน (KBS-83): อยู่ในความคืบหน้ารายกรรมการและนับว่าใช้งานอยู่ · ไม่มีงานไม่แสดง', async () => {
+  const { g, admin, A, P } = await setup();
+  const me = () => g.call('apiProgressDashboard', admin, {}).reviewers.find((r) => r.email === 'admin@example.com');
+  assert.equal(me(), undefined);
+  const free = SENT.find((m) => !A.concat(P).some((x) => x.id === m.id));
+  g.call('apiAssign', admin, [{ id: free.id, from: '' }], 'admin@example.com', '');
+  assert.deepEqual([me().name, me().active], ['ทดสอบ ผู้ดูแล', true]);
+  const staff = g.sheets.get('เจ้าหน้าที่').rows;
+  staff.find((r) => r[0] === 'other@example.com')[2] = 'viewer'; // เปลี่ยนบทบาทแล้ว ทำงานค้างต่อไม่ได้
+  g.ctx.progressCacheClear_();
+  assert.equal(g.call('apiProgressDashboard', admin, {}).reviewers.find((r) => r.email === 'other@example.com').active, false);
+});
+
 test('สิทธิ์: ผู้บริหารเห็นตัวเลขรวม + ชื่อเฉพาะคำขอที่ส่งผลแล้ว (D9) · กรรมการเห็นเฉพาะงานของตนไม่มีคะแนน', async () => {
   const { g, viewer, rev, other, A, P } = await setup();
   const v = g.call('apiProgressDashboard', viewer, {});
