@@ -297,6 +297,79 @@ test('ขอถอนตัว (มีส่วนได้เสีย): ต้
   assert.equal(r.assigned, 1);
 });
 
+/* ---------------- KBS-83: ผู้ดูแลที่ได้รับมอบหมายเป็นกรรมการของคำขอเอง ---------------- */
+
+/** ผู้ดูแล 2 คน · admin@ เป็นกรรมการของคำขอ A */
+async function adminAsReviewer() {
+  const g = await staffGas();
+  g.sheets.get('เจ้าหน้าที่').rows.push(['admin2@example.com', 'ทดสอบ ผู้ดูแล สอง', 'ผู้ดูแล', '', 'TRUE', '']);
+  const app = firstOf('A'), admin = login(g, 'admin@example.com'), admin2 = login(g, 'admin2@example.com');
+  g.call('apiAssign', admin2, [{ id: app.id, from: '' }], 'admin@example.com', '');
+  const award = g.ctx.QA_AWARDS.annual, lv = award.sections.flatMap((s) => s.items).find((i) => i.type === 'level');
+  const lower = { [lv.id]: { level: lv.levels[1].id, score: lv.levels[1].lo, note: 'ทดสอบ' } };
+  return { g, app, admin, admin2, award, lv, lower, open: g.call('apiReviewOpen', admin, app.id), logs: () => rows(g, 'ประวัติการให้คะแนน') };
+}
+
+test('ผู้ดูแลเป็นกรรมการของคำขอเอง (KBS-83): ให้คะแนนแบบกรรมการจนส่งผล · ส่งแล้วกลับเป็นผู้ดูแล แก้ต้องมีเหตุผลและปลดล็อกได้', async () => {
+  const { g, app, admin, award, lv, lower, open, logs } = await adminAsReviewer();
+  assert.deepEqual([open.role, open.canEdit, open.review.status], ['reviewer', true, 'todo']);
+  let r = g.call('apiReviewSave', admin, app.id, { items: full(award), comment: 'ทดสอบ' }, open.review.updatedAt);
+  assert.deepEqual([r.role, r.review.status, r.review.adminItems, r.review.adminEditedAt], ['reviewer', 'doing', [], ''], 'ไม่ต้องใส่เหตุผล และไม่ใช่การแก้ของผู้ดูแล');
+  assert.ok(r.review.startedAt, 'เริ่มนับเวลาเหมือนกรรมการ');
+  assert.equal(logs().length, 1, 'ร่างของตัวเองไม่ลงประวัติ (มีแค่แถวมอบหมาย)');
+  r = g.call('apiReviewSubmit', admin, app.id, r.review.updatedAt);
+  assert.deepEqual([r.role, r.canEdit, r.review.status, r.summary.total], ['admin', true, 'done', 100]);
+  assert.deepEqual(logs().at(-1).slice(1, 5), ['admin@example.com', 'กรรมการ', app.id, 'ส่งผลคะแนน']);
+
+  throws(() => g.call('apiReviewSave', admin, app.id, { items: lower }, r.review.updatedAt), /เหตุผล.*ข้อ/);
+  r = g.call('apiReviewSave', admin, app.id, { items: lower, reasons: { [lv.id]: 'พิมพ์ผิด' } }, r.review.updatedAt);
+  assert.deepEqual([r.role, r.review.status, r.review.adminItems], ['admin', 'done', [lv.id]]);
+  const again = g.call('apiReviewOpen', admin, app.id);
+  assert.equal(again.role, 'admin');
+  assert.equal(again.origItems[lv.id].score, lv.levels[0].hi, 'ยังเห็นคะแนนที่ส่งไว้ตอนเป็นกรรมการ');
+
+  r = g.call('apiReviewUnlock', admin, app.id, 'ขอแก้', r.review.updatedAt);
+  assert.deepEqual([r.role, r.canEdit, r.review.status, r.mailed], ['reviewer', true, 'doing', true]);
+  r = g.call('apiReviewSave', admin, app.id, { items: { [lv.id]: full(award)[lv.id] } }, r.review.updatedAt);
+  assert.deepEqual(r.review.adminItems, [], 'แก้กลับในฐานะกรรมการ ข้อนั้นเป็นคะแนนของกรรมการอีกครั้ง');
+  assert.equal(logs().at(-1)[2], 'กรรมการ');
+});
+
+test('ผู้ดูแลคนอื่นแก้คำขอที่ผู้ดูแลอีกคนเป็นกรรมการ (KBS-83): ยังเป็นผู้ดูแล ต้องใส่เหตุผลทุกข้อ · ขอถอนตัวแทนไม่ได้', async () => {
+  const { g, app, admin, admin2, lv, lower, open, logs } = await adminAsReviewer();
+  const other = g.call('apiReviewOpen', admin2, app.id);
+  assert.deepEqual([other.role, other.canEdit], ['admin', true]);
+  throws(() => g.call('apiReviewSave', admin2, app.id, { items: lower }, open.review.updatedAt), /เหตุผล.*ข้อ/);
+  const r = g.call('apiReviewSave', admin2, app.id, { items: lower, reasons: { [lv.id]: 'ตรวจซ้ำ' } }, open.review.updatedAt);
+  assert.deepEqual([r.role, r.review.status, r.review.adminItems], ['admin', 'todo', [lv.id]]);
+  assert.equal(logs().at(-1)[2], 'ผู้ดูแล');
+  throws(() => g.call('apiReviewWithdraw', admin2, app.id, 'x', r.review.updatedAt), /ไม่ได้รับมอบหมายให้คุณ/);
+  assert.equal(g.call('apiReviewOpen', admin, app.id).review.adminEditedBy, 'admin2@example.com', 'ผู้ดูแลเห็นว่าใครแก้ แม้กำลังทำหน้าที่กรรมการ');
+});
+
+test('ผู้ดูแลที่เป็นกรรมการขอถอนตัวได้ (KBS-83): แจ้งผู้ดูแลทุกคน · แก้ต่อและเปิดไฟล์ไม่ได้ · ยังมอบหมายให้คนอื่นได้', async () => {
+  const { g, app, admin, open, logs } = await adminAsReviewer();
+  const file = Object.values(open.files).flat()[0];
+  assert.ok(file, 'คำขอจำลองต้องมีไฟล์');
+  const n = g.mails.length;
+  const w = g.call('apiReviewWithdraw', admin, app.id, 'เป็นญาติกับผู้สมัคร', open.review.updatedAt);
+  assert.deepEqual([w.role, w.canEdit, w.review.status], ['reviewer', false, 'withdraw']);
+  assert.deepEqual(g.mails.slice(n).map((m) => m.to).sort(), ['admin2@example.com', 'admin@example.com']);
+  assert.deepEqual(logs().at(-1).slice(1, 5), ['admin@example.com', 'กรรมการ', app.id, 'ขอถอนตัว']);
+  throws(() => g.call('apiReviewSave', admin, app.id, { items: { 1.1: { pass: true } }, reasons: { 1.1: 'x' } }, w.review.updatedAt), /คุณขอถอนตัว/);
+  throws(() => g.call('apiReviewFile', admin, app.id, file.id), /ขอถอนตัว.*เปิดไฟล์ไม่ได้/);
+  assert.equal(g.call('apiAssign', admin, [{ id: app.id, from: 'admin@example.com' }], 'other@example.com', '').assigned, 1);
+});
+
+test('ผู้ดูแลที่เป็นกรรมการขอเอกสารเพิ่มได้ (KBS-83): ลงประวัติเป็นกรรมการ และยกเลิกการขอเองได้', async () => {
+  const { g, app, admin, open, logs } = await adminAsReviewer();
+  const r = g.call('apiDocRequest', admin, app.id, { items: ['2.1'], message: 'ขอภาพถ่ายเพิ่ม', due: '2026-12-25' }, open.review.updatedAt);
+  assert.deepEqual([r.state.role, r.state.review.status, r.docReqs[0].by], ['reviewer', 'waiting', 'ทดสอบ ผู้ดูแล']);
+  assert.equal(logs().at(-1)[2], 'กรรมการ');
+  const c = g.call('apiDocRequestCancel', admin, app.id, 'ได้เอกสารแล้ว', r.state.review.updatedAt);
+  assert.deepEqual([c.state.role, c.state.review.status], ['reviewer', 'doing']);
+});
+
 test('ค่าที่ส่งกลับหน้าเว็บไม่มี Date และคำขอที่ผู้ใช้ส่งมาแปลก ๆ ไม่ทำให้ Sheet พัง', async () => {
   const { g, app, reviewer, open } = await setup();
   throws(() => g.call('apiReviewSave', reviewer, app.id, null, open.review.updatedAt), /ข้อมูลไม่ถูกต้อง/);

@@ -126,14 +126,14 @@ function progressStats_() {
   var names = bag_();
   staff.forEach(function (s) { names[s.email] = s.name || s.email; });
 
-  // กรรมการ: ทุกคนที่มีบทบาทกรรมการ + อีเมลที่ยังมีงานค้างแม้ถูกลบออกจากรายชื่อ
+  // กรรมการ: ทุกคนที่มีบทบาทกรรมการ + คนอื่นที่มีงาน (ผู้ดูแลที่ได้รับมอบหมาย — KBS-83 · อีเมลที่ถูกลบออกจากรายชื่อแล้ว)
   var reviewers = [], rIndex = bag_();
   function rvIdx(email) {
     if (!email) return -1;
     if (rIndex[email] === undefined) {
       var s = staff.filter(function (x) { return x.email === email; })[0];
       rIndex[email] = reviewers.length;
-      reviewers.push({ email: email, name: s ? (s.name || email) : email, active: s ? !!s.active && s.role === 'reviewer' : false });
+      reviewers.push({ email: email, name: s ? (s.name || email) : email, active: canReview_(s) });
     }
     return rIndex[email];
   }
@@ -229,7 +229,7 @@ function progressActivity_(sh, names) {
   for (var i = rows.length - 1; i >= 0 && out.length < PROGRESS_ACTIVITY; i--) {
     var o = rowToObj_(REVIEW_LOG_COLS, rows[i]);
     var item = String(o.item || '').trim(), appId = String(o.appId || '').trim();
-    if (!appId || item === 'ร่างคะแนนของกรรมการเดิม') continue;
+    if (!appId || item.slice(-REVIEW_OLD_SUFFIX.length) === REVIEW_OLD_SUFFIX) continue;
     var by = String(o.by || '').trim().toLowerCase();
     var role = String(o.role || '');
     var who = role === 'ผู้สมัคร' ? 'ผู้สมัคร' : names[by] || (by ? by : 'เจ้าหน้าที่');

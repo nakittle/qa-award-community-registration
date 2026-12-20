@@ -284,15 +284,19 @@
   .r-filters { margin-bottom: var(--staff-gap); gap: var(--space-4); }
   .r-filters .s-filters { margin: 0; }
   .r-frow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+  .r-f5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .r-frow label, .r-bar-why { display: grid; gap: var(--space-1); font-size: var(--text-label); font-weight: 600; }
   .r-frow .input, .r-bar .input, .p-sel .input { font: 400 var(--text-body)/var(--leading-body) var(--font-ui); }
   .r-tbl :is(td, th, .r-pill), .r-item .r-pill { white-space: nowrap; }
-  .r-tbl .r-ck { width: var(--control-height); padding: 0; }
+  /* ชื่อที่ผู้สมัครพิมพ์ยาวได้ ตัดบรรทัดในช่อง (KBS-83) */
+  :is(.r-tbl, .m-tbl) td.r-name { min-width: 8.5rem; white-space: normal; overflow-wrap: anywhere; }
+  .r-tbl .r-rev { display: inline-block; min-width: 5.5rem; white-space: normal; }
+  .r-tbl.s-tbl :is(th, td) { padding-inline: var(--space-2); }
+  .r-tbl .r-ck, .r-tbl.s-tbl .r-ck { width: var(--control-height); padding: 0; }
   .r-ck label { display: grid; place-items: center; width: var(--control-height); min-height: var(--control-height); cursor: pointer; }
   .r-ck input { width: 20px; height: 20px; margin: 0; accent-color: var(--link-text); cursor: pointer; }
   .r-list .table-scroll { scroll-padding-block: var(--space-9) var(--space-2); }
   .r-tbl.s-tbl tbody tr.sel > * { background: var(--info-bg); }
-  .r-tbl.s-tbl tbody th.r-id { font-weight: 700; color: var(--c-royal); }
   .r-aw { display: inline-flex; align-items: center; font: 600 var(--text-label)/var(--leading-heading) var(--font-ui); }
   .r-muted { color: var(--muted-text); }
   .r-pill { font-size: var(--text-meta); padding: var(--space-1) var(--space-2); white-space: nowrap; }
@@ -320,6 +324,37 @@
   .r-actions { margin-inline-start: auto; justify-content: flex-end; gap: var(--space-2); }
   html:has(.r-bar) { scroll-padding-bottom: calc(42dvh + var(--space-5) + env(safe-area-inset-bottom, 0px)); }
   .staff:has(.r-bar) .toast { bottom: calc(42dvh + var(--space-5)); pointer-events: none; }
+  /* ---------- จัดการคำขอ (KBS-83): พื้นที่กว้างตั้งแต่ 62rem เป็นตาราง หัวตารางติดขอบบนของหน้า · แคบกว่านั้นแถวละการ์ด ---------- */
+  #m-root { display: contents; }
+  .m-list { container: requests / inline-size; }
+  :is(.r-tbl, .m-tbl) .r-id, .m-score b { display: block; font-weight: 700; color: var(--c-royal); }
+  .m-tbl :is(.m-id, .r-pill, .m-score) { white-space: nowrap; }
+  .m-tbl .r-name b { font-weight: 600; }
+  .m-tbl .p-sub { max-width: none; }
+  .m-score small { display: block; font-size: var(--text-meta); }
+  .m-pass { color: var(--success-text); }
+  .m-fail { color: var(--error-text); }
+  .m-tbl td.m-act { min-width: 15rem; }
+  .m-act > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .m-act .btn { white-space: nowrap; }
+  .m-note { margin: var(--space-2) 0 0; font-size: var(--text-label); color: var(--warning-text); }
+  .m-note:empty { display: none; }
+  @container requests (max-width: 61.99rem) {
+    .m-tbl { display: block; background: transparent; }
+    .m-tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .m-tbl tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+    .m-tbl tbody tr {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto auto auto 1fr; gap: var(--space-3); min-width: 0; padding: var(--space-4);
+      border: 1px solid var(--divider); border-radius: var(--radius-card); box-shadow: var(--shadow-card);
+    }
+    .m-tbl tbody tr:is(:hover, :focus-within) { background: var(--info-bg); }
+    .m-tbl.s-tbl tbody :is(th, td) { display: block; min-width: 0; padding: 0; border: 0; background: transparent; }
+    .m-tbl :is(.m-id, .r-name, .m-act) { grid-column: 1 / -1; }
+    .m-tbl.s-tbl tbody .m-id { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+    .m-tbl td[data-l]::before { content: attr(data-l); display: block; font: 600 var(--text-meta)/var(--leading-body) var(--font-ui); color: var(--muted-text); }
+    .m-tbl.s-tbl tbody .m-act { align-self: end; padding-top: var(--space-3); border-top: 1px solid var(--divider); }
+  }
+  @container requests (max-width: 39.99rem) { .m-tbl tbody { grid-template-columns: minmax(0, 1fr); } }
   .r-due, .r-item-h { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; }
   .r-due, .r-sub { font-size: var(--text-label); color: var(--muted-text); margin-top: var(--space-1); }
   .r-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -344,8 +379,8 @@
   }
   @media (max-width: 520px) {
     .r-cards { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
-    .r-card { flex-direction: row; align-items: center; gap: var(--space-2); }
-    .r-card .k { flex: 1; }
+    .r-cards .r-card { flex-direction: row; align-items: center; gap: var(--space-2); }
+    .r-cards .r-card .k { flex: 1; }
   }
 
   /* ---------- หน้าให้คะแนน (KBS-49 · แผนหัวข้อ 8.4–8.5) ---------- */
@@ -626,14 +661,14 @@
     @page { size: A4 landscape; margin: 10mm; }
     body.staff { background: var(--surface-bg); overflow: visible; }
     .staff-sidebar, #app > .s-top, .s-shade, .s-upd .btn, .s-filters button:not([aria-pressed="true"]),
-    .s-seg, details.s-table, .s-prov-actions, .s-skip, .toast, .p-exp, .p-frow, .p-filters, [data-open], .s-error .btn { display: none !important; }
+    .s-seg, details.s-table, .s-prov-actions, .s-skip, .toast, .p-exp, .p-frow, .p-filters, [data-open], .m-act, .m-list .btn, #m-root, .s-error .btn { display: none !important; }
     .staff-sidebar + main, .staff-sidebar.is-collapsed + main { margin: 0; padding: 0; transition: none; }
     .s-wrap { padding: 0; }
     .s-card, .s-kpi { box-shadow: none; break-inside: avoid; }
     .p-print { display: block; font-size: var(--text-meta); margin: 0 0 var(--space-2); }
     .breadcrumbs, #r-bar-slot, .sc-bar, .sc-secondary, .sc-modal-bg, #sc-tabs-slot, .sc-page .btn,
     .sc-rv-act, #sc-comment, #sc-creason, [for="sc-creason"] { display: none !important; }
-    .sc-page { container-type: normal; }
+    .sc-page, .m-list { container-type: normal; }
     .sc-page, .sc-page * { background: var(--surface-bg) !important; color: var(--body-text) !important; box-shadow: none !important; }
     .sc-page .s-card, .sc-grid { display: block; position: static; overflow: visible; max-height: none; break-inside: auto; }
     .sc-review .score-table { min-width: 0; }

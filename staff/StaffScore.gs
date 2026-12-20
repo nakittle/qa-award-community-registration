@@ -9,6 +9,7 @@
  * คะแนนเต็ม ช่วงระดับ และข้อตัดสิทธิ์ใช้ Criteria.gs ชุดเดียวกับผู้สมัคร (ไม่มีเกณฑ์ 2 ชุด)
  *
  * สิทธิ์: กรรมการแก้ได้เฉพาะคำขอที่ได้รับมอบหมาย และก่อนส่งผล · ผู้ดูแลแก้ได้ทั้งก่อนและหลังส่ง (D2) ทุกข้อที่แก้ต้องมีเหตุผล
+ *        ผู้ดูแลที่ได้รับมอบหมายคำขอเอง ทำงานแบบกรรมการจนกว่าจะส่งผล แล้วกลับเป็นผู้ดูแล (reviewActing_ — KBS-83)
  * ทุกการเขียนตรวจ updatedAt ที่หน้าเว็บถือไว้ (สองหน้าจอแก้คำขอเดียวกัน → หน้าจอข้อมูลเก่าถูกปฏิเสธ ไม่เขียนทับ)
  */
 
@@ -185,23 +186,33 @@ function reviewPublic_(o) {
   };
 }
 
+/** ผู้เรียกในบทบาทที่ใช้กับคำขอนี้ (o = แถวการให้คะแนน): ผู้ดูแลที่เป็นกรรมการของคำขอเองและยังไม่ส่งผล = กรรมการ (KBS-83) */
+function reviewActing_(staff, o) {
+  if (staff.role !== 'admin' || o.reviewer !== staff.email || o.statusKey === 'done') return staff;
+  var as = {};
+  Object.keys(staff).forEach(function (k) { as[k] = staff[k]; });
+  as.role = 'reviewer';
+  return as;
+}
+
 function reviewCanEdit_(me, status) {
   if (me.role === 'admin') return status !== 'withdraw';
   return status === 'todo' || status === 'doing' || status === 'waiting';
 }
 
 /**
- * ตรวจสิทธิ์ + อ่านคำขอ → {me, id, tabs, rec, app, data, award, productType}
+ * ตรวจสิทธิ์ + อ่านคำขอ → {staff, me, id, tabs, rec, app, data, award, productType}
  * กรรมการ: เฉพาะคำขอที่ได้รับมอบหมาย · ผู้ดูแล: ทุกคำขอที่มอบหมายแล้ว
+ * staff = ผู้เรียกตามรายชื่อเจ้าหน้าที่ · me = คนเดียวกันในบทบาทที่ใช้กับคำขอนี้ (reviewActing_)
  */
 function reviewAccess_(token, appId, roles) {
-  var me = requireStaff_(token, roles || ['reviewer', 'admin']);
+  var staff = requireStaff_(token, roles || REVIEWER_ROLES);
   var id = String(appId == null ? '' : appId).trim();
   if (!/^[\w-]{1,40}$/.test(id)) throw new Error('เลขคำขอไม่ถูกต้อง');
   var tabs = reviewTabs_();
   var rec = reviewRows_(tabs.reviews).byId[id];
   if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + id + ' ยังไม่ได้มอบหมายให้กรรมการ');
-  if (me.role === 'reviewer' && rec.obj.reviewer !== me.email) throw new Error('คำขอ ' + id + ' ไม่ได้รับมอบหมายให้คุณ');
+  if (staff.role === 'reviewer' && rec.obj.reviewer !== staff.email) throw new Error('คำขอ ' + id + ' ไม่ได้รับมอบหมายให้คุณ');
   var found = findApp_(id);
   if (!found || found.obj.status !== STATUS_SUBMITTED) throw new Error('ไม่พบคำขอ ' + id + ' ที่ส่งแล้ว');
   var award = intakeAward_(found.obj);
@@ -209,14 +220,15 @@ function reviewAccess_(token, appId, roles) {
   var data = readJson_(found.obj.json);
   if (!data || typeof data !== 'object') data = {};
   var ap = data.applicant && typeof data.applicant === 'object' ? data.applicant : {};
-  return { me: me, id: id, tabs: tabs, rec: rec, app: found.obj, data: data, applicant: ap, award: award, productType: ap.productType };
+  return { staff: staff, me: reviewActing_(staff, rec.obj), id: id, tabs: tabs, rec: rec, app: found.obj, data: data, applicant: ap, award: award, productType: ap.productType };
 }
 
-/** อ่านแถวล่าสุดภายใน lock แล้วตรวจ updatedAt ที่หน้าเว็บถือไว้ */
+/** อ่านแถวล่าสุดภายใน lock แล้วตรวจ updatedAt ที่หน้าเว็บถือไว้ · ปรับ ax.me ตามแถวล่าสุด */
 function reviewFresh_(ax, base) {
   var rec = reviewRows_(ax.tabs.reviews).byId[ax.id];
   if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + ax.id + ' ยังไม่ได้มอบหมายให้กรรมการ');
-  if (ax.me.role === 'reviewer' && rec.obj.reviewer !== ax.me.email) throw new Error('คำขอ ' + ax.id + ' ไม่ได้รับมอบหมายให้คุณแล้ว');
+  if (ax.staff.role === 'reviewer' && rec.obj.reviewer !== ax.staff.email) throw new Error('คำขอ ' + ax.id + ' ไม่ได้รับมอบหมายให้คุณแล้ว');
+  ax.me = reviewActing_(ax.staff, rec.obj);
   var seen = String(base == null ? '' : base);
   if (seen !== String(rec.obj.updatedAt || '')) {
     // ผู้สมัครส่งเอกสารกลับหลังหน้านี้โหลด → บอกตรง ๆ กรรมการจะได้รู้ว่าเอกสารที่รอมาแล้ว (KBS-79)
@@ -264,11 +276,12 @@ function reviewWrite_(ax, rec, o, items) {
   return s;
 }
 
+/** สถานะล่าสุดที่ส่งไปหน้าเว็บ · role = บทบาทหลังการเขียนครั้งนี้ (ส่งผล/ปลดล็อกแล้วบทบาทของผู้ดูแลที่เป็นกรรมการเองเปลี่ยน) */
 function reviewState_(ax, o, summary) {
   o.statusKey = reviewStatusKey_(o.status);
-  var pub = reviewPublic_(o);
-  if (ax.me.role !== 'admin') pub.adminEditedBy = ''; // กรรมการรู้ว่าผู้ดูแลแก้ แต่ไม่ส่งอีเมลผู้ดูแล (KBS-74)
-  return { review: pub, summary: summary || reviewSummary_(ax.award, pub.items, ax.productType), canEdit: reviewCanEdit_(ax.me, pub.status) };
+  var pub = reviewPublic_(o), me = reviewActing_(ax.staff, o);
+  if (ax.staff.role !== 'admin') pub.adminEditedBy = ''; // กรรมการรู้ว่าผู้ดูแลแก้ แต่ไม่ส่งอีเมลผู้ดูแล (KBS-74)
+  return { review: pub, summary: summary || reviewSummary_(ax.award, pub.items, ax.productType), canEdit: reviewCanEdit_(me, pub.status), role: me.role };
 }
 
 /** ไฟล์ต่อช่อง · since (เวลาที่ขอเอกสารเพิ่มครั้งแรก) → ไฟล์ที่อัปโหลดหลังจากนั้น = ส่งเพิ่ม (KBS-50) */
@@ -302,11 +315,11 @@ function apiReviewOpen(token, appId) {
     answers: ax.data.answers && typeof ax.data.answers === 'object' ? ax.data.answers : {},
     files: files,
     self: reviewSelf_(ax.award, ax.data, files),
-    review: st.review, summary: st.summary, canEdit: st.canEdit, role: ax.me.role,
+    review: st.review, summary: st.summary, canEdit: st.canEdit, role: st.role,
     thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_(),
     criteria: reviewCriteria_(ax.award), origItems: reviewOrigItems_(ax.tabs.log, ax.id, ax.rec.obj, st.review.adminItems),
     due: reviewDue_(), fileMaxMb: REVIEW_FILE_MAX_BYTES / 1024 / 1024,
-    docReqs: docReqPublic_(docRows, ax.me), docReqDays: docReqDefaultDays_(), today: docReqToday_()
+    docReqs: docReqPublic_(docRows, ax.staff), docReqDays: docReqDefaultDays_(), today: docReqToday_()
   };
 }
 
@@ -517,7 +530,8 @@ function apiReviewUnlock(token, appId, reason, base) {
 /** กรรมการขอถอนตัว (มีส่วนได้เสีย) → แจ้งผู้ดูแลทางอีเมลให้มอบหมายคนอื่น */
 function apiReviewWithdraw(token, appId, reason, base) {
   var why = String(reason == null ? '' : reason).trim().slice(0, REVIEW_REASON_MAX);
-  var ax = reviewAccess_(token, appId, ['reviewer']);
+  var ax = reviewAccess_(token, appId);
+  if (ax.rec.obj.reviewer !== ax.staff.email) throw new Error('คำขอ ' + ax.id + ' ไม่ได้รับมอบหมายให้คุณ'); // ผู้ดูแลขอถอนตัวแทนกรรมการไม่ได้
   if (!why) throw new Error('กรุณาใส่เหตุผลที่ขอถอนตัว');
   var out = withStaffLock_(function () {
     var rec = reviewFresh_(ax, base);
@@ -554,7 +568,7 @@ function reviewMailOpen_(menu) {
 function reviewMailReviewer_(email, subject, lines, tail) {
   try {
     var to = findStaff_(email), due = reviewDue_().due;
-    if (!to || to.role !== 'reviewer') return 'ไม่ได้ส่งอีเมลแจ้ง เพราะกรรมการคนนี้ถูกปิดใช้งานหรือเปลี่ยนบทบาทแล้ว';
+    if (!canReview_(to)) return 'ไม่ได้ส่งอีเมลแจ้ง เพราะกรรมการคนนี้ถูกปิดใช้งานหรือเปลี่ยนบทบาทแล้ว';
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('โควตาอีเมลวันนี้หมด');
     var site = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570');
     var body = ['เรียน ' + (to.name || 'กรรมการ'), ''].concat(lines, '');

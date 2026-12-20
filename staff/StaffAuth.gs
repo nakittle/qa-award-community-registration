@@ -22,10 +22,11 @@ var STAFF_COLS = [
   ['email', 'อีเมล'],
   ['name', 'ชื่อ'],
   ['role', 'บทบาท'],
-  ['awards', 'ประเภทรางวัลที่ดูแล'],
+  ['regions', 'เขตสุขภาพที่ดูแล'],
   ['active', 'ใช้งานอยู่'],
   ['note', 'หมายเหตุ']
 ];
+var STAFF_OLD_REGIONS_LABEL = 'ประเภทรางวัลที่ดูแล'; // หัวคอลัมน์ "เขตสุขภาพที่ดูแล" ก่อน KBS-83
 var STAFF_ROLES = { admin: 'ผู้ดูแล', reviewer: 'กรรมการ', viewer: 'ผู้บริหาร' };
 var STAFF_ROLE_ALIASES = { 'ผู้ดูแล': 'admin', 'ผู้ดูแลระบบ': 'admin', 'กรรมการ': 'reviewer', 'ผู้บริหาร': 'viewer' };
 
@@ -95,6 +96,25 @@ function truthy_(v) {
   return v === true || /^(true|ใช่|y|yes|1|✓)$/i.test(String(v == null ? '' : v).trim());
 }
 
+/**
+ * ช่อง "เขตสุขภาพที่ดูแล" → {list: เลขเขต 1–13 เรียงแล้ว, odd: คำที่อ่านไม่ออก} (KBS-83)
+ * รับ "4, 5" · "1-3" · "เขต 4 และ 5" · เลขไทย · list ว่าง = ทุกเขต
+ */
+function staffRegions_(text) {
+  var on = {}, odd = [];
+  String(text || '').trim().replace(/^(ทุกเขต(สุขภาพ)?|ทั้งหมด)$/, '')
+    .replace(/[๐-๙]/g, function (d) { return d.charCodeAt(0) - 0x0E50; })
+    .replace(/เขตสุขภาพ|เขต|ที่|และ/g, ' ').replace(/\s*([-–—]|ถึง)\s*/g, '-')
+    .split(/[\s,;\/]+/).forEach(function (w) {
+      if (!w) return;
+      var m = /^(\d+)(?:-(\d+))?$/.exec(w);
+      var from = m ? Number(m[1]) : 0, to = m && m[2] ? Number(m[2]) : from;
+      if (!QA_REGIONS[from] || !QA_REGIONS[to] || to < from) { odd.push(w); return; }
+      for (var r = from; r <= to; r++) on[r] = true;
+    });
+  return { list: Object.keys(on).map(Number).sort(function (a, b) { return a - b; }), odd: odd };
+}
+
 /** รายชื่อเจ้าหน้าที่ทั้งหมดจากแท็บ "เจ้าหน้าที่" — อ่านตามชื่อหัวคอลัมน์ (ผู้ดูแลสลับคอลัมน์ได้) */
 function staffList_() {
   var sh = staffSs_().getSheetByName(SHEET_STAFF);
@@ -108,14 +128,18 @@ function staffList_() {
     var at = head.indexOf(c[1]);
     idx[c[0]] = at >= 0 ? at : i;
   });
-  return sh.getRange(2, 1, last - 1, width).getValues().map(function (r, i) {
+  var rows = sh.getRange(2, 1, last - 1, width).getValues();
+  // พิมพ์ "4, 5" หรือ "4-6" แล้ว Google Sheet อาจเก็บเป็นวันที่ → ใช้ข้อความที่ช่องแสดง · อ่านเพิ่มเฉพาะเมื่อเจอ เพราะทุกคำสั่งเรียกฟังก์ชันนี้
+  var dated = rows.some(function (r) { return Object.prototype.toString.call(r[idx.regions]) === '[object Date]'; });
+  var shown = dated ? sh.getRange(2, idx.regions + 1, last - 1, 1).getDisplayValues() : null;
+  return rows.map(function (r, i) {
     var v = function (k) { return String(cellValue_(r[idx[k]]) || '').trim(); };
-    var text = { role: v('role'), awards: v('awards'), active: v('active') };
+    var text = { role: v('role'), regions: shown ? shown[i][0] : v('regions'), active: v('active') };
     return {
       email: v('email').toLowerCase(),
       name: v('name'),
       role: STAFF_ROLES[text.role.toLowerCase()] ? text.role.toLowerCase() : (STAFF_ROLE_ALIASES[text.role] || ''),
-      awards: text.awards.toUpperCase().split(/[\s,]+/).filter(function (a) { return /^[ABPE]$/.test(a); }),
+      regions: staffRegions_(text.regions).list, // [] = ทุกเขต
       active: truthy_(text.active),
       row: i + 2, text: text // เลขแถวและข้อความตามที่พิมพ์ — ใช้ตรวจการพิมพ์ผิดเท่านั้น (StaffCheck.gs) ห้ามส่งไปหน้าเว็บ
     };
@@ -133,7 +157,7 @@ function findStaff_(email) {
 }
 
 function publicMe_(s) {
-  return { email: s.email, name: s.name, role: s.role, roleLabel: STAFF_ROLES[s.role], awards: s.awards };
+  return { email: s.email, name: s.name, role: s.role, roleLabel: STAFF_ROLES[s.role], regions: s.regions };
 }
 
 function otpKey_(e) { return 'otp:' + sha256_(e).slice(0, 40); }
@@ -353,9 +377,17 @@ function setupStaff() {
   }
   var added = false;
   if (sh.getLastRow() < 2) {
-    sh.appendRow(objToRow_(STAFF_COLS, { email: owner, name: 'ผู้ดูแลระบบ', role: 'admin', awards: '', active: true, note: 'แถวแรก (setupStaff)' }));
+    sh.appendRow(objToRow_(STAFF_COLS, { email: owner, name: 'ผู้ดูแลระบบ', role: 'admin', regions: '', active: true, note: 'แถวแรก (setupStaff)' }));
     added = true;
   }
+  // คอลัมน์เขตสุขภาพ (KBS-83): เปลี่ยนชื่อหัวคอลัมน์เดิม และเก็บเป็นข้อความตามที่พิมพ์ "4-6" จึงไม่กลายเป็นวันที่
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (h) { return String(cellValue_(h)).trim(); });
+  var label = STAFF_COLS[colIndex_(STAFF_COLS, 'regions')][1], at = head.indexOf(label);
+  if (at < 0) {
+    at = head.indexOf(STAFF_OLD_REGIONS_LABEL);
+    if (at >= 0) sh.getRange(1, at + 1).setValue(label);
+  }
+  if (at >= 0) sh.getRange(2, at + 1, sh.getMaxRows() - 1, 1).setNumberFormat('@');
   ensureReviewTabs_(); // แท็บการให้คะแนน / ประวัติ / ขอเอกสารเพิ่ม (ระยะ 2 — KBS-47) ไม่ลบข้อมูลเดิม
   var msg = 'แท็บ "' + SHEET_STAFF + '" พร้อมใช้ · เจ้าหน้าที่ ' + (sh.getLastRow() - 1) + ' คน' + (added ? ' (เพิ่ม ' + owner + ' เป็น admin)' : '');
   console.log(msg);

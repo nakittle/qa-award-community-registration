@@ -5,9 +5,9 @@ import { randomBytes } from 'node:crypto';
 import { rng } from './seed.mjs';
 
 const REVIEWERS = [
-  ['reviewer@example.com', 'ทดสอบ กรรมการ', 'A,B'],
-  ['reviewer2@example.com', 'ทดสอบ กรรมการ สอง', 'P,E'],
-  ['reviewer3@example.com', 'ทดสอบ กรรมการ สาม', '']
+  ['reviewer@example.com', 'ทดสอบ กรรมการ', ''],
+  ['reviewer2@example.com', 'ทดสอบ กรรมการ สอง', '1-6'],
+  ['reviewer3@example.com', 'ทดสอบ กรรมการ สาม', '7-13']
 ];
 
 /** session ตรง ๆ (ไม่ส่งอีเมลรหัส) */
@@ -38,7 +38,7 @@ export function seedReviews(g, { seed = 30 } = {}) {
   const C = g.ctx;
   for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม', 'ส่งออกผลคะแนน']) g.sheets.delete(t);
   const staff = g.sheets.get('เจ้าหน้าที่');
-  for (const [email, name, awards] of REVIEWERS) if (!staff.rows.some((r) => String(r[0]).toLowerCase() === email)) staff.rows.push([email, name, 'reviewer', awards, 'TRUE', 'ข้อมูลทดสอบ']);
+  for (const [email, name, regions] of REVIEWERS) if (!staff.rows.some((r) => String(r[0]).toLowerCase() === email)) staff.rows.push([email, name, 'reviewer', regions, 'TRUE', 'ข้อมูลทดสอบ']);
   const admin = token(g, 'admin@example.com');
   const tok = Object.fromEntries(REVIEWERS.map(([e]) => [e, token(g, e)]));
   const awardOf = Object.fromEntries(C.QA_AWARD_ORDER.map((k) => [C.QA_AWARDS[k].code, C.QA_AWARDS[k]]));
@@ -46,7 +46,7 @@ export function seedReviews(g, { seed = 30 } = {}) {
   const plan = [];
   for (const a of list) {
     if (R.chance(0.1)) continue; // ยังไม่มอบหมาย
-    const who = /^[AB]$/.test(a.award) ? (R.chance(0.65) ? REVIEWERS[0][0] : REVIEWERS[2][0]) : (R.chance(0.65) ? REVIEWERS[1][0] : REVIEWERS[2][0]);
+    const who = REVIEWERS[R.chance(0.4) ? 0 : a.region <= 6 ? 1 : 2][0];
     plan.push({ a, who, st: R.weighted([['done', 46], ['doing', 18], ['waiting', 10], ['todo', 24], ['withdraw', 2]]) });
   }
   for (const who of Object.keys(tok)) {

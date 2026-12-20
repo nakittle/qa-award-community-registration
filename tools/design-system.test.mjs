@@ -78,13 +78,13 @@ test('staff shell keeps role menus, names, icons and the score parent', () => {
   const { S, views, header, icon } = context.Staff;
   assert.doesNotMatch(header(), /data-nav|s-logout/);
   for (const name of ('file-text calendar pencil check-circle x alert-circle chevron-left log-out mail clock menu ' +
-    'external-link list-checks user chart-column refresh-cw percent printer').split(' ')) {
+    'external-link list-checks user chart-column refresh-cw percent printer folder').split(' ')) {
     assert.match(icon(name, 16), /^<svg .*width="16" height="16".*stroke="currentColor" stroke-width="2".*aria-hidden="true">.+<\/svg>$/, name);
   }
   assert.equal(icon('constructor'), '');
   assert.equal(icon('menu', '24" onclick="bad'), icon('menu', 20));
   for (const [role, ids] of Object.entries({
-    admin: ['intake', 'assign', 'progress'], viewer: ['intake', 'progress'], reviewer: ['mywork', 'progress']
+    admin: ['intake', 'manage', 'assign', 'mywork', 'progress'], viewer: ['intake', 'progress'], reviewer: ['mywork', 'progress']
   })) {
     S.me = { role, email: 'a"b', name: '<b>', roleLabel: role };
     for (const id of ids) {
@@ -171,7 +171,7 @@ test('วันที่จัดตั้งที่กรอกปี พ.ศ
 test('staff assignment, work and scoring use registered Lucide icons', () => {
   const context = { window: { BOOT: {}, addEventListener() {} } };
   runInNewContext(read('staff/s_core.html').replace(/<\/?script>/g, ''), context);
-  for (const file of ['staff/s_review.html', 'staff/s_score.html']) {
+  for (const file of ['staff/s_review.html', 'staff/s_manage.html', 'staff/s_score.html']) {
     const source = read(file);
     const calls = [...source.matchAll(/\bStaff\.icon\s*\(\s*([^,)]+)/g)];
     assert.ok(calls.length, file);
@@ -191,11 +191,11 @@ function staffPages(boot) {
     window: { BOOT: { productGroups: [], awards: [], ...boot }, addEventListener() {}, scrollTo() {} },
     document: { getElementById() { return null; }, querySelectorAll() { return []; } }
   };
-  for (const page of ['s_core', 's_review', 's_score']) {
+  for (const page of ['s_core', 's_review', 's_manage', 's_score']) {
     runInNewContext(read('staff/' + page + '.html').replace(/<\/?script>/g, ''), context);
   }
   context.Staff.shell = markup => { html = markup; };
-  context.Staff.call = () => new Promise(() => {});
+  context.Staff.call = context.Staff.api = () => new Promise(() => {});
   return { Staff: context.Staff, Score: context.Score, Review: context.Review, shown: () => html };
 }
 
@@ -207,7 +207,7 @@ test('คำขอสมุนไพรที่เลือกรูปแบ�
   Review.A.data = { apps: [row], reviewers: [] };
   Staff.S.view = 'assign';
   Staff.views.assign.show();
-  assert.match(shown(), /<td>สมุนไพร<\/td>/);
+  assert.match(shown(), /class="p-sub">สมุนไพร<\/small>/);
   assert.match(shown(), /<option value="herb">สมุนไพร<\/option>/);
   assert.doesNotMatch(shown(), /ยังไม่เลือกรูปแบบ/);
   Review.W.data = { items: [row] };
@@ -223,6 +223,61 @@ test('คำขอสมุนไพรที่เลือกรูปแบ�
   Score.goItem(0);
   assert.match(shown(), /<b>สมุนไพร \(ใช้ภายใน\):<\/b> ใช้แบบตรวจสมุนไพร/);
   assert.doesNotMatch(shown(), /ยังไม่เลือกรูปแบบ/);
+});
+
+test('หน้าของผู้ดูแล: ชื่อที่ผู้สมัครพิมพ์ถูก escape · การ์ดรวมกันเท่าทุกคำขอ · ปุ่มตรงกับสถานะ (KBS-83)', () => {
+  const { Staff, Review, shown } = staffPages({ awards: [{ code: 'A' }], productGroups: [{ key: 'food', label: 'อาหาร' }] });
+  const bad = '"><img src=x onerror=alert(1)>';
+  const person = (email, role, active, regions, name = email) => ({ email, name, role, regions, active, load: 1 });
+  const row = (n, o) => ({ id: 'QA70-A-000' + n, award: 'A', product: 'food', province: 'เลย', region: 8, sent: '2026-12-19', name: 'กลุ่ม ' + n, productName: 'ของ ' + n,
+    folder: 'f' + n, reviewer: 'r@example.com', status: 'todo', checked: 0, items: 21, score: null, result: '', ...o });
+  Staff.S.me = { email: 'me@example.com', role: 'admin' };
+  Review.A.data = {
+    reviewers: [person('r@example.com', 'reviewer', true, [8], bad), person('old@example.com', 'reviewer', false, []), person('me@example.com', 'admin', true, [1, 4])],
+    apps: [row(1, { name: bad, productName: bad, reviewer: '', status: 'none' }), row(2), row(3, { reviewer: 'me@example.com', status: 'doing', checked: 2 }),
+      row(4, { status: 'done', score: 84.5, result: 'pass', checked: 21 }), row(5, { status: 'withdraw', withdrew: ['r@example.com'] }),
+      row(6, { reviewer: 'old@example.com' }), row(7, { name: '', productName: '', province: '', region: null, folder: '' })]
+  };
+  const open = (view) => { Staff.S.view = view; Staff.views[view].show(); return shown(); };
+  for (const view of ['assign', 'manage']) {
+    const html = open(view);
+    assert.doesNotMatch(html, /<img/, view);
+    assert.equal(html.split('&lt;img src=x onerror=alert(1)&gt;').length - 1 >= 3, true, view + ': ชื่อสถานประกอบการ ผลิตภัณฑ์ และกรรมการ');
+    assert.match(html, /เขต 8/);
+    assert.match(html, /ไม่ระบุ/);
+    assert.match(html, /<select class="input" id="[rm]-f-region"><option value="all" selected>ทุกเขต<\/option><option value="8">เขต 8<\/option><option value="none">ไม่ระบุ<\/option><\/select>/, view);
+  }
+  // ตารางมอบหมายงาน: ประเภทรางวัลอยู่ใต้เลขคำขอ ให้ชื่อสถานประกอบการกับผลิตภัณฑ์มีที่พอที่จอ 1280
+  const plain = (s) => s.replace(/<[^>]+>/g, '').trim();
+  const assign = open('assign');
+  assert.deepEqual([...assign.matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/g)].map((m) => plain(m[1])),
+    ['เลขคำขอ', 'สถานประกอบการ', 'ชื่อผลิตภัณฑ์', 'จังหวัด', 'เขตสุขภาพ', 'ส่งเมื่อ', 'กรรมการ', 'สถานะ', 'คะแนน']);
+  assert.match(assign, /<th scope="row"><b class="r-id tnum">QA70-A-0002<\/b><span class="r-aw">.*?ประจำปี<\/span><\/th>/);
+  // เลือกคนที่ไม่ได้ดูแลเขตของคำขอไม่ได้ (KBS-83)
+  const options = () => Object.fromEntries([...open('assign').matchAll(/<option value="([^"]+@[^"]+)"( disabled)?>(.*?)<\/option>/g)].filter((m) => / · /.test(m[3]))
+    .map((m) => [m[1], (m[2] ? 'ปิด ' : '') + m[3].split(' · ').slice(1).join(' · ')]));
+  Review.A.sel = { 'QA70-A-0002': true };
+  assert.deepEqual(options(), { 'r@example.com': 'เขต 8 · งาน 1', 'old@example.com': 'ปิด ทุกเขต · งาน 1 · ไม่ใช้งาน', 'me@example.com': 'ปิด เขต 1, 4 · งาน 1' });
+  Review.A.sel = { 'QA70-A-0002': true, 'QA70-A-0007': true }; // 0007 ไม่รู้จังหวัด
+  assert.match(options()['r@example.com'], /^ปิด /);
+  Review.A.sel = {};
+  open('manage');
+  const html = shown();
+  const cards = Object.fromEntries([...html.matchAll(/data-card="(\w+)".*?class="v[^"]*">(\d+)</gs)].map((m) => [m[1], Number(m[2])]));
+  assert.deepEqual(cards, { none: 1, again: 2, wait: 3, done: 1 });
+  const rows = Object.fromEntries([...html.matchAll(/<tr data-id="QA70-A-000(\d)">(.*?)<\/tr>/gs)].map((m) => [m[1], m[2]]));
+  const buttons = (n) => [...rows[n].matchAll(/<(button|a) [^>]*>(.*?)<\/\1>/gs)].map((m) => m[2].replace(/<svg.*?<\/svg>/gs, '').trim());
+  assert.deepEqual(buttons(1), ['มอบหมาย', 'Google Drive']);
+  assert.deepEqual(buttons(2), ['เปลี่ยนกรรมการ', 'แก้คะแนน', 'Google Drive']);
+  assert.deepEqual(buttons(3), ['เปลี่ยนกรรมการ', 'ให้คะแนน', 'Google Drive'], 'งานของตัวเอง');
+  assert.deepEqual(buttons(4), ['เปลี่ยนกรรมการ', 'แก้คะแนน', 'Google Drive']);
+  assert.deepEqual(buttons(5), ['เปลี่ยนกรรมการ', 'ดูคะแนน', 'Google Drive'], 'ขอถอนตัวแล้วแก้ไม่ได้');
+  assert.deepEqual(buttons(7), ['เปลี่ยนกรรมการ', 'แก้คะแนน']);
+  assert.match(rows[7], /ยังไม่มีโฟลเดอร์/);
+  assert.match(rows[2], /href="https:\/\/drive\.google\.com\/drive\/folders\/f2" target="_blank" rel="noopener"/);
+  assert.match(rows[4], /84\.5.*ผ่านเกณฑ์/s);
+  assert.match(rows[6], /ไม่ใช้งาน/);
+  assert.match(rows[3], /ตรวจแล้ว 2\/21 ข้อ/);
 });
 
 test('หน้าให้คะแนน: หัวข้อตรวจทานตรงกับสถานะ · แถบเตือนบอกว่าข้อมูลเปลี่ยนเพราะอะไร · ปุ่มไฟล์มีชื่อไฟล์ (KBS-79)', () => {

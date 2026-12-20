@@ -108,7 +108,7 @@ function checkStaffList_(p) {
     if (c[0] !== 'note' && head.indexOf(c[1]) < 0) p.warn('ไม่พบหัวคอลัมน์ "' + c[1] + '" — ระบบอ่านจากตำแหน่งเดิมแทน แก้ชื่อหัวคอลัมน์ให้ตรง');
   });
   var n = { admin: 0, reviewer: 0, viewer: 0 }, covered = {}, seen = bag_();
-  var codes = QA_AWARD_ORDER.map(function (id) { return QA_AWARDS[id].code; });
+  var all = Object.keys(QA_REGIONS).map(Number);
   list.forEach(function (s) {
     if (!s.email && !s.name && !s.text.role && !s.text.active) return; // แถวว่าง
     var at = 'แถว ' + s.row + ': ', valid = true;
@@ -120,16 +120,19 @@ function checkStaffList_(p) {
     if (!valid) { p.warn(at + 'รูปแบบอีเมลไม่ถูกต้อง — เข้าระบบไม่ได้'); return; }
     if (!s.role) { p.warn(at + 'ระบบไม่รู้จักคำในช่อง "บทบาท" — เข้าระบบไม่ได้ (ใช้ ผู้ดูแล, กรรมการ หรือ ผู้บริหาร)'); return; }
     n[s.role]++;
-    if (s.role !== 'reviewer') return;
-    if (s.text.awards.split(/[\s,]+/).filter(String).length > s.awards.length) {
-      p.warn(at + 'ช่อง "ประเภทรางวัลที่ดูแล" มีคำที่ระบบไม่รู้จัก (ใช้ ' + codes.join(', ') + ') — อ่านได้เป็น ' + (s.awards.join(', ') || 'ทุกประเภท'));
+    if (REVIEWER_ROLES.indexOf(s.role) < 0) { // ผู้บริหารรับงานไม่ได้ และเห็นทุกเขต
+      if (s.regions.length) p.warn(at + 'ผู้บริหารเห็นทุกเขตเสมอ ช่อง "เขตสุขภาพที่ดูแล" ไม่มีผล');
+      return;
     }
-    (s.awards.length ? s.awards : codes).forEach(function (a) { covered[a] = true; });
+    if (staffRegions_(s.text.regions).odd.length) {
+      p.warn(at + 'ช่อง "เขตสุขภาพที่ดูแล" มีคำที่ระบบไม่รู้จัก (ใช้เลข 1–13) — อ่านได้เป็น ' + (s.regions.length ? 'เขต ' + s.regions.join(', ') : 'ทุกเขต'));
+    }
+    if (s.role === 'reviewer') (s.regions.length ? s.regions : all).forEach(function (r) { covered[r] = true; });
   });
-  var open = codes.filter(function (c) { return !covered[c]; });
+  var open = all.filter(function (r) { return !covered[r]; });
   if (!n.admin) p.bad('ไม่มีผู้ดูแลที่ใช้งานอยู่ — มอบหมายงานไม่ได้ เพิ่มอย่างน้อย 1 คน');
-  if (!n.reviewer) p.warn('ยังไม่มีกรรมการที่ใช้งานอยู่ — มอบหมายงานไม่ได้');
-  else if (open.length) p.warn('ยังไม่มีกรรมการดูแลรางวัล ' + open.join(', '));
+  if (!n.reviewer) p.warn('ยังไม่มีกรรมการที่ใช้งานอยู่ — มอบหมายได้เฉพาะผู้ดูแล');
+  else if (open.length) p.warn('ยังไม่มีกรรมการดูแลเขตสุขภาพที่ ' + open.join(', '));
   return 'ใช้งานอยู่: ผู้ดูแล ' + n.admin + ' · กรรมการ ' + n.reviewer + ' · ผู้บริหาร ' + n.viewer;
 }
 
@@ -224,7 +227,7 @@ function checkAssignments_(p) {
   if (shifted) return { skip: 'หัวคอลัมน์แท็บการให้คะแนนยังไม่ตรง แก้ก่อนแล้วรันใหม่' };
 
   var ids = appIds_(), reviewers = bag_(), byId = bag_();
-  staffList_().forEach(function (s) { if (s.active && s.role === 'reviewer') reviewers[s.email] = true; });
+  staffList_().forEach(function (s) { if (canReview_(s)) reviewers[s.email] = true; });
   var gone = [], twice = [], away = [], odd = [], assigned = 0, done = 0;
   if (tabs[SHEET_REVIEWS]) reviewRows_(tabs[SHEET_REVIEWS]).list.forEach(function (r) {
     var o = r.obj, status = String(o.status || '').trim();

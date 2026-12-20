@@ -151,7 +151,7 @@ function apiDocRequest(token, appId, req, base, preview) {
     mailError = 'บันทึกการขอเอกสารแล้ว แต่ส่งอีเมลถึงผู้สมัครไม่สำเร็จ (' + String(e && e.message || e).slice(0, 120) + ') — แจ้งผู้ดูแลให้ติดต่อผู้สมัคร พร้อมเลขคำขอ ' + ax.id;
     console.warn('doc request mail failed ' + ax.id + ': ' + e);
   }
-  return { state: state, docReqs: docReqPublic_(docReqRows_(ax.tabs.docs, ax.id), ax.me), mailed: !mailError, mailError: mailError };
+  return { state: state, docReqs: docReqPublic_(docReqRows_(ax.tabs.docs, ax.id), ax.staff), mailed: !mailError, mailError: mailError };
 }
 
 /** ยกเลิกการขอเอกสารที่ค้าง (ต้องมีเหตุผล) → สถานะการให้คะแนนกลับเป็นกำลังให้คะแนน · ไม่ส่งอีเมล */
@@ -178,5 +178,5 @@ function apiDocRequestCancel(token, appId, reason, base) {
     reviewLog_(ax.tabs.log, ax.me, ax.id, 'ยกเลิกขอเอกสารเพิ่ม', prev, o.status, why);
     return reviewState_(ax, o, s);
   });
-  return { state: state, docReqs: docReqPublic_(docReqRows_(ax.tabs.docs, ax.id), ax.me) };
+  return { state: state, docReqs: docReqPublic_(docReqRows_(ax.tabs.docs, ax.id), ax.staff) };
 }
