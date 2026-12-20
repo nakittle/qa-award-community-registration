@@ -59,6 +59,12 @@ function setup() {
   var ui = requireMenu_();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var props = PropertiesService.getScriptProperties();
+  // ติดตั้งแล้วแต่แท็บหาย = ถูกลบหรือเปลี่ยนชื่อ · ไม่สร้างแท็บเปล่าแทน: ผู้สมัครจะไม่เห็นคำขอเดิม และค่าเริ่มต้นคือเปิดรับสมัคร (KBS-88)
+  var gone = !props.getProperty('ROOT_FOLDER_ID') ? [] : [SHEET_APPS, SHEET_FILES, SHEET_SETTINGS].filter(function (n) { return !ss.getSheetByName(n); });
+  if (gone.length) {
+    ui.alert('ไม่พบแท็บ "' + gone.join('" และ "') + '"\n\n' + ADMIN_FIX.tab + '\n\nถ้าตั้งใจเริ่มใหม่ ให้เพิ่มแท็บเปล่าชื่อเดิมก่อน แล้วกดเมนูนี้อีกครั้ง');
+    return;
+  }
   props.setProperty('SPREADSHEET_ID', ss.getId());
 
   ensureSheet_(ss, SHEET_APPS, APP_COLS.map(function (c) { return c[1]; }));

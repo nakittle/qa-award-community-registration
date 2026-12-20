@@ -111,6 +111,7 @@ function docReqMail_(ax, clean) {
  */
 function apiDocRequest(token, appId, req, base, preview) {
   var ax = reviewAccess_(token, appId);
+  checkCols_(ax.tabs.docs, DOC_REQ_COLS); // ไม่รอรอบตรวจ 5 นาทีของ reviewTabs_: บันทึกผิดช่องแล้วผู้สมัครได้อีเมลแต่ไม่เห็นคำขอในระบบ (KBS-88)
   var clean = docReqClean_(ax.award, req);
   var mail = docReqMail_(ax, clean);
   var check = function (o, rows) {
@@ -159,6 +160,7 @@ function apiDocRequestCancel(token, appId, reason, base) {
   var why = String(reason == null ? '' : reason).trim().slice(0, REVIEW_REASON_MAX);
   var ax = reviewAccess_(token, appId);
   if (!why) throw new Error('กรุณาใส่เหตุผลที่ยกเลิก');
+  checkCols_(ax.tabs.docs, DOC_REQ_COLS);
   var state = withStaffLock_(function () {
     var rec = reviewFresh_(ax, base);
     var o = rec.obj;

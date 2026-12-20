@@ -82,7 +82,17 @@ function samePlace_(a, b) {
 function rootFolder_() {
   var rootId = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
   if (!rootId) throw new Error('ระบบยังไม่ได้ตั้งค่าโฟลเดอร์เก็บไฟล์ กรุณาติดต่อผู้ดูแล');
-  return DriveApp.getFolderById(rootId);
+  return liveFolder_(rootId);
+}
+
+/**
+ * เปิดโฟลเดอร์ที่จะเก็บไฟล์ · อยู่ในถังขยะ = หยุด (KBS-88)
+ * Drive ยอมให้สร้างไฟล์ในโฟลเดอร์ที่ถูกลบโดยไม่ขึ้นข้อผิดพลาด แล้วไฟล์จะหายไปพร้อมโฟลเดอร์เมื่อ Drive ล้างถังขยะครบ 30 วัน
+ */
+function liveFolder_(id) {
+  var f = DriveApp.getFolderById(id);
+  if (f.isTrashed()) throw adminError_('trash', 'ระบบยังรับไฟล์ไม่ได้ เพราะโฟลเดอร์เก็บไฟล์ของระบบถูกลบ กรุณาแจ้งผู้ดูแลระบบ ข้อมูลที่กรอกไว้ยังอยู่ครบ');
+  return f;
 }
 
 /** เขต → จังหวัด → สถานประกอบการ (สร้างที่ยังไม่มี) */
@@ -153,7 +163,7 @@ function relocateAfterSave_(obj) {
   var fid = folderIdOf_(obj);
   if (!fid) return;
   try {
-    relocateAppFolder_(obj, DriveApp.getFolderById(fid));
+    relocateAppFolder_(obj, liveFolder_(fid));
   } catch (err) {
     console.warn('relocate folder failed ' + obj.id + ': ' + err);
   }
@@ -164,7 +174,8 @@ function relocateAfterSave_(obj) {
  * ตรวจก่อนว่าโฟลเดอร์คำขออยู่ถูกที่ (เผื่อย้ายหลังบันทึกไม่สำเร็จ)
  */
 function slotFolder_(obj, award, slot, appFolderId) {
-  var appFolder = DriveApp.getFolderById(appFolderId);
+  rootFolder_(); // โฟลเดอร์หลักถูกลบ → หยุดที่นี่ แม้โฟลเดอร์คำขอสร้างหลังจากนั้นและไม่ขึ้นว่าอยู่ในถังขยะ
+  var appFolder = liveFolder_(appFolderId);
   relocateAppFolder_(obj, appFolder);
   if (isProfileSlot_(award, slot.key)) {
     var est = parentOf_(appFolder);

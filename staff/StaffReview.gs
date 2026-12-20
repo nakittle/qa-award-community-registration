@@ -81,7 +81,7 @@ function migrateTabCols_(sh, cols) {
   var plan = tabColsPlan_(sh, cols);
   if (plan.bad) {
     throw new Error('แท็บ "' + sh.getName() + '" คอลัมน์ที่ ' + plan.bad.col + ' ควรเป็น "' + plan.bad.want + '" แต่พบ "' + (plan.bad.got || '(ว่าง)') +
-      '" — ผู้ดูแลกรุณาแก้หัวคอลัมน์ให้ตรง (อย่าเปลี่ยนชื่อหรือสลับคอลัมน์ของระบบ)');
+      '" — ผู้ดูแลกรุณาแก้: ' + colFix_(sh, cols));
   }
   plan.ops.forEach(function (op) {
     if (op.insert) sh.insertColumnBefore(op.col);
@@ -92,7 +92,33 @@ function migrateTabCols_(sh, cols) {
   return changed;
 }
 
+/** วิธีแก้หัวคอลัมน์ที่ไม่ตรง: แถวหัวหายหรือคอลัมน์เลื่อนต้องเอากลับ (พิมพ์หัวทับแล้วข้อมูลจะผิดช่อง) · แค่เปลี่ยนชื่อ แก้ชื่อได้เลย (KBS-88) */
+function colFix_(sh, cols) {
+  var p = colsProblem_(sh, cols);
+  return p ? ADMIN_FIX[p.kind] : 'แก้ชื่อหัวคอลัมน์ให้ตรง';
+}
+
+/**
+ * แท็บการให้คะแนนที่หายไปทั้งที่แท็บอื่นในชุดเดียวกันยังมีข้อมูล = ถูกลบหรือเปลี่ยนชื่อ (KBS-88)
+ * ถ้าสร้างแท็บเปล่าแทน งานที่มอบหมายและคะแนนจะหายจากทุกหน้าโดยไม่มีใครรู้ว่าแท็บเดิมยังอยู่
+ */
+function lostReviewTabs_() {
+  var ss = staffSs_(), lost = [], used = false;
+  [SHEET_REVIEWS, SHEET_REVIEW_LOG, SHEET_DOC_REQ].forEach(function (name) {
+    var sh = ss.getSheetByName(name);
+    if (!sh) lost.push(name);
+    else if (sh.getLastRow() > 1) used = true;
+  });
+  return used ? lost : [];
+}
+
+function tabGone_(names) {
+  return new Error('ไม่พบแท็บ "' + names.join('" และ "') + '" — ' + ADMIN_FIX.tab + ' · ถ้าตั้งใจเริ่มใหม่ ให้เพิ่มแท็บเปล่าชื่อเดิม');
+}
+
 function ensureReviewTabs_() {
+  var lost = lostReviewTabs_();
+  if (lost.length) throw tabGone_(lost);
   return {
     reviews: ensureTab_(SHEET_REVIEWS, REVIEW_COLS),
     log: ensureTab_(SHEET_REVIEW_LOG, REVIEW_LOG_COLS),
@@ -140,6 +166,15 @@ function reviewRows_(sh) {
     out.list.push(rec);
   });
   return out;
+}
+
+/**
+ * ก่อนนำคะแนนไปแสดงหรือส่งออก: แท็บหายหรือคอลัมน์เลื่อน = หยุดพร้อมวิธีแก้ ไม่ให้เห็นผลที่ผิด (KBS-88)
+ * ยังไม่เคยใช้ = ผ่าน ไม่สร้างแท็บ · ตัวตรวจระบบ (StaffCheck.gs) ห้ามเรียก เพราะอาจปรับหัวคอลัมน์
+ */
+function guardReviews_() {
+  if (!staffSs_().getSheetByName(SHEET_REVIEWS) && !lostReviewTabs_().length) return;
+  checkCols_(reviewTabs_().reviews, REVIEW_COLS); // ตรวจเองอีกครั้ง ไม่รอรอบตรวจ 5 นาทีของ reviewTabs_
 }
 
 /** ท้ายชื่อ "ข้อ" ของแถวประวัติที่เก็บคะแนนของกรรมการคนก่อน — เป็นสำเนา ไม่ใช่ความเคลื่อนไหว (StaffProgress.gs ข้าม) */
@@ -418,8 +453,9 @@ function apiAssign(token, items, reviewerEmail, reason) {
  */
 function apiMyWork(token) {
   var me = requireStaff_(token, ['reviewer', 'admin']);
+  guardReviews_();
   var sh = staffSs_().getSheetByName(SHEET_REVIEWS);
-  var rv = sh ? reviewRows_(reviewTabs_().reviews) : { list: [] }; // ผ่าน reviewTabs_ = หัวคอลัมน์ถูกตรวจ/ปรับแล้ว (KBS-56)
+  var rv = sh ? reviewRows_(sh) : { list: [] };
   var mine = rv.list.filter(function (r) { return r.obj.reviewer === me.email; });
   var apps = bag_();
   if (mine.length) submittedApps_().forEach(function (a) { apps[a.id] = a; });

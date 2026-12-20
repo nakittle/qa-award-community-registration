@@ -135,8 +135,9 @@ test('ตัวตรวจระบบ: แท็บของแอปผู้
   const out = check(g);
   const p = part(out, 'แท็บของแอปผู้สมัคร');
   assert.equal(p.mark, '✗');
-  has(p, /ไม่พบแท็บ "ไฟล์แนบ"/);
-  has(p, /"ใบสมัคร" คอลัมน์ที่ 3 ควรเป็น "สถานะ"/);
+  has(p, /ไม่พบแท็บ "ไฟล์แนบ".*เปลี่ยนชื่อ.*กลับ/);
+  assert.equal(part(out, 'เปิดไฟล์หลักฐาน').mark, '–', 'แจ้งไว้ที่ข้อแท็บแล้ว');
+  has(p, /"ใบสมัคร" คอลัมน์ที่ 3 ควรเป็น "สถานะ" — .*แก้ชื่อหัวคอลัมน์/);
   assert.equal(part(out, 'รายชื่อเจ้าหน้าที่').mark, '✓');
   // คอลัมน์ที่ผู้ดูแลเพิ่มเองต่อท้ายไม่ใช่ปัญหา
   const ok = await readyGas();
@@ -151,8 +152,32 @@ test('ตัวตรวจระบบ: หัวคอลัมน์แท็
   const out = check(g);
   const p = part(out, 'แท็บการให้คะแนน');
   assert.equal(p.mark, '✗');
-  has(p, /"การให้คะแนน" คอลัมน์ที่ 5 ควรเป็น "สถานะ"/);
+  has(p, /"การให้คะแนน" คอลัมน์ที่ 5 ควรเป็น "สถานะ".*แก้ชื่อหัวคอลัมน์/);
   assert.equal(part(out, 'งานที่มอบหมาย').mark, '–');
+});
+
+test('ตัวตรวจระบบ: แถวหัวคอลัมน์หาย → ต้องแก้พร้อมวิธีแก้ ไม่แสดงข้อความจากเซลล์', async () => {
+  const g = await readyGas();
+  addReview(g, SENT[0].id, 'any@example.com', 'ยังไม่เริ่ม');
+  for (const [tab, label] of [['ใบสมัคร', 'แท็บของแอปผู้สมัคร'], ['การให้คะแนน', 'แท็บการให้คะแนน']]) {
+    const { rows } = g.sheets.get(tab), head = rows.shift();
+    const p = part(check(g), label);
+    assert.equal(p.mark, '✗', tab);
+    has(p, /แถวที่ 1 ต้องเป็นหัวคอลัมน์.*ประวัติเวอร์ชัน/);
+    assert.doesNotMatch(p.text, /@/);
+    rows.unshift(head);
+  }
+});
+
+test('ตัวตรวจระบบ: แท็บการให้คะแนนหายทั้งที่แท็บประวัติยังมีข้อมูล → ต้องแก้ ไม่บอกว่ายังไม่มีการมอบหมาย', async () => {
+  const g = await readyGas();
+  g.sheets.get('ประวัติการให้คะแนน').rows.push(['2026-12-17T09:00:00', 'admin@example.com', 'ผู้ดูแลระบบ', SENT[0].id, 'มอบหมาย', '', 'any@example.com', '']);
+  g.sheets.delete('การให้คะแนน');
+  const out = check(g), p = part(out, 'แท็บการให้คะแนน');
+  assert.equal(p.mark, '✗');
+  has(p, /ไม่พบแท็บ "การให้คะแนน".*เปลี่ยนชื่อ.*กลับ.*เพิ่มแท็บเปล่า/);
+  assert.equal(part(out, 'งานที่มอบหมาย').mark, '–');
+  assert.equal(g.sheets.has('การให้คะแนน'), false);
 });
 
 test('ตัวตรวจระบบ: รายชื่อเจ้าหน้าที่ที่พิมพ์ผิด บอกเลขแถวและผลที่เกิดขึ้น', async () => {
@@ -197,7 +222,7 @@ test('ตัวตรวจระบบ: ไม่มีผู้ดูแล �
   g.sheets.delete('เจ้าหน้าที่');
   const gone = part(check(g), 'รายชื่อเจ้าหน้าที่');
   assert.equal(gone.mark, '✗');
-  has(gone, /ไม่พบแท็บ "เจ้าหน้าที่".*setupStaff/);
+  has(gone, /ไม่พบแท็บ "เจ้าหน้าที่".*เปลี่ยนชื่อ.*กลับ/);
 });
 
 test('ตัวตรวจระบบ: ค่าตั้งค่าที่พิมพ์ผิด (ระบบใช้ค่าเริ่มต้นแทนโดยไม่แจ้ง) บอกชื่อค่าและค่าที่ใช้จริง', async () => {
@@ -262,28 +287,71 @@ test('ตัวตรวจระบบ: ลิงก์ในอีเมลว
   has(await run(STAFF_URL, STAFF_URL), /ลิงก์เดียวกัน/);
 });
 
-test('ตัวตรวจระบบ: ลองเปิดไฟล์หลักฐานล่าสุดใน Drive — เปิดไม่ได้/อยู่ในถังขยะ → ต้องแก้ · ไม่มีไฟล์ → ยังตรวจไม่ได้', async () => {
+test('ตัวตรวจระบบ: ไฟล์หลักฐานที่ยังใช้งานทุกไฟล์ (KBS-88) — เปิดไม่ได้/อยู่ในถังขยะ → ต้องแก้ · ไม่มีไฟล์ → ยังตรวจไม่ได้', async () => {
   const files = (g) => g.sheets.get('ไฟล์แนบ');
   const g = await readyGas();
-  assert.equal(part(check(g), 'เปิดไฟล์หลักฐาน').mark, '✓');
-  // ไฟล์ล่าสุดที่ยังใช้งาน: ข้ามแถวที่ลบแล้ว
   const H = files(g).rows[0], st = H.indexOf('สถานะ'), fid = H.indexOf('fileId');
-  files(g).rows.push(H.map((h, i) => (i === st ? 'ลบแล้ว' : i === fid ? 'deleted' : 'x')));
+  const used = files(g).rows.map((r, i) => i).filter((i) => i && files(g).rows[i][st] !== 'ลบแล้ว');
+  assert.ok(used.length > 50, 'มีไฟล์ให้ตรวจจริง');
+  const ok = part(check(g), 'เปิดไฟล์หลักฐาน');
+  assert.equal(ok.mark, '✓');
+  assert.match(ok.text, new RegExp(used.length + ' ไฟล์'));
+  // แถวที่ลบแล้วไม่ต้องเปิดได้
+  files(g).rows.push(H.map((h, i) => (i === st ? 'ลบแล้ว' : i === fid ? 'deleted' : files(g).rows[1][i])));
   assert.equal(part(check(g), 'เปิดไฟล์หลักฐาน').mark, '✓');
-  let row = files(g).rows.length - 1;
-  while (files(g).rows[row][st] === 'ลบแล้ว') row--;
-  const id = files(g).rows[row][fid];
-  g.drive.files.get(id).trashed = true;
-  const bin = part(check(g), 'เปิดไฟล์หลักฐาน');
-  assert.equal(bin.mark, '✗');
-  has(bin, new RegExp('แถว ' + (row + 1) + ' .*ถังขยะ'));
-  g.drive.files.delete(id);
-  const gone = part(check(g), 'เปิดไฟล์หลักฐาน');
-  assert.equal(gone.mark, '✗');
-  has(gone, new RegExp('แถว ' + (row + 1) + ' .*เปิดไม่ได้'));
+  // ไฟล์แรกสุด (ไม่ใช่ไฟล์ล่าสุด) อยู่ในถังขยะ · ไฟล์กลางถูกลบถาวร
+  const old = used[0], mid = used[Math.floor(used.length / 2)];
+  g.drive.files.get(files(g).rows[old][fid]).setTrashed(true);
+  g.drive.files.delete(files(g).rows[mid][fid]);
+  const bad = part(check(g), 'เปิดไฟล์หลักฐาน');
+  assert.equal(bad.mark, '✗');
+  has(bad, new RegExp('"ไฟล์แนบ" แถว ' + (old + 1) + ': .*ถังขยะ.*กู้คืน.*30 วัน'));
+  has(bad, new RegExp('"ไฟล์แนบ" แถว ' + (mid + 1) + ': เปิดไม่ได้'));
+  assert.equal(bad.details.length, 2, bad.details.join('\n'));
   files(g).rows.splice(1);
   assert.equal(part(check(g), 'เปิดไฟล์หลักฐาน').mark, '–');
   assert.match(last(check(g)), /ยังตรวจไม่ได้ 1 ข้อ/);
+});
+
+test('ตัวตรวจระบบ: โฟลเดอร์หลักอยู่ในถังขยะ → ต้องแก้ รวมไฟล์ที่แนบหลังโฟลเดอร์ถูกลบ ซึ่ง Drive ไม่บอกว่าอยู่ในถังขยะ (KBS-88)', async () => {
+  const g = await readyGas();
+  const sh = g.sheets.get('ไฟล์แนบ'), fid = sh.rows[0].indexOf('fileId'), st = sh.rows[0].indexOf('สถานะ');
+  const root = [...g.drive.folders.values()].find((f) => !f.parent);
+  root.setTrashed(true);
+  // ไฟล์ใหม่ในโฟลเดอร์ใหม่ใต้โฟลเดอร์หลักที่ถูกลบ: ตัวไฟล์เองไม่ขึ้นว่าอยู่ในถังขยะ
+  const late = root.createFolder('เขตสุขภาพที่ 99').createFile({ name: 'late.pdf', mime: 'application/pdf', length: 1 });
+  assert.equal(late.isTrashed(), false);
+  sh.rows.splice(2);
+  sh.rows.push(sh.rows[1].map((v, i) => (i === fid ? late.getId() : i === st ? 'ใช้งาน' : v)));
+  sh.rows[1][st] = 'ลบแล้ว';
+  const p = part(check(g), 'เปิดไฟล์หลักฐาน');
+  assert.equal(p.mark, '✗');
+  has(p, /"ไฟล์แนบ" แถว 3: .*ถังขยะ/);
+  root.setTrashed(false);
+  assert.equal(part(check(g), 'เปิดไฟล์หลักฐาน').mark, '✓');
+});
+
+test('ตัวตรวจระบบ: ไฟล์เยอะจนตรวจไม่ทัน → หยุดใน 3 นาที บอกว่าตรวจถึงไหน (Apps Script ให้รันครั้งละไม่เกิน 6 นาที)', async () => {
+  const g = await readyGas();
+  const real = g.ctx.DriveApp.getFileById;
+  let n = 0;
+  g.ctx.DriveApp.getFileById = (id) => { n++; g.clock.advance(10000); return real(id); };
+  const p = part(check(g), 'เปิดไฟล์หลักฐาน');
+  assert.equal(p.mark, '!');
+  assert.ok(n >= 15 && n <= 20, 'เปิด ' + n + ' ไฟล์');
+  has(p, new RegExp('ตรวจได้ ' + n + ' จาก \\d+ ไฟล์'));
+});
+
+test('ตัวตรวจระบบ: คอลัมน์ของแท็บแอปผู้สมัครเลื่อน → แจ้งครั้งเดียวที่ข้อแท็บ ข้อที่ต้องอ่านแท็บนั้นเป็น "ยังตรวจไม่ได้" (KBS-88)', async () => {
+  const g = await readyGas();
+  g.sheets.get('ใบสมัคร').insertColumnBefore(6);
+  const out = check(g);
+  has(part(out, 'แท็บของแอปผู้สมัคร'), /"ใบสมัคร" คอลัมน์ที่ 6 ควรเป็น "แก้ไขล่าสุด".*หยุด.*ลบคอลัมน์นั้น.*อย่าพิมพ์หัวคอลัมน์ทับ/);
+  for (const label of ['คำนวณ Dashboard', 'งานที่มอบหมาย']) {
+    assert.equal(part(out, label).mark, '–', label);
+    assert.match(part(out, label).text, /คอลัมน์/);
+  }
+  assert.match(last(out), /ต้องแก้ 1 ข้อ/);
 });
 
 test('ตัวตรวจระบบ: โควตาอีเมลเหลือน้อยหรือส่งรหัสครบเพดาน → ต้องแก้ (เจ้าหน้าที่เข้าระบบไม่ได้)', async () => {
@@ -339,6 +407,20 @@ test('ตัวตรวจระบบ: งานที่มอบหมาย
   has(p, new RegExp('"การให้คะแนน" แถว ' + off + ': กรรมการ.*มอบหมายใหม่'));
   has(p, new RegExp('"การให้คะแนน" แถว ' + odd + ': .*สถานะ.*ยังไม่เริ่ม'));
   assert.equal(p.details.length, 5, p.details.join('\n'));
+});
+
+test('ตัวตรวจระบบ: แถวค้างในแท็บ "ไฟล์แนบ" และ "ประวัติการให้คะแนน" ของคำขอที่ลบไปแล้ว → เตือนให้ลบก่อนเปิดรับ (KBS-88)', async () => {
+  const g = await readyGas();
+  const apps = g.sheets.get('ใบสมัคร'), files = g.sheets.get('ไฟล์แนบ'), log = g.sheets.get('ประวัติการให้คะแนน');
+  const id = files.rows[1][0];
+  const left = files.rows.map((r, i) => (i && r[0] === id ? i + 1 : 0)).filter(Boolean);
+  apps.rows.splice(apps.rows.findIndex((r) => r[0] === id), 1);
+  log.rows.push(['2026-12-18T09:00:00', 'any@example.com', 'กรรมการ', id, '1.1', '', '5', ''], ['2026-12-18T09:00:00', 'any@example.com', 'กรรมการ', SENT.find((m) => m.id !== id).id, '1.1', '', '5', '']);
+  const p = part(check(g), 'งานที่มอบหมาย');
+  assert.equal(p.mark, '!');
+  has(p, new RegExp('"ไฟล์แนบ" แถว ' + left.slice(0, 10).join(', ') + '.*: ไม่มีคำขอเลขนี้.*ลบ.*ก่อนเปิดรับ'));
+  has(p, /"ประวัติการให้คะแนน" แถว 2: ไม่มีคำขอเลขนี้/);
+  assert.equal(p.details.length, 2, p.details.join('\n'));
 });
 
 test('ตัวตรวจระบบ: แถวที่มีปัญหาเยอะ แสดง 10 แถวแรกแล้วบอกจำนวนที่เหลือ', async () => {

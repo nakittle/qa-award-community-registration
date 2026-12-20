@@ -218,7 +218,8 @@ function reviewAccess_(token, appId, roles) {
   var award = intakeAward_(found.obj);
   if (!award) throw new Error('ประเภทรางวัลของคำขอ ' + id + ' ไม่ถูกต้อง');
   var data = readJson_(found.obj.json);
-  if (!data || typeof data !== 'object') data = {};
+  // อ่านไม่ออก = มีคนแก้เซลล์ · ห้ามให้คะแนนจากคำตอบว่าง (KBS-88)
+  if (!data || typeof data !== 'object') throw new Error('อ่านข้อมูลของคำขอ ' + id + ' ไม่ได้ ยังให้คะแนนไม่ได้ กรุณาแจ้งผู้ดูแลระบบ: ' + ADMIN_FIX.data);
   var ap = data.applicant && typeof data.applicant === 'object' ? data.applicant : {};
   return { staff: staff, me: reviewActing_(staff, rec.obj), id: id, tabs: tabs, rec: rec, app: found.obj, data: data, applicant: ap, award: award, productType: ap.productType };
 }

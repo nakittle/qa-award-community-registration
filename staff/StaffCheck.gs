@@ -10,6 +10,7 @@
 var STAFF_SETTING_KEYS = ['passScore', 'passScoreB', 'reviewNoteBelowSelf', 'reviewDueDate', 'docRequestDays',
   'staffCodesPerEmailDay', 'staffCodesPerDay', 'applicantUrl', 'staffUrl'];
 var CHECK_ROWS_SHOWN = 10;
+var CHECK_FILES_MS = 180000; // เวลาที่ให้เปิดไฟล์แนบ (Apps Script ให้รันครั้งละไม่เกิน 6 นาที)
 
 /** ชื่อค่าตั้งค่าทุกตัวที่แอปผู้สมัครและระบบเจ้าหน้าที่อ่าน */
 function staffKnownSettings_() {
@@ -42,7 +43,9 @@ function checkStaffSystem() {
         clean: function () { return !bad.length && !warn.length; }
       });
     } catch (e) {
-      bad.push(String(e && e.message || e).slice(0, 200));
+      // แท็บของแอปผู้สมัครหายหรือคอลัมน์เลื่อน: แจ้งไว้ที่ข้อ "แท็บของแอปผู้สมัคร" แล้ว
+      if (e && e.adminAlert) note = { skip: 'แก้แท็บหรือคอลัมน์ของแอปผู้สมัครก่อน แล้วรันใหม่' };
+      else bad.push(String(e && e.message || e).slice(0, 200));
     }
     var skip = note && note.skip;
     var mark = bad.length ? '✗' : warn.length ? '!' : skip ? '–' : '✓';
@@ -61,7 +64,7 @@ function checkStaffSystem() {
     part('ค่าตั้งค่าการให้คะแนน', checkSettings_);
     part('ลิงก์ในอีเมล', checkMailLinks_);
     part('อีเมลรหัสเข้าระบบ', checkCodeMail_);
-    part('เปิดไฟล์หลักฐาน', checkDriveFile_);
+    part('เปิดไฟล์หลักฐาน', checkDriveFiles_);
     part('คำนวณ Dashboard', checkDashboards_);
     part('งานที่มอบหมาย', checkAssignments_);
   }
@@ -78,11 +81,12 @@ function checkAppTabs_(p) {
   var ss = staffSs_();
   [[SHEET_APPS, APP_COLS], [SHEET_FILES, FILE_COLS], [SHEET_SETTINGS, null]].forEach(function (t) {
     var sh = ss.getSheetByName(t[0]);
-    if (!sh) { p.bad('ไม่พบแท็บ "' + t[0] + '" — ห้ามลบหรือเปลี่ยนชื่อแท็บของระบบ'); return; }
+    if (!sh) { p.bad('ไม่พบแท็บ "' + t[0] + '" — ' + ADMIN_FIX.tab); return; }
     if (!t[1]) return;
-    var plan = tabColsPlan_(sh, t[1]);
+    var stop = colsProblem_(sh, t[1]), plan = tabColsPlan_(sh, t[1]);
     var at = plan.ops.length ? plan.ops[0].col : plan.bad ? plan.bad.col : 0;
-    if (at) p.bad('แท็บ "' + t[0] + '" คอลัมน์ที่ ' + at + ' ควรเป็น "' + t[1][at - 1][1] + '" — แก้หัวคอลัมน์ให้ตรง (ระบบอ่านตามตำแหน่งคอลัมน์)');
+    if (stop) p.bad('แท็บ "' + t[0] + '" ' + stop.text + ' — ทั้งสองระบบหยุดใช้แท็บนี้จนกว่าจะแก้: ' + ADMIN_FIX[stop.kind]);
+    else if (at) p.bad('แท็บ "' + t[0] + '" คอลัมน์ที่ ' + at + ' ควรเป็น "' + t[1][at - 1][1] + '" — ' + colFix_(sh, t[1]));
   });
   return p.clean() ? 'หัวคอลัมน์ตรงกับระบบ' : '';
 }
@@ -93,15 +97,17 @@ function checkReviewTabs_(p) {
     var sh = ss.getSheetByName(t[0]);
     if (!sh || sh.getLastRow() === 0) { missing.push('"' + t[0] + '"'); return; }
     var plan = tabColsPlan_(sh, t[1]);
-    if (plan.bad) p.bad('แท็บ "' + t[0] + '" คอลัมน์ที่ ' + plan.bad.col + ' ควรเป็น "' + plan.bad.want + '" — แก้หัวคอลัมน์ให้ตรง ไม่งั้นมอบหมายและให้คะแนนไม่ได้');
+    if (plan.bad) p.bad('แท็บ "' + t[0] + '" คอลัมน์ที่ ' + plan.bad.col + ' ควรเป็น "' + plan.bad.want + '" — มอบหมายและให้คะแนนไม่ได้จนกว่าจะแก้: ' + colFix_(sh, t[1]));
     else if (plan.ops.length) p.warn('แท็บ "' + t[0] + '" ขาด ' + plan.ops.length + ' คอลัมน์ — ระบบเติมให้เองเมื่อใช้งานครั้งต่อไป');
   });
-  if (missing.length) return 'ยังไม่มี ' + missing.join(', ') + ' — ระบบสร้างเองเมื่อใช้ครั้งแรก';
+  var lost = lostReviewTabs_();
+  if (lost.length) p.bad(tabGone_(lost).message);
+  else if (missing.length) return 'ยังไม่มี ' + missing.join(', ') + ' — ระบบสร้างเองเมื่อใช้ครั้งแรก';
   return p.clean() ? 'หัวคอลัมน์ตรงกับระบบ' : '';
 }
 
 function checkStaffList_(p) {
-  var list = staffList_(); // ไม่มีแท็บ → ข้อความบอกให้รัน setupStaff
+  var list = staffList_(); // ไม่มีแท็บ → ข้อความบอกวิธีแก้
   var sh = staffSs_().getSheetByName(SHEET_STAFF);
   var head = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(function (h) { return String(cellValue_(h)).trim(); });
   STAFF_COLS.forEach(function (c) {
@@ -190,20 +196,42 @@ function checkCodeMail_(p) {
   return 'วันนี้ส่งแล้ว ' + sent + '/' + caps.all + ' ฉบับ · โควตาอีเมลของบัญชีเจ้าของเหลือ ' + left + ' ฉบับ';
 }
 
-/** ลองเปิดไฟล์แนบล่าสุดที่ยังใช้งาน 1 ไฟล์ (ดูสถานะอย่างเดียว ไม่อ่านเนื้อไฟล์) */
-function checkDriveFile_(p) {
-  var sh = sheet_(SHEET_FILES), last = sh.getLastRow();
-  var rows = last < 2 ? [] : sh.getRange(2, 1, last - 1, FILE_COLS.length).getValues();
-  for (var i = rows.length - 1; i >= 0; i--) {
-    var f = rowToObj_(FILE_COLS, rows[i]);
-    if (!f.fileId || f.state === 'ลบแล้ว') continue;
-    var at = 'ไฟล์ของแถว ' + (i + 2) + ' ในแท็บ "' + SHEET_FILES + '" ', file = null;
-    try { file = DriveApp.getFileById(String(f.fileId)); } catch (e) { file = null; }
-    if (!file) p.bad(at + 'เปิดไม่ได้ — ตรวจว่าไฟล์ยังอยู่ใน Drive และบัญชีเจ้าของสคริปต์เปิดได้');
-    else if (file.isTrashed()) p.bad(at + 'อยู่ในถังขยะของ Drive — กรรมการเปิดไม่ได้');
-    return p.clean() ? 'ลองเปิดไฟล์ล่าสุด 1 ไฟล์ได้' : '';
+/**
+ * เปิดไฟล์แนบที่ยังใช้งานทุกไฟล์ ใหม่สุดก่อน (ดูสถานะอย่างเดียว ไม่อ่านเนื้อไฟล์) — KBS-88
+ * ไล่ดูโฟลเดอร์ด้วย คำขอละ 1 ครั้ง: ไฟล์ที่แนบหลังโฟลเดอร์ถูกลบ Drive ไม่บอกว่าอยู่ในถังขยะ แต่จะหายไปพร้อมโฟลเดอร์
+ */
+function checkDriveFiles_(p) {
+  var until = Date.now() + CHECK_FILES_MS;
+  var sh = sheet_(SHEET_FILES), last = sh.getLastRow(), used = [];
+  if (last > 1) sh.getRange(2, 1, last - 1, FILE_COLS.length).getValues().forEach(function (r, i) {
+    var f = rowToObj_(FILE_COLS, r);
+    if (f.fileId && f.state !== 'ลบแล้ว') used.unshift({ row: i + 2, app: String(f.appId), id: String(f.fileId) });
+  });
+  if (!used.length) return { skip: 'ยังไม่มีไฟล์แนบให้ลองเปิด' };
+  var lost = [], trashed = [], apps = bag_(), folders = bag_(), n = 0;
+  for (; n < used.length && Date.now() < until; n++) {
+    var u = used[n], file = null;
+    try { file = DriveApp.getFileById(u.id); } catch (e) { lost.push(u.row); continue; }
+    if (file.isTrashed()) { trashed.push(u.row); continue; }
+    if (apps[u.app] === undefined) apps[u.app] = underTrash_(file, folders);
+    if (apps[u.app]) trashed.push(u.row);
   }
-  return { skip: 'ยังไม่มีไฟล์แนบให้ลองเปิด' };
+  var say = function (rows, msg) { if (rows.length) p.bad('แท็บ "' + SHEET_FILES + '" ' + checkRows_(rows.reverse()) + ': ' + msg); };
+  say(trashed, 'อยู่ในถังขยะของ Drive กรรมการเปิดไม่ได้ — ' + ADMIN_FIX.trash);
+  say(lost, 'เปิดไม่ได้ — ตรวจว่าไฟล์ยังอยู่ใน Drive และบัญชีเจ้าของสคริปต์เปิดได้');
+  if (n < used.length) p.warn('ตรวจได้ ' + n + ' จาก ' + used.length + ' ไฟล์ใน ' + CHECK_FILES_MS / 60000 + ' นาที (เริ่มจากไฟล์ใหม่สุด) — ไฟล์ที่เหลือยังไม่ได้ตรวจ');
+  return p.clean() ? 'เปิดได้ครบ ' + used.length + ' ไฟล์' : '';
+}
+
+/** อยู่ใต้โฟลเดอร์ที่ถูกลบไหม (ไล่ขึ้นไปจนสุด) · seen จำผลของโฟลเดอร์ที่ดูแล้ว · เปิดโฟลเดอร์ชั้นบนไม่ได้ = ดูได้แค่นั้น */
+function underTrash_(item, seen) {
+  try {
+    var it = item.getParents();
+    if (!it.hasNext()) return false;
+    var up = it.next(), id = up.getId();
+    if (seen[id] === undefined) seen[id] = up.isTrashed() || underTrash_(up, seen);
+    return seen[id];
+  } catch (e) { return false; }
 }
 
 function checkDashboards_(p) {
@@ -214,17 +242,17 @@ function checkDashboards_(p) {
   return 'คำขอ ' + all.kpi.total + ' รายการ (ส่งแล้ว ' + all.kpi.submitted + ' · ร่าง ' + all.kpi.drafts + ')';
 }
 
-/** แถวในแท็บการให้คะแนน/ขอเอกสารที่ไม่สอดคล้องกับใบสมัครหรือรายชื่อเจ้าหน้าที่ เช่น แถวทดสอบที่ลืมลบ */
+/** แถวที่ไม่สอดคล้องกับใบสมัครหรือรายชื่อเจ้าหน้าที่ เช่น แถวทดสอบที่ลืมลบ */
 function checkAssignments_(p) {
   var ss = staffSs_(), tabs = {};
-  var shifted = [[SHEET_REVIEWS, REVIEW_COLS], [SHEET_DOC_REQ, DOC_REQ_COLS]].some(function (t) {
+  var shifted = [[SHEET_REVIEWS, REVIEW_COLS], [SHEET_REVIEW_LOG, REVIEW_LOG_COLS], [SHEET_DOC_REQ, DOC_REQ_COLS]].some(function (t) {
     var sh = ss.getSheetByName(t[0]);
     if (!sh || sh.getLastRow() < 2) return false;
     tabs[t[0]] = sh;
     var plan = tabColsPlan_(sh, t[1]);
     return plan.bad || plan.ops.length;
   });
-  if (shifted) return { skip: 'หัวคอลัมน์แท็บการให้คะแนนยังไม่ตรง แก้ก่อนแล้วรันใหม่' };
+  if (shifted || lostReviewTabs_().length) return { skip: 'แก้แท็บการให้คะแนนก่อน แล้วรันใหม่' };
 
   var ids = appIds_(), reviewers = bag_(), byId = bag_();
   staffList_().forEach(function (s) { if (canReview_(s)) reviewers[s.email] = true; });
@@ -239,16 +267,20 @@ function checkAssignments_(p) {
   });
   Object.keys(byId).forEach(function (id) { if (byId[id].length > 1) twice = twice.concat(byId[id]); });
   var say = function (tab, rows, msg) { if (rows.length) p.warn('แท็บ "' + tab + '" ' + checkRows_(rows) + ': ' + msg); };
-  var old = 'ไม่มีคำขอเลขนี้ในแท็บ "' + SHEET_APPS + '" — ถ้าเป็นข้อมูลทดสอบให้ลบแถวก่อนเปิดรับสมัคร ไม่งั้นคำขอใหม่ที่ได้เลขเดียวกันจะมีข้อมูลเดิมติดมา';
+  var old = 'ไม่มีคำขอเลขนี้ในแท็บ "' + SHEET_APPS + '" — ถ้าเป็นข้อมูลทดสอบให้ลบแถวก่อนเปิดรับสมัคร ไม่งั้นระบบจะข้ามเลขนี้เมื่อออกเลขคำขอใหม่';
   say(SHEET_REVIEWS, gone, old);
   say(SHEET_REVIEWS, twice, 'เลขคำขอซ้ำ — ระบบใช้แถวล่างสุด ควรเหลือแถวเดียว');
   say(SHEET_REVIEWS, away, 'กรรมการปิดใช้งานหรือไม่อยู่ในรายชื่อ — มอบหมายใหม่');
   say(SHEET_REVIEWS, odd, 'อ่านช่อง "สถานะ" ไม่ออก — ระบบถือว่ายังไม่เริ่ม');
-  var docs = tabs[SHEET_DOC_REQ], lost = [];
-  if (docs) docs.getRange(2, 1, docs.getLastRow() - 1, 1).getValues().forEach(function (r, i) {
-    var id = String(cellValue_(r[0]) || '').trim();
-    if (id && !ids[id]) lost.push(i + 2);
+  if (ss.getSheetByName(SHEET_FILES)) tabs[SHEET_FILES] = sheet_(SHEET_FILES);
+  [[SHEET_FILES, FILE_COLS], [SHEET_REVIEW_LOG, REVIEW_LOG_COLS], [SHEET_DOC_REQ, DOC_REQ_COLS]].forEach(function (t) {
+    var sh = tabs[t[0]], lost = [];
+    if (!sh || sh.getLastRow() < 2) return;
+    sh.getRange(2, colIndex_(t[1], 'appId') + 1, sh.getLastRow() - 1, 1).getValues().forEach(function (r, i) {
+      var id = String(cellValue_(r[0]) || '').trim();
+      if (id && !ids[id]) lost.push(i + 2);
+    });
+    say(t[0], lost, old);
   });
-  say(SHEET_DOC_REQ, lost, old);
   return assigned ? 'มอบหมายแล้ว ' + assigned + ' รายการ · ส่งผลแล้ว ' + done : 'ยังไม่มีการมอบหมาย';
 }

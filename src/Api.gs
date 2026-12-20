@@ -144,6 +144,7 @@ function appIdOf_(yy, code, n) {
 /**
  * เลขคำขอถัดไปของประเภทนี้ (เรียกขณะถือล็อก) · ข้ามเลขที่มีในแท็บใบสมัครแล้ว
  * กันกรณีตัวนับใน Script Properties หาย/ถูกตั้งย้อน แล้วเลขซ้ำ (findApp_ จะได้แถวแรกเสมอ ไฟล์จะผูกผิดคำขอ)
+ * ข้ามเลขที่ยังมีแถวในแท็บอื่นด้วย (KBS-88): ลืมล้างแถวทดสอบก่อนเริ่มนับใหม่ ผู้สมัครจริงจะเห็นไฟล์หรือสถานะของคำขอทดสอบ
  */
 function nextAppId_(award) {
   var props = PropertiesService.getScriptProperties();
@@ -151,9 +152,13 @@ function nextAppId_(award) {
   var n = Math.floor(Number(props.getProperty(key) || '0'));
   if (!isFinite(n) || n < 0) n = 0;
   var yy = String(getSetting_('awardYear', '2570')).slice(-2);
-  var used = {};
-  var sh = sheet_(SHEET_APPS), last = sh.getLastRow();
-  if (last > 1) sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r) { used[String(cellValue_(r[0]))] = true; });
+  var used = {}, ss = ss_();
+  [[SHEET_APPS, APP_COLS, 'id'], [SHEET_FILES, FILE_COLS, 'appId'], [SHEET_REVIEWS, REVIEW_COLS, 'appId'],
+    [SHEET_REVIEW_LOG, REVIEW_LOG_COLS, 'appId'], [SHEET_DOC_REQ, DOC_REQ_COLS, 'appId']].forEach(function (t) {
+    var sh = ss.getSheetByName(t[0]), last = sh ? sh.getLastRow() : 0;
+    if (last < 2) return;
+    sh.getRange(2, colIndex_(t[1], t[2]) + 1, last - 1, 1).getValues().forEach(function (r) { used[String(cellValue_(r[0]))] = true; });
+  });
   var id;
   do { n++; id = appIdOf_(yy, award.code, n); } while (used[id]);
   props.setProperty(key, String(n));
@@ -163,8 +168,12 @@ function nextAppId_(award) {
 function apiGetApp_(token, id) {
   var email = sessionEmail_(token);
   var o = ownApp_(email, id).obj;
-  var data = {};
-  try { data = JSON.parse(o.json || '{}'); } catch (err) { data = {}; }
+  // อ่านไม่ออก = มีคนแก้เซลล์ · ห้ามเปิดเป็นฟอร์มว่าง ผู้สมัครจะกรอกแล้วบันทึกทับข้อมูลที่ยังกู้ได้ (KBS-88)
+  var data = null;
+  try { data = JSON.parse(o.json); } catch (err) { data = null; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw adminError_('data', 'เปิดคำขอ ' + o.id + ' ไม่ได้ เพราะข้อมูลในระบบอ่านไม่ออก กรุณาแจ้งผู้ดูแลระบบพร้อมเลขคำขอ');
+  }
   return {
     id: o.id, award: o.award, status: o.status, createdAt: o.createdAt, updatedAt: o.updatedAt,
     submittedAt: o.submittedAt, data: data, files: filesMap_(o.id), review: appReview_(o)
@@ -314,6 +323,11 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
   return { submittedAt: res.obj.submittedAt, updatedAt: res.obj.updatedAt, scoreLo: res.sum.lo, scoreHi: res.sum.hi };
 }
 
+/** อีเมลผู้ดูแลจากแท็บ "ตั้งค่า" */
+function adminEmails_() {
+  return String(getSetting_('adminEmails', '')).split(',').map(function (s) { return s.trim(); }).filter(String);
+}
+
 function notifySubmitted_(obj, award, sum) {
   var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด');
   var score = sum.lo === sum.hi ? String(sum.lo) : sum.lo + '–' + sum.hi;
@@ -336,7 +350,7 @@ function notifySubmitted_(obj, award, sum) {
   } catch (err) {
     console.warn('send applicant mail failed: ' + err);
   }
-  var admins = String(getSetting_('adminEmails', '')).split(',').map(function (s) { return s.trim(); }).filter(String);
+  var admins = adminEmails_();
   if (admins.length) {
     try {
       MailApp.sendEmail(admins.join(','), '[' + title + '] ใบสมัครใหม่ ' + obj.id + ' — ' + obj.name,
@@ -466,7 +480,7 @@ function warnStorageIfNeeded_(usedKb, capKb) {
   if (usedKb < capKb * STORAGE_WARN_RATIO) return;
   var props = PropertiesService.getScriptProperties();
   if (props.getProperty('STORAGE_WARNED')) return;
-  var admins = String(getSetting_('adminEmails', '')).split(',').map(function (s) { return s.trim(); }).filter(String);
+  var admins = adminEmails_();
   if (!admins.length) return;
   var lastTry = Number(props.getProperty('STORAGE_WARN_TRY') || 0);
   if (Date.now() - lastTry < 3600000) return;
