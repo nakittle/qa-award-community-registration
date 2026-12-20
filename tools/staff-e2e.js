@@ -353,9 +353,13 @@
   /* ---------------- มอบหมายงาน + งานของฉัน (KBS-47) ---------------- */
 
   function assignRows() { return $$('.r-tbl tbody tr'); }
+  /** เรียกทันทีหลังสั่งเปลี่ยนหน้า (วาดหน้าเสร็จแล้ว ยังไม่ได้คำตอบจากเซิร์ฟเวอร์) */
+  function entering(page) { assert($('#main').classList.contains('view-enter'), 'เปลี่ยนไปหน้า' + page + 'แล้วเนื้อหาต้องเลื่อนขึ้น (KBS-81)'); }
   async function assignPage() {
     click('[data-nav="assign"]');
-    await waitFor(function () { return $('.r-tbl tbody tr') || $('#main .s-empty'); }, 'รายการมอบหมายโหลด', 12000);
+    entering('มอบหมายงาน');
+    await waitFor(function () { return ($('.r-tbl tbody tr') || $('#main .s-empty')) && !$('#r-reload').disabled; }, 'รายการมอบหมายโหลด', 12000);
+    assert(!$('#main').classList.contains('view-enter'), 'วาดซ้ำในหน้าเดิมต้องไม่เลื่อนขึ้นอีก (KBS-81)');
   }
   function pickRows(n) {
     assignRows().slice(0, n).forEach(function (tr) { var c = tr.querySelector('[data-pick]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
@@ -556,11 +560,16 @@
   });
 
   test('ให้คะแนนแล้วบันทึกอัตโนมัติ: ออกแล้วเปิดใหม่ค่ายังอยู่ · ความคืบหน้าใน "งานของฉัน" เปลี่ยน', async function () {
-    var g = await toItem(function (x) { return x.it.type === 'gate'; });
+    var g = await toItem(function (x) { return x.it.type === 'gate'; }), label = $('#sc-save');
     click('[data-f="sc-' + g.id + ':pass"]');
     await savedOk();
+    assert($('#sc-save') === label, 'ป้ายสถานะบันทึกต้องเป็นชิ้นเดิม โปรแกรมอ่านจอจึงอ่านข้อความใหม่ (KBS-81)');
+    assert(label.classList.contains('just'), 'เพิ่งบันทึกเสร็จ เครื่องหมายถูกต้องขยายขึ้น (KBS-81)');
+    Score.goItem(Score.P().idx);
+    assert($('#sc-save.ok') && !$('#sc-save.just'), 'ย้ายข้อแล้วเครื่องหมายถูกต้องไม่เล่นซ้ำ (KBS-81)');
     var n = Object.keys((await server('apiReviewOpen', Staff.S.token, scoreId)).review.items).length;
     click('#sc-back');
+    entering('งานของฉัน');
     await waitFor(function () { return !Review.W.loading && $$('.r-item').length === 3; }, 'กลับงานของฉัน', 12000);
     var row = $$('.r-item').filter(function (r) { return r.innerText.indexOf(scoreId) >= 0; })[0];
     assert(n === 2 && row.innerText.indexOf('ตรวจแล้ว ' + n + '/') >= 0 &&/กำลังให้คะแนน/.test(row.innerText), 'งานของฉันต้องอัปเดต: ' + row.innerText);
@@ -719,12 +728,20 @@
       return status && status.querySelector('svg.icon[aria-hidden="true"]') && status.innerText.trim() === 'ครบ';
     }) && !/ยังขาด/.test(text('.sc-rv-tbl')), 'ต้องให้คะแนนครบทุกด้าน');
     assert(/ให้คะแนนครบทุกข้อแล้ว/.test(text('.sc-review')), 'ครบแล้วต้องไม่บอกว่ายังต้องให้คะแนน: ' + text('.sc-review .s-card-h'));
+    // พิมพ์ความเห็นรวมแล้วส่งผลต่อทันที
+    $('#sc-comment').value = 'ความเห็นรวมทดสอบ';
+    $('#sc-comment').dispatchEvent(new Event('input', { bubbles: true }));
+    await savedOk();
+    assert($('#sc-save.just'), 'บันทึกความเห็นรวมแล้วเครื่องหมายถูกต้องขยายขึ้น (KBS-81)');
     click('#sc-submit');
     await waitFor(function () { return $('.sc-modal [data-m="1"]'); }, 'กล่องยืนยัน');
     assert($('.sc-modal').getAttribute('role') === 'dialog', 'กล่องยืนยันต้องเป็น dialog');
+    await dev('slow', { name: 'apiReviewSubmit', ms: 500 });
     click('.sc-modal [data-m="1"]');
+    await waitFor(function () { return Score.P().busy; }, 'กำลังส่งผล');
+    assert($('#sc-save.ok') && !$('#sc-save.just'), 'กดส่งผลแล้วเครื่องหมายถูกต้องไม่เล่นซ้ำ (KBS-81)');
     await waitFor(function () { return /ส่งผลแล้ว/.test(text('.sc-head')); }, 'ล็อกหลังส่ง', 12000);
-    assert(!$('#sc-submit') && $('#sc-comment').disabled, 'ส่งแล้วต้องแก้ไม่ได้');
+    assert(!$('#sc-submit') && $('#sc-comment').disabled && $('#sc-comment').value === 'ความเห็นรวมทดสอบ', 'ส่งแล้วต้องแก้ไม่ได้ และความเห็นรวมต้องยังอยู่');
     assert(/^ผลคะแนนที่ส่งแล้ว\s+ส่งผลเมื่อ /.test(text('.sc-review .s-card-h')), 'ส่งแล้วหัวข้อต้องบอกว่าส่งผลเมื่อไร: ' + text('.sc-review .s-card-h'));
     var err = '';
     try { await server('apiReviewSave', Staff.S.token, scoreId, { comment: 'x' }, scoreOpen().data.review.updatedAt); } catch (e) { err = e.message; }

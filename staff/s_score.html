@@ -222,10 +222,10 @@ var Score = (function () {
   function setSave() {
     var el = document.getElementById('sc-save');
     if (!el) return;
-    var s = saveText();
-    // เครื่องหมายถูกเด้งเฉพาะตอนเปลี่ยนเป็น "บันทึกแล้ว" (KBS-78)
-    el.className = 'sc-save ' + s.cls + (s.cls === 'ok' && !el.classList.contains('ok') ? ' just' : '');
-    el.querySelector('.t').innerHTML = saveLabel(s);
+    var s = saveText(), t = el.querySelector('.t'), same = el.classList.contains(s.cls);
+    // เครื่องหมายถูกเด้งเฉพาะตอนเปลี่ยนเป็น "บันทึกแล้ว" (KBS-78) · สถานะและข้อความเดิมไม่วาดซ้ำ จะได้ไม่เล่นซ้ำ (KBS-81)
+    if (!same) el.className = 'sc-save ' + s.cls + (s.cls === 'ok' ? ' just' : '');
+    if (!same || t.textContent !== s.t) t.innerHTML = saveLabel(s);
     el.querySelector('button').hidden = !showRetry();
   }
   function showRetry() {
@@ -610,8 +610,12 @@ var Score = (function () {
     if (P.conflict && !document.querySelector('.sc-conflict')) return draw();
     var top = document.getElementById('sc-top'), tb = document.getElementById('sc-tabs-slot');
     if (top) {
-      var expanded = top.querySelector('.sc-ask details[open]');
+      var expanded = top.querySelector('.sc-ask details[open]'), save = document.getElementById('sc-save');
       top.innerHTML = headHtml();
+      // ป้ายสถานะบันทึกใช้ชิ้นเดิม: โปรแกรมอ่านจออ่านข้อความใหม่ และ setSave() เห็นว่าเพิ่งบันทึกเสร็จ (KBS-81)
+      save.classList.remove('just'); // ใส่กลับเข้าหน้าแล้ว animation เริ่มใหม่ ถ้ายังมี just เครื่องหมายถูกจะเล่นซ้ำ
+      document.getElementById('sc-save').replaceWith(save);
+      setSave();
       var details = top.querySelector('.sc-ask details');
       if (expanded && details) details.open = true;
     }

@@ -308,7 +308,7 @@ var Review = (function () {
   }
 
   Staff.views.assign = {
-    show: function () { A.result = null; drawAssign(); loadAssign(); },
+    show: function () { A.result = null; loadAssign(); }, // loadAssign วาดหน้าเอง · วาดก่อนอีกครั้งจะลบการเลื่อนเข้าของหน้า (KBS-81)
     leave: function () { A.req++; A.loading = false; A.busy = false; }
   };
 
@@ -410,7 +410,7 @@ var Review = (function () {
     });
   }
   Staff.views.mywork = {
-    show: function () { drawWork(); loadWork(); },
+    show: function () { loadWork(); },
     leave: function () { W.req++; W.loading = false; }
   };
 
