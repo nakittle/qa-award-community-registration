@@ -374,6 +374,7 @@
     await login('admin@example.com');
     assert(/มอบหมายงาน/.test(text('.s-nav')), 'ผู้ดูแลต้องเห็นเมนูมอบหมายงาน');
     await assignPage();
+    assert(/อีเมลแจ้งกรรมการ/.test(text('.r-lead')), 'ต้องบอกก่อนมอบหมายว่าระบบส่งอีเมลแจ้งกรรมการ (KBS-80): ' + text('.r-lead'));
     click('[data-award="A"]');
     await waitFor(function () { return $('[data-award="A"][aria-pressed="true"]'); }, 'กรองประเภท A');
     assert(assignRows().length > 2, 'ต้องมีคำขอ A ที่ส่งแล้ว');
@@ -401,6 +402,7 @@
     click('#r-go');
     await waitFor(function () { return /มอบหมายสำเร็จ 2 รายการ/.test(text('.r-result')); }, 'ผลการมอบหมาย', 12000);
     assert($('#r-reload').disabled, 'ขณะนี้ต้องยังโหลดรายการใหม่ไม่เสร็จ');
+    assert(/ส่งอีเมลแจ้งกรรมการแล้ว/.test(text('.r-result')) && !$('.r-result.partial'), 'ต้องบอกว่าส่งอีเมลแล้ว: ' + text('.r-result'));
     shown(); // ตารางเปลี่ยนทันที ไม่รอโหลดรายการใหม่ (KBS-79)
     await waitFor(function () { return !$('#r-reload').disabled; }, 'โหลดรายการใหม่');
     shown();
@@ -429,8 +431,11 @@
     pickRows(1);
     await waitFor(function () { return $('#r-rev'); }, 'แถบมอบหมาย');
     $('#r-rev').value = 'reviewer@example.com';
+    assert($('.r-result'), 'กล่องผลของครั้งก่อนต้องยังอยู่');
     click('#r-go');
+    assert(!$('.r-result'), 'เริ่มมอบหมายครั้งใหม่ต้องล้างผลครั้งก่อนทันที (KBS-80)');
     await waitFor(function () { return /ข้าม 1 รายการ/.test(text('.r-result')); }, 'ผลการมอบหมาย', 12000);
+    assert(!/อีเมล/.test(text('.r-result')), 'ไม่ได้มอบหมายรายการใดต้องไม่พูดถึงอีเมล: ' + text('.r-result'));
     assert(/หน้าจออื่น/.test(text('.r-result')), 'ต้องบอกว่ามีการมอบหมายจากหน้าจออื่น: ' + text('.r-result'));
     assert(/ยังไม่ได้มอบหมาย/.test(text('.r-result')) && !/สำเร็จ/.test(text('.r-result')), 'ไม่มีรายการที่มอบหมายได้ ต้องไม่บอกว่าสำเร็จ: ' + text('.r-result'));
     // รายการที่ข้ามยังเลือกค้างไว้ · มอบหมายให้คนเดิมซ้ำต้องบอกเหตุผล (KBS-79)
@@ -471,10 +476,15 @@
       await given();
       assert(/ทดสอบ ผู้บริหาร/.test(row(id).innerText), 'ยืนยันแล้วต้องเปลี่ยนกรรมการ: ' + row(id).innerText);
       click('#r-result-x');
+      await dev('mail-quota', { n: 0 });
       await give(id, 'reviewer@example.com'); // คืนให้กรรมการคนเดิม (กรณีถัดไปใช้งาน 3 รายการ)
       await dialog(/เปลี่ยนกรรมการ/, true);
       await given();
+      assert($('.r-result.partial') && /ส่งอีเมลแจ้งกรรมการไม่สำเร็จ.*โควตา.*แจ้งกรรมการเอง/.test(text('.r-result')), 'ส่งอีเมลไม่ได้ต้องบอกให้ผู้ดูแลแจ้งเอง (KBS-80): ' + text('.r-result'));
+      assert(!/ส่งอีเมลแจ้งกรรมการแล้ว/.test(text('.r-result')), 'ต้องไม่บอกว่าส่งแล้ว');
+      noOverflow();
     } finally {
+      await dev('mail-quota', { n: 100 });
       await dev('staff-role', { email: 'viewer@example.com', role: prev });
     }
   });
@@ -901,6 +911,30 @@
     await openAsk();
     var d = scoreOpen().data;
     assert(d.canEdit && d.review.status === 'doing' && d.review.items[g.id].pass === true, 'กรรมการต้องทำต่อจากคะแนนเดิมได้: ' + JSON.stringify(d.review));
+  });
+
+  test('ปลดล็อกผลคะแนน: บอกก่อนว่าเหตุผลส่งถึงกรรมการทางอีเมล · หน้าติดตามการให้คะแนนเห็นสถานะใหม่ทันที (KBS-80)', async function () {
+    await dev('clear-otp');
+    await login('admin@example.com');
+    await progressPage();
+    var done = Progress.P.data.apps.filter(function (a) { return a.st === 'done'; }).length;
+    assert(done && kpi('ครบแล้ว') === nf(done), 'ต้องมีคำขอที่ส่งผลแล้ว: ' + kpi('ครบแล้ว'));
+    await assignPage();
+    await waitFor(function () { return $('.r-tbl [data-open="' + scoreId + '"]'); }, 'ปุ่มเปิดคำขอ', 12000);
+    click('.r-tbl [data-open="' + scoreId + '"]');
+    await scoreReady();
+    click('[data-sec="review"]');
+    click(await waitFor(function () { return $('#sc-unlock'); }, 'ปุ่มปลดล็อก'));
+    await waitFor(function () { return $('.sc-modal #sc-m-why'); }, 'กล่องปลดล็อก');
+    assert(/อีเมลแจ้งกรรมการ/.test(text('.sc-modal .sc-m-body')), 'ต้องบอกว่าเหตุผลส่งถึงกรรมการ: ' + text('.sc-modal .sc-m-body'));
+    $('#sc-m-why').value = 'กรรมการขอแก้คะแนน';
+    clearToast();
+    click(modalBtn('1'));
+    await waitFor(function () { return /ปลดล็อกแล้ว/.test(toastText()); }, 'ปลดล็อก', 12000);
+    assert(/ส่งอีเมลแจ้งกรรมการแล้ว/.test(toastText()), 'ต้องบอกว่าส่งอีเมลแล้ว: ' + toastText());
+    assert(/กำลังให้คะแนน/.test(text('.sc-head')), 'สถานะหลังปลดล็อก: ' + text('.sc-head'));
+    click('[data-nav="progress"]');
+    await waitFor(function () { return kpi('ครบแล้ว') === nf(done - 1); }, 'หน้าติดตามโหลดใหม่ทันที (ครบแล้ว ' + nf(done - 1) + ')', 12000);
   });
 
   /* ---------------- ติดตามการให้คะแนน (KBS-30) ---------------- */

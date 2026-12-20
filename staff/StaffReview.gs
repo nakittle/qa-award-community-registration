@@ -238,7 +238,8 @@ function apiAssignList(token) {
  *        ถ้าไม่ตรงกับใน Sheet (มีคนมอบหมายจากหน้าจออื่นไปแล้ว) ข้ามรายการนั้น ไม่เขียนทับ
  *        again = true: ผู้ดูแลยืนยันให้กรรมการที่ขอถอนตัวจากคำขอนี้ไว้ทำต่อ (ไม่ยืนยัน = ข้าม) — KBS-79
  * reason: บังคับเมื่อเปลี่ยนกรรมการของคำขอที่เริ่มให้คะแนนแล้ว
- * → {assigned, items: [{id, status}] ที่มอบหมายสำเร็จ, skipped: [{id, reason}] ทุกรายการที่ไม่ได้มอบหมาย}
+ * มอบหมายได้อย่างน้อย 1 รายการ → อีเมลถึงกรรมการ 1 ฉบับรวมทุกคำขอ (KBS-80)
+ * → {assigned, items: [{id, status}] ที่มอบหมายสำเร็จ, skipped: [{id, reason}] ทุกรายการที่ไม่ได้มอบหมาย, mailed, mailError}
  */
 function apiAssign(token, items, reviewerEmail, reason) {
   var me = requireStaff_(token, ['admin']);
@@ -262,8 +263,9 @@ function apiAssign(token, items, reviewerEmail, reason) {
   var apps = bag_();
   submittedApps_().forEach(function (a) { apps[a.id] = a; });
   var allIds = appIds_(); // แยก "ยังไม่ได้ส่ง" ออกจาก "ไม่พบคำขอ"
+  var returned = bag_(); // คำขอที่มอบหมายคืนให้คนเดิม → ข้อความต่อท้ายในอีเมล
 
-  return withStaffLock_(function () {
+  var res = withStaffLock_(function () {
     var tabs = ensureReviewTabs_();
     var rv = reviewRows_(tabs.reviews);
     var gone = reviewWithdrawn_(tabs.log);
@@ -301,6 +303,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
         put('updatedAt', reviewStamp_(o.updatedAt));
         reviewLog_(tabs.log, me, p.id, 'กรรมการ', email, email, why || 'มอบหมายคืนหลังขอถอนตัว');
         out.items.push({ id: p.id, status: st });
+        returned[p.id] = reviewChecked_(draft) ? ' (มอบหมายคืน คะแนนที่ให้ไว้ยังอยู่)' : ' (มอบหมายคืน)';
         return;
       }
       var next = {};
@@ -321,6 +324,15 @@ function apiAssign(token, items, reviewerEmail, reason) {
     });
     return out;
   });
+  // เหตุผลที่เปลี่ยนกรรมการไม่ใส่ในอีเมล — อาจเป็นเรื่องส่วนตัวของกรรมการคนเดิม
+  res.mailError = !res.assigned ? '' : reviewMailReviewer_(email,
+    'มอบหมายงานให้คะแนน ' + (res.assigned === 1 ? 'คำขอ ' + res.items[0].id : res.assigned + ' คำขอ'),
+    ['คุณได้รับมอบหมายให้ประเมินคำขอต่อไปนี้', ''].concat(res.items.map(function (x) {
+      return '- ' + x.id + ' ' + QA_AWARDS[awardIdOf_(apps[x.id].award)].title + (returned[x.id] || '');
+    })),
+    ['ถ้ามีส่วนได้เสียกับผู้สมัครรายใด ให้เปิดคำขอนั้นแล้วกด "มีส่วนได้เสีย / ขอถอนตัว" ผู้ดูแลจะมอบหมายให้กรรมการคนอื่น']);
+  res.mailed = !!res.assigned && !res.mailError;
+  return res;
 }
 
 /* ---------------- กรรมการ: งานของฉัน ---------------- */
