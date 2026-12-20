@@ -32,9 +32,16 @@ var Review = (function () {
   }
   Staff.onReset(resetA);
 
+  function reviewerOf(email) { return A.data && A.data.reviewers.filter(function (x) { return x.email === email; })[0]; }
   function revName(email) {
-    var r = A.data && A.data.reviewers.filter(function (x) { return x.email === email; })[0];
+    var r = reviewerOf(email);
     return r ? (r.name || r.email) : email;
+  }
+  /** คำขอยังไม่ส่งผล แต่กรรมการทำต่อไม่ได้ (ปิดใช้งาน เปลี่ยนบทบาท หรือถูกลบจากรายชื่อ) — กติกาเดียวกับ checkStaffSystem (KBS-82) */
+  function stuck(a) {
+    if (!a.reviewer || a.status === 'done' || a.status === 'withdraw') return false;
+    var r = reviewerOf(a.reviewer);
+    return !r || !r.active;
   }
   function filtered() {
     var f = A.f, q = f.q.trim().toUpperCase();
@@ -88,7 +95,7 @@ var Review = (function () {
     var prods = {};
     A.data.apps.forEach(function (a) { prods[a.product] = true; });
     var prOpts = [['all', 'ทุกประเภทผลิตภัณฑ์']].concat(B.productGroups.filter(function (p) { return prods[p.key]; }).map(function (p) { return [p.key, productLabel[p.key]]; }));
-    var rvOpts = [['all', 'ทุกกรรมการ']].concat(A.data.reviewers.map(function (r) { return [r.email, (r.name || r.email) + (r.active ? '' : ' (ปิดใช้งาน)')]; }));
+    var rvOpts = [['all', 'ทุกกรรมการ']].concat(A.data.reviewers.map(function (r) { return [r.email, (r.name || r.email) + (r.active ? '' : ' (ไม่ใช้งาน)')]; }));
     html += '<section class="s-card r-filters"><div class="s-filters" role="group" aria-label="ตัวกรองประเภทรางวัล"><span class="lbl">ประเภทรางวัล</span>' +
       chips.map(function (it) { return '<button type="button" class="s-chip" data-award="' + esc(it[0]) + '" aria-pressed="' + (f.award === it[0]) + '">' + it[1] + '</button>'; }).join('') + '</div>' +
       '<div class="r-frow">' +
@@ -104,7 +111,7 @@ var Review = (function () {
     var list = filtered();
     var allSel = list.length > 0 && list.every(function (a) { return A.sel[a.id]; });
     var rows = list.slice(0, A.shown).map(function (a) {
-      var rv = a.reviewer ? '<span class="r-rev">' + esc(revName(a.reviewer)) + '</span>' : '<span class="r-muted">—</span>';
+      var rv = a.reviewer ? '<span class="r-rev">' + esc(revName(a.reviewer)) + '</span>' + (stuck(a) ? ' <span class="pill r-pill pill-amber">ไม่ใช้งาน</span>' : '') : '<span class="r-muted">—</span>';
       return '<tr' + (A.sel[a.id] ? ' class="sel"' : '') + '><td class="r-ck"><label><input type="checkbox" data-pick="' + esc(a.id) + '"' + (A.sel[a.id] ? ' checked' : '') + ' aria-label="เลือก ' + esc(a.id) + '"></label></td>' +
         '<th scope="row" class="r-id">' + esc(a.id) + '</th><td>' + awardCell(a.award) + '</td><td>' + esc(productLabel[a.product] || a.product) + '</td>' +
         '<td>' + (a.province ? esc(a.province) : '<span class="r-muted">ไม่ระบุ</span>') + '</td><td class="n">' + esc(fmt.date(a.sent)) + '</td>' +
@@ -133,7 +140,7 @@ var Review = (function () {
       var ok = r.active && (!r.awards.length || need.every(function (c) { return r.awards.indexOf(c) >= 0; }));
       var scope = r.awards.length ? 'ดูแล ' + r.awards.join(', ') : 'ทุกประเภท';
       var left = sel.some(function (a) { return withdrew(a, r.email); }) ? ' · เคยขอถอนตัว' : '';
-      return '<option value="' + esc(r.email) + '"' + (ok ? '' : ' disabled') + (A.barRev === r.email ? ' selected' : '') + '>' + esc((r.name || r.email) + ' · ' + scope + ' · งาน ' + r.load + left + (r.active ? '' : ' · ปิดใช้งาน')) + '</option>';
+      return '<option value="' + esc(r.email) + '"' + (ok ? '' : ' disabled') + (A.barRev === r.email ? ' selected' : '') + '>' + esc((r.name || r.email) + ' · ' + scope + ' · งาน ' + r.load + left + (r.active ? '' : ' · ไม่ใช้งาน')) + '</option>';
     }).join('');
     return '<div class="s-card r-bar" role="region" aria-label="มอบหมายคำขอที่เลือก"><div class="r-bar-in">' +
       '<b class="r-bar-n tnum" aria-live="polite">' + Staff.icon('list-checks') + ' เลือก ' + fmt.n(sel.length) + ' รายการ</b>' +

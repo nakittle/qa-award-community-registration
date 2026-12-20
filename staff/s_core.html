@@ -133,6 +133,7 @@ var Staff = (function () {
   function onReset(fn) { resets.push(fn); }
   function resetAll() {
     S.gen++;
+    announce(''); // ประกาศของคนก่อนหน้ามีเลขคำขอ ต้องไม่ค้างในหน้าเข้าระบบ (KBS-82)
     resets.forEach(function (fn) { try { fn(); } catch (e) { console.error('reset', e); } });
   }
 
@@ -146,7 +147,14 @@ var Staff = (function () {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.style.display = 'none'; }, isErr ? 6000 : 3500);
   }
-  function announce(msg) { var el = document.getElementById('s-live'); if (el) { el.textContent = ''; setTimeout(function () { el.textContent = msg; }, 30); } }
+  var liveTimer;
+  function announce(msg) {
+    var el = document.getElementById('s-live');
+    if (!el) return;
+    clearTimeout(liveTimer);
+    el.textContent = '';
+    if (msg) liveTimer = setTimeout(function () { el.textContent = msg; }, 30);
+  }
 
   /* ---------- กล่องยืนยัน (ใช้แทน confirm() ซึ่งเบราว์เซอร์บล็อกได้ในกรอบของ Apps Script — KBS-62) ---------- */
   /**
