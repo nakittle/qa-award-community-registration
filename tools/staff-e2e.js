@@ -736,10 +736,9 @@
     click('#sc-submit');
     await waitFor(function () { return $('.sc-modal [data-m="1"]'); }, 'กล่องยืนยัน');
     assert($('.sc-modal').getAttribute('role') === 'dialog', 'กล่องยืนยันต้องเป็น dialog');
-    await dev('slow', { name: 'apiReviewSubmit', ms: 500 });
     click('.sc-modal [data-m="1"]');
-    await waitFor(function () { return Score.P().busy; }, 'กำลังส่งผล');
-    assert($('#sc-save.ok') && !$('#sc-save.just'), 'กดส่งผลแล้วเครื่องหมายถูกต้องไม่เล่นซ้ำ (KBS-81)');
+    await null; // หน้าวาดใหม่ทันทีที่กดยืนยัน ตรวจเลย ไม่วนรอ: ถ้าเบราว์เซอร์หน่วงตัวจับเวลา คำตอบจะมาถึงก่อนแล้วมองไม่ทัน (KBS-82)
+    assert(Score.P().busy && $('#sc-save.ok') && !$('#sc-save.just'), 'กดส่งผลแล้วเครื่องหมายถูกต้องไม่เล่นซ้ำ (KBS-81)');
     await waitFor(function () { return /ส่งผลแล้ว/.test(text('.sc-head')); }, 'ล็อกหลังส่ง', 12000);
     assert(!$('#sc-submit') && $('#sc-comment').disabled && $('#sc-comment').value === 'ความเห็นรวมทดสอบ', 'ส่งแล้วต้องแก้ไม่ได้ และความเห็นรวมต้องยังอยู่');
     assert(/^ผลคะแนนที่ส่งแล้ว\s+ส่งผลเมื่อ /.test(text('.sc-review .s-card-h')), 'ส่งแล้วหัวข้อต้องบอกว่าส่งผลเมื่อไร: ' + text('.sc-review .s-card-h'));
@@ -930,6 +929,45 @@
     assert(d.canEdit && d.review.status === 'doing' && d.review.items[g.id].pass === true, 'กรรมการต้องทำต่อจากคะแนนเดิมได้: ' + JSON.stringify(d.review));
   });
 
+  test('กรรมการไม่ใช้งานแล้ว: ตารางมอบหมายงานติดป้ายเฉพาะคำขอที่ยังไม่ส่งผล (KBS-82)', async function () {
+    var email = 'reviewer@example.com', prev;
+    var flagged = function () {
+      return assignRows().filter(function (r) { return /ไม่ใช้งาน/.test(r.innerText); })
+        .map(function (r) { return r.querySelector('.r-id').textContent; }).sort().join();
+    };
+    var reload = async function () {
+      click('#r-reload');
+      await waitFor(function () { return !$('#r-reload').disabled; }, 'โหลดรายการใหม่', 12000);
+    };
+    await dev('clear-otp');
+    await login('admin@example.com');
+    await assignPage();
+    $('#r-f-status').value = 'assigned';
+    $('#r-f-status').dispatchEvent(new Event('change', { bubbles: true }));
+    var mine = Review.A.data.apps.filter(function (a) { return a.reviewer === email; });
+    var open = mine.filter(function (a) { return a.status !== 'done'; }).map(function (a) { return a.id; }).sort().join();
+    assert(open && mine.some(function (a) { return a.status === 'done'; }), 'ต้องมีทั้งคำขอที่ส่งผลแล้วและยังไม่ส่งผล');
+    assert(!flagged(), 'กรรมการที่ใช้งานอยู่ต้องไม่มีป้าย: ' + flagged());
+    prev = (await (await dev('staff-active', { email: email, active: 'FALSE' })).json()).prev;
+    try {
+      await reload();
+      assert(flagged() === open, 'ปิดใช้งานแล้วต้องติดป้าย ' + open + ' เท่านั้น: ' + flagged());
+      noOverflow();
+    } finally {
+      await dev('staff-active', { email: email, active: prev });
+    }
+    // ไม่ได้เป็นกรรมการแล้ว (เปลี่ยนบทบาทหรือลบแถว) ก็ทำต่อไม่ได้เหมือนกัน
+    prev = (await (await dev('staff-role', { email: email, role: 'viewer' })).json()).prev;
+    try {
+      await reload();
+      assert(flagged() === open, 'เปลี่ยนบทบาทแล้วต้องติดป้าย ' + open + ': ' + flagged());
+    } finally {
+      await dev('staff-role', { email: email, role: prev });
+    }
+    await reload();
+    assert(!flagged(), 'คืนสิทธิ์แล้วป้ายต้องหายไป: ' + flagged());
+  });
+
   test('ปลดล็อกผลคะแนน: บอกก่อนว่าเหตุผลส่งถึงกรรมการทางอีเมล · หน้าติดตามการให้คะแนนเห็นสถานะใหม่ทันที (KBS-80)', async function () {
     await dev('clear-otp');
     await login('admin@example.com');
@@ -1102,10 +1140,12 @@
   test('ออกจากระบบแล้ว token เดิมใช้ไม่ได้', async function () {
     await login('admin@example.com');
     var t = Staff.S.token;
+    await waitFor(function () { return $('#s-live').textContent === 'เข้าสู่ระบบแล้ว'; }, 'ประกาศหลังเข้าระบบ');
     click('#s-logout');
     await waitFor(function () { return $('#s-email'); }, 'หน้าเข้าสู่ระบบ');
     assert(!sessionStorage.getItem('qa_staff_token'), 'ต้องลบ token ในแท็บ');
     await sleep(500);
+    assert(!$('#s-live').textContent, 'ต้องล้างข้อความของโปรแกรมอ่านหน้าจอ (KBS-82): ' + $('#s-live').textContent);
     var err = '';
     try { await server('apiMe', t); } catch (e) { err = e.message; }
     assert(/หมดเวลาเข้าระบบ/.test(err), 'token เดิมต้องใช้ไม่ได้: ' + err);
@@ -1120,6 +1160,7 @@
     await waitFor(function () { return $('#s-email'); }, 'กลับหน้าเข้าสู่ระบบ');
     assert(/หมดเวลาเข้าระบบ/.test(toastText()), 'ต้องแจ้งหมดเวลาเข้าระบบ');
     assert(!Staff.S.me, 'ต้องล้างข้อมูลผู้ใช้');
+    assert(!$('#s-live').textContent, 'ต้องล้างข้อความของโปรแกรมอ่านหน้าจอ (KBS-82): ' + $('#s-live').textContent);
   });
 
   test('กดรีเฟรชแล้วออกจากระบบทันที: คำตอบที่มาช้าไม่วาด Dashboard ทับหน้าเข้าสู่ระบบ (KBS-42)', async function () {

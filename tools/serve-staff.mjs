@@ -206,11 +206,12 @@ createServer(async (req, res) => {
       const gg = await gas();
       if (url.pathname === '/dev/fail') failNext = Number(form.get('n') || 1);
       if (url.pathname === '/dev/slow') slowNext = { name: form.get('name'), ms: Number(form.get('ms') || 1500), n: Number(form.get('n') || 1) };
-      if (url.pathname === '/dev/staff-role') { // เปลี่ยนบทบาทในแท็บ "เจ้าหน้าที่" → ตอบบทบาทเดิม (ไว้คืนค่า)
-        const sh = gg.sheets.get('เจ้าหน้าที่'), ci = sh.rows[0].indexOf('บทบาท');
+      if (url.pathname === '/dev/staff-role' || url.pathname === '/dev/staff-active') { // แก้บทบาท / "ใช้งานอยู่" ในแท็บ "เจ้าหน้าที่" → ตอบค่าเดิม (ไว้คืนค่า)
+        const [head, key] = url.pathname === '/dev/staff-role' ? ['บทบาท', 'role'] : ['ใช้งานอยู่', 'active'];
+        const sh = gg.sheets.get('เจ้าหน้าที่'), ci = sh.rows[0].indexOf(head);
         const row = sh.rows.find((r) => String(r[0]).toLowerCase() === form.get('email'));
         const prev = row[ci];
-        row[ci] = form.get('role');
+        row[ci] = form.get(key);
         persist();
         return json(res, { ok: true, prev });
       }
