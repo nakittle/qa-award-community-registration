@@ -54,12 +54,38 @@ var FILE_COLS = [
 var STATUS_DRAFT = 'ร่าง';
 var STATUS_SUBMITTED = 'ส่งแล้ว';
 
+/** Google Sheet ที่เปิดไว้ใช้ตลอดช่วงที่ถือล็อก ({ss}) · null = ไม่ได้ถือล็อก เปิดใหม่ทุกครั้ง (KBS-89) */
+var lockSs_ = null;
+
 function ss_() {
+  if (lockSs_ && lockSs_.ss) return lockSs_.ss;
   var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (id) return SpreadsheetApp.openById(id);
-  var active = SpreadsheetApp.getActiveSpreadsheet();
-  if (!active) throw new Error('ระบบยังไม่ได้ตั้งค่า กรุณาให้ผู้ดูแลกดเมนู QA Award > ตั้งค่าระบบ (ครั้งแรก)');
-  return active;
+  var ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('ระบบยังไม่ได้ตั้งค่า กรุณาให้ผู้ดูแลกดเมนู QA Award > ตั้งค่าระบบ (ครั้งแรก)');
+  if (lockSs_) lockSs_.ss = ss;
+  return ss;
+}
+
+/** รอคิวล็อกได้นานเท่านี้: 14 คนแนบไฟล์แรกพร้อมกันบนระบบจริงต้องรอเกิน 30 วินาที (KBS-89) */
+var LOCK_WAIT_MS = 60000;
+
+/**
+ * อ่าน-แก้-เขียนแถวเดียวกันพร้อมกันไม่ได้ จึงล็อกเฉพาะช่วงที่อ่าน/เขียน Sheet (งาน Drive/อีเมลทำนอกล็อก)
+ * flush() ก่อนปลดล็อกเสมอ: Apps Script พักการเขียน Sheet ไว้ ถ้าปลดล็อกก่อน คำสั่งถัดไปอาจอ่านค่าเก่า (KBS-37, KBS-56)
+ * งานในล็อกทำได้ทีละคำสั่ง จึงต้องสั้นที่สุด (KBS-89): อ่านค่าตั้งค่าก่อนเข้าคิว และเปิด Sheet ครั้งเดียว
+ * — เปิดหลังได้ล็อกแล้วเท่านั้น ไฟล์ที่เปิดไว้ก่อนอาจยังไม่เห็นแถวที่คนก่อนหน้าเพิ่งเขียน
+ */
+function withLock_(fn, waitMs) {
+  getSettings_();
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(waitMs || LOCK_WAIT_MS)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
+  lockSs_ = {};
+  try {
+    return fn();
+  } finally {
+    lockSs_ = null;
+    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+  }
 }
 
 function sheet_(name) {

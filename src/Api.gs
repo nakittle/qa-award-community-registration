@@ -58,20 +58,6 @@ function ownApp_(email, id) {
 }
 
 /**
- * อ่าน-แก้-เขียนแถวเดียวกันพร้อมกันไม่ได้ จึงล็อกเฉพาะช่วงที่อ่าน/เขียน Sheet (งาน Drive/อีเมลทำนอกล็อก)
- * flush() ก่อนปลดล็อกเสมอ: Apps Script พักการเขียน Sheet ไว้ ถ้าปลดล็อกก่อน คำสั่งถัดไปอาจอ่านค่าเก่า (KBS-37)
- */
-function withLock_(fn) {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
-  try {
-    return fn();
-  } finally {
-    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
-  }
-}
-
-/**
  * เวลาแบบมีมิลลิวินาที — ใช้เป็นเลขเวอร์ชันของใบสมัครด้วย
  * ส่ง prev มาเพื่อรับประกันว่าค่าใหม่มากกว่าค่าเดิมเสมอ (กรณีบันทึกสองครั้งในมิลลิวินาทีเดียวกัน)
  */

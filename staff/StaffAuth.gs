@@ -37,6 +37,7 @@ var OTP_MAX_PER_HOUR = 5;       // ส่งรหัสถึงอีเมล
 var OTP_MAX_PER_DAY = 5;        // ส่งรหัสถึงอีเมลเดียวกันได้ไม่เกิน 5 ฉบับ/วัน (แท็บตั้งค่า staffCodesPerEmailDay)
 var OTP_MAX_PER_DAY_ALL = 50;   // รหัสเจ้าหน้าที่รวมทั้งระบบไม่เกิน 50 ฉบับ/วัน (แท็บตั้งค่า staffCodesPerDay)
 var OTP_MIN_MAIL_QUOTA = 50;    // โควตาอีเมลของบัญชีเหลือน้อยกว่านี้ → หยุดส่งรหัส เหลือไว้ให้แอปผู้สมัคร (เท่ากับ AP_MIN_MAIL_QUOTA)
+var OTP_LOCK_WAIT_MS = 10000; // ขอรหัสรอคิวล็อกไม่นาน: รอเฉพาะอีเมลที่มีสิทธิ์ ยิ่งรอนาน เวลาตอบยิ่งต่างจากอีเมลอื่น
 var OTP_DAY_PROP = 'STAFF_OTP_DAY'; // Script Property ของตัวนับต่อวัน (แคชเก็บได้แค่ 6 ชั่วโมงและถูกไล่ออกได้)
 var OTP_MIN_RESPONSE_MS = 3000; // ขอรหัสตอบไม่เร็วกว่านี้ทุกกรณี (ส่งอีเมลปกติใช้ไม่ถึง 3 วินาที) — วัดจริงหลัง deploy
 var SESSION_MS = 8 * 60 * 60 * 1000; // session 8 ชั่วโมงนับจากเข้าระบบ
@@ -68,20 +69,6 @@ function hex_(bytes) {
 
 function sha256_(s) {
   return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8));
-}
-
-/**
- * flush() ก่อนปลดล็อกเสมอ (เหมือน withLock_ ของแอปผู้สมัคร — KBS-56): Apps Script พักการเขียน Sheet ไว้
- * ถ้าปลดล็อกก่อน คำสั่งถัดไป (มอบหมาย/บันทึกคะแนนจากอีกหน้าจอ) อาจอ่านแถวเก่าแล้วตัดสินใจผิด · flush ล้มก็ยังปลดล็อก
- */
-function withStaffLock_(fn) {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
-  try {
-    return fn();
-  } finally {
-    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
-  }
 }
 
 /** ตั้ง Script Property SPREADSHEET_ID แล้วหรือยัง (ระบบเจ้าหน้าที่ไม่ได้ผูกกับ Sheet จึงต้องเปิดด้วย openById) */
@@ -218,7 +205,7 @@ function apiRequestCode(email) {
     // อ่านรายชื่อนอก lock: อีเมลที่ไม่มีสิทธิ์ไม่ต้องเข้าคิว lock และไม่สร้างอะไรในแคช
     var staff = null;
     if (!full) try { staff = findStaff_(e); } catch (err) { console.warn('staff list: ' + err.message); }
-    if (staff) plan = withStaffLock_(function () {
+    if (staff) plan = withLock_(function () {
       var now = Date.now();
       // ตัวนับรายชั่วโมงเก็บเวลาส่งล่าสุดด้วย และไม่ถูกลบเมื่อผิดครบ 5 ครั้ง → ข้ามระยะรอ 1 นาทีไม่ได้ (ล้างเฉพาะเมื่อใช้รหัสสำเร็จ)
       var cnt = readJson_(cache.get(otpCountKey_(e)));
@@ -237,7 +224,7 @@ function apiRequestCode(email) {
       cnt.last = now;
       cache.put(otpCountKey_(e), JSON.stringify(cnt), Math.max(1, Math.ceil((cnt.since + 3600000 - now) / 1000)));
       return { code: code };
-    });
+    }, OTP_LOCK_WAIT_MS);
     if (plan) sendCodeMail_(e, plan.code); // ส่งอีเมลหลังปลดล็อก
   } catch (err) {
     // ระบบไม่ว่าง (lock) เกิดได้เฉพาะอีเมลที่มีสิทธิ์ → ตอบเหมือนปกติ ไม่ให้ใช้แยกรายชื่อได้ (กด "ขอรหัสใหม่" ได้)
@@ -280,7 +267,7 @@ function apiVerifyCode(email, code) {
   var e = staffEmail_(email);
   var c = String(code == null ? '' : code).replace(/\s/g, '');
   var cache = staffCache_();
-  withStaffLock_(function () {
+  withLock_(function () {
     var now = Date.now();
     var rec = readJson_(cache.get(otpKey_(e)));
     // ไม่มีระเบียน (ไม่เคยขอ/ไม่มีสิทธิ์/หมดอายุ/ผิดครบแล้ว) → ไม่เขียนอะไรในแคช

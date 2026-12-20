@@ -142,7 +142,7 @@ function reviewTabs_() {
   var r = ss.getSheetByName(SHEET_REVIEWS), l = ss.getSheetByName(SHEET_REVIEW_LOG), d = ss.getSheetByName(SHEET_DOC_REQ);
   var cache = CacheService.getScriptCache(), key = reviewSchemaKey_();
   if (r && l && d && r.getLastRow() > 0 && l.getLastRow() > 0 && d.getLastRow() > 0 && cache.get(key)) return { reviews: r, log: l, docs: d };
-  var tabs = withStaffLock_(ensureReviewTabs_);
+  var tabs = withLock_(ensureReviewTabs_);
   try { cache.put(key, '1', REVIEW_SCHEMA_TTL); } catch (e) { /* แคชเต็ม/ขัดข้อง = ตรวจใหม่ครั้งหน้า */ }
   return tabs;
 }
@@ -373,7 +373,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
   var allIds = appIds_(); // แยก "ยังไม่ได้ส่ง" ออกจาก "ไม่พบคำขอ"
   var returned = bag_(); // คำขอที่มอบหมายคืนให้คนเดิม → ข้อความต่อท้ายในอีเมล
 
-  var res = withStaffLock_(function () {
+  var res = withLock_(function () {
     var tabs = ensureReviewTabs_();
     var rv = reviewRows_(tabs.reviews);
     var gone = reviewWithdrawn_(tabs.log);
