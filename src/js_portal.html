@@ -260,7 +260,7 @@ var Portal = (function () {
 
   function openApp(id) {
     document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังเปิดคำขอ ' + esc(id) + '…</div>';
-    App.api('apiGetApp', S.token, id).then(function (r) {
+    Form.settled(id).then(function () { return App.api('apiGetApp', S.token, id); }).then(function (r) {
       Form.open(r);
     }).catch(function (e) {
       App.toast(App.errMsg(e), true);

@@ -125,6 +125,7 @@ function docReqDeleteCheck_(obj, rec) {
 
 /** เขียนเซลล์เดียว (ข้อความ) — ไม่เขียนทั้งแถว เพราะระบบเจ้าหน้าที่อาจเขียนแถวเดียวกันพร้อมกัน */
 function setCell_(sh, row, cols, key, value) {
+  wrote_ = true;
   sh.getRange(row, colIndex_(cols, key) + 1).setValue(cellSafe_(value));
 }
 

@@ -52,7 +52,7 @@
     var row = $$('#panel-details .bar-row').filter(function (r) { return r.querySelector('.t span').textContent.trim() === title; })[0];
     return row ? row.querySelector('.t b').textContent.trim() : '';
   }
-  function saved() { return waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกอัตโนมัติ'); }
+  function saved() { return waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกอัตโนมัติ', 15000); }
   function goStepTitled(t) {
     var b = $$('.step').filter(function (x) { return x.textContent.indexOf(t) >= 0; })[0];
     assert(b, 'ไม่พบขั้นตอน ' + t); b.click();
@@ -800,6 +800,85 @@
       await waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกต่อจนสำเร็จ', 20000);
       var r = await server('apiGetApp', tok(EMAIL), id);
       assert(r.data.applicant.nameEn === 'E2E Unsaved Restore', 'ข้อมูลที่กู้คืนต้องถึงเซิร์ฟเวอร์');
+      await backToList();
+    } finally { window.fetch = realFetch; }
+  });
+
+  test('ระบบไม่ว่าง: หน้าเว็บรอคิวแล้วส่งซ้ำเอง ทุกคำสั่งสำเร็จ ไม่ซ้ำ และบอกว่ากำลังรอคิว (KBS-94)', async function () {
+    var realFetch = window.fetch, calls = {}, busy = {}, realRandom = Math.random, sawQueue = {};
+    var THAI = 'Exception: มีการส่งคำขอพร้อมกันมากเกินไป: สเปรดชีต', OURS = 'Error: ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง (รหัสอ้างอิง AB12CD)';
+    window.fetch = function (url) {
+      var m = /\/api\/(api\w+)/.exec(String(url)), fn = m && m[1];
+      if (fn) calls[fn] = (calls[fn] || 0) + 1;
+      if (fn && busy[fn] > 0) {
+        busy[fn]--;
+        return Promise.resolve(new Response(JSON.stringify({ ok: false, error: busy[fn] % 2 ? THAI : OURS })));
+      }
+      return realFetch.apply(this, arguments);
+    };
+    Math.random = function () { return 0; }; // รอสั้นที่สุด ให้เทสต์จบเร็ว
+    var watch = setInterval(function () {
+      if (/รอคิวให้/.test(toastText())) sawQueue.toast = true;
+      if (/รอคิวบันทึก/.test(text('#save-state'))) sawQueue.save = true;
+    }, 30);
+    try {
+      busy = { apiRequestCode: 1, apiVerifyCode: 1, apiLogin: 2 };
+      await login('queue-' + RUN + '@example.com');
+      assert(sawQueue.toast, 'ต้องบอกว่ากำลังรอคิว');
+      assert(!/รอคิว/.test(toastText()), 'สำเร็จแล้วต้องเลิกบอกว่ารอคิว');
+      busy = { apiCreateApp: 1, apiGetApp: 1 };
+      var id = await create('annual');
+      var token = App.S.token;
+      assert((await server('apiLogin', token)).apps.length === 1, 'ต้องได้คำขอเดียว');
+      // บันทึกรอคิวระหว่างที่ยังแก้ต่อ → ส่งชุดล่าสุดครั้งเดียว
+      await fillApplicant('food');
+      await saved();
+      busy = { apiSaveApp: 3 }; calls.apiSaveApp = 0;
+      type('[data-ap="nameEn"]', 'A'); click('#save-draft');
+      for (var i = 0; i < 6; i++) { await sleep(250); type('[data-ap="nameEn"]', 'B' + i); document.dispatchEvent(new Event('visibilitychange')); var b = $('#save-draft'); if (b) { b.disabled = false; b.click(); } }
+      await saved();
+      assert(sawQueue.save, 'ป้ายสถานะต้องบอกว่ารอคิวบันทึก');
+      assert(calls.apiSaveApp === 5, 'ไม่ว่าง 3 ครั้ง แล้วบันทึกสำเร็จ 2 ครั้ง แต่ส่งไป ' + calls.apiSaveApp + ' ครั้ง');
+      assert((await server('apiGetApp', token, id)).data.applicant.nameEn === 'B5', 'ต้องได้ข้อมูลล่าสุด');
+      // แนบไฟล์
+      click('[data-nav="1"]');
+      await waitFor(function () { return $('input[data-up="1.1a"]'); }, 'ขั้นคุณสมบัติ');
+      busy = { apiUpload: 2 };
+      attach('1.1a', [pdf('queue.pdf')]);
+      await waitFor(function () { return $('[data-slot-box="1.1a"] .file') && !$('[data-slot-box="1.1a"] .uploading'); }, 'แนบไฟล์หลังรอคิว', 15000);
+      assert((await server('apiGetApp', token, id)).files['1.1a'].length === 1, 'ต้องได้ไฟล์เดียว');
+      // ออกจากใบสมัครขณะรอคิวบันทึก แล้วเปิดใหม่ทันที ต้องได้ข้อมูลที่เพิ่งพิมพ์
+      click('[data-step="0"]');
+      await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'ขั้นข้อมูลผู้สมัคร');
+      busy = { apiSaveApp: 2 };
+      type('[data-ap="nameEn"]', 'Reopen While Queued');
+      click('.back-link');
+      await waitFor(function () { return $('[data-open="' + id + '"]'); }, 'รายการ');
+      click('[data-open="' + id + '"]');
+      await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'เปิดคำขออีกครั้ง', 15000);
+      assert($('[data-ap="nameEn"]').value === 'Reopen While Queued', 'ต้องเห็นข้อมูลที่เพิ่งบันทึก: ' + $('[data-ap="nameEn"]').value);
+      await backToList();
+    } finally { window.fetch = realFetch; Math.random = realRandom; clearInterval(watch); }
+  });
+
+  test('บันทึกอัตโนมัติ: หยุดพิมพ์ 4 วินาทีจึงบันทึก และห่างกันอย่างน้อย 10 วินาที (KBS-94)', async function () {
+    var realFetch = window.fetch, at = [];
+    window.fetch = function (url) { if (/apiSaveApp/.test(String(url))) at.push(Date.now()); return realFetch.apply(this, arguments); };
+    try {
+      await login('gap-' + RUN + '@example.com');
+      await create('annual');
+      click('#save-draft');
+      await sleep(10500); // พ้นระยะห่างจากการบันทึกก่อนหน้า
+      at = [];
+      var t0 = Date.now();
+      type('[data-ap="nameEn"]', 'one');
+      await waitFor(function () { return at.length === 1; }, 'บันทึกครั้งแรก', 6000);
+      assert(at[0] - t0 >= 3900, 'บันทึกเร็วเกินไป: ' + (at[0] - t0));
+      await saved();
+      type('[data-ap="nameEn"]', 'two');
+      await waitFor(function () { return at.length === 2; }, 'บันทึกครั้งที่สอง', 12000);
+      assert(at[1] - at[0] >= 9900, 'ห่างกันแค่ ' + (at[1] - at[0]));
+      await saved();
       await backToList();
     } finally { window.fetch = realFetch; }
   });

@@ -66,6 +66,9 @@ function ss_() {
   return ss;
 }
 
+/** คำสั่งนี้เริ่มเขียนข้อมูลแล้ว → ส่งซ้ำเองไม่ได้ (guard_ ล้างค่าตอนเริ่มทุกคำสั่ง — KBS-94) */
+var wrote_ = false;
+
 /** รอคิวล็อกได้นานเท่านี้: 14 คนแนบไฟล์แรกพร้อมกันบนระบบจริงต้องรอเกิน 30 วินาที (KBS-89) */
 var LOCK_WAIT_MS = 60000;
 
@@ -261,11 +264,13 @@ function writeApp_(rowNum, obj) {
     if (!again) throw new Error('ไม่พบคำขอ ' + obj.id + ' ในแท็บใบสมัคร (แถวอาจถูกลบ)');
     rowNum = again.row;
   }
+  wrote_ = true;
   sh.getRange(rowNum, 1, 1, APP_COLS.length).setValues([objToRow_(APP_COLS, obj)]);
 }
 
 function appendApp_(obj) {
   var sh = sheet_(SHEET_APPS);
+  wrote_ = true;
   sh.appendRow(objToRow_(APP_COLS, obj));
   return sh.getLastRow();
 }

@@ -405,6 +405,7 @@ test('หน้าเว็บ: boot data ปลอดภัยต่อกา�
   const ct = g.sheets.get('เนื้อหาเว็บ');
   ct.set(2, 6, 'FALSE');
   g.ctx.settingsCache_ = null;
+  g.cache.delete('boot:v1'); // หน้าแรกจำไว้ 1 นาที (KBS-94)
   assert.equal(g.ctx.bootData_('home').content.news.length, 0);
 });
 

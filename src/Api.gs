@@ -256,9 +256,11 @@ function apiSaveApp_(token, id, data, baseUpdatedAt) {
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แก้ไขไม่ได้');
-    checkBase_(hit.obj, baseUpdatedAt);
     var award = award_(hit.obj.award);
     var clean = cleanData_(award, data);
+    // ครั้งก่อนบันทึกสำเร็จแต่คำตอบมาไม่ถึงหน้าเว็บ แล้วส่งชุดเดิมซ้ำ → ไม่ใช่การแก้จากหน้าจออื่น (KBS-94)
+    if (baseUpdatedAt && String(baseUpdatedAt) < String(hit.obj.updatedAt) && JSON.stringify(clean) === hit.obj.json) return { obj: hit.obj, moved: false };
+    checkBase_(hit.obj, baseUpdatedAt);
     var obj = hit.obj;
     var before = placeOf_(obj);
     obj.updatedAt = nowIso_(obj.updatedAt);
@@ -529,6 +531,7 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     return { slot: slot, folderId: fid, award: award, usedKb: used.total, obj: { id: hit.obj.id, name: hit.obj.name, province: hit.obj.province } };
   });
 
+  wrote_ = false; // ช่วงแรกเขียนแค่ลิงก์โฟลเดอร์ ส่งซ้ำแล้วใช้โฟลเดอร์เดิม
   id = prep.obj.id; // เลขคำขอจากแท็บ ไม่ใช่ค่าที่หน้าเว็บส่งมา (KBS-73)
 
   var bytes = Utilities.base64Decode(b64);

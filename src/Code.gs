@@ -19,15 +19,60 @@ function include(name) {
   return HtmlService.createHtmlOutputFromFile(name).getContent();
 }
 
-function bootData_(page) {
-  var settings = {};
-  var content = contentFromRows_(DEFAULT_CONTENT);
-  try {
-    settings = publicSettings_(getSettings_());
-    content = getContent_();
-  } catch (err) {
-    settings = publicSettings_(DEFAULT_SETTINGS.reduce(function (o, r) { o[r[0]] = r[1]; return o; }, {}));
+var BOOT_KEY = 'boot:v1';
+var BOOT_FRESH_MS = 60000;  // จำค่าไว้ 1 นาที: แก้แท็บ "ตั้งค่า" หรือ "เนื้อหาเว็บ" แล้วหน้าแรกเปลี่ยนตามในราว 1 นาที
+var BOOT_KEEP_S = 180;      // ชุดเดิมใช้ต่อได้ถึง 3 นาที ระหว่างที่มีคนไปอ่านชุดใหม่ หรือ Sheet ไม่ว่าง
+var BOOT_READ_S = 30;       // มีคนไปอ่านชุดใหม่อยู่ คนอื่นไม่ต้องอ่านซ้ำ
+var BOOT_TRIES = 3;
+
+/**
+ * ค่าตั้งค่าและเนื้อหาของหน้าแรก จากแคช → เนื้อหา (KBS-94)
+ * คนเปิดหน้าพร้อมกันมาก Google ปฏิเสธการอ่าน Sheet บางครั้ง จึงไม่ให้ทุกคนอ่านเอง
+ * ใช้กับหน้าที่แสดงเท่านั้น: สร้าง บันทึก แนบไฟล์ และส่ง เป็นคนละคำสั่ง ซึ่งอ่านแท็บ "ตั้งค่า" จริงทุกครั้ง
+ */
+function bootContent_() {
+  var cache = CacheService.getScriptCache();
+  var old = null;
+  try { old = JSON.parse(cache.get(BOOT_KEY) || 'null'); } catch (e) { old = null; }
+  function useOld() {
+    settingsCache_ = old.settings;
+    settingsFound_ = old.found;
+    return old.content;
   }
+  if (old && (Date.now() - old.at < BOOT_FRESH_MS || cache.get(BOOT_KEY + ':read'))) return useOld();
+  if (old) cache.put(BOOT_KEY + ':read', '1', BOOT_READ_S);
+  var content = null, err = null;
+  for (var i = 0; i < (old ? 1 : BOOT_TRIES); i++) {
+    if (i) Utilities.sleep(500 + Math.floor(Math.random() * 1500));
+    err = null;
+    settingsCache_ = null;
+    try {
+      getSettings_();
+      err = settingsError_;
+      if (!err) content = getContent_();
+    } catch (e2) { err = e2; }
+    if (!err) break;
+  }
+  if (err && old) return useOld();
+  if (!err && settingsFound_) { // อ่านไม่ได้หรือไม่มีแท็บ ไม่จำ: ผู้ดูแลแก้แล้วต้องเห็นผลทันที
+    try {
+      cache.put(BOOT_KEY, JSON.stringify({ at: Date.now(), settings: settingsCache_, found: settingsFound_, content: content }), BOOT_KEEP_S);
+      cache.remove(BOOT_KEY + ':read');
+    } catch (e3) { console.warn('จำค่าหน้าแรกไม่ได้: ' + e3); } // เนื้อหาเกิน 100 KB: ทำงานต่อโดยอ่าน Sheet ทุกครั้ง
+  }
+  if (!content) throw err || new Error('อ่านเนื้อหาเว็บไม่ได้');
+  return content;
+}
+
+function bootData_(page) {
+  var content;
+  try {
+    content = bootContent_();
+  } catch (err) {
+    console.warn('เปิดหน้าด้วยเนื้อหาเริ่มต้น: ' + err);
+    content = contentFromRows_(DEFAULT_CONTENT);
+  }
+  var settings = publicSettings_(getSettings_());
   var win;
   try { win = applyWindow_(); } catch (err2) { win = { open: false, settingsError: true, reason: 'ระบบขัดข้องชั่วคราว กรุณาลองใหม่ภายหลัง' }; }
   return {

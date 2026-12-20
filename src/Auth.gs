@@ -77,6 +77,7 @@ function apiRequestCode_(email) {
     if (all.n >= AP_OTP_MAX_PER_MIN_ALL) throw new Error('มีผู้ขอรหัสจำนวนมากในขณะนี้ กรุณาลองใหม่ในอีก 1 นาที');
     var quota = MailApp.getRemainingDailyQuota();
     if (quota < AP_MIN_MAIL_QUOTA) throw new Error('วันนี้ระบบส่งอีเมลครบตามโควตาแล้ว กรุณาลองใหม่พรุ่งนี้ หรือติดต่อผู้ดูแล');
+    wrote_ = true; // ออกรหัสแล้ว: ส่งซ้ำจะได้ "ใช้รหัสเดิม" ทั้งที่อีเมลอาจยังไม่ถูกส่ง
     all.n++;
     props.setProperty('OTP_RATE', JSON.stringify(all));
     var c = newOtp_();
@@ -129,9 +130,10 @@ function apiVerifyCode_(email, code, remember) {
       cache.put(key, JSON.stringify(rec), Math.max(1, Math.ceil((rec.exp - now) / 1000)));
       throw new Error('รหัสไม่ถูกต้อง (ใส่ได้อีก ' + (AP_OTP_MAX_TRIES - rec.tries) + ' ครั้ง)');
     }
+    var s = createSession_(e, remember !== false); // ก่อนลบรหัส: Sheet ไม่ว่างแล้วส่งซ้ำได้ด้วยรหัสเดิม (KBS-94)
     cache.remove(key); // รหัสใช้ได้ครั้งเดียว
     cache.remove(authKey_('otpw', e)); // ออกแล้วเข้าใหม่ทันทีต้องได้รหัสใหม่ ไม่ใช่ "ใช้รหัสเดิม" ที่ใช้ไปแล้ว (KBS-73 · ยังนับใน 5 ครั้ง/ชั่วโมง)
-    return createSession_(e, remember !== false);
+    return s;
   });
 }
 
