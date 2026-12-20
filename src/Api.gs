@@ -9,6 +9,7 @@
 var MAX_FILE_BYTES = 10 * 1024 * 1024;
 var MAX_APPS_PER_EMAIL = 20;
 var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 29 ช่อง/ประเภท
+var MAX_FILES_PER_REQUEST = 30; // ไฟล์ที่แนบเพิ่มได้ต่อการขอเอกสาร 1 รอบ แยกจาก 100 ไฟล์แรก: ส่งแล้วลบไฟล์เดิมไม่ได้ ถ้านับรวมจะส่งเอกสารที่ขอไม่ได้เลย (KBS-94)
 var STORAGE_WARN_RATIO = 0.9; // ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือนผู้ดูแล 1 ครั้ง (KBS-36)
 var STORAGE_FULL_MSG = 'พื้นที่เก็บไฟล์ของระบบเต็มแล้ว ขณะนี้แนบไฟล์เพิ่มไม่ได้ กรุณาแจ้งผู้ดูแลระบบ';
 var FILE_LIMIT_MSG = 'คำขอนี้แนบไฟล์ครบ ' + MAX_FILES_PER_APP + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว';
@@ -511,7 +512,7 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
     if (hit.obj.status === STATUS_SUBMITTED) docReqUploadCheck_(hit.obj, slot); // ส่งแล้ว: เฉพาะข้อที่ขอเอกสารเพิ่ม
     else if (!w.open) throw new Error('แนบไฟล์ไม่ได้: ' + w.reason);
-    if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
+    else if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
     // เพดานพื้นที่ (KBS-36): ตรวจก่อนสร้างไฟล์ใน Drive
     var used = storageUsedKb_(email);
     if (used.total + incomingKb > totalCap) throw new Error(STORAGE_FULL_MSG);
@@ -544,7 +545,8 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   var name = safeFileName_(fileName, realMime);
   var target = slotFolder_(prep.obj, prep.award, prep.slot, prep.folderId);
   // ไฟล์ประวัติ/ภาพถ่ายอยู่รวมกันทุกคำขอของสถานประกอบการ จึงขึ้นต้นด้วยเลขคำขอ
-  var stored = (isProfileSlot_(prep.award, slotKey) ? id + '_' : '') + slotKey + '_' + name;
+  var profile = isProfileSlot_(prep.award, slotKey);
+  var stored = (profile ? id + '_' : '') + slotKey + '_' + name;
   var file = target.createFile(Utilities.newBlob(bytes, realMime, stored));
 
   wrote_ = true;
@@ -553,8 +555,13 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     result = withLock_(function () {
       var hit = ownApp_(email, id);
       if (hit.obj.status === STATUS_SUBMITTED) docReqUploadCheck_(hit.obj, prep.slot); // เจ้าหน้าที่อาจยกเลิกการขอระหว่างอัปโหลด
-      // ตรวจซ้ำ: อีกหน้าจออาจแนบไฟล์พร้อมกันจนเต็มระหว่างที่สร้างไฟล์นี้
-      if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
+      // ตรวจจำนวนซ้ำ: อีกหน้าจออาจแนบไฟล์พร้อมกันจนเต็มระหว่างที่สร้างไฟล์นี้ (พื้นที่รวมไม่ตรวจซ้ำ: เกินได้ไม่กี่ไฟล์ แลกกับไม่ต้องอ่านทั้งแท็บในล็อก)
+      else if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
+      // อีกหน้าจอเปลี่ยนชื่อ/จังหวัดระหว่างสร้างไฟล์ → โฟลเดอร์ประวัติเดิมอาจถูกทิ้งไปแล้ว ย้ายไฟล์ไปที่ใหม่ก่อนบันทึก (KBS-94)
+      if (profile && (hit.obj.name !== prep.obj.name || hit.obj.province !== prep.obj.province)) {
+        file.moveTo(slotFolder_(hit.obj, prep.award, prep.slot, prep.folderId));
+        if (file.isTrashed()) file.setTrashed(false);
+      }
       var rec = {
         appId: id, item: prep.slot.item, slot: slotKey, slotLabel: prep.slot.label, name: name,
         sizeKb: Math.max(1, Math.round(bytes.length / 1024)), url: file.getUrl(), fileId: file.getId(),
@@ -573,7 +580,9 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     if (!recorded && trashQuietly_(file) && !started) wrote_ = false; // ไม่เหลืออะไรค้าง ส่งซ้ำได้ (KBS-94)
     throw err;
   }
-  warnStorageIfNeeded_(prep.usedKb + Math.max(1, Math.round(bytes.length / 1024)), totalCap); // ส่งอีเมลหลังปลดล็อก
+  try {
+    warnStorageIfNeeded_(prep.usedKb + Math.max(1, Math.round(bytes.length / 1024)), totalCap); // ส่งอีเมลหลังปลดล็อก
+  } catch (err) { console.warn('storage warning failed: ' + err); } // ไฟล์บันทึกแล้ว: ห้ามตอบว่าล้ม ผู้สมัครจะแนบซ้ำ (KBS-94)
   return result;
 }
 

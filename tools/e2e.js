@@ -614,7 +614,8 @@
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#submit') && !$('#submit').disabled; }, 'พร้อมส่ง');
     window.fetch = function (url) {
-      if (/\/api\/apiSaveApp/.test(String(url))) { fails++; return Promise.reject(new TypeError('Failed to fetch')); }
+      // เน็ตกลับมาตอนกดส่ง: ก่อนส่งจริง หน้าเว็บส่งชุดที่ไม่รู้ผลซ้ำเพื่อให้รู้ว่าบันทึกไปแล้วหรือยัง (KBS-94)
+      if (/\/api\/apiSaveApp/.test(String(url)) && !$('#submit[aria-busy]')) { fails++; return Promise.reject(new TypeError('Failed to fetch')); }
       return realFetch.apply(this, arguments);
     };
     try {

@@ -88,7 +88,8 @@ function bootData_(page) {
     herbForms: QA_HERB_FORMS,
     levelPct: QA_LEVEL_PCT,
     maxFileMb: MAX_FILE_BYTES / 1024 / 1024,
-    maxFiles: MAX_FILES_PER_APP
+    maxFiles: MAX_FILES_PER_APP,
+    maxReqFiles: MAX_FILES_PER_REQUEST
   };
 }
 

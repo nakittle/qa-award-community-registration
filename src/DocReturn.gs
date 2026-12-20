@@ -10,6 +10,7 @@
  */
 
 var STAGE_LABEL = { review: 'ตรวจเอกสาร', docs: 'ขอเอกสารเพิ่มเติม', done: 'เสร็จสิ้น' };
+var DOC_RETURN_NEW_MSG = 'เจ้าหน้าที่ขอเอกสารรอบใหม่แล้ว กรุณาตรวจรายการที่ขอล่าสุดก่อนกดส่ง';
 var DOC_RETURN_NONE_MSG = 'ไม่มีการขอเอกสารเพิ่มที่รอส่งอยู่ (อาจส่งแล้ว หรือเจ้าหน้าที่ยกเลิกการขอแล้ว) กรุณาโหลดหน้าใหม่';
 
 function reviewSheets_() {
@@ -115,6 +116,9 @@ function docReqUploadCheck_(obj, slot) {
   if (docReqItems_(open.obj.items).indexOf(String(slot.item)) < 0) {
     throw new Error('แนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ (ข้อ ' + docReqItems_(open.obj.items).join(', ') + ')');
   }
+  if (docReqNewFiles_(obj.id, open.obj).length >= MAX_FILES_PER_REQUEST) {
+    throw new Error('รอบนี้แนบไฟล์เพิ่มครบ ' + MAX_FILES_PER_REQUEST + ' ไฟล์แล้ว กรุณาลบไฟล์ที่เพิ่งแนบ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว');
+  }
 }
 
 /** ลบไฟล์หลังส่งใบสมัคร: เฉพาะไฟล์ที่เพิ่งแนบหลังการขอ (ไฟล์เดิมลบไม่ได้) — เรียกในล็อก */
@@ -130,7 +134,7 @@ function setCell_(sh, row, cols, key, value) {
 }
 
 /** ผู้สมัครกด "ส่งเอกสารเพิ่มเติม" (ทางเข้าสาธารณะ apiDocReturn อยู่ใน Guard.gs) */
-function apiDocReturn_(token, id) {
+function apiDocReturn_(token, id, reqAt) {
   var email = sessionEmail_(token);
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
@@ -138,6 +142,8 @@ function apiDocReturn_(token, id) {
     var t = reviewSheetsToWrite_();
     var open = docReqOpen_(docReqRows_(t.docs, id));
     if (!open) throw new Error(DOC_RETURN_NONE_MSG);
+    // reqAt = เวลาของรอบที่หน้าเว็บแสดงอยู่: หน้าจอเก่าต้องไม่ปิดรอบใหม่ที่ยังแนบไม่ครบ (KBS-94)
+    if (reqAt && String(reqAt) !== String(open.obj.at || '')) throw new Error(DOC_RETURN_NEW_MSG);
     var added = docReqNewFiles_(id, open.obj);
     if (!added.length) throw new Error('ยังไม่ได้แนบไฟล์เพิ่ม — แนบไฟล์ในข้อที่ขออย่างน้อย 1 ไฟล์ก่อนกดส่ง');
     // แถวอาจถูกเรียงใหม่/ยกเลิกไปแล้ว — ตรวจที่แถวจริงก่อนเขียน

@@ -90,9 +90,9 @@ var Form = (function () {
     if (anyUploading()) { App.toast('กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง', true); return; }
     App.ask('ส่งเอกสารเพิ่มเติมของคำขอ ' + A.id + ' ?\nเมื่อส่งแล้วจะแนบไฟล์เพิ่มไม่ได้', 'ส่งเอกสารเพิ่มเติม').then(function (ok) {
       if (!ok) return;
-      var app = A, em = S.token, btn = document.getElementById('doc-return');
+      var app = A, em = S.token, btn = document.getElementById('doc-return'), req = docReq();
       if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'กำลังส่ง…'; }
-      enqueue(app, function () { return App.api('apiDocReturn', em, app.id); }).then(function () {
+      enqueue(app, function () { return App.api('apiDocReturn', em, app.id, req && req.at); }).then(function () {
         app.review = { stage: 'review', request: null, newFiles: [] };
         if (A !== app) return;
         clearFileUI();
@@ -937,8 +937,14 @@ var Form = (function () {
 
   /** ไฟล์ทั้งหมดของคำขอ รวมที่กำลังอัปโหลด (เทียบกับเพดาน B.maxFiles — เซิร์ฟเวอร์ตรวจซ้ำอีกชั้น) */
   function fileTotal(app) {
-    var n = 0;
+    var n = uploadingNow();
     Object.keys(app.files || {}).forEach(function (k) { n += app.files[k].length; });
+    return n;
+  }
+  /** ไฟล์ที่แนบเพิ่มในรอบขอเอกสารนี้ รวมที่กำลังอัปโหลด */
+  function reqTotal(app) { return (app.review.newFiles || []).length + uploadingNow(); }
+  function uploadingNow() {
+    var n = 0;
     Object.keys(uploading).forEach(function (k) { n += uploading[k] || 0; });
     return n;
   }
@@ -960,7 +966,9 @@ var Form = (function () {
       var mime = MIME_BY_EXT[ext]; // ตัดสินจากนามสกุล — file.type ของมือถือบางรุ่นว่างหรือผิด
       if (!mime) { rejectFile(file.name + ': รับเฉพาะ ' + FILE_TYPES_TEXT); return; }
       if (file.size > B.maxFileMb * 1024 * 1024) { rejectFile(file.name + ': ไฟล์ใหญ่เกิน ' + B.maxFileMb + ' MB'); return; }
-      if (B.maxFiles && fileTotal(app) >= B.maxFiles) { rejectFile('คำขอนี้แนบไฟล์ครบ ' + B.maxFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }
+      if (app.review && app.review.stage === 'docs') { // เอกสารที่เจ้าหน้าที่ขอเพิ่ม มีเพดานของรอบนั้นเอง
+        if (B.maxReqFiles && reqTotal(app) >= B.maxReqFiles) { rejectFile('รอบนี้แนบไฟล์เพิ่มครบ ' + B.maxReqFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่เพิ่งแนบ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }
+      } else if (B.maxFiles && fileTotal(app) >= B.maxFiles) { rejectFile('คำขอนี้แนบไฟล์ครบ ' + B.maxFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }
       uploading[slotKey] = (uploading[slotKey] || 0) + 1;
       rerenderItem(item.id, slotKey);
       // อ่านไฟล์เมื่อถึงคิวเท่านั้น (ไม่อ่านทุกไฟล์เข้าหน่วยความจำพร้อมกัน — มือถือจะค้าง)
