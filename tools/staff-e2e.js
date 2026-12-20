@@ -70,6 +70,13 @@
     var over = document.documentElement.scrollWidth - document.documentElement.clientWidth;
     assert(over <= 1, 'หน้าเลื่อนแนวนอนได้ ' + over + 'px ที่ความกว้าง ' + innerWidth + 'px');
   }
+  /** คำอธิบายใต้ช่องในกล่อง ต้องอยู่พ้นกรอบโฟกัสของช่อง (เส้น 3px ห่าง 2px) */
+  function hintClear(sel) {
+    var hint = $(sel).nextElementSibling;
+    while (hint && !hint.offsetHeight) hint = hint.nextElementSibling;
+    var gap = hint.getBoundingClientRect().top - $(sel).getBoundingClientRect().bottom;
+    assert(gap > 5, 'กรอบโฟกัสทับคำอธิบายใต้ช่อง ' + sel + ' (ห่าง ' + gap + 'px)');
+  }
 
   async function toLogin() {
     if (Staff.S.me) click('#s-logout');
@@ -855,6 +862,7 @@
     var checked = $$('[name="sc-ask-item"]').filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
     assert(JSON.stringify(checked) === JSON.stringify([it.id]), 'ข้อปัจจุบันต้องถูกเลือกไว้ให้: ' + checked);
     assert($('#sc-ask-due').value === fmt7(), 'กำหนดส่งเริ่มต้น 7 วัน: ' + $('#sc-ask-due').value);
+    hintClear('#sc-ask-due');
     click(modalBtn('1'));
     await waitFor(function () { return /ข้อความ/.test(text('#sc-m-err')); }, 'แจ้งให้พิมพ์ข้อความ');
     assert($('.sc-modal #sc-ask-msg'), 'ข้อมูลไม่ครบต้องไม่ปิดกล่อง');
@@ -1151,10 +1159,13 @@
     assert(!manageRow(id).querySelector('[data-score]'), 'ยังไม่มอบหมายต้องไม่มีปุ่มคะแนน');
     await reviewerBox(id);
     assert(!$('#sc-m-why'), 'ยังไม่มีใครให้คะแนน ต้องไม่ถามเหตุผล');
+    hintClear('#m-rev');
     click(modalBtn('1'));
     await waitFor(function () { return /เลือก/.test(text('#sc-m-err')); }, 'แจ้งให้เลือกกรรมการ');
     assert(document.activeElement === $('#m-rev') && $('#m-rev').getAttribute('aria-invalid') === 'true', 'โฟกัสไปช่องที่ขาด');
     pickValue('#m-rev', 'admin@example.com');
+    assert($('#m-note').textContent, 'เลือกตัวเองต้องมีคำอธิบาย');
+    hintClear('#m-rev');
     click(modalBtn('1'));
     await assigned();
     assert(text('.r-result').indexOf(id) >= 0 && /ทดสอบ ผู้ดูแล/.test(text('.r-result')) && /ส่งอีเมลแจ้ง/.test(text('.r-result')), 'ผลการมอบหมาย: ' + text('.r-result'));
@@ -1516,6 +1527,42 @@
     var err = '';
     try { await server('apiIntakeDashboard', Staff.S.token); } catch (e) { err = e.message; }
     assert(/ไม่มีสิทธิ์/.test(err), 'เซิร์ฟเวอร์ต้องปฏิเสธ: ' + err);
+  });
+
+  test('จอเตี้ย (KBS-86): ผู้ดูแลเห็นเมนูครบถึงปุ่มออกจากระบบโดยไม่ต้องเลื่อน · เตี้ยกว่านั้นเลื่อนขึ้นลงได้ทางเดียว', async function () {
+    await dev('clear-otp'); // ผู้ดูแลเข้าระบบครบ 5 ครั้ง/ชั่วโมงในการรันเดียว — ไม่ให้กรณีถัดไปติดเพดาน
+    await login('admin@example.com');
+    // เปิดหน้าเดียวกันซ้อนในกรอบตามพื้นที่หน้าเว็บของจอจริง (ใช้การเข้าระบบของแท็บนี้)
+    var f = document.createElement('iframe');
+    f.src = location.pathname;
+    f.style.cssText = 'position:fixed;left:0;top:0;border:0;width:1280px;height:510px';
+    document.body.appendChild(f);
+    var el = function (s) { return f.contentDocument.querySelector(s); };
+    async function menuAt(w, h, width) {
+      f.style.width = w + 'px';
+      f.style.height = h + 'px';
+      await waitFor(function () { return f.contentWindow.innerHeight === h && Math.round(el('.staff-sidebar').getBoundingClientRect().width) === width; }, 'เมนูที่จอ ' + w + '×' + h);
+      var side = el('.staff-sidebar'), at = ' ที่จอ ' + w + '×' + h;
+      Array.prototype.forEach.call(side.querySelectorAll('[data-nav], #s-collapse, #s-logout'), function (b) {
+        var r = b.getBoundingClientRect();
+        assert(r.height >= 44 && r.width >= 44, 'ปุ่ม ' + b.title + ' ต้องกดง่าย: ' + Math.round(r.width) + '×' + Math.round(r.height) + at);
+      });
+      assert(side.scrollWidth <= side.clientWidth, 'เมนูล้นแนวนอน ' + (side.scrollWidth - side.clientWidth) + 'px' + at);
+      return { over: side.scrollHeight - side.clientHeight, at: at, nav: el('[data-nav="stats"]').offsetHeight };
+    }
+    try {
+      await waitFor(function () { return el('#s-logout') && el('[data-nav="stats"]'); }, 'เมนูในกรอบ', 12000);
+      // 1080p ขยาย 150% · โน้ตบุ๊ก 1366×768 · 1080p ขยาย 125% (เมนูแบบขยาย)
+      for (var s of [[1280, 510, 80], [1366, 590, 80], [1536, 640, 256]]) {
+        var m = await menuAt(s[0], s[1], s[2]);
+        assert(m.over <= 0 && el('#s-logout').getBoundingClientRect().bottom <= s[1], 'เมนูล้น ' + m.over + 'px' + m.at);
+      }
+      var low = await menuAt(1280, 360, 80);
+      assert(low.over > 0, 'จอเตี้ยมากเมนูต้องเลื่อนได้');
+      el('#s-logout').focus(); // WebKit เลื่อนตามโฟกัสในเฟรมถัดไป ไม่ใช่ทันที
+      await waitFor(function () { return el('#s-logout').getBoundingClientRect().bottom <= 360; }, 'เลื่อนถึงปุ่มออกจากระบบ');
+      assert((await menuAt(1536, 800, 256)).nav === 48, 'จอสูงพอต้องเหมือนเดิม');
+    } finally { f.remove(); }
   });
 
   test('ออกจากระบบแล้ว token เดิมใช้ไม่ได้', async function () {
