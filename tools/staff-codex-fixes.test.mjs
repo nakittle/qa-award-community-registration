@@ -72,10 +72,10 @@ test('#7 ล็อกฝั่งเจ้าหน้าที่ flush() ก�
   const C = g.ctx, real = C.SpreadsheetApp.flush;
   C.SpreadsheetApp.flush = () => { throw new Error('flush failed'); };
   try {
-    throws(() => C.withStaffLock_(() => 1), /flush failed/);
+    throws(() => C.withLock_(() => 1), /flush failed/);
   } finally { C.SpreadsheetApp.flush = real; }
   assert.equal(g.lockState.busy, false, 'ต้องปลดล็อกแม้ flush ล้ม');
-  throws(() => C.withStaffLock_(() => { throw new Error('งานล้ม'); }), /งานล้ม/);
+  throws(() => C.withLock_(() => { throw new Error('งานล้ม'); }), /งานล้ม/);
   assert.equal(g.lockState.busy, false, 'งานล้มก็ปลดล็อก');
 });
 

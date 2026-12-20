@@ -413,7 +413,7 @@ function apiReviewSave(token, appId, patch, base) {
   var self = reviewSelf_(ax.award, ax.data, reviewFilesMap_(ax.id));
   if (reviewNoteBelowSelfOn_()) Object.keys(clean).forEach(function (id) { reviewCheckNote_(map[id], clean[id], self[id], ax.productType); });
 
-  return withStaffLock_(function () {
+  return withLock_(function () {
     var rec = reviewFresh_(ax, base);
     var o = rec.obj, st = o.statusKey, isAdmin = ax.me.role === 'admin';
     if (!isAdmin && st === 'done') throw new Error('ส่งผลคะแนนแล้ว แก้ไม่ได้ (ให้ผู้ดูแลปลดล็อก)');
@@ -476,7 +476,7 @@ function apiReviewSubmit(token, appId, base) {
   var ax = reviewAccess_(token, appId);
   var map = reviewItemMap_(ax.award);
   var self = reviewSelf_(ax.award, ax.data, reviewFilesMap_(ax.id));
-  return withStaffLock_(function () {
+  return withLock_(function () {
     var rec = reviewFresh_(ax, base);
     var o = rec.obj, st = o.statusKey;
     if (st === 'done') throw new Error('ส่งผลคะแนนแล้ว');
@@ -505,7 +505,7 @@ function apiReviewUnlock(token, appId, reason, base) {
   var ax = reviewAccess_(token, appId, ['admin']);
   if (!why) throw new Error('กรุณาใส่เหตุผลที่ปลดล็อก');
   var reviewer = '';
-  var out = withStaffLock_(function () {
+  var out = withLock_(function () {
     var rec = reviewFresh_(ax, base);
     var o = rec.obj;
     reviewer = o.reviewer;
@@ -534,7 +534,7 @@ function apiReviewWithdraw(token, appId, reason, base) {
   var ax = reviewAccess_(token, appId);
   if (ax.rec.obj.reviewer !== ax.staff.email) throw new Error('คำขอ ' + ax.id + ' ไม่ได้รับมอบหมายให้คุณ'); // ผู้ดูแลขอถอนตัวแทนกรรมการไม่ได้
   if (!why) throw new Error('กรุณาใส่เหตุผลที่ขอถอนตัว');
-  var out = withStaffLock_(function () {
+  var out = withLock_(function () {
     var rec = reviewFresh_(ax, base);
     var o = rec.obj;
     if (o.statusKey === 'done') throw new Error('ส่งผลคะแนนแล้ว ขอถอนตัวไม่ได้ (ติดต่อผู้ดูแล)');

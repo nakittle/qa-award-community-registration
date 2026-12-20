@@ -326,7 +326,7 @@ function apiProgressExport(token, filter) {
  * cols: [[หัวคอลัมน์, ความกว้าง px]] · ข้อความใน body ต้องผ่าน cellSafe_ มาแล้ว
  */
 function staffExport_(name, cols, title, body) {
-  return withStaffLock_(function () {
+  return withLock_(function () {
     var ss = staffSs_();
     var sh = ss.getSheetByName(name);
     if (!sh) {

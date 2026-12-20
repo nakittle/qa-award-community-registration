@@ -127,7 +127,7 @@ function apiDocRequest(token, appId, req, base, preview) {
   }
   var to = String(ax.app.email || '').trim();
   if (!/@/.test(to)) throw new Error('คำขอนี้ไม่มีอีเมลผู้สมัคร ส่งอีเมลแจ้งไม่ได้ (แจ้งผู้ดูแล)');
-  var state = withStaffLock_(function () {
+  var state = withLock_(function () {
     var rec = reviewFresh_(ax, base);
     var o = rec.obj;
     check(o, docReqRows_(ax.tabs.docs, ax.id));
@@ -161,7 +161,7 @@ function apiDocRequestCancel(token, appId, reason, base) {
   var ax = reviewAccess_(token, appId);
   if (!why) throw new Error('กรุณาใส่เหตุผลที่ยกเลิก');
   checkCols_(ax.tabs.docs, DOC_REQ_COLS);
-  var state = withStaffLock_(function () {
+  var state = withLock_(function () {
     var rec = reviewFresh_(ax, base);
     var o = rec.obj;
     if (o.statusKey === 'withdraw' && ax.me.role !== 'admin') throw new Error('คุณขอถอนตัวจากคำขอนี้แล้ว');

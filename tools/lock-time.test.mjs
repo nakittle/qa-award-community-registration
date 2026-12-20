@@ -1,0 +1,92 @@
+/* เวลาที่ถือล็อก (KBS-89): งานที่เขียน Sheet ทำทีละคำสั่ง ยิ่งถือล็อกนาน คนที่บันทึกพร้อมกันยิ่งรอนาน */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeGas } from './gas-fake.mjs';
+import { makeStaffGas } from './staff-files.mjs';
+import { seedState } from './seed.mjs';
+
+const PDF = Buffer.from('%PDF-1.4 x').toString('base64');
+
+/** จดสิ่งที่เกิดระหว่างถือล็อก: [{opens, settings}] ช่วงละ 1 รายการ · waits = เวลาที่ยอมรอล็อก (ms) */
+function watch(g) {
+  const { SpreadsheetApp: S, LockService: L } = g.ctx, open = S.openById, getLock = L.getScriptLock;
+  const rec = { parts: [], waits: [] };
+  let now = null;
+  S.openById = (id) => {
+    if (now) now.opens++;
+    const ss = open(id);
+    return new Proxy(ss, { get: (t, k) => (k !== 'getSheetByName' ? (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) : (n) => { if (now && n === 'ตั้งค่า') now.settings++; return t.getSheetByName(n); }) });
+  };
+  L.getScriptLock = () => {
+    const l = getLock();
+    return {
+      tryLock: (ms) => { rec.waits.push(ms); const ok = l.tryLock(ms); if (ok) rec.parts.push(now = { opens: 0, settings: 0 }); return ok; },
+      releaseLock: () => { now = null; l.releaseLock(); }
+    };
+  };
+  return rec;
+}
+
+test('แอปผู้สมัคร: ระหว่างถือล็อกเปิดไฟล์ Sheet ใหม่ครั้งเดียว (หลังได้ล็อก จึงไม่อ่านค่าเก่า) ไม่อ่านแท็บตั้งค่า และรอล็อกได้ 60 วินาที', () => {
+  const g = makeGas({ fakeClock: true });
+  g.asOwner(() => g.ctx.setup());
+  const tok = g.ctx.createSession_('a@example.com', true).token;
+  const rec = watch(g);
+  const each = (name, parts, fn) => {
+    rec.parts.length = 0;
+    const r = fn();
+    assert.deepEqual(rec.parts, Array(parts).fill({ opens: 1, settings: 0 }), name);
+    return r;
+  };
+  const { id } = each('สร้าง', 1, () => g.call('apiCreateApp', tok, 'annual'));
+  const base = g.call('apiGetApp', tok, id).updatedAt;
+  each('บันทึก', 1, () => g.call('apiSaveApp', tok, id, { applicant: { name: 'ก', province: 'ตราด' }, answers: {} }, base));
+  const f = each('แนบไฟล์แรก', 2, () => g.call('apiUpload', tok, id, '1.1a', 'a.pdf', 'application/pdf', PDF)).file.id;
+  each('แนบไฟล์ที่สอง', 2, () => g.call('apiUpload', tok, id, '1.1a', 'b.pdf', 'application/pdf', PDF));
+  each('ลบไฟล์', 1, () => g.call('apiDeleteFile', tok, id, f));
+  assert.ok(rec.waits.every((ms) => ms === 60000), rec.waits.join());
+});
+
+test('แนบไฟล์: อีกหน้าจอบันทึกระหว่างที่สร้างไฟล์ใน Drive → ข้อมูลที่เพิ่งบันทึกไม่ถูกเขียนทับ', () => {
+  const g = makeGas({ fakeClock: true });
+  g.asOwner(() => g.ctx.setup());
+  const tok = g.ctx.createSession_('a@example.com', true).token;
+  const { id } = g.call('apiCreateApp', tok, 'annual');
+  const save = (phone) => g.ctx.apiSaveApp(tok, id, { applicant: { name: 'ก', province: 'ตราด', phone }, answers: {} }, g.ctx.apiGetApp(tok, id).updatedAt);
+  save('0811111111');
+  const slot = g.ctx.slotFolder_;
+  g.ctx.slotFolder_ = (...a) => { save('0822222222'); return slot(...a); };
+  g.call('apiUpload', tok, id, '1.1a', 'a.pdf', 'application/pdf', PDF);
+  const app = g.call('apiGetApp', tok, id);
+  assert.equal(app.data.applicant.phone, '0822222222');
+  assert.equal(app.files['1.1a'].length, 1);
+});
+
+test('ระบบเจ้าหน้าที่: มอบหมายและบันทึกคะแนน เปิดไฟล์ Sheet ไม่เกินครั้งเดียวต่อการถือล็อก · ขอรหัสรอล็อกแค่ 10 วินาที', async () => {
+  const g = await makeStaffGas({ fakeClock: true });
+  const seed = seedState({ n: 40, seed: 2570, endDay: '2026-12-18' });
+  g.importState(JSON.parse(JSON.stringify(seed.state)));
+  g.clock.offset = Date.parse('2026-12-18T12:00:00+07:00') - Date.now();
+  const rec = watch(g);
+  const login = (email) => {
+    g.call('apiRequestCode', email);
+    const code = /\b(\d{6})\b/.exec(g.mails.filter((m) => m.to === email).pop().body)[1];
+    g.clock.advance(61 * 1000);
+    return g.call('apiVerifyCode', email, code).token;
+  };
+  const admin = login('admin@example.com');
+  assert.deepEqual(rec.waits, [10000, 60000], 'ขอรหัส · ยืนยันรหัส');
+  const reviewer = login('reviewer@example.com');
+  const once = (name, fn) => {
+    rec.parts.length = 0;
+    const r = fn();
+    assert.ok(rec.parts.length, name + ': ต้องถือล็อก');
+    assert.ok(rec.parts.every((p) => p.opens <= 1 && p.settings === 0), name + ' ' + JSON.stringify(rec.parts));
+    return r;
+  };
+  const app = seed.manifest.find((m) => m.status === 'submitted' && m.award === 'A');
+  once('มอบหมาย', () => g.call('apiAssign', admin, [{ id: app.id, from: '' }], 'reviewer@example.com', ''));
+  const open = g.call('apiReviewOpen', reviewer, app.id);
+  const item = g.ctx.QA_AWARDS.annual.sections.flatMap((s) => s.items).find((i) => i.type === 'level');
+  once('บันทึกคะแนน', () => g.call('apiReviewSave', reviewer, app.id, { items: { [item.id]: { level: item.levels[0].id, score: item.levels[0].hi, note: 'ทดสอบ' } } }, open.review.updatedAt));
+});
