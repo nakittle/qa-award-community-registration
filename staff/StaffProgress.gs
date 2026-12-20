@@ -303,7 +303,6 @@ function apiProgressExport(token, filter) {
     ['สถานะการให้คะแนน', 140], ['กรรมการ', 170], ['คะแนนรวม', 85], ['เส้นรางวัล', 80], ['ผล (เบื้องต้น)', 120], ['คะแนนรายด้าน', 360],
     ['ผลคุณสมบัติ', 170], ['ข้อตัดสิทธิ์', 90], ['คะแนนประเมินตนเอง (กึ่งกลาง)', 210], ['ส่งผลเมื่อ', 135], ['ผู้ดูแลแก้ล่าสุด', 135]
   ];
-  var head = cols.map(function (c) { return c[0]; });
   var body = list.map(function (a, i) {
     var r = rv.byId[a.id] ? rv.byId[a.id].obj : {};
     var done = a.st === 'done';
@@ -317,24 +316,32 @@ function apiProgressExport(token, filter) {
   var title = 'ผลเบื้องต้น (ยังไม่ประกาศ) · ส่งออกเมื่อ ' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm') + ' น. โดย ' + (me.name || me.email) +
     ' · ตัวกรอง: รางวัล ' + (f.award === 'all' ? 'ทั้งหมด' : f.award) + ' · ผลิตภัณฑ์ ' + (f.product === 'all' ? 'ทั้งหมด' : prodLabel[f.product] || f.product) +
     ' · จังหวัด ' + (f.province === 'all' ? 'ทั้งหมด' : f.province) + ' · ' + body.length + ' คำขอ';
+  return staffExport_(PROGRESS_EXPORT_SHEET, cols, title, body);
+}
+
+/**
+ * เขียนแท็บส่งออก (เขียนทับทั้งแท็บ) → {count, sheet, url} · ใช้ทั้งผลคะแนนและสถิติรายข้อ
+ * cols: [[หัวคอลัมน์, ความกว้าง px]] · ข้อความใน body ต้องผ่าน cellSafe_ มาแล้ว
+ */
+function staffExport_(name, cols, title, body) {
   return withStaffLock_(function () {
     var ss = staffSs_();
-    var sh = ss.getSheetByName(PROGRESS_EXPORT_SHEET);
+    var sh = ss.getSheetByName(name);
     if (!sh) {
-      sh = ss.insertSheet(PROGRESS_EXPORT_SHEET);
+      sh = ss.insertSheet(name);
       cols.forEach(function (c, i) { sh.setColumnWidth(i + 1, c[1]); }); // เฉพาะตอนสร้าง: ไม่ทับความกว้างที่ผู้ดูแลปรับเอง
     }
     sh.clearContents();
-    var width = head.length;
+    var width = cols.length;
     var titleRow = [cellSafe_(title)];
     while (titleRow.length < width) titleRow.push('');
     sh.getRange(1, 1, 1, width).setValues([titleRow]);
-    sh.getRange(2, 1, 1, width).setValues([head]).setFontWeight('bold').setBackground('#e6f2ee');
+    sh.getRange(2, 1, 1, width).setValues([cols.map(function (c) { return c[0]; })]).setFontWeight('bold').setBackground('#e6f2ee');
     if (body.length) sh.getRange(3, 1, body.length, width).setValues(body);
     sh.setFrozenRows(2);
     var url = '';
     try { url = ss.getUrl() + '#gid=' + sh.getSheetId(); } catch (err) { url = ''; }
-    return { count: body.length, sheet: PROGRESS_EXPORT_SHEET, url: url };
+    return { count: body.length, sheet: name, url: url };
   });
 }
 

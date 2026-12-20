@@ -84,7 +84,7 @@ test('staff shell keeps role menus, names, icons and the score parent', () => {
   assert.equal(icon('constructor'), '');
   assert.equal(icon('menu', '24" onclick="bad'), icon('menu', 20));
   for (const [role, ids] of Object.entries({
-    admin: ['intake', 'manage', 'assign', 'mywork', 'progress'], viewer: ['intake', 'progress'], reviewer: ['mywork', 'progress']
+    admin: ['intake', 'manage', 'assign', 'mywork', 'progress', 'stats'], viewer: ['intake', 'progress', 'stats'], reviewer: ['mywork', 'progress']
   })) {
     S.me = { role, email: 'a"b', name: '<b>', roleLabel: role };
     for (const id of ids) {
@@ -171,7 +171,7 @@ test('วันที่จัดตั้งที่กรอกปี พ.ศ
 test('staff assignment, work and scoring use registered Lucide icons', () => {
   const context = { window: { BOOT: {}, addEventListener() {} } };
   runInNewContext(read('staff/s_core.html').replace(/<\/?script>/g, ''), context);
-  for (const file of ['staff/s_review.html', 'staff/s_manage.html', 'staff/s_score.html']) {
+  for (const file of ['staff/s_review.html', 'staff/s_manage.html', 'staff/s_score.html', 'staff/s_stats.html']) {
     const source = read(file);
     const calls = [...source.matchAll(/\bStaff\.icon\s*\(\s*([^,)]+)/g)];
     assert.ok(calls.length, file);
@@ -184,19 +184,21 @@ test('staff assignment, work and scoring use registered Lucide icons', () => {
   }
 });
 
-/** สคริปต์จริงของหน้ามอบหมายงาน งานของฉัน และให้คะแนน (ไม่ต้องมีเบราว์เซอร์) · shown() = HTML ที่วาดล่าสุด */
+const SHARED_JS = (await makeStaffGas()).ctx.staffSharedJs_(); // สูตรที่เซิร์ฟเวอร์ส่งไปหน้าเว็บ (KBS-84)
+/** สคริปต์จริงของหน้ามอบหมายงาน งานของฉัน ให้คะแนน ติดตาม และสถิติรายข้อ (ไม่ต้องมีเบราว์เซอร์) · shown() = HTML ที่วาดล่าสุด */
 function staffPages(boot) {
   let html;
   const context = {
     window: { BOOT: { productGroups: [], awards: [], ...boot }, addEventListener() {}, scrollTo() {} },
     document: { getElementById() { return null; }, querySelectorAll() { return []; } }
   };
-  for (const page of ['s_core', 's_review', 's_manage', 's_score']) {
+  runInNewContext(SHARED_JS, context);
+  for (const page of ['s_core', 's_review', 's_manage', 's_score', 's_progress', 's_stats']) {
     runInNewContext(read('staff/' + page + '.html').replace(/<\/?script>/g, ''), context);
   }
   context.Staff.shell = markup => { html = markup; };
   context.Staff.call = context.Staff.api = () => new Promise(() => {});
-  return { Staff: context.Staff, Score: context.Score, Review: context.Review, shown: () => html };
+  return { Staff: context.Staff, Score: context.Score, Review: context.Review, Stats: context.Stats, shown: () => html };
 }
 
 test('คำขอสมุนไพรที่เลือกรูปแบบแล้ว ไม่แสดงว่า "ยังไม่เลือกรูปแบบ" (KBS-72)', async () => {
@@ -278,6 +280,67 @@ test('หน้าของผู้ดูแล: ชื่อที่ผู้
   assert.match(rows[4], /84\.5.*ผ่านเกณฑ์/s);
   assert.match(rows[6], /ไม่ใช้งาน/);
   assert.match(rows[3], /ตรวจแล้ว 2\/21 ข้อ/);
+});
+
+test('หน้าสถิติรายข้อ: ตัวเลขตรงกับข้อมูล · แยกที่ผู้สมัครประเมินกับที่กรรมการให้ · ผู้บริหารส่งออกไม่ได้ (KBS-84)', () => {
+  const AW = ['A', 'B', 'P', 'E'].map((code) => ({ code }));
+  const { Staff, Stats, shown } = staffPages({ awards: AW, productGroups: [{ key: 'food', label: 'อาหาร' }, { key: 'herb', label: 'สมุนไพร' }] });
+  const opt = (id, points) => ({ id, label: 'ตัวเลือก ' + id, points: String(points) });
+  const secs = [
+    { title: 'คุณสมบัติ', max: 0, items: [{ id: '1.1', type: 'gate', title: 'เป็นผู้ประกอบการ', max: 0, options: [] }] },
+    { title: 'ผลิตภัณฑ์', max: 14, items: [
+      { id: '2.1', type: 'choice', title: 'ฉลาก <img src=x>', max: 4, options: [opt('ok', 4), opt('no', 0)] },
+      { id: '2.2', type: 'checks', title: 'มาตรฐาน', max: 10, options: [opt('th', 4), opt('intl', 6)] }] }
+  ];
+  const row = (award, done, v, o) => ({ award, done, product: 'food', region: 8, v, ...o });
+  const ok = [1, 1, [], 1, []];
+  Stats.T.data = {
+    at: '2026-12-20T10:00:00', role: 'admin', unreadable: 0,
+    awards: { A: secs, B: secs, P: secs, E: secs },
+    rows: [
+      row('B', true, [ok, [4, 4, ['ok'], 0, ['no']], [10, 10, ['th', 'intl'], 4, ['th']]]),
+      row('B', true, [ok, [4, 4, ['ok'], 4, ['ok']], [0, 0, [], 4, ['th']]], { region: 1, product: 'herb' }),
+      row('B', true, [[1, 1, [], 0, []], [4, 4, ['ok'], null, []], [10, 10, ['th', 'intl'], null, []]]), // ไม่ผ่านคุณสมบัติ ข้ามข้ออื่น
+      row('B', false, [[1, 1, [], null, []], [0, 0, ['no'], null, []], [10, 10, ['th', 'intl'], null, []]], { region: 0 }),
+      row('A', false, [[1, 1, [], null, []], [4, 4, ['ok'], null, []], [4, 4, ['th'], null, []]])
+    ]
+  };
+  const open = (role) => { Staff.S.me = { email: 'a@example.com', role }; Staff.S.view = 'stats'; Staff.views.stats.show(); return shown(); };
+  const plain = (s) => s.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const kpis = (html) => [...html.matchAll(/class="k">(.*?)<\/span><span class="v tnum">(.*?)<\/span>/gs)].map((m) => [plain(m[1]), plain(m[2]).replace(/ /g, '')]);
+  const line = (html, id) => plain(new RegExp('<tr data-id="' + id.replace('.', '\\.') + '">(.*?)</tr>', 's').exec(html)[1]);
+  const picks = (html, id) => [...new RegExp('<tr class="t-opts" data-of="' + id.replace('.', '\\.') + '".*?</table>', 's').exec(html)[0].matchAll(/<tr>(<th scope="row">.*?)<\/tr>/gs)].map((m) => plain(m[1]));
+  let html = open('admin');
+  // เริ่มที่ประเภทแรกที่มีผลคะแนน (A มีแต่คำขอที่ยังไม่ส่งผล)
+  assert.deepEqual([...html.matchAll(/data-award="(\w+)" aria-pressed="(true|false)"/g)].map((m) => m[1] + m[2]), ['Afalse', 'Btrue', 'Pfalse', 'Efalse']);
+  assert.deepEqual(kpis(html), [['คำขอที่นับ', '3/4'], ['ข้อที่ได้ไม่ถึงครึ่ง', '1/2'], ['ข้อที่ผู้สมัครประเมินสูงไป', '2/2'], ['ไม่ผ่านคุณสมบัติ', '1']]);
+  // เฉลี่ยจาก 2 คำขอที่กรรมการให้คะแนนข้อนี้ คำขอที่ข้ามไม่นับทั้งสองฝ่าย
+  assert.equal(line(html, '2.1'), '2.1 ฉลาก &lt;img src=x&gt; เต็ม 4 คะแนน · นับ 2 คำขอ 4.0 100% 2.0 50% −2.0');
+  assert.equal(line(html, '2.2'), '2.2 มาตรฐาน เต็ม 10 คะแนน · นับ 2 คำขอ 5.0 50% 4.0 40% −1.0');
+  assert.match(html, /aria-label="ผู้สมัคร 50% กรรมการ 40% ของคะแนนเต็ม"/);
+  assert.deepEqual(picks(html, '2.2'), ['ตัวเลือก th 4 คะแนน 1 50% 2 100%', 'ตัวเลือก intl 6 คะแนน 1 50% 0 0%', 'ไม่ได้ตอบหรือไม่เลือกข้อใด 1 50% 0 0%']);
+  assert.equal(line(html, '1.1'), '1.1 เป็นผู้ประกอบการ 3/3 100% 2/3 67%');
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.match(html, /id="t-export"/);
+  assert.match(html, /class="p-print">รางวัล B Best of the best · เขตสุขภาพ ทุกเขต · ผลิตภัณฑ์ ทุกประเภท · คำขอที่ส่งผลแล้ว · ข้อมูลเมื่อ 20 ธ\.ค\. 2569 10:00 น\./);
+  assert.match(html, /<option value="all" selected>ทุกเขต<\/option><option value="1">เขต 1<\/option><option value="8">เขต 8<\/option><option value="none">ไม่ระบุ<\/option>/);
+  // เฉพาะที่ผู้สมัครประเมิน: นับทุกคำขอ ไม่มีคอลัมน์กรรมการ
+  Stats.T.f.all = true;
+  html = open('admin');
+  assert.deepEqual(kpis(html)[0], ['คำขอที่นับ', '4/4']);
+  assert.equal(line(html, '2.1'), '2.1 ฉลาก &lt;img src=x&gt; เต็ม 4 คะแนน 3.0 75%');
+  assert.doesNotMatch(html, /<th scope="col"[^>]*>กรรมการ/);
+  // ตัวกรองที่ไม่เหลือคำขอส่งผล: บอกตรง ๆ ไม่แสดง 0 คะแนน
+  Object.assign(Stats.T.f, { all: false, award: 'A' });
+  html = open('admin');
+  assert.match(html, /ยังไม่มีคำขอ.*ส่งผลคะแนน/);
+  assert.doesNotMatch(html, /class="s-kpi|NaN/);
+  // ผู้บริหาร: ไม่มีปุ่มส่งออก และเลือกดูคำขอที่ยังไม่ส่งผลไม่ได้
+  Stats.T.data = { ...Stats.T.data, role: 'viewer' };
+  Stats.T.f.award = 'B';
+  html = open('viewer');
+  assert.doesNotMatch(html, /t-export|id="t-f-all"/);
+  assert.match(html, /id="t-print"/);
 });
 
 test('หน้าให้คะแนน: หัวข้อตรวจทานตรงกับสถานะ · แถบเตือนบอกว่าข้อมูลเปลี่ยนเพราะอะไร · ปุ่มไฟล์มีชื่อไฟล์ (KBS-79)', () => {

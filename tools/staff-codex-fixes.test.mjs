@@ -15,7 +15,7 @@ const SENT = SEED.manifest.filter((m) => m.status === 'submitted');
 const firstOf = (code) => SENT.find((m) => m.award === code);
 const REVIEWS = 'การให้คะแนน';
 /** แท็บที่ระบบเจ้าหน้าที่เขียนได้ — นอกนั้น (ใบสมัคร ไฟล์แนบ ตั้งค่า ฯลฯ) ต้องอ่านอย่างเดียว */
-const STAFF_TABS = ['เจ้าหน้าที่', REVIEWS, 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม', 'ส่งออกผลคะแนน']; // ส่งออกผลคะแนน = แท็บส่งออกของระบบเจ้าหน้าที่ (KBS-30)
+const STAFF_TABS = ['เจ้าหน้าที่', REVIEWS, 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม', 'ส่งออกผลคะแนน', 'สถิติรายข้อ 2570']; // ส่งออกผลคะแนน = แท็บส่งออกของระบบเจ้าหน้าที่ (KBS-30)
 
 async function staffGas() {
   const g = await makeStaffGas({ fakeClock: true });
@@ -316,6 +316,8 @@ test('ระบบเจ้าหน้าที่ไม่เขียนแ�
   for (const t of [admin, reviewer, other]) g.call('apiProgressDashboard', t, { refresh: true });
   const ex = g.call('apiProgressExport', admin, {});
   assert.ok(ex.count > 0 && ex.sheet === 'ส่งออกผลคะแนน');
+  g.call('apiItemStats', admin);
+  assert.equal(g.call('apiItemStatsExport', admin, {}).sheet, 'สถิติรายข้อ 2570');
   g.call('apiLogout', reviewer);
   assert.equal(snap(), before, 'แท็บข้อมูลผู้สมัคร/ตั้งค่า และไฟล์ใน Drive ไม่เปลี่ยน');
 });

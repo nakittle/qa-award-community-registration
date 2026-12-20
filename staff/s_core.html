@@ -225,6 +225,8 @@ var Staff = (function () {
   var fmt = {
     n: function (v) { return v == null || isNaN(v) ? '—' : NF.format(v); },
     d1: function (v) { return v == null || isNaN(v) ? '—' : NF1.format(v); },
+    /** ส่วนต่างมีเครื่องหมาย ตัดสินจากค่าที่ปัดแล้ว (−0.04 = ±0.0) */
+    signed: function (v) { var r = Math.round(v * 10) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '±') + fmt.d1(Math.abs(r)); },
     pct: function (a, b) { return !b ? '—' : NF1.format(a / b * 100) + '%'; },
     mb: function (v) { return NF1.format(v || 0) + ' MB'; },
     date: function (key) { return showDate(DF, key); },
@@ -288,14 +290,14 @@ var Staff = (function () {
   function menus() {
     var r = S.me && S.me.role;
     // ผู้ดูแลรับงานให้คะแนนได้ จึงมี "งานของฉัน" ด้วย (KBS-83)
-    if (r === 'admin') return [{ id: 'intake', label: 'การรับสมัคร' }, { id: 'manage', label: 'จัดการคำขอ' }, { id: 'assign', label: 'มอบหมายงาน' }, { id: 'mywork', label: 'งานของฉัน' }, { id: 'progress', label: 'ติดตามการให้คะแนน' }];
-    if (r === 'viewer') return [{ id: 'intake', label: 'การรับสมัคร' }, { id: 'progress', label: 'ติดตามการให้คะแนน' }];
+    if (r === 'admin') return [{ id: 'intake', label: 'การรับสมัคร' }, { id: 'manage', label: 'จัดการคำขอ' }, { id: 'assign', label: 'มอบหมายงาน' }, { id: 'mywork', label: 'งานของฉัน' }, { id: 'progress', label: 'ติดตามการให้คะแนน' }, { id: 'stats', label: 'สถิติรายข้อ' }];
+    if (r === 'viewer') return [{ id: 'intake', label: 'การรับสมัคร' }, { id: 'progress', label: 'ติดตามการให้คะแนน' }, { id: 'stats', label: 'สถิติรายข้อ' }];
     if (r === 'reviewer') return [{ id: 'mywork', label: 'งานของฉัน' }, { id: 'progress', label: 'ความคืบหน้าของฉัน' }];
     return [];
   }
   function defaultView() { var m = menus(); return m.length ? m[0].id : 'mywork'; }
 
-  var navIcons = { intake: 'file-text', manage: 'folder', assign: 'user', mywork: 'list-checks', progress: 'chart-column' };
+  var navIcons = { intake: 'file-text', manage: 'folder', assign: 'user', mywork: 'list-checks', progress: 'chart-column', stats: 'percent' };
   // null = ยังไม่ได้กดเอง: จอ 1280–1535px เริ่มแบบพับ (เหลือที่ให้ตาราง) จอกว้างกว่านั้นเริ่มแบบขยาย
   var collapsed = null, picked = false, shellNav = -1, drawerOpen = false;
   function currentMenu() {
@@ -438,7 +440,7 @@ var Staff = (function () {
     views[view].show(arg);
   }
 
-  // หน้า งานของฉัน / มอบหมายงาน อยู่ใน s_review.html (KBS-47) · จัดการคำขออยู่ใน s_manage.html (KBS-83) · หน้าให้คะแนนอยู่ใน s_score.html (KBS-49) · ติดตามการให้คะแนนอยู่ใน s_progress.html (KBS-30)
+  // หน้า งานของฉัน / มอบหมายงาน อยู่ใน s_review.html (KBS-47) · จัดการคำขออยู่ใน s_manage.html (KBS-83) · หน้าให้คะแนนอยู่ใน s_score.html (KBS-49) · ติดตามการให้คะแนนอยู่ใน s_progress.html · สถิติรายข้ออยู่ใน s_stats.html (KBS-84) (KBS-30)
 
   function start() {
     var t = storedToken();

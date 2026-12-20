@@ -1,0 +1,309 @@
+<script>
+/* ===== สถิติรายข้อ (KBS-84): คะแนนที่ผู้สมัครประเมินตนเองเทียบกับที่กรรมการให้ ทีละประเภทรางวัล — ผู้ดูแลและผู้บริหาร
+   statRows_/statItem_ เป็นสูตรชุดเดียวกับเซิร์ฟเวอร์ (StaffStats.gs) ตัวเลขจึงตรงกับแท็บที่ส่งออก · ไม่มีชื่อหรือเลขคำขอ ===== */
+var Stats = (function () {
+  var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B, R = Review;
+  var WEAK = 50; // ข้อที่ควรพัฒนา: เฉลี่ยไม่ถึงครึ่งของคะแนนเต็ม
+  var TOP = 5;
+
+  // f.award '' และ f.all null = ยังไม่ได้เลือกเอง (ดู filter) · open = ข้อที่เปิดดูตัวเลือกอยู่ · exp = แผงส่งออก
+  function blankF() { return { award: '', region: 'all', product: 'all', all: null }; }
+  var T = { req: 0, xreq: 0 };
+  function reset() { T.req++; T.xreq++; T.data = null; T.loading = false; T.error = ''; T.f = blankF(); T.open = {}; T.exp = null; }
+  reset();
+  Staff.onReset(reset);
+
+  function isAdmin() { return !!T.data && T.data.role === 'admin'; }
+  function r1(v) { return Math.round(v * 10) / 10; } // นับข้อจากค่าที่แสดงบนจอ
+  function pct(v) { return Math.round(v) + '%'; }
+  function share(v, max) { return v === null ? null : v / max * 100; }
+
+  /* ---------------- ตัวกรองและตัวเลข ---------------- */
+  /** ตัวกรองที่ใช้จริง · ยังไม่ได้เลือกเอง: ประเภทแรกที่มีผลคะแนน ถ้ายังไม่มีผลเลย ผู้ดูแลเริ่มดูจากที่ผู้สมัครประเมิน */
+  function filter() {
+    var f = T.f, rows = T.data.rows;
+    var first = function (test) { return B.awards.filter(function (a) { return rows.some(function (r) { return r.award === a.code && test(r); }); })[0]; };
+    var scored = first(function (r) { return r.done && r.v; });
+    return {
+      award: f.award || (scored || first(function () { return true; }) || B.awards[0]).code,
+      region: f.region, product: f.product, all: isAdmin() && (f.all === null ? !scored : f.all)
+    };
+  }
+  /** items = ข้อที่มีคะแนน (self, rv = % ของคะแนนเต็ม) · gates = ข้อคุณสมบัติของทุกด้าน · sent = คำขอที่ส่งแล้วตามตัวกรอง */
+  function calc(f) {
+    var c = { f: f, rows: statRows_(T.data.rows, f.award, f), items: [], gates: [], secs: [] }, i = 0;
+    c.sent = T.data.rows.filter(function (r) {
+      return r.award === f.award && R.inRegion(r, f.region) && (f.product === 'all' || r.product === f.product);
+    }).length;
+    T.data.awards[f.award].forEach(function (sec) {
+      var list = [];
+      sec.items.forEach(function (it) {
+        var x = { it: it, i: i, s: statItem_(c.rows, i, f.all) };
+        i++;
+        if (it.type === 'gate') { c.gates.push(x); return; }
+        x.self = share(x.s.self, it.max);
+        x.rv = share(x.s.rv, it.max);
+        list.push(x);
+      });
+      if (list.length) c.secs.push({ title: sec.title, items: list });
+      c.items = c.items.concat(list);
+    });
+    return c;
+  }
+  function awardName(code) { return code + ' ' + R.AWARD_CHIP[code]; }
+  function filterText(f, noAward) {
+    return (noAward ? '' : 'รางวัล ' + awardName(f.award) + ' · ') + 'เขตสุขภาพ ' + (f.region === 'all' ? 'ทุกเขต' : f.region === 'none' ? 'ไม่ระบุ' : f.region) +
+      ' · ผลิตภัณฑ์ ' + (f.product === 'all' ? 'ทุกประเภท' : R.productLabel[f.product]);
+  }
+
+  /* ---------------- ส่วนบน ---------------- */
+  function head() {
+    var busy = T.exp && T.exp.state === 'busy';
+    return R.pageHead('สถิติรายข้อ', 'คะแนนแต่ละข้อที่ผู้สมัครประเมินตนเอง เทียบกับคะแนนที่กรรมการให้ ใช้ดูว่าผู้ประกอบการควรพัฒนาเรื่องใด', 't-reload', T.loading, !T.data || !T.data.rows.length ? '' :
+      '<button class="btn btn-sm btn-ghost" type="button" id="t-print">' + Staff.icon('printer', 16) + ' พิมพ์ / PDF</button>' +
+      (isAdmin() ? '<button class="btn btn-sm btn-primary" type="button" id="t-export"' + (busy ? ' disabled aria-busy="true"' : T.loading ? ' disabled' : '') + '>ส่งออกเป็นแท็บใน Sheet</button>' : ''));
+  }
+  function filters(f) {
+    var rows = T.data.rows;
+    return '<section class="s-card r-filters p-filters">' + R.awardChips(f.award, true) + '<div class="r-frow">' +
+      '<label>เขตสุขภาพ<select class="input" id="t-f-region">' + R.regionOptions(f.region, rows) + '</select></label>' +
+      '<label>ประเภทผลิตภัณฑ์<select class="input" id="t-f-product">' + R.productOptions(f.product, rows) + '</select></label>' +
+      (isAdmin() ? '<label>คะแนนที่ดู<select class="input" id="t-f-all">' + R.opt('done', 'ผู้สมัครเทียบกรรมการ', f.all ? 'all' : 'done') +
+        R.opt('all', 'เฉพาะผู้สมัครประเมิน', f.all ? 'all' : 'done') + '</select></label>' : '') + '</div></section>';
+  }
+  function kpis(c) {
+    var all = c.f.all, of = '<small>/' + fmt.n(c.items.length) + '</small>';
+    var count = function (test) { return fmt.n(c.items.filter(function (x) { return x.s.n && test(x); }).length) + of; };
+    var failed = c.rows.filter(function (r) { return c.gates.some(function (g) { return r.v[g.i][all ? 0 : 3] === 0; }); }).length;
+    return '<div class="s-kpis r-kpis">' +
+      Staff.kpi('file-text', 'คำขอที่นับ', fmt.n(c.rows.length) + '<small>/' + fmt.n(c.sent) + '</small>', all ? 'ทุกคำขอที่ส่งใบสมัครแล้ว' : 'ส่งผลแล้ว จากที่ส่งใบสมัคร', ' accent') +
+      (all ?
+        Staff.kpi('alert-circle', 'ข้อที่ประเมินไม่ถึงครึ่ง', count(function (x) { return r1(x.self) < WEAK; }), 'ผู้สมัครประเมินเฉลี่ยไม่ถึง 50% ของคะแนนเต็ม') +
+        Staff.kpi('pencil', 'ข้อที่มีคนไม่ตอบ', count(function (x) { return x.s.selfNone; }), 'ผู้สมัครอย่างน้อย 1 รายไม่ได้ตอบ') :
+        Staff.kpi('alert-circle', 'ข้อที่ได้ไม่ถึงครึ่ง', count(function (x) { return r1(x.rv) < WEAK; }), 'กรรมการให้เฉลี่ยไม่ถึง 50% ของคะแนนเต็ม') +
+        Staff.kpi('user', 'ข้อที่ผู้สมัครประเมินสูงไป', count(function (x) { return r1(x.s.rv - x.s.self) < 0; }), 'กรรมการให้เฉลี่ยต่ำกว่าที่ผู้สมัครประเมิน')) +
+      Staff.kpi('list-checks', all ? 'คุณสมบัติไม่ครบ' : 'ไม่ผ่านคุณสมบัติ', fmt.n(failed), all ? 'คำขอที่ข้อมูลของผู้สมัครยังไม่ครบ' : 'คำขอที่กรรมการให้ไม่ผ่านอย่างน้อย 1 ข้อ') + '</div>';
+  }
+
+  /* ---------------- 2 การ์ดสรุป ---------------- */
+  /** แท่งของข้อ · width = % ของคะแนนเต็ม */
+  function bars(list, seg, width, value, note) {
+    return '<div class="s-bars stack">' + list.map(function (x) {
+      return '<div class="s-bar"><div class="lb"><b>ข้อ ' + esc(x.it.id) + '</b> ' + esc(x.it.title) + '<small>' + note(x) + '</small></div><div class="val">' + value(x) + '</div>' +
+        '<div class="track full" aria-hidden="true"><i class="' + seg + '" style="width:' + width(x) + '%"></i></div></div>';
+    }).join('') + '</div>';
+  }
+  function outOf(x) { return ' จาก ' + fmt.n(x.it.max) + ' คะแนน'; }
+  function weakCard(c) {
+    var key = c.f.all ? 'self' : 'rv';
+    var list = c.items.filter(function (x) { return x.s.n && r1(x[key]) < 100; }).sort(function (a, b) { return a[key] - b[key] || a.i - b.i; }).slice(0, TOP);
+    return Progress.card('weak', c.f.all ? 's-span-12' : 's-span-6', c.f.all ? 'ข้อที่ผู้สมัครประเมินตนเองน้อยที่สุด' : 'ข้อที่ควรพัฒนามากที่สุด',
+      (c.f.all ? 'คะแนนเฉลี่ยที่ผู้สมัครประเมินตนเอง' : 'คะแนนเฉลี่ยที่กรรมการให้') + ' เทียบกับคะแนนเต็มของข้อ', '', function () {
+        if (!list.length) return '<div class="s-empty">ทุกข้อได้คะแนนเต็ม</div>';
+        return bars(list, c.f.all ? 'seg-one' : 'seg-sub', function (x) { return x[key]; }, function (x) { return pct(x[key]); }, function (x) { return 'เฉลี่ย ' + fmt.d1(x.s[key]) + outOf(x); });
+      });
+  }
+  function gapCard(c) {
+    var gap = function (x) { return x.self - x.rv; };
+    var list = c.items.filter(function (x) { return x.s.n && r1(x.s.rv - x.s.self) < 0; }).sort(function (a, b) { return gap(b) - gap(a) || a.i - b.i; }).slice(0, TOP);
+    return Progress.card('gap', 's-span-6', 'ข้อที่ผู้สมัครประเมินสูงกว่ากรรมการ', 'ส่วนต่างของคะแนนเฉลี่ย เรียงตาม % ของคะแนนเต็ม', '', function () {
+      if (!list.length) return '<div class="s-empty">ไม่มีข้อที่กรรมการให้เฉลี่ยต่ำกว่าที่ผู้สมัครประเมิน</div>';
+      return bars(list, 'seg-gray', gap, function (x) { return fmt.signed(x.s.rv - x.s.self); }, function (x) {
+        return 'ผู้สมัคร ' + fmt.d1(x.s.self) + ' · กรรมการ ' + fmt.d1(x.s.rv) + outOf(x);
+      });
+    });
+  }
+
+  /* ---------------- ตารางทุกข้อ ---------------- */
+  /** แถบ 0–100% ของคะแนนเต็ม: วงโปร่ง = ผู้สมัคร จุดทึบ = กรรมการ */
+  function dots(self, rv) {
+    if (self === null) return '';
+    return '<div class="t-dots" role="img" aria-label="ผู้สมัคร ' + pct(self) + (rv === null ? '' : ' กรรมการ ' + pct(rv)) + ' ของคะแนนเต็ม"><span>' +
+      (rv === null ? '' : '<i class="ln" style="left:' + Math.min(self, rv) + '%;width:' + Math.abs(self - rv) + '%"></i>') + '<i class="mine" style="left:' + self + '%"></i>' +
+      (rv === null ? '' : '<i class="rv" style="left:' + rv + '%"></i>') + '</span></div>';
+  }
+  function cells(self, rv, max, all) {
+    var num = function (label, v) {
+      return '<td class="n tnum" data-l="' + label + '">' + (v === null ? '<span class="r-muted">—</span>' : fmt.d1(v) + '<small>' + pct(share(v, max)) + '</small>') + '</td>';
+    };
+    var d = self === null || rv === null ? null : r1(rv - self);
+    return num('ผู้สมัคร', self) + (all ? '' : num('กรรมการ', rv) + '<td class="n tnum" data-l="ส่วนต่าง">' +
+      (d === null ? '<span class="r-muted">—</span>' : '<b class="' + (d < 0 ? 'p-red' : d > 0 ? 'p-up' : 'r-muted') + '">' + fmt.signed(d) + '</b>') + '</td>') +
+      '<td class="t-dotcell">' + dots(share(self, max), share(rv, max)) + '</td>';
+  }
+  /** แถวรวมของด้านหรือของทุกข้อ = ผลรวมค่าเฉลี่ยรายข้อ */
+  function sumRow(title, list, scope, all) {
+    var max = 0, self = 0, rv = 0;
+    list.forEach(function (x) {
+      max += x.it.max;
+      self = self === null || x.s.self === null ? null : self + x.s.self;
+      rv = rv === null || x.s.rv === null ? null : rv + x.s.rv;
+    });
+    return '<tr class="t-sec"><th scope="' + scope + '">' + esc(title) + '<small>เต็ม ' + fmt.n(max) + ' คะแนน</small></th>' + cells(self, rv, max, all) + '</tr>';
+  }
+  function itemRows(x, c) {
+    var s = x.s, id = esc(x.it.id), open = !!T.open[c.f.award + x.it.id];
+    return '<tr data-id="' + id + '"><th scope="row"><button type="button" class="t-item" data-item="' + id + '" aria-expanded="' + open + '" aria-controls="t-o-' + x.i + '">' + Staff.icon('chevron-right', 16) +
+      '<span><b>' + id + '</b> ' + esc(x.it.title) + '<small>เต็ม ' + fmt.n(x.it.max) + ' คะแนน' + (s.n < c.rows.length ? ' · นับ ' + fmt.n(s.n) + ' คำขอ' : '') + '</small></span></button></th>' +
+      cells(s.self, s.rv, x.it.max, c.f.all) + '</tr>' + optionRow(x, c.f.all, open);
+  }
+  /** แถวที่กางออก: แต่ละตัวเลือกมีผู้สมัครและกรรมการเลือกกี่คำขอ */
+  function optionRow(x, all, open) {
+    var s = x.s, id = esc(x.it.id);
+    var count = function (cls, n) {
+      var v = s.n ? n / s.n * 100 : 0;
+      return '<td class="n tnum"><div class="p-meter ' + cls + '" aria-hidden="true"><i style="width:' + v + '%"></i></div>' + fmt.n(n) + ' <small>' + pct(v) + '</small></td>';
+    };
+    var line = function (label, points, mine, given) {
+      return '<tr><th scope="row">' + esc(label) + (points ? ' <small>' + esc(points) + ' คะแนน</small>' : '') + '</th>' + count('mine', mine) + (all ? '' : count('rv', given)) + '</tr>';
+    };
+    return '<tr class="t-opts" data-of="' + id + '" id="t-o-' + x.i + '"' + (open ? '' : ' hidden') + '><td colspan="' + (all ? 3 : 5) + '">' +
+      (all ? '' : '<p>กรรมการให้ต่ำกว่าที่ผู้สมัครประเมิน ' + fmt.n(s.lower) + ' คำขอ · ตรงกัน ' + fmt.n(s.same) + ' · สูงกว่า ' + fmt.n(s.higher) + '</p>') +
+      '<table class="s-tbl data-table compact t-pick"><caption class="sr">ตัวเลือกของข้อ ' + id + '</caption><thead><tr><th scope="col">ตัวเลือก' + (x.it.type === 'checks' ? ' (เลือกได้หลายข้อ)' : '') + '</th>' +
+      '<th scope="col" class="n">ผู้สมัครเลือก</th>' + (all ? '' : '<th scope="col" class="n">กรรมการเลือก</th>') + '</tr></thead><tbody>' +
+      x.it.options.map(function (o) { return line(o.label, o.points, s.selfPick[o.id] || 0, s.rvPick[o.id] || 0); }).join('') +
+      line('ไม่ได้ตอบหรือไม่เลือกข้อใด', '', s.selfNone, s.rvNone) + '</tbody></table></td></tr>';
+  }
+  function allOpen(c) { return c.items.every(function (x) { return T.open[c.f.award + x.it.id]; }); }
+  function itemsCard(c) {
+    var all = c.f.all;
+    return Progress.card('items', 's-span-12 t-list', 'คะแนนเฉลี่ยทุกข้อ · ' + awardName(c.f.award), 'กดที่ชื่อข้อเพื่อดูว่าแต่ละตัวเลือกมีกี่คำขอ',
+      '<button class="btn btn-sm btn-ghost" type="button" id="t-all">' + (allOpen(c) ? 'ซ่อนตัวเลือกทุกข้อ' : 'แสดงตัวเลือกทุกข้อ') + '</button>', function () {
+        return (all ? '' : Progress.pairLegend('ผู้สมัคร', '')) +
+          '<table class="s-tbl data-table t-tbl"><caption class="sr">คะแนนเฉลี่ยทุกข้อ</caption><thead><tr><th scope="col">ข้อ</th><th scope="col" class="n">ผู้สมัคร</th>' +
+          (all ? '' : '<th scope="col" class="n">กรรมการ</th><th scope="col" class="n">ส่วนต่าง</th>') +
+          '<th scope="col" class="t-dotcell"><span class="sr">เทียบกับคะแนนเต็ม</span><span class="t-scale" aria-hidden="true"><i>0%</i><i>50%</i><i>100%</i></span></th></tr></thead>' +
+          c.secs.map(function (sec) {
+            return '<tbody>' + sumRow(sec.title, sec.items, 'rowgroup', all) + sec.items.map(function (x) { return itemRows(x, c); }).join('') + '</tbody>';
+          }).join('') + '<tfoot>' + sumRow('รวมทุกข้อ', c.items, 'row', all) + '</tfoot></table>' +
+          '<p class="t-how muted">คะแนนของผู้สมัครใช้กึ่งกลางของช่วงที่ประเมินตนเอง' + (all ? '' : ' · ส่วนต่าง = กรรมการ ลบ ผู้สมัคร คิดจากตัวเลขก่อนปัดเศษ') + '</p>';
+      });
+  }
+  function gatesCard(c) {
+    var all = c.f.all;
+    var cell = function (label, x, v) {
+      var n = Math.round(v * x.s.n), text = fmt.n(n) + '/' + fmt.n(x.s.n);
+      return '<td class="n tnum" data-l="' + label + '">' + (v === null ? '<span class="r-muted">—</span>' : (n < x.s.n ? '<b class="p-red">' + text + '</b>' : text) + '<small>' + pct(v * 100) + '</small>') + '</td>';
+    };
+    return !c.gates.length ? '' : Progress.card('gates', 's-span-12 t-list', 'คุณสมบัติเบื้องต้น', 'จำนวนคำขอที่ผ่านแต่ละข้อ', '', function () {
+      return '<table class="s-tbl data-table t-tbl"><caption class="sr">จำนวนคำขอที่ผ่านคุณสมบัติแต่ละข้อ</caption><thead><tr><th scope="col">ข้อ</th><th scope="col" class="n">ตามข้อมูลผู้สมัคร</th>' +
+        (all ? '' : '<th scope="col" class="n">กรรมการให้ผ่าน</th>') + '</tr></thead><tbody>' + c.gates.map(function (x) {
+          return '<tr data-id="' + esc(x.it.id) + '"><th scope="row"><b>' + esc(x.it.id) + '</b> ' + esc(x.it.title) + '</th>' + cell('ตามข้อมูลผู้สมัคร', x, x.s.self) + (all ? '' : cell('กรรมการให้ผ่าน', x, x.s.rv)) + '</tr>';
+        }).join('') + '</tbody></table>';
+    });
+  }
+
+  /* ---------------- ประกอบหน้า ---------------- */
+  function empty(html) { return '<div class="s-card"><div class="s-empty">' + html + '</div></div>'; }
+  function page() {
+    var d = T.data;
+    if (!d) return head() + (T.error ? R.errBox(T.error) : R.loadingBox('กำลังโหลดสถิติ…'));
+    if (!d.rows.length) return head() + empty('ยังไม่มีคำขอที่ส่งแล้ว เมื่อผู้สมัครส่งใบสมัคร ตัวเลขจะแสดงที่นี่');
+    var f = filter(), c = calc(f), narrowed = f.region !== 'all' || f.product !== 'all';
+    var out = head() + '<p class="p-print">' + esc(filterText(f)) + ' · ' + (f.all ? 'เฉพาะที่ผู้สมัครประเมิน' : 'คำขอที่ส่งผลแล้ว') + ' · ข้อมูลเมื่อ ' + esc(fmt.dateTime(d.at)) + '</p>' + exportPanel() + filters(f) +
+      (d.unreadable ? '<div class="notice s-warn" role="note">อ่านคะแนนของ ' + fmt.n(d.unreadable) + ' คำขอไม่ได้ จึงไม่ได้นับ (ดูเลขคำขอใน log ของ Apps Script)</div>' : '');
+    if (!c.rows.length) {
+      return out + empty('ยังไม่มีคำขอรางวัล ' + esc(awardName(f.award)) + (narrowed ? ' ตามตัวกรองนี้' : '') + (f.all ? 'ที่ส่งใบสมัคร' : 'ที่ส่งผลคะแนน') +
+        (narrowed ? '<br><button class="btn btn-sm btn-outline" type="button" id="t-clear">ล้างตัวกรอง</button>' :
+          !f.all && c.sent && isAdmin() ? '<br><button class="btn btn-sm btn-outline" type="button" id="t-self">ดูเฉพาะที่ผู้สมัครประเมิน</button>' : ''));
+    }
+    return out + kpis(c) + '<div class="s-grid t-top">' + weakCard(c) + (f.all ? '' : gapCard(c)) + '</div><div class="s-grid">' + itemsCard(c) + gatesCard(c) + '</div>';
+  }
+  /** focus = ปุ่มที่ต้องโฟกัสหลังวาด · ไม่ระบุ = ตัวที่โฟกัสอยู่เดิม */
+  function draw(focus) {
+    if (Staff.S.view !== 'stats') return;
+    var el = document.activeElement, y = window.scrollY;
+    Staff.shell(page());
+    window.scrollTo(0, y);
+    bind();
+    if (focus) document.querySelector(focus).focus();
+    else if (el && el.isConnected === false) R.restoreFilter(el, ['data-award', 'data-item'].filter(function (k) { return el.hasAttribute(k); })[0]);
+  }
+  function set(key, value) { T.f[key] = value; draw(); }
+  function bind() {
+    var root = document.getElementById('main');
+    if (!root) return;
+    root.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-award')) return set('award', b.getAttribute('data-award'));
+      if (b.hasAttribute('data-item')) return toggle(b);
+      if (b.id === 't-reload') return load(true);
+      if (b.hasAttribute('data-retry')) return load();
+      if (b.id === 't-print') return window.print();
+      if (b.id === 't-export') { T.exp = { state: 'ask' }; return draw('#p-exp-go:enabled, #p-exp-x'); }
+      if (b.id === 'p-exp-x') { T.exp = null; return draw('#t-export'); }
+      if (b.id === 'p-exp-go') return doExport();
+      if (b.id === 't-self') return set('all', true);
+      if (b.id === 't-clear') { T.f.region = T.f.product = 'all'; return draw(); }
+      if (b.id === 't-all') {
+        var c = calc(filter()), open = !allOpen(c);
+        c.items.forEach(function (x) { T.open[c.f.award + x.it.id] = open; });
+        draw();
+      }
+    });
+    root.addEventListener('change', function (e) {
+      var key = { 't-f-region': 'region', 't-f-product': 'product', 't-f-all': 'all' }[e.target.id];
+      if (key) set(key, key === 'all' ? e.target.value === 'all' : e.target.value);
+    });
+  }
+  /** กาง/พับตัวเลือกของข้อ ไม่วาดทั้งหน้าใหม่ */
+  function toggle(b) {
+    var key = filter().award + b.getAttribute('data-item'), open = T.open[key] = !T.open[key];
+    b.setAttribute('aria-expanded', String(open));
+    document.getElementById(b.getAttribute('aria-controls')).hidden = !open;
+    document.getElementById('t-all').textContent = allOpen(calc(filter())) ? 'ซ่อนตัวเลือกทุกข้อ' : 'แสดงตัวเลือกทุกข้อ';
+  }
+
+  /* ---------------- ส่งออก (ผู้ดูแล) ---------------- */
+  /** ทุกประเภทรางวัล ตามเขตและประเภทผลิตภัณฑ์ที่เลือก */
+  function exportPanel() {
+    if (!T.exp) return '';
+    var f = { region: T.f.region, product: T.f.product };
+    var n = B.awards.reduce(function (s, a) { return s + statRows_(T.data.rows, a.code, f).length; }, 0);
+    return Progress.exportBox(T.exp, n, '<p><b>ส่งออกสถิติของ ' + fmt.n(n) + ' คำขอที่ส่งผลแล้ว</b> ทุกข้อของทั้ง ' + fmt.n(B.awards.length) + ' ประเภทรางวัล (' + esc(filterText(f, true)) +
+      ') ไปที่แท็บ "' + esc(T.data.sheet) + '" ใน Google Sheet — เขียนทับข้อมูลเดิมในแท็บนั้น</p><p class="muted">แยกแท็บตามปีของรางวัล จึงเก็บไว้เทียบกับปีต่อไปได้ · ไม่มีเลขคำขอ ชื่อ หรือข้อมูลติดต่อของผู้สมัคร</p>');
+  }
+  function doExport() {
+    var my = ++T.xreq;
+    T.exp = { state: 'busy' };
+    draw();
+    Staff.call('apiItemStatsExport', { region: T.f.region, product: T.f.product }).then(function (r) {
+      if (my !== T.xreq) return;
+      T.exp = { state: 'done', count: r.count, sheet: r.sheet, url: r.url };
+      draw('.p-exp a, #p-exp-x');
+      Staff.announce('ส่งออกแล้ว ' + r.count + ' คำขอ');
+    }).catch(function (e) {
+      if (e.stale || my !== T.xreq) return;
+      T.exp = { state: 'err', msg: e.message };
+      draw('#p-exp-x');
+    });
+  }
+
+  /* ---------------- โหลด ---------------- */
+  /** again = กดปุ่ม "โหลดใหม่" ซึ่งถูกปิดระหว่างโหลด → คืนโฟกัสให้ปุ่มเมื่อเสร็จ */
+  function load(again) {
+    var my = ++T.req;
+    T.loading = true; T.error = '';
+    draw();
+    Staff.call('apiItemStats').then(function (d) {
+      if (my !== T.req) return;
+      T.loading = false; T.data = d;
+      done();
+      if (again) Staff.announce('อัปเดตข้อมูลแล้ว');
+    }).catch(function (e) {
+      if (e.stale || my !== T.req) return;
+      T.loading = false; T.error = e.message;
+      if (T.data) Staff.toast('โหลดไม่สำเร็จ: ' + e.message, true);
+      done();
+    });
+    function done() { draw(again && document.activeElement === document.body ? '#t-reload' : ''); }
+  }
+  Staff.views.stats = {
+    show: function () { load(); },
+    leave: function () { T.req++; T.xreq++; T.loading = false; T.exp = null; }
+  };
+
+  return { T: T };
+})();
+</script>

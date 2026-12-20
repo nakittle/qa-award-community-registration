@@ -98,7 +98,8 @@ async function renderPage(e2e) {
   const include = (n) => readFileSync(existsSync(join(STAFF, n + '.html')) ? join(STAFF, n + '.html') : join(SRC, n + '.html'), 'utf8');
   let html = include('s_index')
     .replace(/<\?!= include\('([\w-]+)'\) \?>/g, (_, n) => include(n))
-    .replace('<?!= boot ?>', () => ctx.staffJson_(ctx.staffBoot_()));
+    .replace('<?!= boot ?>', () => ctx.staffJson_(ctx.staffBoot_()))
+    .replace('<?!= shared ?>', () => ctx.staffSharedJs_());
   if (/<\?/.test(html)) throw new Error('มี scriptlet ที่ไม่ได้แทนค่า');
   let extra = `<script>${readFileSync(join(ROOT, 'tools', 'gsr-shim.js'), 'utf8')}</script>`;
   if (e2e) extra += `<script>${readFileSync(join(ROOT, 'tools', 'staff-e2e.js'), 'utf8')}</script>`;

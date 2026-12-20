@@ -5,7 +5,7 @@
  * ใช้เลขคำขอเป็นตัวระบุ ชื่อสถานประกอบการแสดงเฉพาะคำขอที่ส่งผลแล้ว (D9) ไม่มีข้อมูลติดต่อ
  */
 var Progress = (function () {
-  var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B;
+  var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B, signed = fmt.signed;
   var AWARD_CHIP = { A: 'ประจำปี', B: 'Best of the best', P: 'เศรษฐกิจฐานราก', E: 'ส่งออก' };
   var ST = {
     none: ['ยังไม่มอบหมาย', 'st-none'], todo: ['ยังไม่เริ่ม', 'st-todo'], doing: ['กำลังให้คะแนน', 'st-doing'],
@@ -36,7 +36,6 @@ var Progress = (function () {
     if (m < 1440) return fmt.d1(m / 60) + ' ชม.';
     return fmt.d1(m / 1440) + ' วัน';
   }
-  function signed(v) { return (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt.d1(Math.abs(v)); }
   function overdue() { var d = P.data.due; return d && d.daysLeft != null && d.daysLeft < 0; }
   function open(a) { return a.st === 'todo' || a.st === 'doing' || a.st === 'waiting'; }
 
@@ -56,6 +55,11 @@ var Progress = (function () {
       '<table class="s-tbl data-table compact ' + (cls || '') + '"><caption class="sr">' + caption + '</caption><thead><tr>' + head.map(function (h) {
       return '<th scope="col"' + (h.n ? ' class="n tnum"' : '') + '>' + esc(h.t || h) + '</th>';
     }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  }
+  /** คำอธิบายจุดคู่: วงโปร่ง = ผู้สมัครประเมินตนเอง จุดทึบ = กรรมการ · extra = <li> เพิ่มเติม */
+  function pairLegend(self, extra) {
+    return '<ul class="s-legend"><li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="var(--surface-bg)" stroke="var(--chart-created)" stroke-width="2"/></svg>' + esc(self) + '</li>' +
+      '<li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="var(--chart-submitted)"/></svg>กรรมการ</li>' + extra + '</ul>';
   }
   function td(v, n) { return '<td' + (n ? ' class="n tnum"' : '') + '>' + v + '</td>'; }
   function openBtn(id) { return isAdmin() || isReviewer() ? '<button class="btn btn-sm btn-outline" type="button" data-open="' + esc(id) + '" aria-label="เปิดคำขอ ' + esc(id) + '">เปิด</button>' : ''; }
@@ -104,13 +108,10 @@ var Progress = (function () {
     var d = P.data;
     return '<p class="p-print">ผลเบื้องต้น (ยังไม่ประกาศ) · ' + esc(filterText()) + ' · ข้อมูล ณ ' + esc(fmt.date(d.today)) + ' ' + esc(fmt.time(d.generatedAt)) + '</p>';
   }
-  function exportPanel() {
-    var e = P.exp;
-    if (!e) return '';
-    var n = apps().length;
+  /** แผงส่งออกในหน้า (หน้าสถิติรายข้อใช้ด้วย) · e.state = ask/busy/err/done · ask = ข้อความก่อนยืนยัน · n = จำนวนคำขอที่จะส่งออก */
+  function exportBox(e, n, ask) {
     if (e.state === 'ask') {
-      return '<div class="s-card p-exp" role="region" aria-label="ส่งออกผล"><p><b>ส่งออก ' + fmt.n(n) + ' คำขอ</b> ตามตัวกรองนี้ (' + esc(filterText()) + ') ไปที่แท็บ "ส่งออกผลคะแนน" ใน Google Sheet — เขียนทับข้อมูลเดิมในแท็บนั้น</p>' +
-        '<p class="muted">มีเลขคำขอ ประเภท จังหวัด ชื่อสถานประกอบการ (เฉพาะรายที่ส่งผลแล้ว) กรรมการ คะแนน และผลเบื้องต้น · ไม่มีอีเมล เบอร์โทร หรือที่อยู่</p>' +
+      return '<div class="s-card p-exp" role="region" aria-label="ส่งออกผล">' + ask +
         '<div class="p-exp-act"><button class="btn btn-gold btn-sm" type="button" id="p-exp-go"' + (n ? '' : ' disabled') + '>ยืนยันส่งออก</button><button class="btn btn-ghost btn-sm" type="button" id="p-exp-x">ยกเลิก</button></div></div>';
     }
     if (e.state === 'busy') return '<div class="s-card p-exp" aria-busy="true" role="status"><div class="skeleton" aria-hidden="true"></div><p>กำลังส่งออก…</p></div>';
@@ -118,6 +119,11 @@ var Progress = (function () {
     return '<div class="s-card p-exp" role="status"><p><b>ส่งออกแล้ว ' + fmt.n(e.count) + ' คำขอ</b> ไปที่แท็บ "' + esc(e.sheet) + '"</p><div class="p-exp-act">' +
       (e.url ? '<a class="btn btn-gold btn-sm" href="' + esc(e.url) + '" target="_blank" rel="noopener">' + Staff.icon('external-link', 16) + ' เปิดแท็บใน Google Sheet</a>' : '') +
       '<button class="btn btn-ghost btn-sm" type="button" id="p-exp-x">ปิด</button></div><p class="muted">ต้องมีสิทธิ์เปิด Google Sheet ของระบบ</p></div>';
+  }
+  function exportPanel() {
+    var n = apps().length;
+    return !P.exp ? '' : exportBox(P.exp, n, '<p><b>ส่งออก ' + fmt.n(n) + ' คำขอ</b> ตามตัวกรองนี้ (' + esc(filterText()) + ') ไปที่แท็บ "ส่งออกผลคะแนน" ใน Google Sheet — เขียนทับข้อมูลเดิมในแท็บนั้น</p>' +
+      '<p class="muted">มีเลขคำขอ ประเภท จังหวัด ชื่อสถานประกอบการ (เฉพาะรายที่ส่งผลแล้ว) กรรมการ คะแนน และผลเบื้องต้น · ไม่มีอีเมล เบอร์โทร หรือที่อยู่</p>');
   }
   function filters() {
     var aw = [['all', 'ทั้งหมด']].concat(B.awards.map(function (a) { return [a.code, '<span class="code">' + esc(a.code) + '</span> ' + esc(AWARD_CHIP[a.code])]; }));
@@ -306,8 +312,7 @@ var Progress = (function () {
         var xs = done.filter(function (a) { return a.secs && a.secs[i]; });
         return { title: s.title, max: s.max, n: xs.length, v: xs.length ? xs.reduce(function (t, a) { return t + (a.secs[i][1] - a.secs[i][0]); }, 0) / xs.length : null };
       });
-      return '<ul class="s-legend"><li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="var(--surface-bg)" stroke="var(--chart-created)" stroke-width="2"/></svg>ประเมินตนเอง</li>' +
-        '<li><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="var(--chart-submitted)"/></svg>กรรมการ</li><li class="muted">ต่างมากที่สุด ' + top.length + ' รายการ · เฉลี่ยทุกคำขอ ' + signed(avg) + ' คะแนน</li></ul>' +
+      return pairLegend('ประเมินตนเอง', '<li class="muted">ต่างมากที่สุด ' + top.length + ' รายการ · เฉลี่ยทุกคำขอ ' + signed(avg) + ' คะแนน</li>') +
         '<div class="s-chart" id="ch-dumb" data-rows="' + esc(JSON.stringify(top.map(function (a) { return [a.id, a.self, a.total]; }))) + '"></div>' +
         '<h3>ส่วนต่างเฉลี่ยรายด้าน</h3><div class="p-div">' + secAvg.map(function (s) {
           var w = s.v == null ? 0 : Math.min(50, Math.abs(s.v) / s.max * 100);
@@ -479,6 +484,6 @@ var Progress = (function () {
     }
   };
 
-  return { P: P, load: load, render: render };
+  return { P: P, load: load, render: render, card: card, pairLegend: pairLegend, exportBox: exportBox }; // 3 ตัวหลังใช้ในหน้าสถิติรายข้อด้วย
 })();
 </script>
