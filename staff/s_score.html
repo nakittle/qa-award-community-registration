@@ -646,7 +646,7 @@ var Score = (function () {
   }
   function drawPanel() {
     var el = document.getElementById('sc-score');
-    if (!el || P.idx < 0) return;
+    if (!el || !P.data || P.idx < 0) return; // ออกจากหน้าแล้ว: ช่องความเห็นที่ยังโฟกัสอยู่เพิ่งเสียโฟกัส (KBS-85)
     var active = document.activeElement, scroll = el.scrollTop;
     var focus = el.contains(active) && active.getAttribute('data-f');
     // ช่องข้อความที่กำลังพิมพ์อยู่: คืนโฟกัสและตำแหน่งเคอร์เซอร์หลังวาดแผงใหม่

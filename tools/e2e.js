@@ -19,7 +19,8 @@
       (function tick() {
         var v;
         try { v = fn(); } catch (e) { v = null; }
-        if (v) return resolve(v);
+        // หน้ารายการคำขอผูกปุ่มหลังวาดด้วย setTimeout 0: ให้ผูกเสร็จก่อนแล้วค่อยทำต่อ (Safari/Firefox เจอบ่อย — KBS-85)
+        if (v) return setTimeout(function () { resolve(v); }, 5);
         if (Date.now() > end) return reject(new Error('หมดเวลารอ: ' + label));
         setTimeout(tick, 60);
       })();
