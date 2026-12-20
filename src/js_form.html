@@ -134,7 +134,10 @@ var Form = (function () {
     return p;
   }
   /** คำขอนี้ยังมีงานรอคิวอยู่ ต้องรอให้จบก่อนเปิดใหม่ ไม่อย่างนั้นได้ข้อมูลก่อนบันทึก แล้วชนกับการบันทึกที่ตามมา (KBS-94) */
-  function settled(id) { return pendingOf[id] ? queue : Promise.resolve(); }
+  function settled(id) {
+    if (A && A.id === id) flush(); // การบันทึกล้มไปและกำลังรอลองใหม่ → ลองเดี๋ยวนี้
+    return pendingOf[id] ? queue : Promise.resolve();
+  }
   function busy() { return dirty || pending > 0; }
   function anyUploading() { return Object.keys(uploading).some(function (k) { return uploading[k] > 0; }); }
 
@@ -183,7 +186,8 @@ var Form = (function () {
     var u = unsaved[A.id], restored = false;
     if (u) {
       delete unsaved[A.id];
-      if (!locked() && String(u.base) === String(A.updatedAt)) { A.data = u.data; restored = true; }
+      // เวอร์ชันต่าง แต่ครั้งก่อนไม่รู้ผลการบันทึก: อาจเป็นเวอร์ชันของหน้านี้เอง ให้ settleSave ตัดสิน
+      if (!locked() && (String(u.base) === String(A.updatedAt) || u.unsure)) { A.data = u.data; A.updatedAt = u.base; A.unsure = u.unsure; restored = true; }
       else App.toast('ข้อมูลที่ยังไม่ได้บันทึกจากครั้งก่อนใช้ไม่ได้ เพราะคำขอนี้ถูกแก้ไขหรือส่งไปแล้วจากหน้าจออื่น', true);
     }
     App.go('form');
@@ -224,6 +228,26 @@ var Form = (function () {
     saveTimer = setTimeout(flush, Math.max(0, Math.min(Math.max(SAVE_IDLE_MS, lastSave + SAVE_GAP_MS - now), dirtySince + SAVE_MAX_MS - now)));
   }
 
+  /** คำสั่งบันทึกล้มโดยไม่รู้ว่าเซิร์ฟเวอร์เขียนไปแล้วหรือยัง: เน็ตหลุด หรือขัดข้องกลางทาง */
+  function unknownResult(e) {
+    var m = String(e && e.message || e);
+    return /NetworkError|HTTP 0|Exception|ระบบขัดข้องชั่วคราว/.test(m) || !/[\u0E00-\u0E7F]/.test(m); // NetworkError ของ Google มาเป็นภาษาไทย
+  }
+  /**
+   * ครั้งก่อนไม่รู้ผล → ส่งชุดเดิมซ้ำก่อน เซิร์ฟเวอร์จะตอบเวอร์ชันล่าสุดถ้าเขียนไปแล้ว (KBS-94)
+   * ถ้าส่งชุดใหม่เลย เซิร์ฟเวอร์จะเข้าใจว่าแก้จากอีกหน้าจอ แล้วข้อความที่พิมพ์ต่อหาย
+   */
+  function settleSave(app, em) {
+    if (!app.unsure) return Promise.resolve();
+    return App.api('apiSaveApp', em, app.id, app.unsure, app.updatedAt).then(function (r) {
+      app.updatedAt = r.updatedAt;
+      app.unsure = null;
+    }, function (e) {
+      if (isStale(app, e) || unknownResult(e) || !S.token || /ทำงานหนัก/.test(e.message)) throw e;
+      app.unsure = null; // เซิร์ฟเวอร์ปฏิเสธข้อมูลชุดเดิม = ยังไม่ได้เขียน
+    });
+  }
+
   function flush() {
     clearTimeout(saveTimer);
     if (!dirty || !A || locked()) return Promise.resolve();
@@ -234,21 +258,29 @@ var Form = (function () {
     setSave('saving');
     // การบันทึกครั้งก่อนยังรอคิวอยู่และยังไม่ได้ส่ง → ส่งชุดล่าสุดแทน ไม่ต่อคิวเพิ่ม
     if (nextSave && nextSave.app === app) { nextSave.payload = payload; return nextSave.done; }
-    var job = nextSave = { app: app, payload: payload }, base;
+    var job = nextSave = { app: app, payload: payload }, sent = false;
+    app.saves = (app.saves || 0) + 1;
     return job.done = enqueue(app, function () {
-      if (nextSave === job) nextSave = null;
-      payload = job.payload;
-      base = app.updatedAt;
-      return App.api('apiSaveApp', em, app.id, payload, base);
+      return settleSave(app, em).then(function () {
+        if (nextSave === job) nextSave = null;
+        payload = job.payload;
+        sent = true;
+        return App.api('apiSaveApp', em, app.id, payload, app.updatedAt);
+      });
     }).then(function (r) {
+      app.saves--;
       app.updatedAt = r.updatedAt;
       retryN = 0;
       delete unsaved[app.id]; // บันทึกทั้งฟอร์มสำเร็จ (ชุดนี้ใหม่กว่าชุดที่ล้มก่อนหน้า เพราะคิวทำทีละคำสั่ง)
-      if (A === app && !dirty) setSave('saved');
-    }).catch(function (e) {
+      if (A === app && !dirty) setSave(app.saves ? 'saving' : 'saved'); // ยังมีชุดที่ใหม่กว่ารอส่ง
+    }, function (e) {
+      app.saves--;
+      if (nextSave === job) nextSave = null;
+      payload = job.payload;
+      if (sent && unknownResult(e)) app.unsure = payload;
       if (isStale(app, e)) { delete unsaved[app.id]; if (A === app) dirty = false; reloadLatest(app, em, e); return; }
       if (!S.token) return; // session หมดอายุ: App.api พาไปหน้าเข้าสู่ระบบแล้ว
-      unsaved[app.id] = { data: payload, base: base };
+      unsaved[app.id] = { data: payload, base: app.updatedAt, unsure: app.unsure };
       if (A !== app) { App.toast('บันทึกไม่สำเร็จ: ' + App.errMsg(e), true); return; }
       if (!dirty) dirtySince = Date.now();
       dirty = true; setSave('error');
@@ -995,7 +1027,9 @@ var Form = (function () {
     var wasDirty = dirty;
     clearTimeout(saveTimer); dirty = false; retryN = 0;
     var payload = JSON.parse(JSON.stringify(app.data));
-    enqueue(app, function () { return App.api('apiSubmit', em, app.id, payload, app.updatedAt); }).then(function (r) {
+    enqueue(app, function () {
+      return settleSave(app, em).then(function () { return App.api('apiSubmit', em, app.id, payload, app.updatedAt); });
+    }).then(function (r) {
       submitting = null;
       delete unsaved[app.id]; // บันทึกที่ล้มก่อนหน้าไม่ต้องทำต่อ: ข้อมูลทั้งหมดไปกับการส่งแล้ว
       app.status = 'ส่งแล้ว';

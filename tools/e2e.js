@@ -883,6 +883,94 @@
     } finally { window.fetch = realFetch; }
   });
 
+  /** ดักคำสั่งที่ส่งไปเซิร์ฟเวอร์ · hook(ชื่อ, ส่งจริง) คืน Promise ของคำตอบ หรือ undefined = ส่งตามปกติ */
+  async function withHook(hook, fn) {
+    var realFetch = window.fetch;
+    window.fetch = function (url) {
+      var me = this, args = arguments, m = /\/api\/(api\w+)/.exec(String(url));
+      var send = function () { return realFetch.apply(me, args); };
+      return m && hook(m[1], send) || send();
+    };
+    try { await fn(); } finally { window.fetch = realFetch; }
+  }
+  function gate() { var g = {}; g.p = new Promise(function (ok) { g.open = ok; }); return g; }
+  function lost() { throw new TypeError('Failed to fetch'); }
+
+  test('บันทึกสำเร็จแต่คำตอบมาไม่ถึง แล้วพิมพ์ต่อ: ข้อความที่พิมพ์ต่อต้องไม่หาย (KBS-94)', async function () {
+    var n = 0, g = gate();
+    await login('lost-' + RUN + '@example.com');
+    var id = await create('annual');
+    await withHook(function (name, send) { if (name === 'apiSaveApp' && ++n === 1) return send().then(function () { return g.p; }).then(lost); }, async function () {
+      type('[data-ap="nameEn"]', 'A'); click('#save-draft');
+      await waitFor(function () { return n === 1; }, 'ส่งครั้งแรก');
+      type('[data-ap="nameEn"]', 'A and B');
+      await sleep(400);
+      g.open();
+      await waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกชุดที่พิมพ์ต่อ', 20000);
+    });
+    assert($('[data-ap="nameEn"]').value === 'A and B', 'ข้อความบนจอหาย: ' + $('[data-ap="nameEn"]').value);
+    assert((await server('apiGetApp', App.S.token, id)).data.applicant.nameEn === 'A and B', 'เซิร์ฟเวอร์ต้องได้ชุดล่าสุด');
+    clearToast();
+  });
+
+  test('ออกจากใบสมัครตอนบันทึกไม่สำเร็จ แล้วเปิดใหม่ทันที: ต้องเห็นข้อมูลล่าสุด ไม่ใช่ข้อมูลก่อนแก้ (KBS-94)', async function () {
+    var id = $('.form-band .pill').textContent, n = 0;
+    await withHook(function (name, send) {
+      if (name === 'apiSaveApp' && ++n === 1) return Promise.reject(new TypeError('Failed to fetch'));
+      if (name === 'apiGetApp') return send().then(function (r) { return sleep(3000).then(function () { return r; }); }); // คำตอบมาช้ากว่ารอบลองบันทึกใหม่ (2 วินาที)
+    }, async function () {
+      type('[data-ap="nameEn"]', 'Typed Before Leaving');
+      await backToList();
+      await waitFor(function () { return n === 1 && $('[data-open="' + id + '"]'); }, 'บันทึกครั้งแรกล้ม');
+      click('[data-open="' + id + '"]');
+      await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'เปิดใหม่', 15000);
+    });
+    assert($('[data-ap="nameEn"]').value === 'Typed Before Leaving', 'ได้ข้อมูลเก่า: ' + $('[data-ap="nameEn"]').value);
+    clearToast();
+  });
+
+  test('ไม่ขึ้น "บันทึกแล้ว" ขณะที่ข้อมูลชุดล่าสุดยังบันทึกไม่เสร็จ (KBS-94)', async function () {
+    var n = 0, a = gate(), b = gate();
+    await saved();
+    await withHook(function (name, send) { if (name === 'apiSaveApp') { n++; return (n === 1 ? a : b).p.then(send); } }, async function () {
+      type('[data-ap="nameEn"]', 'First'); click('#save-draft');
+      await waitFor(function () { return n === 1; }, 'ส่งชุดแรก');
+      type('[data-ap="nameEn"]', 'Second'); click('#save-draft');
+      a.open();
+      await waitFor(function () { return n === 2; }, 'ส่งชุดที่สอง');
+      await sleep(100);
+      assert(!/บันทึกแล้ว/.test(text('#save-state')), 'ขึ้นบันทึกแล้วเร็วเกินไป');
+      b.open();
+      await saved();
+    });
+  });
+
+  test('ออกจากระบบขณะกำลังเปิดคำขอ: คำตอบที่มาช้าต้องไม่แสดงใบสมัคร (KBS-94)', async function () {
+    var id = $('.form-band .pill').textContent, g = gate(), got = false;
+    await backToList();
+    await waitFor(function () { return $('[data-open="' + id + '"]'); }, 'รายการ');
+    await withHook(function (name, send) { if (name === 'apiGetApp') return send().then(function (r) { got = true; return g.p.then(function () { return r; }); }); }, async function () {
+      var open = $('[data-open="' + id + '"]');
+      click('#logout');
+      open.click(); // ปุ่มเปิดยังกดได้ระหว่างรอออกจากระบบ
+      await waitFor(function () { return $('#login-form') && got; }, 'ออกจากระบบ');
+      g.open();
+      await sleep(400);
+    });
+    assert(App.S.view === 'portal' && !App.S.app && $('#login-form'), 'ต้องอยู่หน้าเข้าสู่ระบบ ไม่ใช่ใบสมัคร');
+  });
+
+  test('session ถูกยกเลิกตอนโหลดรายการ: หน้าเข้าสู่ระบบต้องกดได้ (KBS-94)', async function () {
+    await login('revoked-' + RUN + '@example.com');
+    await server('apiLogoutAll', App.S.token); // ออกทุกเครื่องจากเครื่องอื่น
+    App.S.apps = null;
+    App.render();
+    await waitFor(function () { return $('#login-form'); }, 'กลับหน้าเข้าสู่ระบบ');
+    await sleep(200);
+    assert(!$('#email').disabled && !$('#login-form [type="submit"]').disabled, 'ช่องอีเมลและปุ่มส่งรหัสต้องใช้ได้');
+    clearToast();
+  });
+
   // ต้องเป็นกรณีสุดท้าย
   test('ตลอดการรัน: ไม่มีข้อความดิบ "Error:" บนหน้าจอ (KBS-73)', async function () {
     assert(!rawErrors.length, 'ข้อความดิบบนหน้าจอ: ' + rawErrors.join(' | '));
@@ -905,6 +993,8 @@
     watchRawErrors();
     window.alert = function (m) { console.warn('alert:', m); };
     window.confirm = function () { throw new Error('ห้ามใช้ confirm() — อาจถูกบล็อกใน iframe ของ Apps Script'); };
+    var only = new URLSearchParams(location.search).get('only'); // ?e2e=1&only=KBS-94 รันเฉพาะข้อที่ชื่อมีคำนี้ (ก่อนเปิด PR ต้องรันครบ)
+    if (only) T = T.filter(function (t) { return t.name.indexOf(only) >= 0; });
     for (var i = 0; i < T.length; i++) {
       var t = T[i], t0 = Date.now();
       try { await t.fn(); results.push({ name: t.name, ok: true, ms: Date.now() - t0 }); }
