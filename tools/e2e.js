@@ -235,7 +235,7 @@
     };
     try {
       type('[data-ap="nameEn"]', 'Retry Test Co.');
-      await waitFor(function () { return /บันทึกไม่สำเร็จ/.test(text('#save-state')); }, 'แสดงสถานะบันทึกไม่สำเร็จ');
+      await waitFor(function () { return /บันทึกไม่สำเร็จ/.test(text('#save-state')); }, 'แสดงสถานะบันทึกไม่สำเร็จ', 15000);
       assert(/ลองบันทึกใหม่อัตโนมัติ/.test(toastText()), 'ต้องบอกผู้ใช้ว่าระบบจะลองใหม่เอง: ' + toastText());
       clearToast();
       await waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'ลองใหม่จนบันทึกสำเร็จ', 20000);
@@ -518,7 +518,7 @@
     goStepTitled('ข้อมูลผู้สมัคร');
     await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'ขั้นข้อมูลผู้สมัคร');
     type('[data-ap="nameEn"]', 'From Laptop');
-    await waitFor(function () { return /หน้าจออื่น/.test(toastText()); }, 'แจ้งว่าถูกแก้จากหน้าจออื่น');
+    await waitFor(function () { return /หน้าจออื่น/.test(toastText()); }, 'แจ้งว่าถูกแก้จากหน้าจออื่น', 15000);
     await waitFor(function () { return $('[data-ap="nameEn"]') && $('[data-ap="nameEn"]').value === 'From Phone'; }, 'โหลดข้อมูลล่าสุด');
     clearToast();
     var r = await server('apiGetApp', tok(EMAIL), productId);

@@ -41,7 +41,7 @@ function bootContent_() {
   }
   if (old && (Date.now() - old.at < BOOT_FRESH_MS || cache.get(BOOT_KEY + ':read'))) return useOld();
   if (old) cache.put(BOOT_KEY + ':read', '1', BOOT_READ_S);
-  var content = null, err = null;
+  var t0 = Date.now(), content = null, err = null;
   for (var i = 0; i < (old ? 1 : BOOT_TRIES); i++) {
     if (i) Utilities.sleep(500 + Math.floor(Math.random() * 1500));
     err = null;
@@ -56,7 +56,9 @@ function bootContent_() {
   if (err && old) return useOld();
   if (!err && settingsFound_) { // อ่านไม่ได้หรือไม่มีแท็บ ไม่จำ: ผู้ดูแลแก้แล้วต้องเห็นผลทันที
     try {
-      cache.put(BOOT_KEY, JSON.stringify({ at: Date.now(), settings: settingsCache_, found: settingsFound_, content: content }), BOOT_KEEP_S);
+      var cur = JSON.parse(cache.get(BOOT_KEY) || 'null');
+      if (cur && cur.at > t0) return content; // มีคนเริ่มอ่านทีหลังแต่เสร็จก่อน ค่าของเขาใหม่กว่า
+      cache.put(BOOT_KEY, JSON.stringify({ at: t0, settings: settingsCache_, found: settingsFound_, content: content }), BOOT_KEEP_S);
       cache.remove(BOOT_KEY + ':read');
     } catch (e3) { console.warn('จำค่าหน้าแรกไม่ได้: ' + e3); } // เนื้อหาเกิน 100 KB: ทำงานต่อโดยอ่าน Sheet ทุกครั้ง
   }

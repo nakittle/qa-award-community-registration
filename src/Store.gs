@@ -81,7 +81,11 @@ var LOCK_WAIT_MS = 60000;
 function withLock_(fn, waitMs) {
   getSettings_();
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(waitMs || LOCK_WAIT_MS)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
+  if (!lock.tryLock(waitMs || LOCK_WAIT_MS)) {
+    var full = new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
+    full.busy = true; // guard_ ดูก่อนว่าคำสั่งนี้เขียนอะไรไปแล้วหรือยัง (KBS-94)
+    throw full;
+  }
   lockSs_ = {};
   try {
     SpreadsheetApp.flush(); // ทิ้งค่าที่อ่านไว้ก่อนได้ล็อก (KBS-91)

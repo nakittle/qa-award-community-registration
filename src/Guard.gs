@@ -23,9 +23,9 @@ function guard_(op, appId, fn, args) {
   } catch (err) {
     var msg = String(err && err.message || err);
     if (err && err.adminAlert) alertAdmins_(err.adminAlert, msg);
-    if (/[\u0E00-\u0E7F]/.test(msg) && err.name !== 'Exception') throw err; // ข้อความที่เขียนไว้ให้ผู้สมัคร
+    if (/[\u0E00-\u0E7F]/.test(msg) && err.name !== 'Exception' && !err.busy) throw err; // ข้อความที่เขียนไว้ให้ผู้สมัคร
     var ref = Utilities.getUuid().replace(/-/g, '').slice(0, 6).toUpperCase();
-    var busy = GUARD_BUSY_RE.test(msg);
+    var busy = !!(err && err.busy) || GUARD_BUSY_RE.test(msg);
     try {
       console.error(JSON.stringify({
         ref: ref, op: op, app: appId ? String(appId).slice(0, 20) : '', ms: Date.now() - t0,

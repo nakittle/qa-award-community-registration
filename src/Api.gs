@@ -547,7 +547,8 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   var stored = (isProfileSlot_(prep.award, slotKey) ? id + '_' : '') + slotKey + '_' + name;
   var file = target.createFile(Utilities.newBlob(bytes, realMime, stored));
 
-  var recorded = false, result;
+  wrote_ = true;
+  var recorded = false, started = false, result;
   try {
     result = withLock_(function () {
       var hit = ownApp_(email, id);
@@ -562,13 +563,14 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
       // นับก่อน บันทึกแถวไฟล์ทีหลัง: ถ้าเขียนแถวไฟล์ไม่สำเร็จ จำนวนเกินไป 1 (บันทึกครั้งถัดไปนับใหม่ให้) ดีกว่ามีแถวที่ชี้ไฟล์ในถังขยะ
       var obj = hit.obj;
       obj.fileCount = Number(obj.fileCount || 0) + 1;
+      started = true;
       writeApp_(hit.row, obj);
       sheet_(SHEET_FILES).appendRow(objToRow_(FILE_COLS, rec));
       recorded = true;
       return { slot: slotKey, file: { id: rec.fileId, name: rec.name, sizeKb: rec.sizeKb } };
     });
   } catch (err) {
-    if (!recorded) trashQuietly_(file);
+    if (!recorded && trashQuietly_(file) && !started) wrote_ = false; // ไม่เหลืออะไรค้าง ส่งซ้ำได้ (KBS-94)
     throw err;
   }
   warnStorageIfNeeded_(prep.usedKb + Math.max(1, Math.round(bytes.length / 1024)), totalCap); // ส่งอีเมลหลังปลดล็อก
@@ -576,7 +578,7 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
 }
 
 function trashQuietly_(file) {
-  try { file.setTrashed(true); } catch (e) { console.warn('ย้ายไฟล์ค้างไปถังขยะไม่ได้', e); }
+  try { file.setTrashed(true); return true; } catch (e) { console.warn('ย้ายไฟล์ค้างไปถังขยะไม่ได้', e); return false; }
 }
 
 /** ไฟล์ใน Drive หายไปแล้ว (ผู้ดูแลลบเอง) — ไม่ต้องย้ายลงถังขยะ ทำเครื่องหมายลบในแท็บได้เลย */

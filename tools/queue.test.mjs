@@ -147,3 +147,65 @@ test('บันทึกชุดเดิมซ้ำด้วยเวอร�
   throws(() => save({ applicant: { ...PLACE, phone: '0822222222' }, answers: {} }, base), /หน้าจออื่น/);
   assert.equal(C.apiGetApp(tok, id).data.applicant.phone, '0811111111');
 });
+
+test('ยืนยันรหัส: เริ่มเขียนแล้วค่อยล้ม ห้ามส่งซ้ำเอง (รหัสถูกใช้ไปแล้ว หรือนับรหัสผิดซ้ำ)', () => {
+  const { g, C } = setup();
+  const failAfter = (fn) => { // flush ตอนออกจากล็อกล้ม (ครั้งที่ 2 ของคำสั่ง)
+    const real = C.SpreadsheetApp.flush;
+    let n = 0;
+    C.SpreadsheetApp.flush = () => { if (++n === 2) throw googleError(BUSY_TH); };
+    try { fn(); } finally { C.SpreadsheetApp.flush = real; }
+  };
+  C.apiRequestCode('a@example.com');
+  const code = /(\d{6})/.exec(g.mails.at(-1).body)[1];
+  failAfter(() => throws(() => C.apiVerifyCode('a@example.com', code === '000000' ? '111111' : '000000', true), /^ระบบขัดข้องชั่วคราว/));
+  failAfter(() => throws(() => C.apiVerifyCode('a@example.com', code, true), /^ระบบขัดข้องชั่วคราว/));
+});
+
+test('แนบไฟล์: สร้างไฟล์แล้วล็อกรอบสองหมดเวลา → ส่งซ้ำได้เฉพาะเมื่อย้ายไฟล์ลงถังขยะสำเร็จ', () => {
+  const { C, tok, id } = withApp();
+  const lock = C.LockService.getScriptLock, trash = C.trashQuietly_;
+  const second = () => { let n = 0; C.LockService.getScriptLock = () => { const l = lock(); if (++n === 2) l.tryLock = () => false; return l; }; };
+  const up = () => C.apiUpload(tok, id, '1.1a', 'a.pdf', 'application/pdf', PDF);
+  second();
+  throws(up, /^ระบบกำลังทำงานหนัก/);
+  second();
+  C.trashQuietly_ = () => false;
+  throws(up, /^ระบบขัดข้องชั่วคราว/);
+  C.LockService.getScriptLock = lock;
+  C.trashQuietly_ = trash;
+  up();
+  assert.equal(C.apiGetApp(tok, id).files['1.1a'].length, 1);
+});
+
+test('ออกจากระบบทุกเครื่องไม่สำเร็จกลางทาง → แจ้งไม่สำเร็จ และกดใหม่แล้วเครื่องอื่นต้องออกจริง', () => {
+  const { C } = setup();
+  const mine = C.createSession_('a@example.com', true).token, other = C.createSession_('a@example.com', true).token;
+  const cache = C.authCache_(), put = cache.put, real = C.authCache_;
+  C.authCache_ = () => ({ get: cache.get.bind(cache), remove: cache.remove.bind(cache), put(k, ...a) { if (/^aprev:/.test(k)) throw googleError('Service unavailable: Cache'); return put.call(cache, k, ...a); } });
+  assert.throws(() => C.apiLogoutAll(mine));
+  C.authCache_ = real;
+  assert.equal(C.apiLogoutAll(mine).count, 2, 'กดใหม่ต้องยังเห็นทุกเครื่อง');
+  throws(() => C.apiLogin(other), /หมดเวลาเข้าระบบ/);
+  throws(() => C.apiLogin(mine), /หมดเวลาเข้าระบบ/);
+});
+
+test('สองคนอ่านหน้าแรกใหม่พร้อมกัน: คนที่เริ่มก่อนแต่เสร็จทีหลัง ไม่เขียนค่าเก่าทับค่าใหม่', () => {
+  const { g, C, open, title } = setup();
+  const real = C.getContent_;
+  let once = true;
+  C.getContent_ = () => {
+    const r = real();
+    if (once) { // ระหว่างคนแรกอ่าน: ผู้ดูแลแก้ค่า แล้วคนที่สองเปิดหน้าและอ่านเสร็จก่อน
+      once = false;
+      g.clock.advance(1000);
+      title('ค่าใหม่');
+      const mine = C.settingsCache_;
+      open();
+      C.settingsCache_ = mine;
+    }
+    return r;
+  };
+  open();
+  assert.equal(open().settings.heroTitle, 'ค่าใหม่');
+});
