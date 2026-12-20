@@ -138,13 +138,29 @@ var REVIEW_SCHEMA_TTL = 300; // วินาที — ตรวจหัวค�
  * ไม่งั้นสร้าง/ตรวจ/ปรับหัวคอลัมน์ภายใน lock (ensureReviewTabs_)
  */
 function reviewTabs_() {
-  var ss = staffSs_();
-  var r = ss.getSheetByName(SHEET_REVIEWS), l = ss.getSheetByName(SHEET_REVIEW_LOG), d = ss.getSheetByName(SHEET_DOC_REQ);
   var cache = CacheService.getScriptCache(), key = reviewSchemaKey_();
-  if (r && l && d && r.getLastRow() > 0 && l.getLastRow() > 0 && d.getLastRow() > 0 && cache.get(key)) return { reviews: r, log: l, docs: d };
-  var tabs = withLock_(ensureReviewTabs_);
-  try { cache.put(key, '1', REVIEW_SCHEMA_TTL); } catch (e) { /* แคชเต็ม/ขัดข้อง = ตรวจใหม่ครั้งหน้า */ }
-  return tabs;
+  var ready = function () {
+    var t = reviewSheets_();
+    return t.reviews && t.log && t.docs && t.reviews.getLastRow() > 0 && t.log.getLastRow() > 0 && t.docs.getLastRow() > 0 && cache.get(key) ? t : null;
+  };
+  return ready() || withLock_(function () {
+    var t = ready(); // คนที่ได้คิวก่อนเพิ่งตรวจไปแล้ว: 15 คนเปิดพร้อมกันเคยรอถึง 24 วินาที (KBS-91)
+    if (t) return t;
+    t = ensureReviewTabs_();
+    try { cache.put(key, '1', REVIEW_SCHEMA_TTL); } catch (e) { /* แคชเต็ม/ขัดข้อง = ตรวจใหม่ครั้งหน้า */ }
+    return t;
+  });
+}
+
+function reviewSheets_() {
+  var ss = staffSs_();
+  return { reviews: ss.getSheetByName(SHEET_REVIEWS), log: ss.getSheetByName(SHEET_REVIEW_LOG), docs: ss.getSheetByName(SHEET_DOC_REQ) };
+}
+
+/** 3 แท็บที่เปิดใหม่ — เรียกระหว่างถือล็อกเท่านั้น · แท็บหาย → ข้อความบอกผู้ดูแล (KBS-88) */
+function reviewTabsNow_() {
+  var t = reviewSheets_();
+  return t.reviews && t.log && t.docs ? t : ensureReviewTabs_();
 }
 
 /**

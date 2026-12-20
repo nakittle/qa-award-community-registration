@@ -81,6 +81,7 @@ function withLock_(fn, waitMs) {
   if (!lock.tryLock(waitMs || LOCK_WAIT_MS)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
   lockSs_ = {};
   try {
+    SpreadsheetApp.flush(); // ทิ้งค่าที่อ่านไว้ก่อนได้ล็อก (KBS-91)
     return fn();
   } finally {
     lockSs_ = null;

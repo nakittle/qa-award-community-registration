@@ -226,6 +226,7 @@ function reviewAccess_(token, appId, roles) {
 
 /** อ่านแถวล่าสุดภายใน lock แล้วตรวจ updatedAt ที่หน้าเว็บถือไว้ · ปรับ ax.me ตามแถวล่าสุด */
 function reviewFresh_(ax, base) {
+  ax.tabs = reviewTabsNow_(); // แท็บที่เปิดไว้ก่อนได้ล็อกให้ค่าเก่า จะไม่เห็นว่ามีคนบันทึกไปแล้ว (KBS-91)
   var rec = reviewRows_(ax.tabs.reviews).byId[ax.id];
   if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + ax.id + ' ยังไม่ได้มอบหมายให้กรรมการ');
   if (ax.staff.role === 'reviewer' && rec.obj.reviewer !== ax.staff.email) throw new Error('คำขอ ' + ax.id + ' ไม่ได้รับมอบหมายให้คุณแล้ว');
