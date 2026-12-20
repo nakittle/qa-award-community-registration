@@ -424,14 +424,14 @@ var Progress = (function () {
     var f = { award: P.f.award, product: P.f.product, province: P.f.province };
     P.exp = { state: 'busy' };
     render();
-    var req = P.req;
+    var my = P.exp; // ไม่ใช้ P.req: รีเฟรชอัตโนมัติระหว่างส่งออกเปลี่ยนค่านั้น แล้วหน้าค้างที่ "กำลังส่งออก…" (KBS-95)
     Staff.call('apiProgressExport', f).then(function (r) {
-      if (req !== P.req) return;
+      if (my !== P.exp) return;
       P.exp = { state: 'done', count: r.count, sheet: r.sheet, url: r.url };
       render('.p-exp a, #p-exp-x');
       Staff.announce('ส่งออกแล้ว ' + r.count + ' คำขอ');
     }).catch(function (e) {
-      if (e.stale || req !== P.req) return;
+      if (e.stale || my !== P.exp) return;
       P.exp = { state: 'err', msg: e.message };
       render('#p-exp-x');
     });

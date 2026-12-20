@@ -139,10 +139,16 @@ function reviewSummary_(award, items, productType) {
   return out;
 }
 
+/** วันอ้างอิงนับปีของใบที่ส่งแล้ว: วันเปิดรับ · ไม่ได้ตั้งไว้ = วันที่ส่ง ไม่ใช่วันที่เปิดดู คะแนนจะได้ไม่เปลี่ยนภายหลัง (KBS-95) */
+function reviewRefMs_(submittedAt) {
+  var od = parseSettingDate_(getSetting_('openDate', '')), day = dayKey_(submittedAt);
+  return od ? od.getTime() : day ? Date.parse(day + 'T12:00:00+07:00') : Date.now();
+}
+
 /** คะแนนที่ผู้สมัครประเมินตนเองรายข้อ (คำนวณด้วย Criteria.gs ชุดเดียวกับตอนผู้สมัครกดส่ง) */
-function reviewSelf_(award, data, files) {
+function reviewSelf_(award, data, files, submittedAt) {
   var ap = data.applicant || {}, answers = data.answers || {};
-  var ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: refDateMs_() };
+  var ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: reviewRefMs_(submittedAt) };
   var out = {};
   award.sections.forEach(function (s) {
     s.items.forEach(function (it) {
@@ -227,6 +233,7 @@ function reviewAccess_(token, appId, roles) {
 /** อ่านแถวล่าสุดภายใน lock แล้วตรวจ updatedAt ที่หน้าเว็บถือไว้ · ปรับ ax.me ตามแถวล่าสุด */
 function reviewFresh_(ax, base) {
   ax.tabs = reviewTabsNow_(); // แท็บที่เปิดไว้ก่อนได้ล็อกให้ค่าเก่า จะไม่เห็นว่ามีคนบันทึกไปแล้ว (KBS-91)
+  checkCols_(ax.tabs.reviews, REVIEW_COLS); // เขียนทั้งแถวตามตำแหน่ง: คอลัมน์ถูกย้ายแล้วยังเขียน = คะแนนที่ให้ไว้หายทั้งคำขอ (KBS-95)
   var rec = reviewRows_(ax.tabs.reviews).byId[ax.id];
   if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + ax.id + ' ยังไม่ได้มอบหมายให้กรรมการ');
   if (ax.staff.role === 'reviewer' && rec.obj.reviewer !== ax.staff.email) throw new Error('คำขอ ' + ax.id + ' ไม่ได้รับมอบหมายให้คุณแล้ว');
@@ -255,6 +262,14 @@ function reviewItemsJson_(items) {
   return json;
 }
 
+/** เลขแถวล่าสุดของคำขอ: ผู้ดูแลอาจเรียง/ลบแถวหลังจากที่ระบบอ่านตำแหน่งไว้ */
+function reviewRowNow_(sh, row, id) {
+  if (String(cellValue_(sh.getRange(row, 1).getValue())).trim() === id) return row;
+  var again = reviewRows_(sh).byId[id];
+  if (!again) throw new Error('ไม่พบคำขอ ' + id + ' ในแท็บ "' + SHEET_REVIEWS + '" (แถวอาจถูกลบ)');
+  return again.row;
+}
+
 /** เขียนแถว (ตรวจว่าแถวนั้นยังเป็นคำขอเดิม — ผู้ดูแลอาจเรียง/ลบแถวระหว่างนั้น) + คอลัมน์สรุป */
 function reviewWrite_(ax, rec, o, items) {
   // ผู้สมัครส่งเอกสารกลับพร้อมกับที่หน้านี้บันทึก (คนละโปรเจกต์ lock ไม่กันกัน) → ไม่เขียน "รอเอกสารเพิ่ม" ทับ
@@ -266,12 +281,7 @@ function reviewWrite_(ax, rec, o, items) {
   o.gates = 'ผ่าน ' + s.gates.pass + '/' + s.gates.total + (s.gates.fail.length ? ' · ไม่ผ่าน ' + s.gates.fail.join(', ') : '');
   o.disqualify = s.disqualify.join(', ');
   o.result = REVIEW_RESULT[s.result] || '';
-  var sh = ax.tabs.reviews, row = rec.row;
-  if (String(cellValue_(sh.getRange(row, 1).getValue())).trim() !== ax.id) {
-    var again = reviewRows_(sh).byId[ax.id];
-    if (!again) throw new Error('ไม่พบคำขอ ' + ax.id + ' ในแท็บ "' + SHEET_REVIEWS + '" (แถวอาจถูกลบ)');
-    row = again.row;
-  }
+  var sh = ax.tabs.reviews, row = reviewRowNow_(sh, rec.row, ax.id);
   var copy = {};
   REVIEW_COLS.forEach(function (c) { copy[c[0]] = o[c[0]] === undefined || o[c[0]] === null ? '' : o[c[0]]; });
   sh.getRange(row, 1, 1, REVIEW_COLS.length).setValues([objToRow_(REVIEW_COLS, copy)]);
@@ -316,7 +326,7 @@ function apiReviewOpen(token, appId) {
     app: { id: ax.id, award: ax.award.code, awardId: ax.award.id, product: intakeProduct_(ax.applicant, ax.app.productType), applicant: ap, submittedAt: dayKey_(ax.app.submittedAt) },
     answers: ax.data.answers && typeof ax.data.answers === 'object' ? ax.data.answers : {},
     files: files,
-    self: reviewSelf_(ax.award, ax.data, files),
+    self: reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt),
     review: st.review, summary: st.summary, canEdit: st.canEdit, role: st.role,
     thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_(),
     criteria: reviewCriteria_(ax.award), origItems: reviewOrigItems_(ax.tabs.log, ax.id, ax.rec.obj, st.review.adminItems),
@@ -411,7 +421,7 @@ function apiReviewSave(token, appId, patch, base) {
   var comment = patch.comment === undefined ? undefined : String(patch.comment == null ? '' : patch.comment).trim();
   if (comment !== undefined && comment.length > REVIEW_COMMENT_MAX) throw new Error('ความเห็นรวมยาวเกิน ' + REVIEW_COMMENT_MAX + ' ตัวอักษร');
   var reasons = patch.reasons && typeof patch.reasons === 'object' ? patch.reasons : {};
-  var self = reviewSelf_(ax.award, ax.data, reviewFilesMap_(ax.id));
+  var self = reviewSelf_(ax.award, ax.data, reviewFilesMap_(ax.id), ax.app.submittedAt);
   if (reviewNoteBelowSelfOn_()) Object.keys(clean).forEach(function (id) { reviewCheckNote_(map[id], clean[id], self[id], ax.productType); });
 
   return withLock_(function () {
@@ -476,7 +486,7 @@ function apiReviewSave(token, appId, patch, base) {
 function apiReviewSubmit(token, appId, base) {
   var ax = reviewAccess_(token, appId);
   var map = reviewItemMap_(ax.award);
-  var self = reviewSelf_(ax.award, ax.data, reviewFilesMap_(ax.id));
+  var self = reviewSelf_(ax.award, ax.data, reviewFilesMap_(ax.id), ax.app.submittedAt);
   return withLock_(function () {
     var rec = reviewFresh_(ax, base);
     var o = rec.obj, st = o.statusKey;

@@ -360,6 +360,7 @@ function driveRootOf_(folderId) {
  * items: [{id, from, again, redo}] — from = อีเมลกรรมการที่ผู้ดูแลเห็นตอนเลือก ('' = ยังไม่มอบหมาย)
  *        ถ้าไม่ตรงกับใน Sheet (มีคนมอบหมายจากหน้าจออื่นไปแล้ว) ข้ามรายการนั้น ไม่เขียนทับ
  *        again = true: ผู้ดูแลยืนยันให้กรรมการที่ขอถอนตัวจากคำขอนี้ไว้ทำต่อ (ไม่ยืนยัน = ข้าม) — KBS-79
+ *        saw = สถานะที่ผู้ดูแลเห็นตอนเลือก: เปลี่ยนไปแล้ว (เช่น เห็นว่าส่งผลแล้ว แต่ถูกปลดล็อกและแก้คะแนนอยู่) = ข้าม — KBS-95
  *        redo = true: ผู้ดูแลยืนยันให้คนใหม่ให้คะแนนใหม่ทั้งที่ส่งผลแล้ว (ไม่ยืนยัน = ข้าม) — KBS-83
  * reason: บังคับเมื่อเปลี่ยนกรรมการของคำขอที่เริ่มให้คะแนนหรือส่งผลแล้ว
  * มอบหมายได้อย่างน้อย 1 รายการ → อีเมลถึงกรรมการ 1 ฉบับรวมทุกคำขอ (KBS-80)
@@ -381,7 +382,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
     var id = String(it && it.id || '').trim();
     if (!id || seen[id]) return;
     seen[id] = true;
-    wanted.push({ id: id, from: String(it.from == null ? '' : it.from).trim().toLowerCase(), again: it.again === true, redo: it.redo === true });
+    wanted.push({ id: id, from: String(it.from == null ? '' : it.from).trim().toLowerCase(), again: it.again === true, redo: it.redo === true, saw: String(it.saw == null ? '' : it.saw) });
   });
 
   var apps = bag_();
@@ -408,6 +409,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
       var curRev = cur ? cur.obj.reviewer : '';
       if (curRev !== w.from) return skip(w.id, 'มีการมอบหมายจากหน้าจออื่นแล้ว กรุณาโหลดรายการใหม่');
       var st = cur && curRev ? cur.obj.statusKey : 'todo';
+      if (w.saw && curRev && w.saw !== st) return skip(w.id, 'สถานะเปลี่ยนเป็น "' + REVIEW_STATUS[st] + '" แล้ว กรุณาโหลดรายการใหม่');
       var back = curRev === email && st === 'withdraw'; // คนเดิมที่ขอถอนตัว ได้งานคืน
       if (st === 'done' && !w.redo) return skip(w.id, 'ส่งผลคะแนนแล้ว เปลี่ยนกรรมการไม่ได้');
       if (curRev === email && !back) return skip(w.id, 'มอบหมายให้กรรมการคนนี้อยู่แล้ว');
@@ -419,6 +421,8 @@ function apiAssign(token, items, reviewerEmail, reason) {
     }
     plan.forEach(function (p) {
       var o = p.cur ? p.cur.obj : {};
+      // มีคนเรียงหรือลบแถวระหว่างมอบหมาย → ไม่เขียนทับคำขออื่น (KBS-95)
+      try { if (p.cur) p.cur.row = reviewRowNow_(tabs.reviews, p.cur.row, p.id); } catch (e) { return skip(p.id, e.message); }
       var draft = p.cur ? String(o.items || '') : '';
       out.assigned++;
       if (p.back) {

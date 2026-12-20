@@ -52,7 +52,7 @@ function itemStats_(forAdmin) {
       if (filesBy === null) filesBy = intakeFiles_();
       var fmap = bag_();
       (filesBy[id] || []).forEach(function (f) { (fmap[f.slot] = fmap[f.slot] || []).push(f); });
-      row.v = statVector_(award, data, fmap, items, ap.productType);
+      row.v = statVector_(award, data, fmap, items, ap.productType, o.submittedAt);
     } catch (err) {
       unreadable++;
       console.warn('item stats: อ่านคะแนนของคำขอ ' + id + ' ไม่ได้ (' + (err && err.message || err) + ')');
@@ -81,8 +81,8 @@ function statOptions_(it) {
   return it.options.map(function (o) { return { id: o.id, label: o.label, points: String(o.points || 0) }; });
 }
 
-function statVector_(award, data, files, items, productType) {
-  var self = reviewSelf_(award, data, files), answers = data.answers || {}, out = [];
+function statVector_(award, data, files, items, productType, submittedAt) {
+  var self = reviewSelf_(award, data, files, submittedAt), answers = data.answers || {}, out = [];
   award.sections.forEach(function (sec) {
     sec.items.forEach(function (it) {
       var s = self[it.id], v = items[it.id] || null;

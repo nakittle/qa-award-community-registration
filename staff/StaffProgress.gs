@@ -96,8 +96,8 @@ function progressDocReqs_(sh) {
 }
 
 /** ผลเทียบประเมินตนเองกับกรรมการของคำขอที่ส่งผลแล้ว */
-function progressCompare_(award, data, files, items, productType) {
-  var self = reviewSelf_(award, data, files);
+function progressCompare_(award, data, files, items, productType, submittedAt) {
+  var self = reviewSelf_(award, data, files, submittedAt);
   var secs = [], cut = [], cmp = 0;
   award.sections.forEach(function (sec) {
     if (!(sec.max > 0)) return;
@@ -195,7 +195,7 @@ function progressStats_() {
         if (filesBy === null) filesBy = intakeFiles_();
         var fmap = bag_();
         (filesBy[id] || []).forEach(function (f) { (fmap[f.slot] = fmap[f.slot] || []).push(f); });
-        var c = progressCompare_(award, data, fmap, items, ap.productType);
+        var c = progressCompare_(award, data, fmap, items, ap.productType, o.submittedAt);
         a.secs = c.secs; a.cut = c.cut; a.cmp = c.cmp;
         c.cut.forEach(function (it) { var k = award.code + ':' + it; if (!titles[k]) titles[k] = itemTitle_(award.code, it); });
       } catch (err2) {

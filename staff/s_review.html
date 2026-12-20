@@ -339,7 +339,7 @@ var Review = (function () {
   }
   /** ส่งการมอบหมายแล้วปรับรายการในหน้าเว็บตามคำตอบ · redo = ให้คนใหม่ให้คะแนนใหม่ทั้งที่ส่งผลแล้ว (เฉพาะหน้า "จัดการคำขอ") */
   function send(apps, rev, why, redo) {
-    return Staff.call('apiAssign', apps.map(function (a) { return { id: a.id, from: a.reviewer, again: withdrew(a, rev), redo: !!redo }; }), rev, why).then(function (r) {
+    return Staff.call('apiAssign', apps.map(function (a) { return { id: a.id, from: a.reviewer, saw: a.status, again: withdrew(a, rev), redo: !!redo }; }), rev, why).then(function (r) {
       applyAssigned(r.items, rev);
       return r;
     });
@@ -453,7 +453,10 @@ var Review = (function () {
     drawWork();
     Staff.call('apiMyWork').then(function (d) {
       if (my !== W.req) return;
-      W.data = d; W.loading = false; drawWork();
+      W.data = d; W.loading = false;
+      // งานของประเภทที่กรองไว้ถูกย้ายไปหมด และเหลือประเภทเดียวจึงไม่มีปุ่มตัวกรอง → แสดงงานที่เหลือ (KBS-95)
+      if (!d.items.some(function (it) { return it.award === W.award; })) W.award = 'all';
+      drawWork();
     }).catch(function (e) {
       if (e.stale || my !== W.req) return;
       W.loading = false; W.error = e.message || 'โหลดงานไม่สำเร็จ';

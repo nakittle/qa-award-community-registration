@@ -110,8 +110,9 @@ var Staff = (function () {
     return new Promise(function (resolve, reject) {
       var run = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (err) {
         var e = new Error(errText(err));
-        if (/หมดเวลาเข้าระบบ/.test(e.message) && S.token) { sessionExpired(); }
-        else if (/ไม่มีสิทธิ์/.test(e.message) && S.token && S.me) { lostAccess(); }
+        var mine = S.token && args[0] === S.token; // คำสั่งบันทึกของ session ก่อนหน้าที่เพิ่งล้มเหลว ต้องไม่พาคนที่เข้าระบบใหม่ออก (KBS-95)
+        if (/หมดเวลาเข้าระบบ/.test(e.message) && mine) { sessionExpired(); }
+        else if (/ไม่มีสิทธิ์/.test(e.message) && mine && S.me) { lostAccess(); }
         reject(e);
       });
       run[name].apply(run, args);
@@ -246,10 +247,18 @@ var Staff = (function () {
   /* ---------- session ---------- */
   function saveToken(t) { S.token = t || ''; try { if (t) sessionStorage.setItem(TOKEN_KEY, t); else sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ } }
   function storedToken() { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+  /** คืน Promise เมื่อหน้าที่ออกยังมีคำสั่งบันทึกค้างอยู่ */
   function leaveView() {
     if (closeModal) closeModal(null);
-    if (S.view && views[S.view] && views[S.view].leave) views[S.view].leave();
+    var pending = S.view && views[S.view] && views[S.view].leave ? views[S.view].leave() : null;
     S.view = ''; S.nav++;
+    return pending;
+  }
+  /** กดเมนูหรือออกจากระบบ: หน้าที่มีค่าที่ยังบันทึกไม่ได้ถามก่อน (KBS-95) */
+  function guarded(go) {
+    var v = views[S.view];
+    if (drawerOpen && v && v.guard) drawer(false);
+    if (!(v && v.guard && v.guard(go))) go();
   }
   function loadingScreen(msg) { document.getElementById('app').innerHTML = '<div class="loading" aria-busy="true"><div class="spinner"></div>' + esc(msg) + '</div>'; }
   function sessionExpired() {
@@ -277,12 +286,14 @@ var Staff = (function () {
     go(defaultView());
   }
   function logout() {
-    leaveView();
+    var pending = leaveView();
     resetAll();
     var t = S.token;
     saveToken('');
     S.me = null;
-    if (t) api('apiLogout', t).catch(function () { /* ignore */ });
+    // รอบันทึกคะแนนที่ค้างก่อนยกเลิก token (ไม่เกิน 30 วินาที) หน้าจอเป็นหน้าเข้าสู่ระบบแล้ว
+    var end = function () { if (t) api('apiLogout', t).catch(function () { /* ignore */ }); };
+    if (pending) Promise.race([pending, new Promise(function (r) { setTimeout(r, 30000); })]).then(end); else end();
     Login.show();
   }
 
@@ -382,11 +393,13 @@ var Staff = (function () {
     document.getElementById('s-menu').addEventListener('click', function () { drawer(true); });
     document.getElementById('s-close').addEventListener('click', function () { drawer(false); });
     document.querySelector('.s-shade').addEventListener('click', function () { drawer(false); });
-    document.getElementById('s-logout').addEventListener('click', logout);
+    document.getElementById('s-logout').addEventListener('click', function () { guarded(logout); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-nav]'), function (b) {
       b.addEventListener('click', function () {
-        go(b.getAttribute('data-nav'));
-        document.getElementById('main').focus();
+        guarded(function () {
+          go(b.getAttribute('data-nav'));
+          document.getElementById('main').focus();
+        });
       });
     });
   }
