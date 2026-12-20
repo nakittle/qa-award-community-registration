@@ -810,6 +810,10 @@
     await assignPage();
     click('[data-award="A"]');
     await waitFor(function () { return $('.r-tbl [data-open="' + scoreId + '"]'); }, 'ปุ่มเปิดคำขอที่มอบหมายแล้ว', 12000);
+    var opener = $('.r-tbl [data-open="' + scoreId + '"]'), tones = [];
+    opener.focus();
+    Array.prototype.forEach.call(opener.closest('tr').children, function (c) { var t = getComputedStyle(c).backgroundColor; if (tones.indexOf(t) < 0) tones.push(t); });
+    assert(tones.length === 1 && tones[0] !== 'rgba(0, 0, 0, 0)', 'แถวที่ชี้หรือโฟกัสต้องมีสีเดียวกันทุกช่อง รวมช่องแรก: ' + tones.join(' · '));
     click('.r-tbl [data-open="' + scoreId + '"]');
     await scoreReady();
     assert(/มอบหมายงาน/.test(text('#sc-back')), 'ปุ่มกลับต้องไปหน้ามอบหมายงาน');
@@ -1577,6 +1581,7 @@
   part('*');
   test('ตลอดการรัน: ไม่มีข้อความดิบ "Error:" บนหน้าจอ และไม่ใช้กล่อง confirm/alert ของเบราว์เซอร์ (KBS-62)', async function () {
     assert(!rawErrors.length, 'ข้อความดิบบนหน้าจอ: ' + rawErrors.join(' | '));
+    assert(!window.__e2eErrors.length, 'ข้อผิดพลาดของหน้าเว็บที่ไม่มีใครรับ: ' + window.__e2eErrors.join(' | '));
     assert(!nativeDialogs.length, 'กล่องของเบราว์เซอร์: ' + nativeDialogs.join(' | '));
   });
 
