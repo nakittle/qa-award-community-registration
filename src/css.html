@@ -1111,6 +1111,21 @@
     .hero .medal-art::before { animation: orbit-in 1.6s var(--ease-emphasis) 300ms backwards; }
     .hero .medal-art::after { animation: orbit-in 1.9s var(--ease-emphasis) 300ms backwards; --orbit-from: 150deg; }
 
+    /* แต่ละส่วนของหน้าแรกลอยขึ้นและชัดขึ้นครั้งเดียวเมื่อเลื่อนถึง (KBS-92) · Landing.mount() ใส่ .reveal ให้ชิ้นที่รอ และ .shown เมื่อถึงจอ
+       ชิ้นที่รอคือ animation ที่หยุดไว้ที่ from จึงไม่มีสถานะซ่อนนอก keyframe · ไม่มี JS พิมพ์ หรือลดการเคลื่อนไหว = เห็นครบ */
+    .landing .reveal { animation: reveal var(--dur-focal) var(--ease-emphasis) calc(var(--i, 0) * 90ms) backwards; }
+    .landing h2.reveal::before { transform-origin: 50% 100%; animation: mark-in var(--dur-focal) var(--ease-out) 240ms backwards; }
+    .landing .reveal:not(.shown), .landing h2.reveal:not(.shown)::before { animation-play-state: paused; }
+    /* ชิ้นที่อยู่แถวเดียวกันตามกันจากซ้ายไปขวา · จอเล็กเรียงแนวตั้งอยู่แล้ว จึงไม่ต้องหน่วง */
+    @media (min-width: 768px) {
+      :is(.award-grid, .prep, .cta-band .wrap) > :nth-child(even), .process-list > :is(:nth-child(2), :nth-child(5)) { --i: 1; }
+      .process-list > :nth-child(3) { --i: 2; }
+    }
+    @media (min-width: 1100px) {
+      .process-list > :nth-child(4) { --i: 3; }
+      .process-list > :nth-child(5) { --i: 4; }
+    }
+
     /* รายการพับของหน้าแรก (เอกสาร คำถามที่พบบ่อย) กางและหุบต่อเนื่อง · ตารางพับของระบบเจ้าหน้าที่ไม่ใช้ เพราะเนื้อหายาวและเลื่อนแนวนอนได้ */
     @supports (interpolate-size: allow-keywords) {
       .landing details { interpolate-size: allow-keywords; }
@@ -1157,25 +1172,6 @@
         animation: medal-turn linear both; animation-timeline: scroll(root block); animation-range: 6rem 34rem;
       }
 
-      /* เนื้อหาแต่ละส่วนเลื่อนขึ้นและชัดขึ้นขณะเข้าจอ รายการในแถวเดียวกันตามกันทีละชิ้น */
-      .landing :is(.section h2, .section .lead, .process-list > li, .award-card, .timeline > .tl, .prep > *, .news-item, .faq, .carousel, .cta-band .wrap > *) {
-        animation: reveal linear backwards; animation-timeline: view(block);
-        animation-range: entry calc(var(--i, 0) * 5%) cover calc(18% + var(--i, 0) * 4%);
-      }
-      /* ชิ้นที่อยู่แถวเดียวกันตามกันจากซ้ายไปขวา · จอเล็กเรียงแนวตั้งอยู่แล้ว จึงไม่ต้องหน่วง */
-      @media (min-width: 768px) {
-        :is(.award-grid, .prep, .cta-band .wrap) > :nth-child(even), .process-list > :is(:nth-child(2), :nth-child(5)) { --i: 1; }
-        .process-list > :nth-child(3) { --i: 2; }
-      }
-      @media (min-width: 1100px) {
-        .process-list > :nth-child(4) { --i: 3; }
-        .process-list > :nth-child(5) { --i: 4; }
-      }
-      .section h2::before {
-        transform-origin: 50% 100%; animation: mark-in linear both;
-        animation-timeline: view(block); animation-range: entry 0% cover 14%;
-      }
-
       @media (max-width: 767px) {
         .hero .medal-face { animation-range: normal, 0px 16rem; }
         .hero .medal-art { animation-range: normal, 0px 16rem; }
@@ -1192,7 +1188,7 @@
   @keyframes mark-in { from { transform: scaleY(0); } }
   @keyframes reveal { from { opacity: 0; translate: 0 var(--space-8); } }
   @keyframes rule-draw { from { transform: scaleX(0); } }
-  @keyframes medal-arrive { from { opacity: 0; scale: .84; } }
+  @keyframes medal-arrive { from { opacity: 0; scale: .84; transform: translateY(var(--space-6)); } } /* transform: medal-drift คุม translate */
   @keyframes medal-drift { to { translate: 0 var(--space-9); } }
   @keyframes orbit-in { from { opacity: 0; rotate: var(--orbit-from, -150deg); } }
 
@@ -1203,6 +1199,7 @@
   @media print {
     /* พิมพ์: เนื้อหาที่รอเลื่อนเข้าจอต้องเห็นครบ */
     .landing, .landing * { animation: none !important; }
+    .landing .reveal::before { animation: none !important; }
     .site-header, .site-footer, .form-nav, .stepper, .panel, .toast, .modal-back, .application button,
     .application .confirmation, .application .screen-step, .form-band #save-state, .form-band .award-short, .slot .info,
     .application .breadcrumbs li:first-child, .application .breadcrumbs li + li::before { display: none !important; }

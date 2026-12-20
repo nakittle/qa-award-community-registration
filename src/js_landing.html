@@ -159,11 +159,16 @@ var Landing = (function () {
     return '<main class="landing">' + hero() + process() + awards() + schedule() + prepare() + banners() + news() + faq() + cta() + '</main>';
   }
 
-  var observer, stepObserver, carTimer, motion, onMotionChange, onSpy;
+  // ชิ้นที่ลอยขึ้นครั้งเดียวเมื่อเลื่อนถึง (KBS-92) · ลำดับตามหน้า
+  var REVEAL = ['.section h2', '.section .lead', '.process-list > li', '.award-card', '.timeline > .tl', '.prep > *', '.news-item', '.faq', '.carousel', '.cta-band .wrap > *']
+    .map(function (s) { return '.landing ' + s; }).join(', ');
+
+  var observer, stepObserver, revealObserver, carTimer, motion, onMotionChange, onSpy;
   function unmount() {
     if (observer) observer.disconnect();
     if (stepObserver) stepObserver.disconnect();
-    stepObserver = null;
+    if (revealObserver) revealObserver.disconnect();
+    stepObserver = revealObserver = null;
     if (onSpy) window.removeEventListener('scroll', onSpy);
     onSpy = null;
     if (motion && onMotionChange) motion.removeEventListener('change', onMotionChange);
@@ -171,7 +176,32 @@ var Landing = (function () {
     observer = motion = onMotionChange = null;
   }
 
+  function mountReveal() {
+    // เล่นเฉพาะตอนเปิดหน้า วาดซ้ำในหน้าเดิมไม่เล่นซ้ำ · เบราว์เซอร์ที่ไม่มี observer เห็นเนื้อหาครบตั้งแต่แรก
+    if (!window.IntersectionObserver || !document.getElementById('app').classList.contains('view-enter')) return;
+    var waiting = [].slice.call(document.querySelectorAll(REVEAL));
+    // แสดงชิ้นนี้และทุกชิ้นก่อนหน้า กดเมนูข้ามไปส่วนล่างแล้วเลื่อนกลับขึ้นมาจึงไม่เจอช่องว่าง
+    function showTo(el) {
+      waiting.splice(0, waiting.indexOf(el) + 1).forEach(function (item) {
+        item.classList.add('shown');
+        revealObserver.unobserve(item);
+      });
+    }
+    // ชิ้นที่รอถูกวางต่ำกว่าที่จริง 48px จึงเริ่มเมื่อตำแหน่งจริงพ้นขอบล่าง 48px ไม่ต้องเผื่อเพิ่ม (เผื่อมากกว่านี้จะเห็นที่ว่างเมื่อหยุดเลื่อน)
+    revealObserver = new IntersectionObserver(function (entries, source) {
+      if (source !== revealObserver) return; // เหตุการณ์ค้างจากหน้าก่อนหน้า
+      entries.forEach(function (entry) { if (entry.isIntersecting) showTo(entry.target); });
+    });
+    waiting.forEach(function (item) { item.classList.add('reveal'); revealObserver.observe(item); });
+    // กด Tab ไปชิ้นที่ยังไม่ปรากฏ (ชิดขอบล่างของจอ) ต้องเห็นทันที
+    document.querySelector('.landing').addEventListener('focusin', function (e) {
+      var item = e.target.closest('.reveal');
+      if (item) showTo(item);
+    });
+  }
+
   function mount() {
+    mountReveal();
     document.querySelectorAll('[data-crit]').forEach(function (b) {
       b.addEventListener('click', function () {
         var ul = document.getElementById(b.getAttribute('aria-controls'));

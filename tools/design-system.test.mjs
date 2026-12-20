@@ -526,6 +526,64 @@ test('motion: scroll-driven animation อยู่หลัง @supports แล�
   }
 });
 
+test('motion หน้าแรก: เหรียญลอยขึ้น · แต่ละส่วนปรากฏแบบใช้เวลาครั้งเดียว และเนื้อหาไม่ค้างซ่อน (KBS-92)', () => {
+  // เหรียญ: ใช้ transform เพราะ medal-drift คุม translate อยู่แล้ว
+  assert.match(css, /@keyframes medal-arrive \{ from \{ opacity: 0; scale: \.84; transform: translateY\(var\(--space-6\)\); \} \}/);
+  const rule = css.match(/\.landing \.reveal \{([^}]*)\}/);
+  assert.ok(rule, 'ต้องมีกฎ .landing .reveal');
+  assert.match(rule[1], /animation: reveal \d+ms|animation: reveal var\(--dur-/, 'ต้องใช้เวลา ไม่ผูกกับระยะเลื่อน');
+  assert.match(rule[1], /backwards/);
+  assert.doesNotMatch(css, /animation: reveal linear/, 'ต้องไม่เหลือแบบผูกกับการเลื่อน');
+  assert.match(css, /\.landing \.reveal:not\(\.shown\)[^{]*\{ animation-play-state: paused; \}/);
+
+  // Landing.mount() ใน DOM จำลอง: 4 ชิ้นเรียงตามหน้า
+  const landing = (viewEnter, withObserver = true) => {
+    const node = () => {
+      const set = new Set();
+      const listeners = {};
+      return { set, listeners, classList: { add: c => set.add(c), contains: c => set.has(c), toggle: (c, on) => on ? set.add(c) : set.delete(c) },
+        addEventListener: (type, fn) => { listeners[type] = fn; }, closest: () => null, querySelector: () => null, querySelectorAll: () => [] };
+    };
+    const items = [node(), node(), node(), node()], main = node(), app = node(), medal = node(), observers = [];
+    if (viewEnter) app.set.add('view-enter');
+    class Observer {
+      constructor(callback, options = {}) { this.callback = callback; this.options = options; this.targets = []; observers.push(this); }
+      observe(el) { this.targets.push(el); }
+      unobserve(el) { this.targets = this.targets.filter(t => t !== el); }
+      disconnect() { this.targets = []; }
+      fire(el) { this.callback([{ target: el, isIntersecting: true }], this); }
+    }
+    const window = { addEventListener() {}, removeEventListener() {}, innerHeight: 800, pageYOffset: 0, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) };
+    if (withObserver) window.IntersectionObserver = Observer;
+    const document = {
+      documentElement: { scrollHeight: 4000 }, getElementById: id => id === 'app' ? app : null,
+      querySelector: q => q === '.hero .medal-art' ? medal : q === '.landing' ? main : null,
+      querySelectorAll: q => q.includes('.award-card') ? items : []
+    };
+    const context = { window, document, IntersectionObserver: Observer, clearInterval() {}, setInterval() {}, requestAnimationFrame() {}, App: {} };
+    runInNewContext(read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
+    context.Landing.mount();
+    return { items, main, observer: observers.find(o => o.targets.includes(items[0])), Landing: context.Landing };
+  };
+  const shown = page => page.items.map(el => el.set.has('shown'));
+
+  const page = landing(true);
+  assert.ok(page.items.every(el => el.set.has('reveal')), 'ทุกชิ้นรอเล่น');
+  assert.deepEqual(shown(page), [false, false, false, false]);
+  page.observer.fire(page.items[0]);
+  assert.deepEqual(shown(page), [true, false, false, false]);
+  // กดเมนูข้ามไปส่วนล่าง: ชิ้นที่อยู่ก่อนหน้าต้องแสดงด้วย ไม่ค้างซ่อนเมื่อเลื่อนกลับขึ้นไป
+  page.observer.fire(page.items[2]);
+  assert.deepEqual(shown(page), [true, true, true, false]);
+  assert.deepEqual(page.observer.targets, [page.items[3]], 'ชิ้นที่แสดงแล้วเลิกติดตาม จึงเล่นครั้งเดียว');
+  // กด Tab ไปชิ้นที่ยังไม่ปรากฏ: ต้องเห็นทันที
+  page.main.listeners.focusin({ target: { closest: q => q === '.reveal' ? page.items[3] : null } });
+  assert.deepEqual(shown(page), [true, true, true, true]);
+
+  assert.ok(landing(true, false).items.every(el => !el.set.has('reveal')), 'ไม่มี IntersectionObserver: เห็นครบตั้งแต่แรก');
+  assert.ok(landing(false).items.every(el => !el.set.has('reveal')), 'วาดซ้ำในหน้าเดิม: ไม่เล่นซ้ำ');
+});
+
 test('App.icon uses only known names and sizes', () => {
   const context = { window: {}, document: { addEventListener() {} } };
   runInNewContext(read('src/js_core.html').replace(/<\/?script>/g, ''), context);
