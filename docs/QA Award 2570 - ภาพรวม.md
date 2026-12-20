@@ -23,7 +23,7 @@
 - [[เกณฑ์และการคิดคะแนน (Criteria)]] — โครงสร้างเกณฑ์ และฟังก์ชันคิดคะแนน
 - [[ตารางคะแนน 4 ประเภท]] — ตารางคะแนนทุกข้อของทั้ง 4 ประเภท (อ่านง่าย สร้างจาก `Criteria.gs`)
 - [[ฟังก์ชันหน้าเว็บ (Front-end)]] — App / Landing / Portal / Form
-- `criteria/` — เกณฑ์ทางการ 4 ประเภท (แปลงจาก docx 18.12.69)
+- เกณฑ์ทางการ 4 ประเภท (docx 18.12.69 จัดเป็นตารางรายข้อ ในโฟลเดอร์ `criteria/`): [[1-establishment-health-products|A ประจำปี]] · [[2-establishment-best|B Best of the best]] · [[3-product-promotion|P เศรษฐกิจฐานราก]] · [[4-product-export|E ส่งออก]]
 - [[แผนระบบเจ้าหน้าที่ (ให้คะแนน + Dashboard)]] — แผนรอบ 2: หน้ากรรมการให้คะแนน + Dashboard รับสมัคร/ติดตามคะแนน (ข้อมูล: Claude · หน้าตา: Codex)
 - [[ส่งต่องาน - รอบ 2 หน้ากรรมการ + Dashboard]] — งานของ session ระบบเจ้าหน้าที่ (worktree `C:\AI\QA-staff`)
 
