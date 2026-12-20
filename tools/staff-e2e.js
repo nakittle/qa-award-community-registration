@@ -1330,6 +1330,107 @@
     noOverflow();
   });
 
+  async function statsPage() {
+    click('[data-nav="stats"]');
+    entering('สถิติรายข้อ');
+    await waitFor(function () { return Stats.T.data && !Stats.T.loading && $('.t-tbl'); }, 'หน้าสถิติรายข้อโหลด', 15000);
+  }
+  function statCells(id) { return $$('tr[data-id="' + id + '"] > td').map(function (c) { return c.innerText.replace(/\s+/g, ' ').trim(); }); }
+  /** คำนวณจากข้อมูลของเซิร์ฟเวอร์อีกทาง ไม่ใช้ statItem_: เฉลี่ยของข้อลำดับ i จากคำขอที่กรรมการให้คะแนนข้อนั้น */
+  function statMeans(rows, i) {
+    var v = rows.map(function (r) { return r.v[i]; }).filter(function (x) { return x[3] !== null; });
+    var mean = function (f) { return v.reduce(function (s, x) { return s + f(x); }, 0) / v.length; };
+    return { n: v.length, self: mean(function (x) { return (x[0] + x[1]) / 2; }), rv: mean(function (x) { return x[3]; }), v: v };
+  }
+
+  test('สถิติรายข้อ (ผู้ดูแล): ทุกข้อตรงกับคำขอที่ส่งผลแล้ว กดดูตัวเลือกได้ กรองตามเขตสุขภาพและผลิตภัณฑ์ได้ (KBS-84)', async function () {
+    await statsPage();
+    var d = await server('apiItemStats', Staff.S.token), d1 = Staff.fmt.d1;
+    var aw = ['A', 'B', 'P', 'E'].filter(function (a) { return d.rows.some(function (r) { return r.award === a && r.done; }); })[0];
+    assert($$('[data-award][aria-pressed="true"]').length === 1 && $('[data-award="' + aw + '"][aria-pressed="true"]'), 'ต้องเริ่มที่ประเภทแรกที่มีผลคะแนน (' + aw + ')');
+    $('[data-award="B"]').focus();
+    click('[data-award="B"]');
+    assert(document.activeElement === $('[data-award="B"]'), 'กดประเภทรางวัลแล้วโฟกัสต้องอยู่ที่ปุ่มเดิม');
+    var done = d.rows.filter(function (r) { return r.award === 'B' && r.done; }), all = d.rows.filter(function (r) { return r.award === 'B'; });
+    assert(done.length > 3 && kpi('คำขอที่นับ') === nf(done.length) + '/' + nf(all.length), 'คำขอที่นับ ' + kpi('คำขอที่นับ') + ' ≠ ' + done.length + '/' + all.length);
+    // ครบทุกข้อของเกณฑ์ และคะแนนเฉลี่ยของทุกข้อตรงกับที่คำนวณเอง
+    var i = 0, sum = { self: 0, rv: 0 }, scored = 0, pick = null;
+    d.awards.B.forEach(function (sec) {
+      sec.items.forEach(function (it) {
+        var m = statMeans(done, i++), c = statCells(it.id);
+        assert(c.length, 'ไม่พบข้อ ' + it.id);
+        if (it.type === 'gate') { assert(c[1].indexOf(nf(Math.round(m.rv * m.n)) + '/' + nf(m.n)) === 0, 'ข้อ ' + it.id + ' ' + c.join(' | ')); return; }
+        var want = [d1(m.self) + ' ' + Math.round(m.self / it.max * 100) + '%', d1(m.rv) + ' ' + Math.round(m.rv / it.max * 100) + '%', Staff.fmt.signed(m.rv - m.self)];
+        assert(c.slice(0, 3).join('|') === want.join('|'), 'ข้อ ' + it.id + ' แสดง ' + c.join('|') + ' ต้องเป็น ' + want.join('|'));
+        sum.self += m.self; sum.rv += m.rv; scored++;
+        if (!pick && it.type !== 'checks') pick = { it: it, m: m };
+      });
+    });
+    var foot = $$('.t-tbl tfoot td').map(function (c) { return c.innerText.trim().split(/\s+/)[0]; });
+    assert(foot[0] === d1(sum.self) && foot[1] === d1(sum.rv), 'รวมทุกข้อ ' + foot.join('|') + ' ต้องเป็น ' + d1(sum.self) + '|' + d1(sum.rv));
+    assert($$('.t-item').length === scored, 'จำนวนข้อที่กดดูได้ ' + $$('.t-item').length + ' ≠ ' + scored);
+    // กดชื่อข้อ → ตัวเลือกของข้อนั้นเท่านั้น จำนวนที่เลือกรวมกับที่ไม่ได้ตอบ = จำนวนคำขอที่นับ
+    var opts = function () { return $('tr.t-opts[data-of="' + pick.it.id + '"]'); };
+    assert(opts().hidden, 'ตัวเลือกต้องพับอยู่ก่อน');
+    click('[data-item="' + pick.it.id + '"]');
+    assert(!opts().hidden && $$('tr.t-opts:not([hidden])').length === 1 && $('[data-item="' + pick.it.id + '"]').getAttribute('aria-expanded') === 'true', 'ต้องกางเฉพาะข้อที่กด');
+    var nums = Array.prototype.map.call(opts().querySelectorAll('.t-pick > tbody > tr'), function (r) { return [1, 2].map(function (k) { return Number(r.cells[k].innerText.trim().split(/\s+/)[0]); }); });
+    [0, 1].forEach(function (k) {
+      var t = nums.reduce(function (s, x) { return s + x[k]; }, 0);
+      assert(t === pick.m.n, (k ? 'กรรมการ' : 'ผู้สมัคร') + 'เลือกรวม ' + t + ' ≠ ' + pick.m.n);
+    });
+    click('#t-all');
+    assert($$('tr.t-opts:not([hidden])').length === scored && /ซ่อน/.test(text('#t-all')), 'แสดงตัวเลือกทุกข้อ');
+    click('#t-all');
+    assert(!$$('tr.t-opts:not([hidden])').length, 'ซ่อนตัวเลือกทุกข้อ');
+    // เขตสุขภาพ
+    var region = String(done.filter(function (r) { return r.region; })[0].region);
+    pickValue('#t-f-region', region);
+    var inR = done.filter(function (r) { return String(r.region) === region; });
+    assert(kpi('คำขอที่นับ').split('/')[0] === nf(inR.length), 'เขต ' + region + ': ' + kpi('คำขอที่นับ') + ' ≠ ' + inR.length);
+    assert(document.activeElement === $('#t-f-region'), 'เลือกเขตแล้วโฟกัสต้องอยู่ที่ช่องเดิม');
+    pickValue('#t-f-region', 'all');
+    var product = done[0].product, inP = done.filter(function (r) { return r.product === product; });
+    pickValue('#t-f-product', product);
+    assert(inP.length < done.length && kpi('คำขอที่นับ').split('/')[0] === nf(inP.length), 'ผลิตภัณฑ์ ' + product + ': ' + kpi('คำขอที่นับ') + ' ≠ ' + inP.length);
+    pickValue('#t-f-product', 'all');
+    // ดูเฉพาะที่ผู้สมัครประเมิน: นับคำขอที่ยังไม่ส่งผลด้วย ไม่มีคอลัมน์กรรมการ ประเภทรางวัลไม่เปลี่ยน
+    pickValue('#t-f-all', 'all');
+    assert($('[data-award="B"][aria-pressed="true"]') && kpi('คำขอที่นับ') === nf(all.length) + '/' + nf(all.length), 'ทุกคำขอ: ' + kpi('คำขอที่นับ'));
+    assert(!/กรรมการ/.test(text('#card-items thead')), 'ต้องไม่มีคอลัมน์กรรมการ');
+    noOverflow();
+    pickValue('#t-f-all', 'done');
+    assert(!cardErrors().length, 'การ์ดแสดงผิดพลาด: ' + cardErrors().join(' | '));
+    noContact();
+    noOverflow();
+  });
+
+  test('สถิติรายข้อ: ยืนยันก่อนส่งออกเป็นแท็บใน Sheet · โหลดใหม่แล้วโฟกัสไม่หลุด (KBS-84)', async function () {
+    var n = Stats.T.data.rows.filter(function (r) { return r.done; }).length;
+    click('#t-export');
+    assert(document.activeElement === $('#p-exp-go'), 'โฟกัสต้องไปที่ปุ่มยืนยัน');
+    assert(text('.p-exp').indexOf(nf(n) + ' คำขอที่ส่งผลแล้ว') >= 0 && /แท็บ "สถิติรายข้อ 2570".*เขียนทับ/.test(text('.p-exp')) && /แยกแท็บตามปี/.test(text('.p-exp')), 'ข้อความก่อนส่งออก: ' + text('.p-exp'));
+    click('#p-exp-x');
+    assert(!$('.p-exp') && document.activeElement === $('#t-export'), 'ยกเลิกแล้วโฟกัสกลับปุ่มส่งออก');
+    failOnce('NetworkError: Connection failure due to HTTP 0');
+    click('#t-export');
+    click('#p-exp-go');
+    await waitFor(function () { return $('.p-exp[role="alert"]'); }, 'แจ้งว่าส่งออกไม่สำเร็จ');
+    assert(/ส่งออกไม่สำเร็จ/.test(text('.p-exp')) && !/NetworkError/.test(text('.p-exp')), 'ข้อความผิดพลาด: ' + text('.p-exp'));
+    click('#p-exp-x');
+    click('#t-export');
+    click('#p-exp-go');
+    await waitFor(function () { return /ส่งออกแล้ว/.test(text('.p-exp')); }, 'ส่งออกเสร็จ', 15000);
+    assert(text('.p-exp').indexOf('ส่งออกแล้ว ' + nf(n) + ' คำขอ') >= 0 && /"สถิติรายข้อ 2570"/.test(text('.p-exp')), 'ผลการส่งออก: ' + text('.p-exp'));
+    var a = $('.p-exp a');
+    assert(a && /#gid=/.test(a.href) && a.target === '_blank' && document.activeElement === a, 'ต้องมีลิงก์เปิดแท็บใน Sheet และโฟกัสอยู่ที่ลิงก์');
+    click('#p-exp-x');
+    $('#t-reload').focus();
+    click('#t-reload');
+    await waitFor(function () { return !Stats.T.loading && document.activeElement === $('#t-reload'); }, 'โฟกัสกลับปุ่มโหลดใหม่');
+    noOverflow();
+  });
+
   test('ผู้บริหารเห็นภาพรวมและผลเบื้องต้น ไม่เห็นรายกรรมการ/ความเคลื่อนไหว/ปุ่มเปิดคำขอ/ส่งออก', async function () {
     await login('viewer@example.com');
     await dashboard();
@@ -1349,10 +1450,28 @@
     noOverflow();
   });
 
+  test('สถิติรายข้อ (ผู้บริหาร): ดูได้อย่างเดียว ไม่ได้รับคะแนนของคำขอที่ยังไม่ส่งผล (KBS-84)', async function () {
+    await statsPage();
+    assert($('#card-items') && $('#card-weak') && $('#t-print'), 'ต้องเห็นตารางและพิมพ์ได้');
+    assert(!$('#t-export') && !$('#t-f-all'), 'ผู้บริหารต้องไม่มีปุ่มส่งออกและตัวเลือกดูคำขอที่ยังไม่ส่งผล');
+    var open = Stats.T.data.rows.filter(function (r) { return !r.done; });
+    assert(open.length && open.every(function (r) { return !('v' in r); }), 'คำขอที่ยังไม่ส่งผลต้องไม่มีคะแนนส่งมาที่หน้าเว็บ');
+    assert(Stats.T.data.rows.every(function (r) { return !('id' in r) && !('name' in r) && !('province' in r); }), 'ต้องไม่มีเลขคำขอ ชื่อ หรือจังหวัด');
+    var err = '';
+    try { await server('apiItemStatsExport', Staff.S.token, {}); } catch (e) { err = e.message; }
+    assert(/ไม่มีสิทธิ์/.test(err), 'เซิร์ฟเวอร์ต้องปฏิเสธการส่งออก: ' + err);
+    assert(!cardErrors().length, 'การ์ดแสดงผิดพลาด: ' + cardErrors().join(' | '));
+    noContact();
+    noOverflow();
+  });
+
   test('กรรมการเห็น "ความคืบหน้าของฉัน" เฉพาะงานตัวเอง ไม่เห็นผลเบื้องต้น', async function () {
     await login('reviewer@example.com');
     await waitFor(function () { return /งานของฉัน/.test(text('#main h1')); }, 'หน้างานของฉัน');
     assert(/ความคืบหน้าของฉัน/.test(text('.s-nav')), 'ต้องมีเมนูความคืบหน้าของฉัน');
+    var err = '';
+    try { await server('apiItemStats', Staff.S.token); } catch (e) { err = e.message; }
+    assert(!$('[data-nav="stats"]') && /ไม่มีสิทธิ์/.test(err), 'กรรมการต้องไม่เห็นสถิติรายข้อของทุกคำขอ: ' + err);
     await progressPage();
     assert(/ความคืบหน้าของฉัน/.test(text('#main h1')), 'หัวข้อ');
     var d = await server('apiProgressDashboard', Staff.S.token, {});

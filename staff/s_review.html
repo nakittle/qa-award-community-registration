@@ -89,21 +89,22 @@ var Review = (function () {
 
   /* ---- ส่วนที่ใช้ร่วมกับหน้า "จัดการคำขอ" (s_manage.html — KBS-83) ---- */
   function opt(v, label, cur, off) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + (off ? ' disabled' : '') + '>' + esc(label) + '</option>'; }
-  function awardChips(cur) {
+  /** one = ต้องเลือกทีละประเภท (ไม่มีปุ่ม "ทั้งหมด") */
+  function awardChips(cur, one) {
     return '<div class="s-filters" role="group" aria-label="ตัวกรองประเภทรางวัล"><span class="lbl">ประเภทรางวัล</span>' +
-      [['all', 'ทั้งหมด']].concat(B.awards.map(function (a) { return [a.code, '<span class="code">' + esc(a.code) + '</span> ' + esc(AWARD_CHIP[a.code])]; })).map(function (it) {
+      (one ? [] : [['all', 'ทั้งหมด']]).concat(B.awards.map(function (a) { return [a.code, '<span class="code">' + esc(a.code) + '</span> ' + esc(AWARD_CHIP[a.code])]; })).map(function (it) {
         return '<button type="button" class="s-chip" data-award="' + esc(it[0]) + '" aria-pressed="' + (cur === it[0]) + '">' + it[1] + '</button>';
       }).join('') + '</div>';
   }
-  function productOptions(cur) {
+  function productOptions(cur, list) {
     var has = {};
-    A.data.apps.forEach(function (a) { has[a.product] = true; });
+    (list || A.data.apps).forEach(function (a) { has[a.product] = true; });
     return opt('all', 'ทุกประเภท', cur) + B.productGroups.filter(function (p) { return has[p.key]; }).map(function (p) { return opt(p.key, productLabel[p.key], cur); }).join('');
   }
-  /** ตัวกรองเขตสุขภาพ: เฉพาะเขตที่มีคำขอ · 'none' = คำขอที่ไม่รู้จังหวัด */
-  function regionOptions(cur) {
+  /** ตัวกรองเขตสุขภาพ: เฉพาะเขตที่มีคำขอ · 'none' = คำขอที่ไม่รู้จังหวัด · list = คำขอของหน้าอื่น */
+  function regionOptions(cur, list) {
     var has = {};
-    A.data.apps.forEach(function (a) { has[a.region || 'none'] = true; });
+    (list || A.data.apps).forEach(function (a) { has[a.region || 'none'] = true; });
     return opt('all', 'ทุกเขต', cur) + Object.keys(has).sort(function (a, b) { return (Number(a) || 99) - (Number(b) || 99); })
       .map(function (r) { return opt(r, r === 'none' ? 'ไม่ระบุ' : 'เขต ' + r, cur); }).join('');
   }
@@ -467,8 +468,8 @@ var Review = (function () {
 
   return {
     A: A, W: W, PAGE: PAGE, filtered: filtered, awardCell: awardCell, pill: pill, productLabel: productLabel,
-    // ใช้ในหน้า "จัดการคำขอ"
-    load: load, send: send, hit: hit, stuck: stuck, withdrew: withdrew, reviewerOf: reviewerOf, revName: revName, reviewerCell: reviewerCell, orNone: orNone, regionText: regionText,
+    // ใช้ในหน้า "จัดการคำขอ" และ "สถิติรายข้อ"
+    AWARD_CHIP: AWARD_CHIP, load: load, send: send, hit: hit, stuck: stuck, withdrew: withdrew, reviewerOf: reviewerOf, revName: revName, reviewerCell: reviewerCell, orNone: orNone, regionText: regionText,
     pageHead: pageHead, errBox: errBox, loadingBox: loadingBox, resultBox: resultBox, restoreFilter: restoreFilter,
     opt: opt, awardChips: awardChips, productOptions: productOptions, regionOptions: regionOptions, inRegion: inRegion, reviewerFilter: reviewerFilter, assignOptions: assignOptions
   };

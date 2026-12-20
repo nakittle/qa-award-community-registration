@@ -635,6 +635,55 @@
     .p-sel { max-width: none; }
   }
 
+  /* ---------- สถิติรายข้อ (KBS-84): พื้นที่กว้างตั้งแต่ 48rem เป็นตาราง · แคบกว่านั้นตัวเลขอยู่ใต้ชื่อข้อ ---------- */
+  .t-top { margin-bottom: var(--staff-gap); }
+  .t-list { container: items / inline-size; }
+  .t-tbl small { color: var(--muted-text); font-size: var(--text-meta); }
+  .t-tbl > * > tr > :is(th, td) small { display: block; }
+  .t-tbl td.n { width: 5.5rem; }
+  .t-tbl .t-sec > * { background: var(--page-bg); }
+  .t-tbl.data-table .t-sec th { background: var(--page-bg); color: var(--c-midnight); font-weight: 700; font-family: var(--font-ui); }
+  .t-tbl tfoot .t-sec > * { border-top: 2px solid var(--control-border); }
+  .t-item {
+    display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; min-height: var(--control-height);
+    padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  }
+  .t-item .icon { flex: none; margin-top: var(--space-1); color: var(--link-text); transition: transform var(--dur-fast); }
+  .t-item[aria-expanded="true"] .icon { transform: rotate(90deg); }
+  .t-item:hover { color: var(--link-text); }
+  .t-dotcell { width: 32%; min-width: 10rem; }
+  .t-dots { position: relative; padding-inline: var(--space-2); }
+  .t-dots span { display: block; position: relative; height: 18px; }
+  .t-dots span::before { content: ''; position: absolute; inset: calc(50% - 1px) 0 auto; border-top: 2px solid var(--divider); }
+  .t-dots span::after { content: ''; position: absolute; left: 50%; top: var(--space-1); bottom: var(--space-1); border-left: 1px solid var(--control-border); }
+  .t-dots i { position: absolute; top: 50%; border-radius: var(--radius-circle); transform: translate(-50%, -50%); z-index: 1; }
+  .t-dots .ln { height: 2px; border-radius: 0; background: var(--chart-grid); transform: translateY(-50%); }
+  .t-dots .mine { width: 16px; height: 16px; background: var(--surface-bg); border: 2px solid var(--chart-created); }
+  .t-dots .rv { width: 9px; height: 9px; background: var(--chart-submitted); }
+  .t-scale { display: flex; justify-content: space-between; font-size: var(--text-meta); font-weight: 400; }
+  .t-scale i { font-style: normal; }
+  .t-opts[hidden] { display: none; }
+  .t-tbl.data-table .t-opts > td { background: var(--surface-bg); padding: var(--space-2) var(--space-3) var(--space-5) var(--space-6); }
+  .t-opts p { margin: 0 0 var(--space-2); font-size: var(--text-label); }
+  .t-how { margin: var(--space-4) 0 0; font-size: var(--text-label); }
+  .t-pick thead th { position: static; }
+  .t-pick .n { width: 12rem; }
+  .t-pick .mine i { background: var(--chart-created); }
+  @container items (max-width: 47.99rem) {
+    .t-tbl { display: block; }
+    .t-tbl > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .t-tbl > :is(tbody, tfoot) { display: block; }
+    .t-tbl > * > tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); padding-block: var(--space-3); border-bottom: 1px solid var(--divider); }
+    .t-tbl > * > tr.t-opts:not([hidden]) { display: block; }
+    .t-tbl > * > .t-sec { background: var(--page-bg); padding-inline: var(--space-2); }
+    .t-tbl.s-tbl > * > tr > :is(th, td) { display: block; width: auto; padding: 0; border: 0; text-align: left; }
+    .t-tbl > * > tr > :is(th, .t-dotcell) { grid-column: 1 / -1; }
+    .t-tbl td[data-l]::before { content: attr(data-l); display: block; font: 600 var(--text-meta)/var(--leading-body) var(--font-ui); color: var(--muted-text); }
+    .t-tbl.data-table .t-opts > td { padding: 0 0 var(--space-3); }
+    .t-pick .n { width: 4.5rem; white-space: normal; }
+    .t-pick .p-meter { display: none; }
+  }
+
   .p-exp[aria-busy] .skeleton { min-height: var(--space-2); }
   .p-exp[role="status"] { border-color: var(--success-text); }
   .p-exp.s-error { border-color: var(--error-text); }
@@ -661,14 +710,19 @@
     @page { size: A4 landscape; margin: 10mm; }
     body.staff { background: var(--surface-bg); overflow: visible; }
     .staff-sidebar, #app > .s-top, .s-shade, .s-upd .btn, .s-filters button:not([aria-pressed="true"]),
-    .s-seg, details.s-table, .s-prov-actions, .s-skip, .toast, .p-exp, .p-frow, .p-filters, [data-open], .m-act, .m-list .btn, #m-root, .s-error .btn { display: none !important; }
+    .s-seg, details.s-table, .s-prov-actions, .s-skip, .toast, .p-exp, .p-frow, .p-filters, [data-open], .m-act, :is(.m-list, .t-list) .btn, #m-root, .s-error .btn { display: none !important; }
     .staff-sidebar + main, .staff-sidebar.is-collapsed + main { margin: 0; padding: 0; transition: none; }
     .s-wrap { padding: 0; }
     .s-card, .s-kpi { box-shadow: none; break-inside: avoid; }
     .p-print { display: block; font-size: var(--text-meta); margin: 0 0 var(--space-2); }
     .breadcrumbs, #r-bar-slot, .sc-bar, .sc-secondary, .sc-modal-bg, #sc-tabs-slot, .sc-page .btn,
     .sc-rv-act, #sc-comment, #sc-creason, [for="sc-creason"] { display: none !important; }
-    .sc-page, .m-list { container-type: normal; }
+    .sc-page, .m-list, .t-list { container-type: normal; }
+    .t-dots { print-color-adjust: exact; }
+    .t-tbl tr { break-inside: avoid; }
+    .t-tbl tfoot { display: table-row-group; } /* ยอดรวมทุกข้ออยู่ท้ายตารางครั้งเดียว ไม่ซ้ำทุกหน้ากระดาษ */
+    .t-item { min-height: 0; }
+    .t-item .icon, #card-items .s-card-h p { display: none; }
     .sc-page, .sc-page * { background: var(--surface-bg) !important; color: var(--body-text) !important; box-shadow: none !important; }
     .sc-page .s-card, .sc-grid { display: block; position: static; overflow: visible; max-height: none; break-inside: auto; }
     .sc-review .score-table { min-width: 0; }
@@ -677,6 +731,15 @@
     .sc-print-comment { display: block; white-space: pre-wrap; }
     .s-grid { display: block; }
     .s-grid > .s-card { margin-bottom: var(--space-3); }
+    .s-grid.t-top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-3); break-inside: avoid; }
+    .t-top > .s-card { grid-column: auto; }
+    .t-top > :only-child { grid-column: 1 / -1; }
+    /* ให้สองการ์ดอยู่หน้าแรกกับตัวเลขสรุป */
+    .t-top > .s-card { padding-block: var(--space-3); }
+    .t-top .s-card-h { margin-bottom: var(--space-2); }
+    .t-top .s-bars, .t-top .s-bars.stack .s-bar { gap: 0 var(--space-2); }
+    .t-top .lb { line-height: var(--leading-heading); }
+    .t-top .track { height: var(--space-2); }
     .s-card .table-scroll { overflow: visible; max-height: none; }
     .s-tbl thead th { position: static; }
     .s-card .data-table :is(th, td) { white-space: normal; padding-inline: var(--space-1); }

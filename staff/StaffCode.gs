@@ -14,6 +14,7 @@
 function doGet() {
   var t = HtmlService.createTemplateFromFile('s_index');
   t.boot = staffJson_(staffBoot_());
+  t.shared = staffSharedJs_();
   return t.evaluate()
     .setTitle('ระบบเจ้าหน้าที่ · ' + getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570'))
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
@@ -29,6 +30,11 @@ function include(name) {
 /** JSON ที่ฝังใน <script> ได้อย่างปลอดภัย */
 function staffJson_(obj) {
   return JSON.stringify(obj).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}
+
+/** สูตรสถิติรายข้อชุดเดียวกับเซิร์ฟเวอร์ ส่งไปใช้บนหน้าเว็บ (StaffStats.gs) */
+function staffSharedJs_() {
+  return [statRows_, statItem_].map(function (f) { return f.toString(); }).join('\n');
 }
 
 /** ข้อมูลตั้งต้นของหน้าเว็บ (ไม่มีข้อมูลผู้สมัครหรือเจ้าหน้าที่) */

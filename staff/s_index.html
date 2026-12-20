@@ -15,15 +15,17 @@
   <div id="app"><div class="loading"><div class="spinner"></div>กำลังโหลด…</div></div>
   <div id="s-live" class="sr" aria-live="polite"></div>
   <script>window.BOOT = <?!= boot ?>;</script>
+  <script><?!= shared ?></script>
   <?!= include('assets') ?>
   <?!= include('s_core') ?>
   <?!= include('s_charts') ?>
   <?!= include('s_login') ?>
   <?!= include('s_intake') ?>
   <?!= include('s_review') ?>
-<?!= include('s_manage') ?>
-<?!= include('s_score') ?>
+  <?!= include('s_manage') ?>
+  <?!= include('s_score') ?>
   <?!= include('s_progress') ?>
+  <?!= include('s_stats') ?>
   <script>Staff.start();</script>
 </body>
 </html>
