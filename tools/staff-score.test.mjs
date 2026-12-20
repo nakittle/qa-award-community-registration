@@ -235,9 +235,52 @@ test('ผู้ดูแลแก้คะแนนหลังส่ง: ทุ
   g.call('apiReviewSave', reviewer, app.id, { items: { '1.1': { pass: true } } }, again.review.updatedAt);
 });
 
+test('ปลดล็อกแล้วอีเมลถึงกรรมการของคำขอ: เหตุผล ต้องส่งผลใหม่ ลิงก์ · ไม่มีคะแนน · ส่งไม่ได้ก็ยังปลดล็อก (KBS-80)', async () => {
+  const { g, app, admin, reviewer, open } = await setup();
+  const url = 'https://script.google.com/macros/s/STAFF/exec';
+  g.setSetting('staffUrl', url);
+  let r = g.call('apiReviewSave', reviewer, app.id, { items: full(g.ctx.QA_AWARDS.annual) }, open.review.updatedAt);
+  const submit = () => { r = g.call('apiReviewSubmit', reviewer, app.id, r.review.updatedAt); };
+  const unlock = () => {
+    const n = g.mails.length;
+    r = g.call('apiReviewUnlock', admin, app.id, 'กรรมการขอแก้ข้อ 3.1', r.review.updatedAt);
+    return g.mails.slice(n);
+  };
+  submit();
+  const mails = unlock();
+  assert.deepEqual([r.review.status, r.mailed, r.mailError], ['doing', true, '']);
+  assert.deepEqual(mails.map((m) => m.to), ['reviewer@example.com']);
+  const m = mails[0];
+  assert.equal(m.lockHeld, false, 'ส่งอีเมลหลังปลดล็อก');
+  assert.ok(m.subject.endsWith('ปลดล็อกผลคะแนน คำขอ ' + app.id), m.subject);
+  assert.match(m.body, /^เรียน ทดสอบ กรรมการ/);
+  assert.match(m.body, /เหตุผล: กรรมการขอแก้ข้อ 3\.1/);
+  assert.match(m.body, /กด "ส่งผลคะแนน" อีกครั้ง/);
+  assert.ok(m.body.includes(url));
+  assert.doesNotMatch(m.body, /\b100\b|ผ่านเกณฑ์|admin@example\.com/, 'ไม่มีคะแนน ผล หรืออีเมลผู้ดูแล');
+
+  // กรรมการถูกปิดใช้งาน: เข้าระบบไม่ได้ จึงไม่ส่ง และบอกผู้ดูแล
+  submit();
+  const staff = g.sheets.get('เจ้าหน้าที่'), on = staff.rows[0].indexOf('ใช้งานอยู่');
+  const row = staff.rows.find((x) => x[0] === 'reviewer@example.com');
+  row[on] = 'FALSE';
+  assert.equal(unlock().length, 0);
+  assert.deepEqual([r.review.status, r.mailed], ['doing', false]);
+  assert.match(r.mailError, /ปิดใช้งาน/);
+
+  // โควตาหมด
+  row[on] = 'TRUE';
+  submit();
+  g.ctx.MailApp.getRemainingDailyQuota = () => 0;
+  assert.equal(unlock().length, 0);
+  assert.deepEqual([r.review.status, r.mailed], ['doing', false]);
+  assert.match(r.mailError, /โควตาอีเมลวันนี้หมด.*แจ้งกรรมการเอง/);
+});
+
 test('ขอถอนตัว (มีส่วนได้เสีย): ต้องมีเหตุผล · แจ้งผู้ดูแลทางอีเมล · กรรมการแก้ต่อไม่ได้ · ผู้ดูแลมอบหมายคนใหม่ได้', async () => {
   const { g, app, admin, reviewer, open } = await setup();
   throws(() => g.call('apiReviewWithdraw', reviewer, app.id, ' ', open.review.updatedAt), /เหตุผล/);
+  g.setSetting('staffUrl', 'https://script.google.com/macros/s/STAFF/exec');
   const before = g.mails.length;
   const w = g.call('apiReviewWithdraw', reviewer, app.id, 'เป็นญาติกับผู้สมัคร', open.review.updatedAt);
   assert.equal(w.review.status, 'withdraw');
@@ -246,6 +289,7 @@ test('ขอถอนตัว (มีส่วนได้เสีย): ต้
   assert.deepEqual(mails.map((m) => m.to), ['admin@example.com'], 'แจ้งผู้ดูแลที่ใช้งานอยู่');
   assert.match(mails[0].body, new RegExp(app.id));
   assert.equal(mails[0].body.includes('ญาติ'), true, 'บอกเหตุผล');
+  assert.match(mails[0].body, /https:\/\/script\.google\.com\/macros\/s\/STAFF\/exec/, 'มีลิงก์เข้าระบบ (KBS-80)');
   throws(() => g.call('apiReviewSave', reviewer, app.id, { items: {} }, w.review.updatedAt), /ขอถอนตัว/);
   const list = g.call('apiAssignList', admin);
   assert.equal(list.apps.find((x) => x.id === app.id).status, 'withdraw');

@@ -18,7 +18,7 @@ var Progress = (function () {
   B.productGroups.forEach(function (p) { productLabel[p.key] = p.label; });
 
   function blankF() { return { award: 'all', product: 'all', province: 'all' }; }
-  var P = { data: null, loading: false, error: '', stale: false, req: 0, tick: null, f: blankF(), aw: '', docTab: 'all', exp: null };
+  var P = { data: null, loading: false, error: '', stale: false, req: 0, tick: null, f: blankF(), aw: '', docTab: 'all', exp: null, writes: 0 };
   Staff.onReset(function () { P.req++; P.data = null; P.loading = false; P.error = ''; P.stale = false; P.f = blankF(); P.aw = ''; P.docTab = 'all'; P.exp = null; });
 
   /* ---------------- ช่วยแสดงผล ---------------- */
@@ -436,11 +436,11 @@ var Progress = (function () {
   function load(refresh) {
     if (P.loading) return;
     P.loading = true;
-    var id = ++P.req;
+    var id = ++P.req, writes = Staff.S.writes;
     setUpd();
     Staff.call('apiProgressDashboard', { refresh: !!refresh }).then(function (d) {
       if (id !== P.req) return;
-      P.loading = false; P.data = d; P.error = ''; P.stale = false;
+      P.loading = false; P.data = d; P.error = ''; P.stale = false; P.writes = writes;
       render(refresh ? '#p-refresh' : null);
       if (refresh) Staff.announce('อัปเดตข้อมูลแล้ว');
     }).catch(function (e) {
@@ -451,8 +451,10 @@ var Progress = (function () {
       else { P.error = e.message; render(); }
     });
   }
+  /** ข้อมูลที่แสดงเก่าแล้ว: เกินเวลา หรือหลังโหลดมีการมอบหมาย/ส่งผล/ปลดล็อกจากแท็บนี้ (KBS-80) */
+  function isOld() { return P.writes !== Staff.S.writes || Date.now() - P.data.generatedAt > STALE_MS; }
   function onVisible() {
-    if (document.visibilityState === 'visible' && Staff.S.view === 'progress' && P.data && Date.now() - P.data.generatedAt > STALE_MS) load(false);
+    if (document.visibilityState === 'visible' && Staff.S.view === 'progress' && P.data && isOld()) load(false);
   }
 
   Staff.views.progress = {
@@ -460,7 +462,7 @@ var Progress = (function () {
       // บทบาทเปลี่ยนตั้งแต่โหลดครั้งก่อน → ข้อมูลเก่าเป็นของอีกบทบาท ทิ้ง
       if (P.data && Staff.S.me && P.data.role !== Staff.S.me.role) { P.data = null; P.f = blankF(); }
       render();
-      if (!P.data || Date.now() - P.data.generatedAt > STALE_MS) load(false);
+      if (!P.data || isOld()) load(false);
       clearInterval(P.tick);
       P.tick = setInterval(function () {
         var a = document.getElementById('p-ago');

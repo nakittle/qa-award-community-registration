@@ -69,7 +69,7 @@ var Review = (function () {
   }
 
   function assignHead() {
-    return pageHead('มอบหมายงานให้กรรมการ', 'เลือกคำขอที่ส่งแล้ว แล้วมอบหมายให้กรรมการ 1 คน · กรรมการเห็นเฉพาะคำขอที่ได้รับมอบหมาย · รายการนี้ไม่มีชื่อหรือข้อมูลติดต่อผู้สมัคร', 'r-reload', A.loading);
+    return pageHead('มอบหมายงานให้กรรมการ', 'เลือกคำขอที่ส่งแล้ว แล้วมอบหมายให้กรรมการ 1 คน ระบบส่งอีเมลแจ้งกรรมการทันที · กรรมการเห็นเฉพาะคำขอที่ได้รับมอบหมาย · รายการนี้ไม่มีชื่อหรือข้อมูลติดต่อผู้สมัคร', 'r-reload', A.loading);
   }
 
   function assignBody() {
@@ -145,11 +145,14 @@ var Review = (function () {
   }
 
   function resultText(r) {
-    return (r.assigned ? 'มอบหมายสำเร็จ ' + fmt.n(r.assigned) + ' รายการ' : 'ยังไม่ได้มอบหมาย') + (r.skipped.length ? ' · ข้าม ' + fmt.n(r.skipped.length) + ' รายการ' : '');
+    return (r.assigned ? 'มอบหมายสำเร็จ ' + fmt.n(r.assigned) + ' รายการ' : 'ยังไม่ได้มอบหมาย') + (r.mailed ? ' · ส่งอีเมลแจ้งกรรมการแล้ว' : '') +
+      (r.skipped.length ? ' · ข้าม ' + fmt.n(r.skipped.length) + ' รายการ' : '');
   }
   function resultBox(r) {
-    return '<div class="s-msg r-result' + (r.skipped.length ? ' partial' : '') + '" role="status"><strong>' +
-      (r.skipped.length ? Staff.icon('alert-circle') : Staff.icon('check-circle')) + ' ' + esc(resultText(r)) + '</strong>' +
+    var warn = r.skipped.length || r.mailError;
+    return '<div class="s-msg r-result' + (warn ? ' partial' : '') + '" role="status"><strong>' +
+      (warn ? Staff.icon('alert-circle') : Staff.icon('check-circle')) + ' ' + esc(resultText(r)) + '</strong>' +
+      (r.mailError ? '<p class="r-mail">' + esc(r.mailError) + '</p>' : '') +
       (r.skipped.length ? '<ul class="r-skip">' + r.skipped.slice(0, 50).map(function (s) { return '<li><b>' + esc(s.id) + '</b> — ' + esc(s.reason) + '</li>'; }).join('') +
         (r.skipped.length > 50 ? '<li>…และอีก ' + fmt.n(r.skipped.length - 50) + ' รายการ</li>' : '') + '</ul>' : '') +
       '<button class="btn btn-sm btn-ghost" type="button" id="r-result-x">' + Staff.icon('x', 16) + ' ปิด</button></div>';
@@ -273,7 +276,8 @@ var Review = (function () {
   }
   /** ผู้ดูแลยืนยันแล้ว → ส่ง again เฉพาะคำขอที่กรรมการคนนี้ขอถอนตัวไว้ (เซิร์ฟเวอร์ข้ามรายการที่ไม่ได้ยืนยัน) */
   function assign(sel, rev, why) {
-    A.busy = true; redrawBar();
+    A.busy = true;
+    if (A.result) { A.result = null; drawAssign(); } else redrawBar(); // ผลของครั้งก่อนไม่ค้างระหว่างรอครั้งนี้ (KBS-80)
     var my = A.req;
     Staff.call('apiAssign', sel.map(function (a) { return { id: a.id, from: a.reviewer, again: withdrew(a, rev) }; }), rev, why).then(function (r) {
       if (my !== A.req) return;
@@ -281,7 +285,7 @@ var Review = (function () {
       applyAssigned(r.items, rev);
       A.sel = {};
       r.skipped.forEach(function (s) { A.sel[s.id] = true; }); // ที่ข้ามยังเลือกค้างไว้ให้แก้ต่อ
-      Staff.announce(resultText(r));
+      Staff.announce(resultText(r) + (r.mailError ? ' · ' + r.mailError : ''));
       loadAssign();
     }).catch(function (e) {
       if (e.stale || my !== A.req) return;

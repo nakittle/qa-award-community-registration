@@ -5,7 +5,9 @@ var Staff = (function () {
   var TOKEN_KEY = 'qa_staff_token';
   // gen: เลขรุ่นของ session (เปลี่ยนเมื่อเข้า/ออกจากระบบ หมดเวลา หรือสิทธิ์เปลี่ยน) · nav: เลขรุ่นของหน้าที่เปิดอยู่
   // คำตอบที่กลับมาหลังเลขเปลี่ยนถูกทิ้ง (KBS-42) — กันข้อมูลที่มาช้าวาดทับหน้าเข้าสู่ระบบ/หน้าของผู้ใช้คนถัดไป
-  var S = { token: '', me: null, view: '', gen: 0, nav: 0 };
+  var S = { token: '', me: null, view: '', gen: 0, nav: 0, writes: 0 };
+  // คำสั่งที่เปลี่ยนข้อมูลการให้คะแนน → S.writes เพิ่ม หน้าติดตามการให้คะแนนที่โหลดไว้ก่อนหน้าจึงรู้ว่าต้องโหลดใหม่ (KBS-80)
+  var WRITES = /^api(Assign|Review(Save|Submit|Unlock|Withdraw)|DocRequest(Cancel)?)$/;
   // หน้าที่ไม่อยู่ในเมนู เปิดจากหน้าอื่น (หน้าให้คะแนน KBS-49) → บทบาทที่เปิดได้
   var HIDDEN = { score: ['reviewer', 'admin'] };
   var views = {};
@@ -124,7 +126,7 @@ var Staff = (function () {
     var moved = function () { return gen !== S.gen || nav !== S.nav; };
     var stale = function () { var e = new Error('คำตอบเก่า (ออกจากระบบหรือเปลี่ยนหน้าแล้ว)'); e.stale = true; return e; };
     return api.apply(null, [name, S.token].concat(args)).then(
-      function (r) { if (moved()) throw stale(); return r; },
+      function (r) { if (WRITES.test(name)) S.writes++; if (moved()) throw stale(); return r; },
       function (e) { if (moved()) throw stale(); throw e; });
   }
   /** ลงทะเบียนฟังก์ชันล้างข้อมูลของหน้า — เรียกเมื่อเข้า/ออกจากระบบ หมดเวลา หรือสิทธิ์เปลี่ยน */

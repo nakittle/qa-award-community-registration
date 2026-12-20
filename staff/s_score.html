@@ -965,7 +965,7 @@ var Score = (function () {
   function unlock() {
     modal({
       title: 'ปลดล็อกผลคะแนน คำขอ ' + P.id,
-      body: '<p>กรรมการจะแก้คะแนนได้อีกครั้ง และต้องกดส่งผลใหม่ เหตุผลจะถูกเก็บในประวัติการให้คะแนน</p>',
+      body: '<p>กรรมการจะแก้คะแนนได้อีกครั้ง และต้องกดส่งผลใหม่ ระบบส่งอีเมลแจ้งกรรมการพร้อมเหตุผลนี้ และเก็บเหตุผลในประวัติการให้คะแนน</p>',
       reason: 'เหตุผลที่ปลดล็อก', ok: 'ปลดล็อก'
     }).then(function (r) {
       if (!r) return;
@@ -973,7 +973,8 @@ var Score = (function () {
       Staff.call('apiReviewUnlock', P.id, r.why, P.data.review.updatedAt).then(function (st) {
         if (my !== P.req) return;
         applyState(st);
-        Staff.toast('ปลดล็อกแล้ว');
+        if (st.mailError) Staff.toast('ปลดล็อกแล้ว แต่' + st.mailError, true);
+        else Staff.toast('ปลดล็อกแล้ว · ส่งอีเมลแจ้งกรรมการแล้ว');
         draw();
       }).catch(function (e) { if (!e.stale) { Staff.toast(e.message || 'ปลดล็อกไม่สำเร็จ', true); if (isConflict(e)) showConflict(); } });
     });
