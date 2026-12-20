@@ -208,7 +208,9 @@ test('แท็บ "การให้คะแนน" ที่สร้าง�
   const app = firstOf('A');
   const stamp = '2026-12-17T10:00:00.000';
   g.importState({ ...JSON.parse(STATE), sheets: [...JSON.parse(STATE).sheets,
-    { name: REVIEWS, rows: [OLD_HEAD, [app.id, 'reviewer@example.com', '2026-12-17T09:00:00', 'admin@example.com', 'ยังไม่เริ่ม', '', '', '', '', '', '', '', '', '', '', stamp]], textCols: [] }] });
+    { name: REVIEWS, rows: [OLD_HEAD, [app.id, 'reviewer@example.com', '2026-12-17T09:00:00', 'admin@example.com', 'ยังไม่เริ่ม', '', '', '', '', '', '', '', '', '', '', stamp]], textCols: [] },
+    { name: 'ประวัติการให้คะแนน', rows: [g.ctx.REVIEW_LOG_COLS.map((c) => c[1])], textCols: [] },
+    { name: 'ขอเอกสารเพิ่ม', rows: [g.ctx.DOC_REQ_COLS.map((c) => c[1])], textCols: [] }] });
   const want = g.ctx.REVIEW_COLS.map((c) => c[1]);
   const reviewer = login(g, 'reviewer@example.com');
   const work = g.call('apiMyWork', reviewer);

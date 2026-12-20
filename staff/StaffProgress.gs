@@ -35,6 +35,7 @@ function progressCached_(wantFresh) {
   var cache = staffCache_();
   var hit = progressCacheGet_(cache);
   if (hit && (!wantFresh || Date.now() - hit.generatedAt < INTAKE_REFRESH_MIN_MS)) { hit.cached = true; return hit; }
+  guardReviews_();
   var data = progressStats_();
   try { progressCachePut_(cache, JSON.stringify(data)); } catch (err) { console.warn('progress cache put: ' + err); }
   data.cached = false;
@@ -284,6 +285,7 @@ function progressFor_(full, me) {
 function apiProgressExport(token, filter) {
   var me = requireStaff_(token, ['admin']);
   var f = progressFilter_(filter);
+  guardReviews_();
   var full = progressStats_();
   var rvSh = staffSs_().getSheetByName(SHEET_REVIEWS);
   var rv = rvSh && rvSh.getLastRow() > 0 ? reviewRows_(rvSh) : { byId: bag_() };

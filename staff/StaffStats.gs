@@ -16,6 +16,7 @@ function statSheetName_() { return 'สถิติรายข้อ ' + String
 
 function apiItemStats(token) {
   var me = requireStaff_(token, ['admin', 'viewer']);
+  guardReviews_();
   return itemStats_(me.role === 'admin');
 }
 
@@ -152,6 +153,7 @@ function statItem_(rows, i, selfOnly) {
 function apiItemStatsExport(token, filter) {
   var me = requireStaff_(token, ['admin']);
   var f = statFilter_(filter);
+  guardReviews_();
   var d = itemStats_(true);
   var cols = [ // [หัวคอลัมน์, ความกว้าง px ตอนสร้างแท็บ]
     ['ประเภทรางวัล', 95], ['ด้าน', 150], ['ข้อ', 50], ['เกณฑ์', 380], ['คะแนนเต็ม', 80], ['จำนวนคำขอ', 85],

@@ -18,8 +18,10 @@ function selfTest_() {
     try {
       var note = fn();
       out.push('✓ ' + label + (note ? ' — ' + note : ''));
+      return true;
     } catch (e) {
-      out.push('✗ ' + label + ' — ' + (e && e.message || e));
+      out.push('✗ ' + label + ' — ' + (e && e.message || e) + (e && e.adminAlert ? ' · วิธีแก้: ' + ADMIN_FIX[e.adminAlert] : ''));
+      return false;
     }
   }
   function expectError(fn, re) {
@@ -32,11 +34,13 @@ function selfTest_() {
   var created = [];
   var seqBefore = {};
 
-  check('แท็บใน Sheet ครบ', function () {
+  var tabsOk = check('แท็บใน Sheet ครบ', function () {
     [SHEET_APPS, SHEET_FILES, SHEET_SETTINGS, SHEET_CONTENT].forEach(sheet_);
   });
-  check('โฟลเดอร์เก็บไฟล์', function () {
-    return DriveApp.getFolderById(props.getProperty('ROOT_FOLDER_ID')).getName();
+  var rootOk = check('โฟลเดอร์เก็บไฟล์', function () {
+    var root = DriveApp.getFolderById(props.getProperty('ROOT_FOLDER_ID'));
+    if (root.isTrashed()) throw adminError_('trash', '"' + root.getName() + '" อยู่ในถังขยะ');
+    return root.getName();
   });
   check('ค่าตั้งค่า', function () {
     var s = getSettings_(), notes = [];
@@ -61,6 +65,10 @@ function selfTest_() {
     return 'เหลือ ' + q + ' ฉบับ';
   });
 
+  if (!tabsOk || !rootOk) {
+    out.push('– ข้ามการทดสอบสร้างคำขอ จนกว่าจะแก้ข้อที่ขึ้น ✗ เรื่องแท็บหรือโฟลเดอร์');
+    return out;
+  }
   var w = applyWindow_();
   if (!w.open) {
     out.push('– ข้ามการทดสอบสร้างคำขอ เพราะปิดรับสมัครอยู่ (ตั้ง isOpen = TRUE ชั่วคราวเพื่อทดสอบ)');
@@ -139,6 +147,14 @@ function selfTest_() {
     });
     check('ส่งใบสมัครที่ไม่ครบถูกปฏิเสธ', function () {
       expectError(function () { apiSubmit(tok, id, { applicant: {}, answers: {}, consent: true }, apiGetApp(tok, id).updatedAt); }, /ยังไม่ครบ/);
+    });
+    check('ไม่รับไฟล์เมื่อโฟลเดอร์ถูกลบไปอยู่ในถังขยะ', function () { // ทำท้ายสุด: ลบโฟลเดอร์สถานประกอบการของคำขอทดสอบ
+      var appId = folderIdOf_(findApp_(id).obj), est = parentOf_(DriveApp.getFolderById(appId));
+      if (!est || est.getName() !== '=ทดสอบระบบ') throw new Error('ไม่พบโฟลเดอร์ของคำขอทดสอบ');
+      est.setTrashed(true);
+      for (var n = 0; n < 10 && !DriveApp.getFolderById(appId).isTrashed(); n++) Utilities.sleep(500); // Drive อาจใช้เวลาปรับของข้างใน
+      var b64 = Utilities.base64Encode(Utilities.newBlob('%PDF-1.4 selftest', 'application/pdf').getBytes());
+      expectError(function () { apiUpload_(tok, id, '1.1a', 'selftest.pdf', 'application/pdf', b64); }, /โฟลเดอร์เก็บไฟล์ของระบบถูกลบ/); // apiUpload_ = ไม่ส่งอีเมลหาผู้ดูแล
     });
   } finally {
     check('ลบข้อมูลทดสอบ', function () { return cleanupSelfTest_(email, seqBefore); });

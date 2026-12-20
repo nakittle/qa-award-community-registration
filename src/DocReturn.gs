@@ -17,6 +17,15 @@ function reviewSheets_() {
   return { reviews: ss.getSheetByName(SHEET_REVIEWS), docs: ss.getSheetByName(SHEET_DOC_REQ), log: ss.getSheetByName(SHEET_REVIEW_LOG) };
 }
 
+/** แท็บเดียวกัน สำหรับขั้นตอนที่รับไฟล์หรือเขียนลงแท็บ: คอลัมน์เลื่อน = หยุดก่อนเขียนผิดช่อง (KBS-88) */
+function reviewSheetsToWrite_() {
+  var t = reviewSheets_();
+  if (t.reviews) checkCols_(t.reviews, REVIEW_COLS);
+  if (t.docs) checkCols_(t.docs, DOC_REQ_COLS);
+  if (t.log) checkCols_(t.log, REVIEW_LOG_COLS);
+  return t;
+}
+
 /** แถวการให้คะแนนของคำขอนี้ (เลขซ้ำใช้แถวล่างสุด — ตรงกับระบบเจ้าหน้าที่) หรือ null */
 function reviewRowOf_(sh, appId) {
   if (!sh) return null;
@@ -101,7 +110,7 @@ function appReview_(o) {
 
 /** แนบไฟล์หลังส่งใบสมัคร: เฉพาะระหว่างขอเอกสารเพิ่ม และเฉพาะช่องของข้อที่ขอ (เรียกในล็อก) */
 function docReqUploadCheck_(obj, slot) {
-  var open = docReqOpen_(docReqRows_(reviewSheets_().docs, obj.id));
+  var open = docReqOpen_(docReqRows_(reviewSheetsToWrite_().docs, obj.id));
   if (!open) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
   if (docReqItems_(open.obj.items).indexOf(String(slot.item)) < 0) {
     throw new Error('แนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ (ข้อ ' + docReqItems_(open.obj.items).join(', ') + ')');
@@ -110,7 +119,7 @@ function docReqUploadCheck_(obj, slot) {
 
 /** ลบไฟล์หลังส่งใบสมัคร: เฉพาะไฟล์ที่เพิ่งแนบหลังการขอ (ไฟล์เดิมลบไม่ได้) — เรียกในล็อก */
 function docReqDeleteCheck_(obj, rec) {
-  var open = docReqOpen_(docReqRows_(reviewSheets_().docs, obj.id));
+  var open = docReqOpen_(docReqRows_(reviewSheetsToWrite_().docs, obj.id));
   if (!open || !docReqNewFiles_(obj.id, open.obj, [rec]).length) throw new Error('คำขอนี้ส่งแล้ว ลบไฟล์เดิมไม่ได้ (ลบได้เฉพาะไฟล์ที่เพิ่งแนบเพิ่ม)');
 }
 
@@ -125,7 +134,7 @@ function apiDocReturn_(token, id) {
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status !== STATUS_SUBMITTED) throw new Error('คำขอนี้ยังไม่ได้ส่งใบสมัคร');
-    var t = reviewSheets_();
+    var t = reviewSheetsToWrite_();
     var open = docReqOpen_(docReqRows_(t.docs, id));
     if (!open) throw new Error(DOC_RETURN_NONE_MSG);
     var added = docReqNewFiles_(id, open.obj);
@@ -161,7 +170,7 @@ function apiDocReturn_(token, id) {
 
 /** อีเมลแจ้งกรรมการ (ไม่มีกรรมการ → ผู้ดูแล adminEmails) · ส่งไม่ได้ไม่ทำให้การส่งเอกสารล้ม */
 function notifyDocReturn_(id, res) {
-  var to = res.reviewer || String(getSetting_('adminEmails', '')).split(',').map(function (s) { return s.trim(); }).filter(String).join(',');
+  var to = res.reviewer || adminEmails_().join(',');
   if (!to) return;
   var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด');
   var per = {};

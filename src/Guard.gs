@@ -7,6 +7,7 @@
  *    → ผู้สมัครเห็น "ระบบขัดข้องชั่วคราว … (รหัสอ้างอิง AB12CD)"
  *    → บันทึก log (Apps Script > Executions) เป็น JSON: รหัสอ้างอิง, ขั้นตอน, เลขคำขอ, เวลาที่ใช้, ข้อความ error
  *      ไม่มีชื่อ/อีเมล/เบอร์/token/ไฟล์ของผู้สมัคร — หลังเปิดรับ debug จากภาพหน้าจอที่มีรหัสอ้างอิงได้โดยไม่ต้องเปิดดูข้อมูล
+ *  - ระบบหยุดเพราะมีคนแก้ Sheet หรือลบโฟลเดอร์ใน Drive ด้วยมือ (adminError_) → อีเมลบอกผู้ดูแลพร้อมวิธีแก้ (KBS-88)
  * ตัวจริงอยู่ใน Api.gs / Auth.gs (ชื่อลงท้าย _ เรียกจากหน้าเว็บไม่ได้)
  */
 
@@ -18,6 +19,7 @@ function guard_(op, appId, fn, args) {
     return fn.apply(null, args);
   } catch (err) {
     var msg = String(err && err.message || err);
+    if (err && err.adminAlert) alertAdmins_(err.adminAlert, msg);
     if (/[\u0E00-\u0E7F]/.test(msg)) throw err; // ข้อความที่เขียนไว้ให้ผู้สมัคร
     var ref = Utilities.getUuid().replace(/-/g, '').slice(0, 6).toUpperCase();
     var busy = GUARD_BUSY_RE.test(msg);
@@ -28,6 +30,23 @@ function guard_(op, appId, fn, args) {
       }));
     } catch (logErr) { /* log ไม่ได้ก็ยังแจ้งผู้สมัครได้ */ }
     throw new Error((busy ? 'ระบบกำลังทำงานหนัก' : 'ระบบขัดข้องชั่วคราว') + ' กรุณาลองใหม่อีกครั้ง (รหัสอ้างอิง ' + ref + ')');
+  }
+}
+
+var ADMIN_ALERT_S = 3600; // เรื่องเดียวกันแจ้งไม่เกินชั่วโมงละ 1 ฉบับ
+
+/** อีเมลบอกผู้ดูแลว่าผู้สมัครใช้งานไม่ได้ · ส่งไม่ได้ก็ไม่เปลี่ยนข้อความที่ผู้สมัครเห็น */
+function alertAdmins_(kind, msg) {
+  try {
+    var to = adminEmails_(), cache = CacheService.getScriptCache(), key = 'alert:' + kind;
+    if (!to.length || cache.get(key)) return;
+    cache.put(key, '1', ADMIN_ALERT_S);
+    MailApp.sendEmail(to.join(','), '[' + getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด') + '] ผู้สมัครใช้งานไม่ได้ ต้องให้ผู้ดูแลแก้', [
+      'ข้อความที่ผู้สมัครเห็น:', msg, '', 'วิธีแก้:', ADMIN_FIX[kind], '',
+      'แก้แล้วผู้สมัครใช้งานต่อได้ทันที ถ้ายังไม่แก้ ระบบจะแจ้งซ้ำไม่เกินชั่วโมงละ 1 ฉบับ'
+    ].join('\n'));
+  } catch (err) {
+    console.warn('alert admins failed: ' + err);
   }
 }
 

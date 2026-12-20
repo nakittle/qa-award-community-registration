@@ -64,8 +64,56 @@ function ss_() {
 
 function sheet_(name) {
   var sh = ss_().getSheetByName(name);
-  if (!sh) throw new Error('ไม่พบแท็บ "' + name + '" กรุณาให้ผู้ดูแลกดเมนู QA Award > ตั้งค่าระบบ (ครั้งแรก)');
+  if (!sh) throw adminError_('tab', 'ไม่พบแท็บ "' + name + '" ในระบบ กรุณาแจ้งผู้ดูแลระบบ');
+  if (name === SHEET_APPS) checkCols_(sh, APP_COLS);
+  if (name === SHEET_FILES) checkCols_(sh, FILE_COLS);
   return sh;
+}
+
+/** แท็บที่ตรวจคอลัมน์แล้วในการเรียกครั้งนี้ (Apps Script เริ่มตัวแปรใหม่ทุกครั้งที่หน้าเว็บเรียก) */
+var tabChecked_ = {};
+
+/**
+ * แถวหัวคอลัมน์หาย หรือมีคนแทรก ลบ สลับคอลัมน์ → หยุดก่อนอ่านหรือเขียน (KBS-88)
+ * ระบบอ่านและเขียนตามตำแหน่งคอลัมน์ ถ้าทำงานต่อ ผู้สมัครจะเห็นฟอร์มว่าง และข้อมูลที่บันทึกช่วงนั้นหายเมื่อแก้คอลัมน์กลับ
+ */
+function checkCols_(sh, cols) {
+  var name = sh.getName();
+  if (tabChecked_[name]) return;
+  var p = colsProblem_(sh, cols);
+  if (p) throw adminError_(p.kind, 'ระบบหยุดชั่วคราวเพื่อไม่ให้ข้อมูลเสียหาย กรุณาแจ้งผู้ดูแลระบบ: แท็บ "' + name + '" ' + p.text);
+  tabChecked_[name] = true;
+}
+
+/**
+ * หัวคอลัมน์ที่ทำให้อ่านหรือเขียนผิดแถวผิดช่อง → {kind (คีย์ของ ADMIN_FIX), text} · null = ใช้ได้
+ * เปลี่ยนแค่ชื่อหัวบางคอลัมน์ หรือเพิ่มคอลัมน์ต่อท้าย ถือว่าใช้ได้
+ */
+function colsProblem_(sh, cols) {
+  var want = cols.map(function (c) { return c[1]; });
+  var got = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(function (v) { return String(cellValue_(v)).trim(); });
+  if (want.every(function (w) { return got.indexOf(w) < 0; })) return { kind: 'header', text: 'ไม่มีแถวหัวคอลัมน์' };
+  for (var i = 0; i < want.length; i++) {
+    if (got[i] === want[i]) continue;
+    if (!got[i] || want.indexOf(got[i]) >= 0 || got.indexOf(want[i]) >= 0) return { kind: 'columns', text: 'คอลัมน์ที่ ' + (i + 1) + ' ควรเป็น "' + want[i] + '"' };
+  }
+  return null;
+}
+
+/** วิธีแก้สำหรับผู้ดูแล เมื่อ Sheet หรือ Drive ถูกแก้ด้วยมือ (kind ของ adminError_) */
+var ADMIN_FIX = {
+  tab: 'แท็บถูกลบหรือเปลี่ยนชื่อ ให้เปลี่ยนชื่อแท็บกลับเป็นชื่อเดิม กดเลิกทำ (Ctrl+Z) หรือคัดลอกแท็บเดิมจากเมนู ไฟล์ > ประวัติเวอร์ชัน',
+  header: 'แถวที่ 1 ต้องเป็นหัวคอลัมน์ ให้กดเลิกทำ (Ctrl+Z) หรือแทรกแถวบนสุดแล้วคัดลอกหัวคอลัมน์เดิมจากเมนู ไฟล์ > ประวัติเวอร์ชัน · ถ้าว่างทั้งแท็บ ให้กดเมนู QA Award > ตั้งค่าระบบ (ครั้งแรก)',
+  columns: 'ถ้ามีคอลัมน์แทรกเข้ามาให้ลบคอลัมน์นั้น ถ้าคอลัมน์หายหรือสลับกันให้กดเลิกทำ (Ctrl+Z) หรือคัดลอกคอลัมน์เดิมจากเมนู ไฟล์ > ประวัติเวอร์ชัน · อย่าพิมพ์หัวคอลัมน์ทับ เพราะข้อมูลในแถวจะยังเลื่อนอยู่',
+  trash: 'เปิด Google Drive ด้วยบัญชีเจ้าของระบบ ไปที่ถังขยะ คลิกขวาที่โฟลเดอร์หรือไฟล์แล้วเลือก "กู้คืน" ก่อนครบ 30 วัน (ครบแล้ว Drive ลบถาวร)',
+  data: 'เปิด Google Sheet เมนู ไฟล์ > ประวัติเวอร์ชัน แล้วคัดลอกค่าเดิมของเซลล์ในแท็บ "ใบสมัคร" คอลัมน์ "ข้อมูลทั้งหมด (JSON)" ของคำขอนี้กลับมา'
+};
+
+/** ข้อผิดพลาดที่ผู้ดูแลต้องแก้เองใน Sheet หรือ Drive · แอปผู้สมัครส่งอีเมลบอกผู้ดูแลตาม kind (Guard.gs) */
+function adminError_(kind, msg) {
+  var err = new Error(msg);
+  err.adminAlert = kind;
+  return err;
 }
 
 function colIndex_(cols, key) {

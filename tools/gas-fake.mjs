@@ -188,12 +188,23 @@ export function makeGas(opts = {}) {
         const bytes = file.blob.bytes || (opts.fileBytes ? opts.fileBytes(file) : []);
         return { getBytes: () => bytes, getContentType: () => file.blob.mime, getName: () => file.blob.name };
       },
-      setTrashed(t) { file.trashed = t; }, isTrashed: () => file.trashed,
+      setTrashed(t) { file.trashed = t; file.withParent = false; }, isTrashed: () => file.trashed,
       getParents: () => parentIter(file.parent),
       moveTo(dest) { file.parent = dest.id; return file; }
     };
     drive.files.set(fid, file);
     return file;
+  }
+  /**
+   * ถังขยะเหมือน Drive จริง (ลองจริง 20 ธ.ค. 69 — KBS-88): ลบโฟลเดอร์ → ของข้างในที่มีอยู่แล้วอยู่ในถังขยะด้วย
+   * ของที่สร้างในโฟลเดอร์นั้นทีหลังสร้างได้ตามปกติและไม่ขึ้นว่าอยู่ในถังขยะ · กู้โฟลเดอร์ → กลับมาเฉพาะของที่ไปถังขยะพร้อมโฟลเดอร์
+   */
+  function trashInside(id, t) {
+    for (const x of [...drive.folders.values(), ...drive.files.values()]) {
+      if (x.parent !== id || (t ? x.trashed : !x.withParent)) continue;
+      x.trashed = x.withParent = t;
+      if (drive.folders.has(x.id)) trashInside(x.id, t);
+    }
   }
   function folder(name, existingId, parent) {
     const id = existingId || 'fold' + ++drive.seq;
@@ -202,7 +213,7 @@ export function makeGas(opts = {}) {
       getId: () => id,
       getName: () => f.name,
       setName(n) { f.name = n; return f; },
-      setTrashed(t) { f.trashed = t; },
+      setTrashed(t) { f.trashed = t; f.withParent = false; trashInside(id, t); },
       isTrashed: () => f.trashed,
       getUrl: () => folderUrl(id),
       getParents: () => parentIter(f.parent),
@@ -344,6 +355,7 @@ export function makeGas(opts = {}) {
     /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ — เคลียร์แคชตั้งค่าเหมือนเริ่ม execution ใหม่ของ Apps Script */
     call(name, ...args) {
       ctx.settingsCache_ = null;
+      ctx.tabChecked_ = {};
       lockState.busy = false; // แต่ละ execution เริ่มใหม่ (ล็อกค้างจากครั้งก่อนไม่มีใน Apps Script จริง)
       const r = ctx[name](...JSON.parse(JSON.stringify(args)));
       assertSerializable(r, name);
@@ -359,8 +371,8 @@ export function makeGas(opts = {}) {
         mails,
         drive: {
           seq: drive.seq,
-          folders: [...drive.folders.values()].map((f) => ({ id: f.id, name: f.name, trashed: f.trashed, parent: f.parent })),
-          files: [...drive.files.values()].map((x) => ({ id: x.id, name: x.blob.name, mime: x.blob.mime, size: x.blob.length, trashed: x.trashed, parent: x.parent }))
+          folders: [...drive.folders.values()].map((f) => ({ id: f.id, name: f.name, trashed: f.trashed, withParent: f.withParent, parent: f.parent })),
+          files: [...drive.files.values()].map((x) => ({ id: x.id, name: x.blob.name, mime: x.blob.mime, size: x.blob.length, trashed: x.trashed, withParent: x.withParent, parent: x.parent }))
         }
       };
     },
@@ -371,11 +383,11 @@ export function makeGas(opts = {}) {
       for (const [k, e] of st.cache || []) cache.set(k, e);
       mails.push(...st.mails);
       drive.seq = st.drive.seq;
-      for (const f of st.drive.folders) { const fo = folder(f.name, f.id, f.parent); fo.trashed = f.trashed; }
+      for (const f of st.drive.folders) { Object.assign(folder(f.name, f.id, f.parent), { trashed: f.trashed, withParent: f.withParent }); }
       for (const x of st.drive.files) {
         // สถานะเก่า (ก่อน KBS-31) ไม่มี parent ของไฟล์ — หาจากรายการไฟล์ในโฟลเดอร์
         const parent = x.parent || (st.drive.folders.find((f) => (f.files || []).includes(x.id)) || {}).id || null;
-        makeFile(x.id, { name: x.name, mime: x.mime, length: x.size }, parent).trashed = x.trashed;
+        Object.assign(makeFile(x.id, { name: x.name, mime: x.mime, length: x.size }, parent), { trashed: x.trashed, withParent: x.withParent });
       }
     },
     setSetting(key, value) {

@@ -118,7 +118,7 @@ function staffRegions_(text) {
 /** รายชื่อเจ้าหน้าที่ทั้งหมดจากแท็บ "เจ้าหน้าที่" — อ่านตามชื่อหัวคอลัมน์ (ผู้ดูแลสลับคอลัมน์ได้) */
 function staffList_() {
   var sh = staffSs_().getSheetByName(SHEET_STAFF);
-  if (!sh) throw new Error('ไม่พบแท็บ "' + SHEET_STAFF + '" กรุณาให้เจ้าของระบบรัน setupStaff ครั้งแรก');
+  if (!sh) throw new Error('ไม่พบแท็บ "' + SHEET_STAFF + '" — ' + ADMIN_FIX.tab + ' · ติดตั้งครั้งแรกให้เจ้าของระบบรัน setupStaff');
   var last = sh.getLastRow();
   if (last < 2) return [];
   var width = Math.max(STAFF_COLS.length, sh.getLastColumn());
@@ -369,6 +369,7 @@ function setupStaff() {
   var owner = requireOwner_('setupStaff');
   var ss = staffSs_();
   var sh = ss.getSheetByName(SHEET_STAFF);
+  if (!sh && ss.getSheetByName(SHEET_REVIEWS)) throw tabGone_([SHEET_STAFF]); // ติดตั้งแล้ว แต่รายชื่อถูกลบหรือเปลี่ยนชื่อแท็บ (KBS-88)
   if (!sh) sh = ss.insertSheet(SHEET_STAFF);
   if (sh.getLastRow() === 0) {
     sh.getRange(1, 1, 1, STAFF_COLS.length).setValues([STAFF_COLS.map(function (c) { return c[1]; })])

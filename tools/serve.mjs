@@ -28,7 +28,7 @@ function gas() {
   g = makeGas({
     quiet: false,
     fileUrl: (id) => '/files/' + id,
-    folderUrl: (id) => '/admin#' + id,
+    folderUrl: (id) => '/admin#/folders/' + id, // มี /folders/<id> แบบลิงก์ Drive จริง ระบบจึงใช้โฟลเดอร์เดิมของคำขอซ้ำได้
     onFile: (id, blob) => writeFileSync(join(FILES, id), Buffer.from(blob.bytes))
   });
   if (existsSync(STATE)) g.importState(JSON.parse(readFileSync(STATE, 'utf8')));
@@ -68,7 +68,7 @@ function adminPage() {
       ${sh.name === 'ใบสมัคร' ? '<form method="post" action="/admin/unlock" class="row"><input name="id" placeholder="เลขคำขอ"><button>ปลดล็อก (สถานะ → ร่าง)</button></form>' : ''}</details>`;
   }).join('');
   // แสดงเป็นต้นไม้ตาม parent: ราก → เขตสุขภาพ → จังหวัด → สถานประกอบการ → คำขอ → หมวด (KBS-31)
-  const tree = (pid) => st.drive.folders.filter((f) => (f.parent || null) === pid).map((f) => `<li id="${f.id}">📁 ${esc(f.name)} ${f.trashed ? '<i>(ถังขยะ)</i>' : ''}<ul>${tree(f.id)}${
+  const tree = (pid) => st.drive.folders.filter((f) => (f.parent || null) === pid).map((f) => `<li id="/folders/${f.id}">📁 ${esc(f.name)} ${f.trashed ? '<i>(ถังขยะ)</i>' : ''}<ul>${tree(f.id)}${
     st.drive.files.filter((x) => x.parent === f.id).map((x) => `<li>${x.trashed ? '🗑️' : '📄'} <a href="/files/${x.id}">${esc(x.name)}</a> ${Math.round(x.size / 1024)} KB ${esc(x.mime)}</li>`).join('')}</ul></li>`).join('');
   const folders = tree(null);
   const mails = st.mails.slice().reverse().map((m) => `<div class="mail"><b>ถึง:</b> ${esc(m.to)}<br><b>เรื่อง:</b> ${esc(m.subject)}<pre>${esc(m.body)}</pre></div>`).join('') || '<p>ยังไม่มีอีเมล</p>';

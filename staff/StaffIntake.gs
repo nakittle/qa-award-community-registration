@@ -80,9 +80,10 @@ function finiteIn_(v, lo, hi) {
 
 /** ไฟล์ที่ยังใช้งาน แยกตามเลขคำขอ → {appId: [{slot, kb, kind}]} */
 function intakeFiles_() {
-  var sh = staffSs_().getSheetByName(SHEET_FILES);
   var out = bag_();
-  if (!sh || sh.getLastRow() < 2) return out;
+  if (!staffSs_().getSheetByName(SHEET_FILES)) return out;
+  var sh = sheet_(SHEET_FILES);
+  if (sh.getLastRow() < 2) return out;
   sh.getRange(2, 1, sh.getLastRow() - 1, FILE_COLS.length).getValues().forEach(function (r) {
     var f = rowToObj_(FILE_COLS, r);
     if (!f.appId || f.state === 'ลบแล้ว') return;
