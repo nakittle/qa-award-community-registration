@@ -1383,6 +1383,13 @@
     assert($$('tr.t-opts:not([hidden])').length === scored && /ซ่อน/.test(text('#t-all')), 'แสดงตัวเลือกทุกข้อ');
     click('#t-all');
     assert(!$$('tr.t-opts:not([hidden])').length, 'ซ่อนตัวเลือกทุกข้อ');
+    // จอแคบแต่ละข้อเป็นการ์ด: ข้อที่ชี้หรือโฟกัสอยู่ต้องมีสีเต็มการ์ด ไม่ใช่เป็นช่อง ๆ (เจอบน iPhone จำลอง)
+    var card = $('#card-items'), btn = $('[data-item="' + pick.it.id + '"]'), clear = 'rgba(0, 0, 0, 0)', bg = function (e) { return getComputedStyle(e).backgroundColor; };
+    card.style.width = '340px';
+    btn.focus();
+    var tint = bg(btn.closest('tr')), cells = Array.prototype.map.call(btn.closest('tr').children, bg);
+    card.style.width = '';
+    assert(tint !== clear && cells.every(function (c) { return c === clear; }), 'จอแคบ: สีของข้อที่เลือก ' + tint + ' · ช่อง ' + cells.join(' '));
     // เขตสุขภาพ
     var region = String(done.filter(function (r) { return r.region; })[0].region);
     pickValue('#t-f-region', region);
