@@ -74,7 +74,8 @@ function bootData_(page) {
     console.warn('เปิดหน้าด้วยเนื้อหาเริ่มต้น: ' + err);
     content = contentFromRows_(DEFAULT_CONTENT);
   }
-  var settings = publicSettings_(getSettings_());
+  var all = getSettings_();
+  var settings = publicSettings_(all);
   var win;
   try { win = applyWindow_(); } catch (err2) { win = { open: false, settingsError: true, reason: 'ระบบขัดข้องชั่วคราว กรุณาลองใหม่ภายหลัง' }; }
   return {
@@ -84,6 +85,7 @@ function bootData_(page) {
     window: win,
     refMs: refDateMs_(),
     awards: QA_AWARD_ORDER.map(function (id) { return QA_AWARDS[id]; }),
+    criteriaPdf: criteriaPdfs_(all),
     productTypes: QA_PRODUCT_TYPES,
     herbForms: QA_HERB_FORMS,
     levelPct: QA_LEVEL_PCT,
@@ -91,6 +93,24 @@ function bootData_(page) {
     maxFiles: MAX_FILES_PER_APP,
     maxReqFiles: MAX_FILES_PER_REQUEST
   };
+}
+
+/**
+ * ไฟล์ PDF เกณฑ์ของแต่ละประเภท (KBS-97) จากแถว criteriaPdfA/B/P/E ในแท็บ "ตั้งค่า" → { annual: {view, download}, ... }
+ * ลิงก์ Google Drive (/file/d/ID/... หรือ ?id=ID) → หน้าดูไฟล์ + ลิงก์ดาวน์โหลดตรง · ลิงก์ https อื่นใช้ลิงก์เดียวกันทั้งสองปุ่ม
+ * ไม่ใช่ https ไม่แสดง (กันลิงก์ javascript: และลิงก์ที่ไม่ปลอดภัย)
+ */
+function criteriaPdfs_(s) {
+  var out = {};
+  QA_AWARD_ORDER.forEach(function (id) {
+    var url = String(s['criteriaPdf' + QA_AWARDS[id].code] || '').trim();
+    if (!/^https:\/\/\S+$/i.test(url)) return;
+    var m = /^https:\/\/drive\.google\.com\/(?:file\/d\/([\w-]+)|(?:open|uc)\?(?:[^#]*&)?id=([\w-]+))/.exec(url);
+    var fid = m && (m[1] || m[2]);
+    out[id] = fid ? { view: 'https://drive.google.com/file/d/' + fid + '/view', download: 'https://drive.google.com/uc?export=download&id=' + fid }
+      : { view: url, download: url };
+  });
+  return out;
 }
 
 /** JSON ที่ฝังใน <script> ได้อย่างปลอดภัย */

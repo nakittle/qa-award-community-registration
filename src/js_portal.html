@@ -201,7 +201,8 @@ var Portal = (function () {
         return '<button class="card choose' + (hl ? ' hl' : '') + '" data-new="' + esc(a.id) + '"' + (open ? '' : ' disabled') + '>' +
           '<span class="choose-code">ประเภท ' + esc(a.code) + (hl ? '<em class="choose-tag">' +
           App.icon('check', 16) + 'ประเภทที่คุณเลือกไว้</em>' : '') + (open ? App.icon('arrow-right') : '') + '</span>' +
-          '<b>' + esc(a.title) + '</b><span>' + esc(a.summary) + '</span></button>';
+          '<b>' + esc(a.title) + '</b><span>' + esc(a.summary) + '</span>' +
+          (a.notice ? '<strong class="choose-notice">' + App.icon('alert-triangle', 16) + esc(a.notice) + '</strong>' : '') + '</button>';
       }).join('') + '</div></section>';
   }
 
@@ -275,7 +276,8 @@ var Portal = (function () {
 
   function createApp(awardId) {
     var aw = App.award(awardId);
-    App.ask('สร้างคำขอใหม่ ประเภท "' + aw.title + '" ?', 'สร้างคำขอ').then(function (ok) {
+    // ประเภทที่มีเงื่อนไขผู้สมัคร (Best of the best) แจ้งเด่นใน popup ก่อนสร้างคำขอ (KBS-97)
+    App.ask('สร้างคำขอใหม่ ประเภท "' + aw.title + '" ?', aw.notice ? 'มีคุณสมบัติครบ สร้างคำขอ' : 'สร้างคำขอ', aw.notice).then(function (ok) {
       if (ok) doCreate(awardId);
     });
   }

@@ -66,6 +66,7 @@ npx clasp login
 3. **ตั้งค่า** เปิด Sheet (`npx clasp open-container`) → รีเฟรช → เมนู **QA Award > ตั้งค่าระบบ (ครั้งแรก)** → อนุญาตสิทธิ์
    ระบบจะสร้างแท็บ ใบสมัคร / ไฟล์แนบ / ตั้งค่า / เนื้อหาเว็บ และโฟลเดอร์ Drive สำหรับไฟล์แนบ
 4. **กรอกแท็บ "ตั้งค่า"** อย่างน้อย `adminEmails`, `openDate`, `closeDate`, (`logoUrl` ไม่ต้องกรอก ถ้าว่างจะใช้โลโก้ อย. ที่ฝังในระบบ)
+   · ไฟล์ PDF เกณฑ์ 4 ประเภท: อัปโหลดขึ้น Google Drive แชร์แบบ "ทุกคนที่มีลิงก์" ดูได้ แล้ววางลิงก์ที่ `criteriaPdfA` / `criteriaPdfB` / `criteriaPdfP` / `criteriaPdfE` หน้าแรกจะมีปุ่มดูและดาวน์โหลด (KBS-97) · ว่างไว้ = ไม่แสดงปุ่ม
 5. **Deploy** ใน Apps Script: Deploy > New deployment > Web app
    Execute as: **Me** · Who has access: **Anyone** → คัดลอก URL `/exec` ไปใส่ในแท็บ "ตั้งค่า" เพิ่มแถว key `applicantUrl`
 6. **ทดสอบ** เมนู **QA Award > ทดสอบระบบ** ต้องผ่านทุกข้อ แล้วทำ UAT ตาม [docs/TESTING.md](docs/TESTING.md)
