@@ -460,6 +460,25 @@
   }
   .cta-band .wrap { padding-block: var(--space-7); }
   .cta-band p { color: var(--divider); margin-top: var(--space-1); }
+
+  /* ---------- ภาพประกอบลายเส้นของหน้าแรก (KBS-108) · SVG วาดเอง ประดับเท่านั้น ---------- */
+  .landing-art { flex: none; color: var(--c-royal); pointer-events: none; }
+  .landing-art svg { display: block; width: 100%; height: auto; }
+  .landing-art .art-gold { stroke: var(--c-gold); }
+  .landing-art .art-soft { opacity: .45; }
+  .hero { position: relative; }
+  .hero > .art-village { position: absolute; inset: auto 0 0; color: var(--c-gold); opacity: .3; }
+  .hero > .art-village svg { height: clamp(5rem, 13vw, 10rem); }
+  .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-5); }
+  .section-head > .landing-art { width: clamp(10rem, 18vw, 15rem); margin-bottom: calc(-1 * var(--space-3)); }
+  .cta-copy { display: flex; align-items: center; gap: var(--space-5); }
+  .cta-band .art-ceremony { width: 9rem; color: var(--c-gold-light); }
+  .cta-band .art-ceremony .art-gold { stroke: var(--c-gold); }
+  @media (max-width: 767px) {
+    .section-head { flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+    .section-head > .landing-art { width: 8rem; margin-bottom: 0; }
+    .cta-band .art-ceremony { display: none; }
+  }
   .site-footer { background: var(--inverse-bg); color: var(--inverse-text); }
   .site-footer .wrap { padding-block: var(--space-8) var(--space-5); }
   .foot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
@@ -1149,6 +1168,11 @@
     .landing .reveal { animation: reveal var(--dur-focal) var(--ease-emphasis) calc(var(--i, 0) * 90ms) backwards; }
     .landing h2.reveal::before { transform-origin: 50% 100%; animation: mark-in var(--dur-focal) var(--ease-out) 240ms backwards; }
     .landing .reveal:not(.shown), .landing h2.reveal:not(.shown)::before { animation-play-state: paused; }
+    /* ภาพประกอบ (KBS-108): เส้นหลักลากครั้งเดียวตามหลังชิ้นที่ปรากฏ · ทิวเขาใน Hero ลากตอนเปิดหน้า */
+    :is(.hero > .art-village, .landing .reveal.shown) .art-trace {
+      stroke-dasharray: 1; animation: art-draw 1.4s var(--ease-out) calc(var(--dur-focal) * .5) backwards;
+    }
+    .hero > .art-village .art-trace { animation-duration: 2.4s; animation-delay: 400ms; }
     /* ชิ้นที่อยู่แถวเดียวกันตามกันจากซ้ายไปขวา · จอเล็กเรียงแนวตั้งอยู่แล้ว จึงไม่ต้องหน่วง */
     @media (min-width: 768px) {
       :is(.award-grid, .prep, .cta-band .wrap) > :nth-child(even), .process-list > :is(:nth-child(2), :nth-child(5)) { --i: 1; }
@@ -1220,6 +1244,7 @@
   @keyframes medal-load { to { --glint-load: 0%; } }
   @keyframes mark-in { from { transform: scaleY(0); } }
   @keyframes reveal { from { opacity: 0; translate: 0 var(--space-8); } }
+  @keyframes art-draw { from { stroke-dashoffset: 1; } }
   @keyframes rule-draw { from { transform: scaleX(0); } }
   @keyframes medal-arrive { from { opacity: 0; scale: .84; transform: translateY(var(--space-6)); } } /* transform: medal-drift คุม translate */
   @keyframes medal-drift { to { translate: 0 var(--space-9); } }
