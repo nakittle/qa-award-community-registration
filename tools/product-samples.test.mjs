@@ -28,7 +28,7 @@ const ANSWERS = { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, 
 function readyProduct(g) {
   const { id } = g.api('apiCreateApp', 'product');
   g.api('apiSaveApp', id, { applicant: { name: AP.name, province: AP.province }, answers: {} });
-  for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a']) g.api('apiUpload', id, s, s + '.pdf', 'application/pdf', PDF);
+  for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a', '3.5a']) g.api('apiUpload', id, s, s + '.pdf', 'application/pdf', PDF);
   for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.api('apiUpload', id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   return id;
 }

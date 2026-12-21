@@ -32,7 +32,7 @@ function annual(g, tok) {
     consent: true
   };
   g.call('apiSaveApp', tok, id, data, g.ctx.findApp_(id).obj.updatedAt);
-  for (const s of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a']) g.call('apiUpload', tok, id, s, s + '.pdf', 'application/pdf', PDF);
+  for (const s of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a', '4.1a']) g.call('apiUpload', tok, id, s, s + '.pdf', 'application/pdf', PDF); // 4.1a แบบฟอร์มประวัติ (KBS-107)
   const submit = () => g.call('apiSubmit', tok, id, data, g.ctx.findApp_(id).obj.updatedAt);
   return { id, submit };
 }
@@ -53,10 +53,10 @@ test('สรุปใบสมัคร (qaSummary) บอกภาพที่�
   const { g } = fresh();
   const aw = g.ctx.QA_AWARDS.annual;
   const none = plain(g.ctx.qaSummary(aw, { applicant: {}, answers: {}, files: {} }, Date.now(), g.ctx.QA_LEVEL_PCT));
-  assert.deepEqual(none.missingPhotos, ['ภาพผลิตภัณฑ์', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ภาพสถานที่ผลิต มุมกว้าง']);
-  const files = { 'ph-product': [1], 'ph-sign': [1], 'ph-wide': [1] };
+  assert.deepEqual(none.missingProfile.slice(1), ['ภาพผลิตภัณฑ์', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ภาพสถานที่ผลิต มุมกว้าง']); // [0] = แบบฟอร์มประวัติ (KBS-107)
+  const files = { '4.1a': [1], 'ph-product': [1], 'ph-sign': [1], 'ph-wide': [1] };
   const all = plain(g.ctx.qaSummary(aw, { applicant: {}, answers: {}, files }, Date.now(), g.ctx.QA_LEVEL_PCT));
-  assert.deepEqual(all.missingPhotos, []);
+  assert.deepEqual(all.missingProfile, []);
   assert.equal(all.max, none.max);
   assert.deepEqual([all.lo, all.hi], [none.lo, none.hi], 'ภาพไม่มีผลต่อคะแนน');
 });
@@ -64,11 +64,11 @@ test('สรุปใบสมัคร (qaSummary) บอกภาพที่�
 test('ส่งไม่ได้จนกว่าจะแนบภาพครบ 3 ช่อง · ช่องภาพไม่รับ PDF · รับ JPG และ PNG', () => {
   const { g, tok } = fresh();
   const { id, submit } = annual(g, tok);
-  throws(submit, /ยังไม่ได้แนบภาพประกอบ: ภาพผลิตภัณฑ์, ภาพสถานที่ผลิต เห็นป้ายชื่อ, ภาพสถานที่ผลิต มุมกว้าง/);
+  throws(submit, /ยังไม่ได้แนบในขั้นข้อมูลผู้สมัคร: ภาพผลิตภัณฑ์, ภาพสถานที่ผลิต เห็นป้ายชื่อ, ภาพสถานที่ผลิต มุมกว้าง/);
   throws(() => g.call('apiUpload', tok, id, 'ph-product', 'a.pdf', 'application/pdf', PDF), /รับเฉพาะรูปภาพ JPG หรือ PNG/);
   g.call('apiUpload', tok, id, 'ph-product', 'สินค้า.jpg', 'image/jpeg', JPG);
   g.call('apiUpload', tok, id, 'ph-sign', 'ป้าย.png', 'image/png', PNG);
-  throws(submit, /ยังไม่ได้แนบภาพประกอบ: ภาพสถานที่ผลิต มุมกว้าง$/);
+  throws(submit, /ยังไม่ได้แนบในขั้นข้อมูลผู้สมัคร: ภาพสถานที่ผลิต มุมกว้าง$/);
   g.call('apiUpload', tok, id, 'ph-wide', 'มุมกว้าง.jpg', 'image/jpeg', JPG);
   const r = submit();
   assert.ok(r.scoreHi > 0);
@@ -85,12 +85,11 @@ test('ภาพเก็บในโฟลเดอร์ "00 ข้อมูล
   assert.equal(file.getParents().next().getName(), '00 ข้อมูลสถานประกอบการ (ประวัติ ภาพถ่าย)');
 });
 
-test('หน้าเว็บ: ขั้น "ภาพประกอบ" ก่อนตรวจทาน · ช่องภาพรับเฉพาะ .jpg/.jpeg/.png · หน้าแรกบอกว่าต้องเตรียมภาพ', () => {
+test('หน้าเว็บ: ช่องภาพ (ในขั้นข้อมูลผู้สมัคร — KBS-107) รับเฉพาะ .jpg/.jpeg/.png · หน้าแรกบอกว่าต้องเตรียมภาพ', () => {
   const form = readFileSync(new URL('../src/js_form.html', import.meta.url), 'utf8');
-  assert.match(form, /\{ id: 'photos', title: 'ภาพประกอบ' \}/);
   assert.match(form, /IMAGE_ACCEPT = '\.jpg,\.jpeg,\.png'/);
   assert.match(form, /slot\.image \? IMAGE_ACCEPT : ACCEPT/);
   assert.match(form, /ช่องนี้รับเฉพาะรูปภาพ/);
   const landing = readFileSync(new URL('../src/js_landing.html', import.meta.url), 'utf8');
-  assert.match(landing, /a\.photos \|\| \[\]\)\.forEach/);
+  assert.match(landing, /qaProfileSlots\(a\)\.forEach/);
 });

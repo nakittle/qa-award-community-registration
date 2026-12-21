@@ -268,8 +268,13 @@
   test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {
     annualId = await create('annual');
     assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);
-    assert($$('.step').length === 7, 'ต้องมี 7 ขั้นตอน (ข้อมูลผู้สมัคร + 4 หมวด + ภาพประกอบ + ตรวจทาน — KBS-104)');
-    assert($$('.step')[5].textContent.indexOf('ภาพประกอบ') >= 0, 'ขั้นก่อนตรวจทานต้องเป็นภาพประกอบ');
+    assert($$('.step').length === 6, 'ต้องมี 6 ขั้นตอน (ข้อมูลผู้สมัคร + 4 หมวด + ตรวจทาน — ภาพประกอบอยู่ในขั้นแรก KBS-107)');
+    assert(!$$('.step').some(function (b) { return /ภาพประกอบ/.test(b.textContent); }), 'ต้องไม่มีขั้นภาพประกอบแยก');
+    // KBS-107: ขั้นแรกมีแบบฟอร์มประวัติ + ภาพ 3 ภาพ · ปุ่มแบบฟอร์มตัวอย่างกดไม่ได้ (ยังไม่ใส่ลิงก์)
+    ['4.1a', 'ph-product', 'ph-sign', 'ph-wide'].forEach(function (k) { assert($('.profile-files [data-slot-box="' + k + '"]'), 'ขั้นแรกต้องมีช่อง ' + k); });
+    var tpl = $('[data-slot-box="4.1a"] .slot-template button');
+    assert(tpl && tpl.disabled && /ดาวน์โหลดแบบฟอร์มตัวอย่าง/.test(tpl.textContent), 'ปุ่มแบบฟอร์มตัวอย่างต้องกดไม่ได้');
+    assert(/เร็ว ๆ นี้/.test(text('[data-slot-box="4.1a"] .slot-template')), 'บอกว่าไฟล์ตัวอย่างจะมาเร็ว ๆ นี้');
   });
 
   test('KBS-31 ข้อมูลผู้สมัครยังไม่ครบ: ไปขั้นถัดไป/แนบไฟล์ไม่ได้ · จังหวัดเลือกจากรายการ', async function () {
@@ -284,7 +289,8 @@
     goStepTitled('ตรวจทาน');
     await sleep(80);
     assert(/ข้อมูลผู้สมัคร/.test(text('.step.on')), 'กดขั้นตอนข้าม ก็ต้องยังอยู่ขั้นข้อมูลผู้สมัคร');
-    assert(!$('input[data-up]'), 'ยังต้องไม่เห็นช่องแนบไฟล์');
+    assert($$('input[data-up]').length && $$('input[data-up]').every(function (i) { return i.disabled; }), 'ช่องแนบไฟล์ในขั้นแรกต้องกดไม่ได้จนกว่าจะกรอกชื่อและจังหวัด (KBS-107)');
+    assert(!$('#profile-gate').hidden, 'ต้องบอกว่ากรอกชื่อและจังหวัดก่อนแนบไฟล์');
     clearToast();
   });
 
@@ -509,16 +515,21 @@
     assert($('input[data-ap="herbForm"]:checked').value === 'internal', 'รูปแบบสมุนไพรหาย');
   });
 
-  test('KBS-104 ภาพประกอบ 3 ภาพ: ยังไม่แนบส่งไม่ได้ · ช่องภาพไม่รับ PDF · แนบรูปครบแล้วขั้นนี้ครบ', async function () {
+  test('KBS-104/107 แบบฟอร์มประวัติ + ภาพ 3 ภาพในขั้นข้อมูลผู้สมัคร: ยังไม่แนบส่งไม่ได้ · ช่องภาพไม่รับ PDF · แนบครบแล้วขั้นแรกครบ', async function () {
     var keys = ['ph-product','ph-sign','ph-wide'];
     var box = function (k) { return '[data-slot-box="' + k + '"]'; };
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#submit'); }, 'หน้าตรวจทาน');
-    var photoLinks = $$('[data-step-link]').filter(function (a) { return /^ภาพประกอบ — ยังไม่ได้แนบ /.test(a.textContent); });
-    assert(photoLinks.length === 3, 'ต้องแจ้งว่ายังไม่ได้แนบภาพประกอบครบ 3 ภาพ: ' + text('.notice.red'));
+    var photoLinks = $$('[data-step-link]').filter(function (a) { return /^ข้อมูลผู้สมัคร — ยังไม่ได้แนบ /.test(a.textContent); });
+    assert(photoLinks.length === 4, 'ต้องแจ้งว่ายังไม่ได้แนบแบบฟอร์มประวัติและภาพ 3 ภาพ: ' + text('.notice.red'));
+    assert(/แบบฟอร์มประวัติความเป็นมา/.test(photoLinks[0].textContent), 'รายการแรกคือแบบฟอร์มประวัติ');
     photoLinks[0].click();
-    await waitFor(function () { return $(box('ph-product')); }, 'คลิกแล้วไปขั้นภาพประกอบ');
-    assert(text('#stage-title') === 'ภาพประกอบ', 'หัวขั้นต้องเป็นภาพประกอบ: ' + text('#stage-title'));
+    await waitFor(function () { return $(box('ph-product')) && $(box('4.1a')); }, 'คลิกแล้วไปขั้นข้อมูลผู้สมัคร');
+    assert(/ข้อมูลผู้สมัคร/.test(text('.step.on')), 'ต้องอยู่ขั้นข้อมูลผู้สมัคร: ' + text('.step.on'));
+    assert($('input[data-up="4.1a"]') && !$('input[data-up="4.1a"]').disabled && $('#profile-gate').hidden, 'กรอกชื่อและจังหวัดแล้ว แนบไฟล์ได้');
+    assert(/จำเป็น/.test(text(box('4.1a') + ' legend')), 'แบบฟอร์มประวัติต้องจำเป็น');
+    attach('4.1a', [pdf('ประวัติ.pdf')]);
+    await waitFor(function () { return !$('.uploading') && $$(box('4.1a') + ' .file').length === 1; }, 'แนบแบบฟอร์มประวัติ', 20000);
     keys.forEach(function (k) {
       var inp = $('input[data-up="' + k + '"]');
       assert(inp && inp.accept === '.jpg,.jpeg,.png', k + ' ต้องรับเฉพาะรูป: ' + (inp && inp.accept));
@@ -531,8 +542,11 @@
     await waitFor(function () { return !$('.uploading') && keys.every(function (k) { return $$(box(k) + ' .file').length === 1; }); }, 'แนบรูปครบ 3 ช่อง', 20000);
     var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(keys.every(function (k) { return (r.files[k] || []).length === 1; }), 'เซิร์ฟเวอร์ต้องมีภาพครบ: ' + JSON.stringify(Object.keys(r.files)));
-    var st = $$('[data-step]').filter(function (b) { return /ภาพประกอบ/.test(b.textContent); })[0];
-    assert(st && /ครบแล้ว/.test(st.textContent), 'ขั้นภาพประกอบต้องครบแล้ว: ' + (st && st.textContent));
+    var st = $$('[data-step]').filter(function (b) { return /ข้อมูลผู้สมัคร/.test(b.textContent); })[0];
+    assert(st && /ครบแล้ว/.test(st.textContent), 'ขั้นข้อมูลผู้สมัครต้องครบแล้ว: ' + (st && st.textContent));
+    goStepTitled('เศรษฐกิจ');
+    await waitFor(function () { return $('[data-item="4.1"]'); }, 'ขั้นหมวด 4');
+    assert(!$('[data-item="4.1"] [data-slot-box="4.1a"]') && /แนบที่ขั้น/.test(text('[data-item="4.1"] .profile-ref')), 'ข้อ 4.1 ต้องบอกว่าแบบฟอร์มประวัติแนบที่ขั้นข้อมูลผู้สมัคร');
   });
 
   test('ตรวจทาน: ปุ่มส่งต้องรอติ๊กรับรอง แล้วส่งสำเร็จ', async function () {

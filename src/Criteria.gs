@@ -118,6 +118,25 @@ function qaSiteItem_(n, title, desc) {
 function qaPhoto_(key, label, hint) {
   return { key: key, label: label, hint: hint, required: true, image: true };
 }
+/**
+ * แบบฟอร์มประวัติความเป็นมา (KBS-107) — จำเป็นก่อนส่ง · หน้าผู้สมัครแสดงในขั้นแรก "ข้อมูลผู้สมัคร" (profile)
+ * แต่ยังเป็นไฟล์ของข้อเกณฑ์เดิม (A 4.1 · P 3.5 · E 3.10) กรรมการจึงเห็นไฟล์ตอนให้คะแนนข้อนั้น
+ * template: มีปุ่มดาวน์โหลดแบบฟอร์มตัวอย่าง (ลิงก์จากแถว historyFormUrl ในแท็บ "ตั้งค่า" · ว่าง = ปุ่มกดไม่ได้)
+ */
+function qaHistoryFile_(key) {
+  return { key: key, label: 'แบบฟอร์มประวัติความเป็นมา', required: true, profile: true, template: true,
+    hint: 'กรอกตามแบบฟอร์มที่กำหนด ใช้ประกอบการพิจารณาและจัดทำสไลด์นำเสนอ' };
+}
+
+/** ช่องแนบไฟล์ในขั้นข้อมูลผู้สมัคร ตามลำดับที่แสดง: แบบฟอร์มประวัติ (ถ้ามี) แล้วภาพประกอบ 3 ภาพ (KBS-107) */
+function qaProfileSlots(award) {
+  var out = [];
+  (award.sections || []).forEach(function (s) {
+    s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.profile) out.push(f); }); });
+  });
+  return out.concat(award.photos || []);
+}
+
 var QA_PHOTOS = [
   qaPhoto_('ph-product', 'ภาพผลิตภัณฑ์', 'ผลิตภัณฑ์ที่สมัคร เห็นบรรจุภัณฑ์และฉลากด้านหน้าชัดเจน'),
   qaPhoto_('ph-sign', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ด้านหน้าสถานที่ผลิต อ่านป้ายชื่อสถานประกอบการได้'),
@@ -233,7 +252,7 @@ var QA_AWARDS = {
               { id: 'highlight', label: 'ความโดดเด่นของสถานประกอบการ เช่น Creative SME นวัตกรรม NIA ESG/BCG/Green industry SME National Awards', points: 2 }
             ],
             files: [
-              qaFile_('4.1a', 'แบบฟอร์มประวัติความเป็นมา', false),
+              qaHistoryFile_('4.1a'), // KBS-107
               qaFile_('4.1b', 'ไฟล์โลโก้', false),
               qaFile_('4.1c', 'ภาพผลิตภัณฑ์ 3 ภาพ', false),
               qaFile_('4.1d', 'ภาพหน้าโรงงาน 2 ภาพ (เห็นป้ายชื่อ และมุมกว้าง)', false),
@@ -535,7 +554,7 @@ var QA_AWARDS = {
               { id: 'factory', label: 'ภาพหน้าโรงงานเห็นป้ายชื่อ และภาพมุมกว้าง', points: 1 }
             ],
             files: [
-              qaFile_('3.5a', 'แบบฟอร์มประวัติความเป็นมา', false),
+              qaHistoryFile_('3.5a'), // KBS-107
               qaFile_('3.5b', 'ภาพผลิตภัณฑ์ 3 ภาพ และโลโก้', false),
               qaFile_('3.5c', 'ภาพหน้าโรงงาน', false)
             ] },
@@ -780,7 +799,7 @@ var QA_AWARDS = {
               { id: 'factory', label: 'ภาพหน้าโรงงานเห็นป้ายชื่อ และภาพมุมกว้าง', points: 1 }
             ],
             files: [
-              qaFile_('3.10a', 'แบบฟอร์มประวัติความเป็นมา', false),
+              qaHistoryFile_('3.10a'), // KBS-107
               qaFile_('3.10b', 'ภาพผลิตภัณฑ์ 3 ภาพ และโลโก้', false),
               qaFile_('3.10c', 'ภาพหน้าโรงงาน', false)
             ] },
@@ -1034,7 +1053,7 @@ function qaGateResult(item, ans, files) {
 function qaSummary(award, data, refMs, pctTable) {
   var d = data || {}, ap = d.applicant || {}, answers = d.answers || {}, files = d.files || {};
   var ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: refMs };
-  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [], missingPhotos: [], unansweredRequired: [], invalidAnswers: [] };
+  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [], missingProfile: [], unansweredRequired: [], invalidAnswers: [] };
   for (var s = 0; s < award.sections.length; s++) {
     var sec = award.sections[s], sr = { id: sec.id, title: sec.short || sec.title, max: sec.max, lo: 0, hi: 0, answered: 0, scored: 0 };
     for (var i = 0; i < sec.items.length; i++) {
@@ -1054,12 +1073,12 @@ function qaSummary(award, data, refMs, pctTable) {
       if (r.invalid) out.invalidAnswers.push(it.id);
       if (it.requireAnswer && !r.answered && !r.invalid) out.unansweredRequired.push(it.id);
       var fl = it.files || [];
-      for (var f = 0; f < fl.length; f++) if (fl[f].required && !(files[fl[f].key] || []).length) out.missingRequiredFiles.push(it.id + ' ' + fl[f].label);
+      for (var f = 0; f < fl.length; f++) if (fl[f].required && !fl[f].profile && !(files[fl[f].key] || []).length) out.missingRequiredFiles.push(it.id + ' ' + fl[f].label);
     }
     out.lo += sr.lo; out.hi += sr.hi; out.max += sec.max;
     out.sections.push(sr);
   }
-  var ph = award.photos || []; // ภาพประกอบการนำเสนอ (KBS-104)
-  for (var p = 0; p < ph.length; p++) if (ph[p].required && !(files[ph[p].key] || []).length) out.missingPhotos.push(ph[p].label);
+  // ไฟล์ในขั้นข้อมูลผู้สมัคร: แบบฟอร์มประวัติ + ภาพประกอบ (KBS-104, KBS-107) · ไม่นับซ้ำใน missingRequiredFiles
+  qaProfileSlots(award).forEach(function (sl) { if (sl.required && !(files[sl.key] || []).length) out.missingProfile.push(sl.label); });
   return out;
 }

@@ -86,6 +86,7 @@ function bootData_(page) {
     refMs: refDateMs_(),
     awards: QA_AWARD_ORDER.map(function (id) { return QA_AWARDS[id]; }),
     criteriaPdf: criteriaPdfs_(all),
+    historyForm: driveLinks_(all.historyFormUrl), // KBS-107
     productTypes: QA_PRODUCT_TYPES,
     herbForms: QA_HERB_FORMS,
     levelPct: QA_LEVEL_PCT,
@@ -103,14 +104,20 @@ function bootData_(page) {
 function criteriaPdfs_(s) {
   var out = {};
   QA_AWARD_ORDER.forEach(function (id) {
-    var url = String(s['criteriaPdf' + QA_AWARDS[id].code] || '').trim();
-    if (!/^https:\/\/\S+$/i.test(url)) return;
-    var m = /^https:\/\/drive\.google\.com\/(?:file\/d\/([\w-]+)|(?:open|uc)\?(?:[^#]*&)?id=([\w-]+))/.exec(url);
-    var fid = m && (m[1] || m[2]);
-    out[id] = fid ? { view: 'https://drive.google.com/file/d/' + fid + '/view', download: 'https://drive.google.com/uc?export=download&id=' + fid }
-      : { view: url, download: url };
+    var links = driveLinks_(s['criteriaPdf' + QA_AWARDS[id].code]);
+    if (links) out[id] = links;
   });
   return out;
+}
+
+/** ลิงก์ไฟล์จากแท็บ "ตั้งค่า" → { view, download } · ไม่ใช่ https = null (ใช้กับ PDF เกณฑ์ และแบบฟอร์มประวัติตัวอย่าง KBS-107) */
+function driveLinks_(value) {
+  var url = String(value || '').trim();
+  if (!/^https:\/\/\S+$/i.test(url)) return null;
+  var m = /^https:\/\/drive\.google\.com\/(?:file\/d\/([\w-]+)|(?:open|uc)\?(?:[^#]*&)?id=([\w-]+))/.exec(url);
+  var fid = m && (m[1] || m[2]);
+  return fid ? { view: 'https://drive.google.com/file/d/' + fid + '/view', download: 'https://drive.google.com/uc?export=download&id=' + fid }
+    : { view: url, download: url };
 }
 
 /** JSON ที่ฝังใน <script> ได้อย่างปลอดภัย */
@@ -120,6 +127,6 @@ function safeJson_(obj) {
 
 /** ฟังก์ชันคำนวณคะแนนชุดเดียวกับเซิร์ฟเวอร์ ส่งไปใช้บนหน้าเว็บ */
 function sharedJs_() {
-  return [qaYearsBetween, qaNum, qaBadNum, qaCalcValue, qaLevelOf, qaItemResult, qaGateResult, qaSummary, qaApplicantOptional]
+  return [qaYearsBetween, qaNum, qaBadNum, qaCalcValue, qaLevelOf, qaItemResult, qaGateResult, qaProfileSlots, qaSummary, qaApplicantOptional]
     .map(function (f) { return f.toString(); }).join('\n');
 }
