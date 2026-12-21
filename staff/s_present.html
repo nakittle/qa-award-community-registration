@@ -1,0 +1,407 @@
+<script>
+/* ===== โหมดนำเสนอต่อคณะกรรมการใหญ่ (KBS-105) — ผู้ดูแลและผู้บริหาร
+   เลือกประเภทรางวัลและสถานประกอบการ (ค่าเริ่มต้น 20 อันดับแรกที่ส่งผลแล้ว) แล้วเปิดสไลด์เต็มจอ
+   ต่อ 1 ราย 3 สไลด์: ภาพรวม (ภาพประกอบ 3 ภาพ คะแนนรวม รายด้าน) · คะแนนรายข้อ · ความเห็นและประเด็นพิจารณา
+   ไฟล์ทุกไฟล์โหลดผ่านเว็บแอป (apiPresentFile) เป็น blob ในหน้า ไม่มีลิงก์ Drive ===== */
+var Present = (function () {
+  var esc = Staff.esc, fmt = Staff.fmt, icon = Staff.icon, R = Review;
+  var DEFAULT_PICK = 20;
+  var KINDS = ['sum', 'items', 'talk'];
+  var KIND_LABEL = { sum: 'ภาพรวม', items: 'คะแนนรายข้อ', talk: 'ความเห็นกรรมการ' };
+  var RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
+
+  // pick[award] = {id: true} ที่เลือกไว้ (จำแยกประเภท) · deck = กำลังนำเสนอ · det/F = รายละเอียดและไฟล์ที่โหลดแล้ว
+  var P = { req: 0 };
+  function reset() {
+    P.req++;
+    closeDeck(true);
+    Object.keys(P.F || {}).forEach(function (k) { if (P.F[k].url) URL.revokeObjectURL(P.F[k].url); });
+    P.award = ''; P.data = null; P.loading = false; P.error = ''; P.pick = {}; P.det = {}; P.F = {}; P.deck = null;
+  }
+  P.F = {};
+  reset();
+  Staff.onReset(reset);
+
+  function awardName(code) { return code + ' ' + R.AWARD_CHIP[code]; }
+  function place(a) { return (a.province ? 'จ.' + a.province : 'ไม่ระบุจังหวัด') + (a.region ? ' · เขตสุขภาพที่ ' + a.region : ''); }
+  function picked() { return P.data ? P.data.apps.filter(function (a) { return P.pick[P.award][a.id]; }) : []; }
+  function resultChip(r) { return r ? '<span class="pr-res ' + esc(r) + '">' + (r === 'pass' ? icon('check-circle', 16) : icon('alert-circle', 16)) + esc(RESULT[r] || r) + '</span>' : ''; }
+
+  /* ---------------- หน้าเลือก ---------------- */
+  function head() {
+    return R.pageHead('นำเสนอคณะกรรมการ', 'นำเสนอผลการให้คะแนนทีละสถานประกอบการแบบเต็มจอ: ภาพประกอบ คะแนนรวม คะแนนรายข้อ และความเห็นกรรมการ · เฉพาะคำขอที่กรรมการส่งผลแล้ว', 'pr-reload', P.loading);
+  }
+  function listCard() {
+    var d = P.data, sel = P.pick[P.award], n = picked().length;
+    if (!d.apps.length) {
+      return '<div class="s-card"><div class="s-empty">ยังไม่มีคำขอรางวัล ' + esc(awardName(P.award)) + ' ที่กรรมการส่งผลแล้ว</div></div>';
+    }
+    var rows = d.apps.map(function (a, i) {
+      var on = !!sel[a.id];
+      return '<tr' + (on ? ' class="is-picked"' : '') + '><td class="pr-ck"><input type="checkbox" data-pick="' + esc(a.id) + '" id="pr-ck-' + esc(a.id) + '"' + (on ? ' checked' : '') + '></td>' +
+        '<td class="n tnum">' + (i + 1) + '</td>' +
+        '<th scope="row" class="r-name"><label for="pr-ck-' + esc(a.id) + '"><b>' + R.orNone(a.name) + '</b><small>' + esc(a.id) + ' · ' + esc(R.productLabel[a.product] || a.product) + '</small></label></th>' +
+        '<td>' + esc(place(a)) + '</td><td class="n tnum"><b>' + fmt.d1(a.total) + '</b></td><td>' + resultChip(a.result) + '</td></tr>';
+    }).join('');
+    return '<section class="s-card" id="card-present" aria-labelledby="h-present"><div class="s-card-h"><div class="grow"><h2 id="h-present">เลือกสถานประกอบการที่จะนำเสนอ</h2>' +
+      '<p>เรียงคะแนนกรรมการมากไปน้อย · เส้นได้รางวัล ' + fmt.n(d.threshold) + ' คะแนน · เลือกแล้ว <b id="pr-count">' + fmt.n(n) + '</b> จาก ' + fmt.n(d.apps.length) + ' ราย</p></div>' +
+      '<div class="pr-picks"><button class="btn btn-sm btn-ghost" type="button" id="pr-top">เลือก ' + fmt.n(Math.min(DEFAULT_PICK, d.apps.length)) + ' อันดับแรก</button>' +
+      '<button class="btn btn-sm btn-ghost" type="button" id="pr-pass">เฉพาะที่ผ่านเกณฑ์</button>' +
+      '<button class="btn btn-sm btn-ghost" type="button" id="pr-none">ไม่เลือกเลย</button></div></div>' +
+      '<div class="scroll table-scroll" tabindex="0" role="region" aria-label="รายชื่อสถานประกอบการ"><table class="s-tbl data-table compact pr-tbl"><caption class="sr">สถานประกอบการรางวัล ' + esc(awardName(P.award)) + ' ที่ส่งผลแล้ว</caption>' +
+      '<thead><tr><th scope="col"><span class="sr">เลือก</span></th><th scope="col" class="n">อันดับ</th><th scope="col">สถานประกอบการ</th><th scope="col">จังหวัด</th><th scope="col" class="n">คะแนน</th><th scope="col">ผล</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table></div>' +
+      '<div class="pr-go"><button class="btn btn-gold" type="button" id="pr-start"' + (n ? '' : ' disabled') + '>' + icon('presentation') + ' เริ่มนำเสนอ ' + fmt.n(n) + ' ราย</button>' +
+      '<p class="muted">กด → หรือ Space ไปสไลด์ถัดไป · ← ย้อนกลับ · Esc ออก · สไลด์ละ 3 หน้าต่อ 1 ราย</p></div></section>';
+  }
+  function page() {
+    var out = head() + '<section class="s-card r-filters">' + R.awardChips(P.award, true) + '</section>';
+    if (!P.data) return out + (P.error ? R.errBox(P.error) : R.loadingBox('กำลังโหลดรายชื่อ…'));
+    return out + listCard();
+  }
+  function draw(focus) {
+    if (Staff.S.view !== 'present') return;
+    var el = document.activeElement, y = window.scrollY;
+    Staff.shell(page());
+    window.scrollTo(0, y);
+    bind();
+    var f = focus && document.querySelector(focus);
+    if (f) f.focus();
+    else if (el && el.isConnected === false && el.hasAttribute('data-award')) R.restoreFilter(el, 'data-award');
+  }
+  function setPick(mode) {
+    var s = {}, apps = P.data.apps;
+    if (mode === 'top') apps.slice(0, DEFAULT_PICK).forEach(function (a) { s[a.id] = true; });
+    if (mode === 'pass') apps.forEach(function (a) { if (a.result === 'pass') s[a.id] = true; });
+    P.pick[P.award] = s;
+    draw('#pr-' + mode);
+  }
+  function bind() {
+    var root = document.getElementById('main');
+    if (!root) return;
+    root.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-award')) { P.award = b.getAttribute('data-award'); return load(); }
+      if (b.id === 'pr-reload' || b.hasAttribute('data-retry')) return load(true);
+      if (b.id === 'pr-top') return setPick('top');
+      if (b.id === 'pr-pass') return setPick('pass');
+      if (b.id === 'pr-none') return setPick('none');
+      if (b.id === 'pr-start') return openDeck();
+    });
+    root.addEventListener('change', function (e) {
+      var id = e.target.getAttribute && e.target.getAttribute('data-pick');
+      if (!id) return;
+      if (e.target.checked) P.pick[P.award][id] = true; else delete P.pick[P.award][id];
+      e.target.closest('tr').classList.toggle('is-picked', e.target.checked);
+      var n = picked().length, start = document.getElementById('pr-start');
+      document.getElementById('pr-count').textContent = fmt.n(n);
+      start.disabled = !n;
+      start.innerHTML = icon('presentation') + ' เริ่มนำเสนอ ' + fmt.n(n) + ' ราย';
+    });
+  }
+  function load(again) {
+    var my = ++P.req;
+    if (!P.award) P.award = Staff.B.awards[0].code;
+    P.loading = true; P.error = ''; P.data = null;
+    draw();
+    Staff.call('apiPresentList', P.award, { refresh: !!again }).then(function (d) {
+      if (my !== P.req) return;
+      P.loading = false; P.data = d;
+      if (!P.pick[P.award]) { P.pick[P.award] = {}; d.apps.slice(0, DEFAULT_PICK).forEach(function (a) { P.pick[P.award][a.id] = true; }); }
+      else Object.keys(P.pick[P.award]).forEach(function (id) { if (!d.apps.some(function (a) { return a.id === id; })) delete P.pick[P.award][id]; });
+      draw(again ? '#pr-reload' : '');
+      if (again) Staff.announce('อัปเดตรายชื่อแล้ว');
+    }).catch(function (e) {
+      if (e.stale || my !== P.req) return;
+      P.loading = false; P.error = e.message;
+      draw();
+    });
+  }
+
+  /* ---------------- โหลดรายละเอียดและไฟล์ ---------------- */
+  function detail(id) {
+    var d = P.det[id];
+    if (d && d.state !== 'err') return;
+    P.det[id] = { state: 'loading' };
+    Staff.call('apiPresentApp', id).then(function (r) {
+      P.det[id] = { state: 'ok', d: r };
+      r.photos.forEach(function (p) { if (p.files[0]) file(id, p.files[0].id); });
+      redrawIf(id);
+    }).catch(function (e) {
+      if (e.stale) return;
+      P.det[id] = { state: 'err', msg: e.message };
+      redrawIf(id);
+    });
+  }
+  function file(appId, fid) {
+    var f = P.F[fid];
+    if (f && f.state !== 'err') return Promise.resolve(f);
+    P.F[fid] = { state: 'loading' };
+    return Staff.call('apiPresentFile', appId, fid).then(function (r) {
+      var bin = atob(r.b64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      P.F[fid] = { state: 'ok', url: URL.createObjectURL(new Blob([bytes], { type: r.mime })), mime: r.mime, name: r.name, preview: r.preview };
+      redrawIf(appId);
+      return P.F[fid];
+    }).catch(function (e) {
+      if (e.stale) return null;
+      P.F[fid] = { state: 'err', msg: e.message };
+      redrawIf(appId);
+      return P.F[fid];
+    });
+  }
+  /** วาดสไลด์ใหม่เมื่อข้อมูลที่มาถึงเป็นของสไลด์ที่เปิดอยู่ */
+  function redrawIf(id) { if (P.deck && cur().app.id === id) drawSlide(); }
+
+  /* ---------------- สไลด์ ---------------- */
+  function slides() {
+    var list = [{ kind: 'cover' }];
+    P.deck.apps.forEach(function (a, i) { KINDS.forEach(function (k) { list.push({ kind: k, app: a, n: i }); }); });
+    return list;
+  }
+  function cur() { return P.deck.list[P.deck.i]; }
+  function photo(f) {
+    if (!f) return '<div class="pr-ph none">' + icon('image', 32) + '<span>ไม่มีภาพ</span></div>';
+    var x = P.F[f.id] || { state: 'loading' };
+    if (x.state === 'ok') return '<img src="' + esc(x.url) + '" alt="">';
+    if (x.state === 'err') return '<div class="pr-ph none">' + icon('alert-circle', 32) + '<span>' + esc(x.msg) + '</span></div>';
+    return '<div class="pr-ph" aria-busy="true"><div class="spinner"></div></div>';
+  }
+  function topLine(s, d) {
+    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span><span>อันดับ <b class="tnum">' + (s.n + 1) + '</b> จาก ' + fmt.n(P.data.apps.length) +
+      '</span><span class="pr-kind">' + esc(KIND_LABEL[s.kind]) + '</span></div>' +
+      '<h2 class="pr-name" id="pr-title">' + R.orNone(d ? d.app.name : s.app.name) + '</h2>' +
+      '<p class="pr-sub">' + esc([d && d.app.productName, R.productLabel[s.app.product] || s.app.product, place(s.app)].filter(Boolean).join(' · ')) + '</p>';
+  }
+  function slideSum(s, d) {
+    var a = s.app, th = P.data.threshold;
+    var photos = d.photos.map(function (p) {
+      return '<figure class="pr-fig">' + photo(p.files[0]) + '<figcaption>' + esc(p.label) + '</figcaption></figure>';
+    }).join('');
+    var secs = d.sections.filter(function (x) { return x.max > 0; }).map(function (x) {
+      return '<div class="s-bar"><div class="lb">' + esc(x.title) + '</div><div class="val tnum">' + fmt.d1(x.score) + '<small>/' + fmt.n(x.max) + '</small></div>' +
+        '<div class="track full" aria-hidden="true"><i class="seg-sub" style="width:' + Math.min(100, x.score / x.max * 100) + '%"></i></div></div>';
+    }).join('');
+    return topLine(s, d) + '<div class="pr-sum"><div class="pr-photos">' + photos + '</div><div class="pr-score">' +
+      '<div class="pr-total"><span class="tnum">' + fmt.d1(d.total) + '</span><small>/' + fmt.n(d.max) + '</small></div>' + resultChip(d.result) +
+      '<div class="pr-line" role="img" aria-label="คะแนน ' + fmt.d1(d.total) + ' เส้นได้รางวัล ' + th + '"><i style="width:' + Math.min(100, d.total) + '%"></i><b style="left:' + th + '%"></b><span style="left:' + th + '%">เส้นรางวัล ' + th + '</span></div>' +
+      '<p class="pr-gate">' + icon('list-checks', 16) + ' คุณสมบัติผ่าน ' + fmt.n(d.gates.pass) + '/' + fmt.n(d.gates.total) + ' ข้อ</p>' +
+      '<div class="s-bars stack">' + secs + '</div></div></div>';
+  }
+  function selfTxt(x) {
+    if (!x.self || !x.self.answered) return '<span class="r-muted">ไม่ได้ตอบ</span>';
+    return x.self.lo === x.self.hi ? fmt.d1(x.self.lo) : fmt.d1(x.self.lo) + '–' + fmt.d1(x.self.hi);
+  }
+  function slideItems(s, d) {
+    var gates = [];
+    var body = d.sections.map(function (sec) {
+      var rows = sec.items.filter(function (x) {
+        if (x.type === 'gate') { gates.push(x); return false; }
+        return true;
+      }).map(function (x) {
+        var low = x.rv !== null && x.rv < x.max / 2, cut = x.rv !== null && x.self && x.self.answered && x.rv < x.self.lo;
+        return '<tr' + (low ? ' class="low"' : '') + '><th scope="row" class="pr-id tnum">' + esc(x.id) + '</th><td>' + esc(x.title) + (x.label ? '<small>' + esc(x.label) + '</small>' : '') + '</td>' +
+          '<td class="n tnum">' + selfTxt(x) + '</td><td class="n tnum pr-rv"><b>' + (x.rv === null ? '—' : fmt.d1(x.rv)) + '</b><small>/' + fmt.n(x.max) + '</small>' +
+          (cut ? '<span class="pr-cut" title="ต่ำกว่าที่ผู้สมัครประเมิน">ต่ำกว่าประเมิน</span>' : '') + (x.dq ? '<span class="pr-cut">ตัดสิทธิ์</span>' : '') + '</td></tr>';
+      }).join('');
+      // 1 ด้าน = 1 ตาราง วางสองคอลัมน์ให้ทั้งรายพอดีหนึ่งจอ
+      return rows ? '<table class="s-tbl data-table compact"><caption>' + esc(sec.title) + ' <span class="tnum">' + fmt.d1(sec.score) + '/' + fmt.n(sec.max) + '</span></caption>' +
+        '<thead><tr><th scope="col">ข้อ</th><th scope="col">เรื่อง / ที่กรรมการเลือก</th><th scope="col" class="n">ประเมินตนเอง</th><th scope="col" class="n">กรรมการ</th></tr></thead><tbody>' + rows + '</tbody></table>' : '';
+    }).join('');
+    var g = gates.length ? '<p class="pr-gate">' + icon('list-checks', 16) + ' คุณสมบัติ: ' + gates.map(function (x) {
+      return '<span class="' + (x.pass ? 'ok' : 'no') + '">' + esc(x.id) + ' ' + (x.pass ? 'ผ่าน' : 'ไม่ผ่าน') + '</span>';
+    }).join(' ') + '</p>' : '';
+    return topLine(s, d) + g + '<div class="pr-items">' + body + '</div>';
+  }
+  function fileBtns(x) {
+    return x.files.map(function (f) {
+      var st = P.F[f.id], busy = st && st.state === 'loading';
+      return '<button class="btn btn-sm btn-ghost" type="button" data-file="' + esc(f.id) + '" aria-label="เปิดไฟล์ ' + esc(f.name) + '"' + (busy ? ' aria-busy="true" disabled' : '') + '>' +
+        icon(/\.(jpe?g|png|gif|webp)$/i.test(f.name) ? 'image' : 'file-text', 16) + '<span>' + esc(f.name) + '</span></button>';
+    }).join('');
+  }
+  function slideTalk(s, d) {
+    var points = [];
+    d.sections.forEach(function (sec) {
+      sec.items.forEach(function (x) {
+        if (x.type === 'gate') { if (x.pass === false) points.push({ x: x, why: 'ไม่ผ่านคุณสมบัติ' }); return; }
+        var why = [];
+        if (x.dq) why.push('ตัดสิทธิ์');
+        if (x.rv !== null && x.self && x.self.answered && x.rv < x.self.lo) why.push('กรรมการให้ ' + fmt.d1(x.rv) + ' ผู้สมัครประเมิน ' + selfTxt(x));
+        else if (x.rv !== null && x.rv < x.max / 2) why.push('ได้ ' + fmt.d1(x.rv) + ' จาก ' + fmt.n(x.max));
+        if (why.length || x.note) points.push({ x: x, why: why.join(' · ') });
+      });
+    });
+    // ข้อที่มีปัญหา (ต่ำ ต่ำกว่าประเมินตนเอง ตัดสิทธิ์) ขึ้นก่อน ข้อที่มีเพียงความเห็นตามหลัง
+    points.sort(function (p, q) { return (q.why ? 1 : 0) - (p.why ? 1 : 0); });
+    var list = points.length ? '<ul class="pr-points">' + points.map(function (p) {
+      return '<li><b>ข้อ ' + esc(p.x.id) + '</b> ' + esc(p.x.title) + (p.why ? '<span class="pr-why">' + esc(p.why) + '</span>' : '') +
+        (p.x.note ? '<q>' + esc(p.x.note) + '</q>' : '') + (p.x.files.length ? '<div class="pr-files">' + fileBtns(p.x) + '</div>' : '') + '</li>';
+    }).join('') + '</ul>' : '<p class="s-empty">ไม่มีข้อที่ต่ำกว่าครึ่ง ต่ำกว่าที่ผู้สมัครประเมิน หรือมีความเห็นรายข้อ</p>';
+    return topLine(s, d) + '<div class="pr-talk"><section><h3>ความเห็นของกรรมการ</h3>' +
+      (d.comment ? '<blockquote>' + esc(d.comment) + '</blockquote>' : '<p class="r-muted">กรรมการไม่ได้ใส่ความเห็นภาพรวม</p>') +
+      '</section><section><h3>ประเด็นพิจารณา</h3>' + list + '</section></div>';
+  }
+  function slideCover() {
+    var n = P.deck.apps.length;
+    return '<div class="pr-cover"><img class="pr-logo" src="' + esc(window.QA_IMG && QA_IMG.award || '') + '" alt="" onerror="this.remove()">' +
+      '<p class="pr-aw">' + esc(Staff.B.siteTitle) + '</p><h2 id="pr-title">รางวัล ' + esc(awardName(P.award)) + '</h2>' +
+      '<p>สถานประกอบการที่นำเสนอ ' + fmt.n(n) + ' ราย · เส้นได้รางวัล ' + fmt.n(P.data.threshold) + ' คะแนน</p>' +
+      '<ol class="pr-toc">' + P.deck.apps.map(function (a, i) {
+        return '<li><button type="button" class="link-btn" data-jump="' + (1 + i * KINDS.length) + '">' + R.orNone(a.name) + '</button> <span class="tnum">' + fmt.d1(a.total) + '</span></li>';
+      }).join('') + '</ol></div>';
+  }
+  function slideHtml() {
+    var s = cur();
+    if (s.kind === 'cover') return slideCover();
+    var x = P.det[s.app.id] || { state: 'loading' };
+    if (x.state === 'loading') return topLine(s, null) + '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดข้อมูล…</div>';
+    if (x.state === 'err') return topLine(s, null) + '<div class="s-error" role="alert"><span>' + icon('alert-circle') + ' ' + esc(x.msg) + '</span><button class="btn btn-sm btn-ghost" type="button" data-again="' + esc(s.app.id) + '">ลองอีกครั้ง</button></div>';
+    if (s.kind === 'sum') return slideSum(s, x.d);
+    if (s.kind === 'items') return slideItems(s, x.d);
+    return slideTalk(s, x.d);
+  }
+  function drawSlide() {
+    var deck = document.getElementById('pr-deck');
+    if (!deck) return;
+    var s = cur(), total = P.deck.list.length;
+    var body = document.getElementById('pr-slide');
+    body.className = 'pr-slide pr-k-' + s.kind;
+    body.innerHTML = slideHtml();
+    body.scrollTop = 0;
+    document.getElementById('pr-pos').textContent = (P.deck.i + 1) + ' / ' + total;
+    document.getElementById('pr-prev').disabled = P.deck.i === 0;
+    document.getElementById('pr-next').disabled = P.deck.i === total - 1;
+    document.getElementById('pr-bar').style.width = ((P.deck.i + 1) / total * 100) + '%';
+    var jump = document.getElementById('pr-jump');
+    jump.value = s.kind === 'cover' ? '0' : String(1 + s.n * KINDS.length);
+    // โหลดล่วงหน้า: รายนี้และรายถัดไป
+    if (s.app) { detail(s.app.id); if (P.deck.apps[s.n + 1]) detail(P.deck.apps[s.n + 1].id); }
+    else if (P.deck.apps[0]) detail(P.deck.apps[0].id);
+  }
+  function goSlide(i) {
+    if (!P.deck) return;
+    var n = Math.max(0, Math.min(P.deck.list.length - 1, i));
+    if (n === P.deck.i) return;
+    P.deck.i = n;
+    closeView();
+    drawSlide();
+    var s = cur();
+    Staff.announce('สไลด์ ' + (n + 1) + ' จาก ' + P.deck.list.length + (s.app ? ' · ' + (s.app.name || '') + ' · ' + KIND_LABEL[s.kind] : ''));
+  }
+
+  /* ---------------- เปิด/ปิดโหมดนำเสนอ ---------------- */
+  function openDeck() {
+    var apps = picked();
+    if (!apps.length) return;
+    P.deck = { apps: apps, i: 0, back: document.activeElement };
+    P.deck.list = slides();
+    var opts = '<option value="0">หน้าแรก</option>' + apps.map(function (a, i) {
+      return '<option value="' + (1 + i * KINDS.length) + '">' + (i + 1) + '. ' + esc(a.name || a.id) + '</option>';
+    }).join('');
+    var el = document.createElement('div');
+    el.id = 'pr-deck';
+    el.className = 'pr-deck';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'pr-title');
+    el.tabIndex = -1;
+    el.innerHTML = '<div class="pr-progress" aria-hidden="true"><i id="pr-bar"></i></div><div class="pr-slide" id="pr-slide" tabindex="-1"></div>' +
+      '<div class="pr-ctrl"><button class="btn btn-sm" type="button" id="pr-prev" aria-label="สไลด์ก่อนหน้า">' + icon('chevron-left') + '<span>ก่อนหน้า</span></button>' +
+      '<span class="pr-pos tnum" id="pr-pos" aria-hidden="true"></span>' +
+      '<label class="pr-jumpl"><span class="sr">ไปที่สถานประกอบการ</span><select class="input" id="pr-jump">' + opts + '</select></label>' +
+      '<button class="btn btn-sm" type="button" id="pr-next" aria-label="สไลด์ถัดไป"><span>ถัดไป</span>' + icon('chevron-right') + '</button>' +
+      (document.fullscreenEnabled ? '<button class="btn btn-sm btn-ghost" type="button" id="pr-fs" aria-label="เต็มจอ" title="เต็มจอ">' + icon('maximize') + '</button>' : '') +
+      '<button class="btn btn-sm btn-ghost" type="button" id="pr-exit" aria-label="ออกจากโหมดนำเสนอ" title="ออก (Esc)">' + icon('x') + '<span>ออก</span></button></div>' +
+      '<div class="pr-view" id="pr-view" hidden></div>';
+    document.body.appendChild(el);
+    document.getElementById('app').inert = true;
+    document.body.classList.add('pr-open');
+    el.addEventListener('click', onDeckClick);
+    document.getElementById('pr-jump').addEventListener('change', function (e) { goSlide(Number(e.target.value)); });
+    document.addEventListener('keydown', onKey, true);
+    drawSlide();
+    el.focus();
+    if (document.fullscreenEnabled) el.requestFullscreen().catch(function () { /* เบราว์เซอร์ไม่อนุญาต ใช้เต็มหน้าต่างแทน */ });
+  }
+  function closeDeck(silent) {
+    var el = document.getElementById('pr-deck');
+    if (!el) { P.deck = null; return; }
+    document.removeEventListener('keydown', onKey, true);
+    if (document.fullscreenElement) document.exitFullscreen().catch(function () { /* ignore */ });
+    el.remove();
+    document.body.classList.remove('pr-open');
+    var app = document.getElementById('app');
+    if (app) app.inert = false;
+    var back = P.deck && P.deck.back;
+    P.deck = null;
+    if (!silent) {
+      var start = document.getElementById('pr-start');
+      // กลับไปที่ปุ่มเริ่มนำเสนอ (ปุ่มที่เปิดสไลด์) · ถ้าหน้าวาดใหม่แล้วไม่มีปุ่มนี้ ใช้ตัวที่โฟกัสไว้ก่อนเปิด
+      (start || (back && back.isConnected && back !== document.body ? back : document.getElementById('main'))).focus();
+    }
+  }
+  function onKey(e) {
+    if (!P.deck) return;
+    var tag = (e.target && e.target.tagName) || '';
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (!document.getElementById('pr-view').hidden) return closeView();
+      return closeDeck();
+    }
+    if (tag === 'SELECT' || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && tag !== 'BUTTON')) { e.preventDefault(); goSlide(P.deck.i + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); goSlide(P.deck.i - 1); }
+    else if (e.key === 'Home') { e.preventDefault(); goSlide(0); }
+    else if (e.key === 'End') { e.preventDefault(); goSlide(P.deck.list.length - 1); }
+    else if (e.key === 'Tab') trap(e);
+  }
+  function trap(e) {
+    var all = Array.prototype.filter.call(document.querySelectorAll('#pr-deck button:not([disabled]), #pr-deck select, #pr-deck a[href]'), function (x) { return x.offsetParent !== null; });
+    if (!all.length) return;
+    var first = all[0], last = all[all.length - 1];
+    if (e.shiftKey && (document.activeElement === first || document.activeElement.id === 'pr-deck')) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+  function onDeckClick(e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    if (b.id === 'pr-prev') return goSlide(P.deck.i - 1);
+    if (b.id === 'pr-next') return goSlide(P.deck.i + 1);
+    if (b.id === 'pr-exit') return closeDeck();
+    if (b.id === 'pr-fs') return document.fullscreenElement ? document.exitFullscreen() : document.getElementById('pr-deck').requestFullscreen().catch(function () { /* ignore */ });
+    if (b.id === 'pr-view-x') return closeView();
+    if (b.hasAttribute('data-jump')) return goSlide(Number(b.getAttribute('data-jump')));
+    if (b.hasAttribute('data-again')) { delete P.det[b.getAttribute('data-again')]; detail(b.getAttribute('data-again')); return drawSlide(); }
+    if (b.hasAttribute('data-file')) return openFile(b.getAttribute('data-file'));
+  }
+  /** รูปเปิดในกรอบบนสไลด์ · ไฟล์อื่นได้ลิงก์เปิดในแท็บใหม่ */
+  function openFile(fid) {
+    var s = cur();
+    file(s.app.id, fid).then(function (f) {
+      if (!f || !P.deck) return;
+      var v = document.getElementById('pr-view');
+      if (f.state !== 'ok') return Staff.toast(f.msg, true);
+      v.innerHTML = '<div class="pr-view-h"><b>' + esc(f.name) + '</b><a class="btn btn-sm btn-ghost" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' +
+        '<button class="btn btn-sm" type="button" id="pr-view-x">' + icon('x', 16) + ' ปิด</button></div>' +
+        (/^image\//.test(f.mime) ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '">' : f.mime === 'application/pdf' ? '<object type="application/pdf" data="' + esc(f.url) + '" aria-label="' + esc(f.name) + '"><p class="s-empty">เบราว์เซอร์แสดง PDF บนสไลด์ไม่ได้ กด “เปิดในแท็บใหม่”</p></object>' :
+          '<p class="s-empty">แสดงไฟล์ชนิดนี้บนสไลด์ไม่ได้ กด “เปิดในแท็บใหม่”</p>');
+      v.hidden = false;
+      document.getElementById('pr-view-x').focus();
+    });
+  }
+  function closeView() {
+    var v = document.getElementById('pr-view');
+    if (!v || v.hidden) return;
+    v.hidden = true; v.innerHTML = '';
+    document.getElementById('pr-slide').focus();
+  }
+
+  Staff.views.present = {
+    show: function () { load(); },
+    leave: function () { P.req++; P.loading = false; closeDeck(true); }
+  };
+  return { P: P };
+})();
+</script>
