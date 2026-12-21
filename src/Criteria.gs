@@ -337,7 +337,8 @@ var QA_AWARDS = {
           { id: '1', type: 'gate', title: 'เป็นผู้ประกอบการเศรษฐกิจฐานราก',
             desc: 'เลือกประเภทที่ตรงกับสถานประกอบการ และแนบเอกสารยืนยันอย่างน้อย 1 รายการ',
             options: QA_ECON_OPTIONS,
-            files: [qaFile_('1a', 'เอกสารยืนยันความเป็นผู้ประกอบการเศรษฐกิจฐานราก', true)] },
+            files: [qaFile_('1a', 'เอกสารยืนยันความเป็นผู้ประกอบการเศรษฐกิจฐานราก', true),
+              qaHistoryFile_('1b')] }, // KBS-109: เกณฑ์ B ไม่มีข้อประวัติ จึงผูกกับข้อ 1 กรรมการเห็นตอนตรวจข้อนี้
           { id: '2', type: 'gate', title: 'ฉลากผลิตภัณฑ์ที่ได้รับอนุญาตครบถ้วน ของผลิตภัณฑ์หลักที่ผลิตมากที่สุด 3 รายการ (ถ้ามี)',
             desc: 'ภาพถ่ายหรือไฟล์ฉลากที่คมชัด อ่านรายละเอียดได้ครบ เห็นครบทุกด้าน และครบทุกรายการ',
             files: [qaFile_('2a', 'ภาพฉลากผลิตภัณฑ์ทุกด้าน', true)] },
@@ -1044,6 +1045,7 @@ function qaGateResult(item, ans, files) {
   }
   var fl = item.files || [];
   for (var j = 0; j < fl.length; j++) {
+    if (fl[j].profile) continue; // ไฟล์ขั้นข้อมูลผู้สมัคร แจ้งผ่าน missingProfile ที่เดียว (KBS-109)
     if (fl[j].required && !((files || {})[fl[j].key] || []).length) return { ok: false, reason: 'ยังไม่ได้แนบ: ' + fl[j].label };
   }
   return { ok: true };

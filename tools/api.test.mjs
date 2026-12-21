@@ -296,7 +296,7 @@ test('ส่งอีเมลไม่สำเร็จ (โควตาหม
 test('ข้อที่ตัดสิทธิ์และไฟล์จำเป็นในข้อคะแนน (Best of the best)', () => {
   const g = fresh();
   const { id } = placed(g, EMAIL, 'best');
-  for (const s of ['1a', '2a', '3a', '4a', '4b', '5a', '6a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF);
+  for (const s of ['1a', '1b', '2a', '3a', '4a', '4b', '5a', '6a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF); // 1b แบบฟอร์มประวัติ (KBS-109)
   for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', EMAIL, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   const ap = { productType: 'cosmetic', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
   const base = { applicant: ap, consent: true };
