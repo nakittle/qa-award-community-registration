@@ -190,9 +190,9 @@ test('แคช 2 นาที (แบ่งหลายคีย์) · ล้�
   assert.ok(Buffer.byteLength(big) > 300 * 1024);
   C.progressCachePut_(cache, big);
   assert.equal(JSON.stringify(C.progressCacheGet_(cache)), big);
-  const meta = JSON.parse(cache.get('progress:v1'));
+  const meta = JSON.parse(cache.get('progress:v2'));
   assert.ok(meta.n >= 4);
-  cache.remove('progress:v1:' + meta.v + ':1');
+  cache.remove('progress:v2:' + meta.v + ':1');
   assert.equal(C.progressCacheGet_(cache), null);
 });
 

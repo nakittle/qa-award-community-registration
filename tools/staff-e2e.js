@@ -1425,7 +1425,17 @@
     assert(kpi('ครบแล้ว') === nf(n('done')), 'ครบแล้ว ' + kpi('ครบแล้ว') + ' ≠ ' + n('done'));
     assert(kpi('มอบหมายแล้ว') === nf(d.apps.length - n('none')) + '/' + nf(d.apps.length), 'มอบหมายแล้ว ' + kpi('มอบหมายแล้ว'));
     assert(n('done') > 5 && d.apps.some(function (a) { return a.doc; }), 'ข้อมูลจำลองต้องมีผลคะแนนและการขอเอกสาร');
-    ['rev', 'aw', 'doc', 'near', 'self', 'cut', 'rank', 'act'].forEach(function (c) { assert($('#card-' + c), 'ไม่พบการ์ด ' + c); });
+    ['rev', 'aw', 'doc', 'near', 'self', 'cut', 'rank', 'items', 'act'].forEach(function (c) { assert($('#card-' + c), 'ไม่พบการ์ด ' + c); });
+    // KBS-103: ตารางคะแนนรายข้อ = คำขอที่ส่งผลแล้วของประเภทที่เลือก · ผลรวมรายข้อเท่าคะแนนรวม · ปุ่มเปิดในตารางอันดับ
+    var aw = (/คะแนนรายข้อ · (\w)/.exec(text('#card-items h2')) || [])[1];
+    var cols = d.items[aw], doneAw = d.apps.filter(function (a) { return a.award === aw && a.st === 'done' && a.it; });
+    assert(aw && cols.length && doneAw.length, 'ต้องมีคำขอที่ส่งผลแล้วในการ์ดรายข้อ');
+    var rowsI = $$('#card-items tbody tr:not(.p-group)');
+    assert(rowsI.length === doneAw.length, 'แถวรายข้อ ' + rowsI.length + ' ≠ ' + doneAw.length);
+    assert(rowsI.every(function (r) { return r.querySelectorAll('td.n').length === cols.length + 2; }), 'ทุกแถวมีครบทุกข้อ + อันดับ + รวม');
+    doneAw.forEach(function (a) { var t = a.it.reduce(function (s, v) { return s + (v || 0); }, 0); assert(Math.abs(t - a.total) < 0.05, a.id + ' รายข้อรวม ' + t + ' ≠ ' + a.total); });
+    assert($('#card-items tfoot .p-avg') && $$('#card-items thead abbr').length === cols.length, 'หัวข้อและแถวเฉลี่ย');
+    assert($$('#card-rank [data-open]').length >= 1 && $$('#card-items [data-open]').length === doneAw.length, 'ต้องมีปุ่มเปิดในตารางอันดับและรายข้อ');
     assert(!cardErrors().length, 'การ์ดแสดงผิดพลาด: ' + cardErrors().join(' | '));
     assert($('#ch-dumb svg circle'), 'ต้องวาดกราฟประเมินตนเองเทียบกรรมการ');
     assert($$('#card-rev tbody tr').length >= 2, 'ตารางรายกรรมการ');
@@ -1442,6 +1452,7 @@
     var b = d.apps.filter(function (a) { return a.award === 'B'; });
     assert(kpi('ส่งแล้ว') === nf(b.length), 'ส่งแล้ว (B) ' + kpi('ส่งแล้ว') + ' ≠ ' + b.length);
     assert(/ผลเบื้องต้น · B/.test(text('#card-rank h2')), 'ผลเบื้องต้นต้องเป็นของประเภท B');
+    assert(/คะแนนรายข้อ · B/.test(text('#card-items h2')), 'คะแนนรายข้อต้องเป็นของประเภท B');
     assert(/เส้นรางวัล 80/.test(text('#card-rank')), 'เส้นรางวัล B = 80');
     click('[data-clear]');
     await waitFor(function () { return $('[data-f-award="all"][aria-pressed="true"]'); }, 'ล้างตัวกรอง');

@@ -622,6 +622,18 @@
   .p-line { position: absolute; top: calc(-1 * var(--space-1)); bottom: calc(-1 * var(--space-1)); width: 0; border-left: 2px dashed var(--chart-cutoff); }
   .p-score .tnum { font-weight: 700; min-width: 4ch; text-align: right; }
   .p-rank th.r-id { white-space: normal; min-width: 11rem; }
+  /* ตารางคะแนนรายข้อ (KBS-103): คอลัมน์คำขอค้างไว้ซ้ายเมื่อเลื่อนดูข้อที่เหลือ */
+  .p-items th.r-id { position: sticky; left: 0; z-index: 1; white-space: normal; min-width: 11rem; max-width: 16rem; box-shadow: 1px 0 0 var(--divider); background: var(--surface-bg); }
+  .p-items thead th.r-id { z-index: 2; background: var(--info-bg); }
+  .p-items tbody tr:is(:hover, :focus-within) > th.r-id { background: var(--info-bg); }
+  .p-items thead th small { display: block; font-weight: 400; color: var(--muted-text); }
+  .p-items .p-s0 { border-left: 2px solid var(--divider); }
+  .p-items .p-group td span { position: sticky; left: var(--space-3); }
+  .p-secs { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-meta); }
+  .p-items abbr { text-decoration: none; cursor: help; }
+  .p-items td.p-tot { font-weight: 700; }
+  .p-items td.p-low { color: var(--error-text); font-weight: 600; }
+  .p-items tfoot tr.p-avg > * { background: var(--page-bg); font-weight: 600; border-top: 2px solid var(--divider); }
   .p-sub { display: block; font-weight: 400; color: var(--muted-text); font-size: var(--text-meta); max-width: 280px; }
   .p-group td { background: var(--error-bg); color: var(--error-text); font-size: var(--text-label); font-weight: 600; white-space: normal; }
   .p-legend { font-size: var(--text-meta); color: var(--muted-text); margin: 0 0 var(--space-2); display: flex; align-items: center; gap: var(--space-1); }
