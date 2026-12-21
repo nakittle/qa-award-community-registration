@@ -788,7 +788,21 @@ var Form = (function () {
       }).join('') + '</ul></div>';
   }
   function submitDisabled(probs) {
-    return !!(submitting === A || probs.length || !A.data.consent || (B.window && !B.window.open));
+    return !!(submitting === A || probs.length || !A.data.consent || (AW.samples && !A.data.sampleAck) || (B.window && !B.window.open));
+  }
+  /** รางวัลผลิตภัณฑ์ (P, E): แจ้งให้ส่งผลิตภัณฑ์ 3 ชิ้น พร้อมที่อยู่ และช่องรับทราบก่อนส่ง (KBS-100) */
+  function sampleShip() {
+    if (!AW.samples) return '';
+    var name = String(ap().productName || '').trim(), n = AW.samples, to = String(B.settings.sampleShipTo || '').trim();
+    var what = name ? '<strong>"' + esc(name) + '"</strong>' : 'ที่สมัคร';
+    return '<div class="notice amber sample-ship" id="sample-ship"><h4>' + App.icon('package') + ' ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา</h4>' +
+      '<p>รางวัลประเภทนี้ต้องส่งผลิตภัณฑ์ ' + what + ' จำนวน <strong>' + n + ' ชิ้น</strong> (ต่อผลิตภัณฑ์ ต่อรางวัล) ' +
+      'โดยเขียนเลขคำขอ <strong>' + esc(A.id) + '</strong> ไว้บนกล่องพัสดุ ส่งมาที่</p>' +
+      (to ? '<address class="ship-to">' + esc(to) + '</address>' : '') +
+      '<p class="hint">หลังกดส่งใบสมัคร ระบบจะส่งรายละเอียดนี้ไปทางอีเมลด้วย</p></div>' +
+      '<label class="consent" for="sample-ack"><input type="checkbox" id="sample-ack" aria-describedby="sample-ship"' +
+      (submitting === A ? ' disabled' : '') + (A.data.sampleAck ? ' checked' : '') + '>' +
+      '<span>ข้าพเจ้ารับทราบและจะส่งผลิตภัณฑ์ ' + (name ? '"' + esc(name) + '"' : 'ที่สมัคร') + ' จำนวน ' + n + ' ชิ้น ไปตามที่อยู่ข้างต้น</span></label>';
   }
   function stepReview(sm) {
     var rows = sm.sections.map(function (s) {
@@ -817,6 +831,7 @@ var Form = (function () {
     html += recap() + '<section class="item confirmation"><h3>รับรองข้อมูลและส่งใบสมัคร</h3>' +
       '<label class="consent" for="consent"><input type="checkbox" id="consent"' + (submitting === A ? ' disabled' : '') + (A.data.consent ? ' checked' : '') + '>' +
       '<span>ข้าพเจ้ารับรองว่าข้อมูลและเอกสารที่แนบเป็นความจริง และยินยอมให้สำนักงานคณะกรรมการอาหารและยาและสำนักงานสาธารณสุขจังหวัดเก็บและใช้ข้อมูลส่วนบุคคลนี้เพื่อการพิจารณารางวัล อย. ควอลิตี้ อวอร์ด เท่านั้น</span></label>' +
+      sampleShip() +
       (B.window && !B.window.open ? '<div class="notice red">' + esc(B.window.reason || 'ปิดรับสมัคร') + '</div>' : '') +
       '<button class="btn btn-forest btn-lg" id="submit"' + (submitting === A ? ' disabled aria-busy="true"' : (submitDisabled(probs) ? ' disabled' : '')) +
       '>' + (submitting === A ? 'กำลังส่ง…' : 'ส่งใบสมัคร') + '</button><p class="hint">เมื่อส่งแล้วจะแก้ไขไม่ได้</p></section>';
@@ -1050,6 +1065,8 @@ var Form = (function () {
     btn.setAttribute('aria-busy', 'true');
     btn.textContent = 'กำลังส่ง…';
     document.getElementById('consent').disabled = true;
+    var sampleBox = document.getElementById('sample-ack');
+    if (sampleBox) sampleBox.disabled = true;
     var navButtons = document.querySelectorAll('.application .step, .back-link, .form-nav [data-nav], .recap-edit, #save-draft:enabled');
     Array.prototype.forEach.call(navButtons, function (el) { el.disabled = true; });
     var app = A, em = S.token;
@@ -1078,6 +1095,8 @@ var Form = (function () {
       var b = document.getElementById('submit');
       if (b && A === app) {
         document.getElementById('consent').disabled = false;
+        var sb = document.getElementById('sample-ack');
+        if (sb) sb.disabled = false;
         b.disabled = submitDisabled(problems());
         b.removeAttribute('aria-busy');
         b.textContent = 'ส่งใบสมัคร';
@@ -1144,6 +1163,7 @@ var Form = (function () {
       if (t.hasAttribute('data-up') && (!locked() || docReq())) { uploadFiles(t.getAttribute('data-up'), t.files); t.value = ''; return; }
       if (locked()) return;
       if (t.id === 'consent') { A.data.consent = t.checked; markDirty(); renderWithFocus(t.id); return; }
+      if (t.id === 'sample-ack') { A.data.sampleAck = t.checked; markDirty(); renderWithFocus(t.id); return; }
       if (t.hasAttribute('data-ap') && t.type === 'radio') {
         ap()[t.getAttribute('data-ap')] = t.value;
         if (t.getAttribute('data-ap') === 'productType' && t.value !== 'herb') delete ap().herbForm;

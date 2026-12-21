@@ -190,7 +190,7 @@ function cleanData_(award, data) {
   Object.keys(d.answers || {}).forEach(function (k) {
     if (items[k]) answers[k] = cleanAnswer_(items[k], d.answers[k]);
   });
-  return { applicant: cleanAp, answers: answers, consent: d.consent === true };
+  return { applicant: cleanAp, answers: answers, consent: d.consent === true, sampleAck: d.sampleAck === true };
 }
 
 function inList_(list, id) {
@@ -281,6 +281,7 @@ function submitProblems_(award, clean, sum) {
   if (missing.length) out.push('กรอกข้อมูลผู้สมัครยังไม่ครบ (' + missing.length + ' ช่อง)');
   else if (!qaProvinceOf_(clean.applicant.province)) out.push('จังหวัดไม่อยู่ในรายการ กรุณาเลือกจังหวัดใหม่ในขั้นที่ 1');
   if (!clean.consent) out.push('กรุณาทำเครื่องหมายรับรองข้อมูลก่อนส่ง');
+  if (award.samples && !clean.sampleAck) out.push('กรุณาทำเครื่องหมายรับทราบการส่งผลิตภัณฑ์ ' + award.samples + ' ชิ้นก่อนส่ง');
   if (sum.gates.ok < sum.gates.total) out.push('คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ ' + sum.gates.issues.map(function (g) { return g.id; }).join(', '));
   if (sum.invalidAnswers.length) out.push('ตัวเลขไม่ถูกต้อง (ต้องเป็นตัวเลขไม่ติดลบ ร้อยละไม่เกิน 100 จำนวนนับเป็นจำนวนเต็ม และตัวตั้งไม่เกินตัวหาร): ข้อ ' + sum.invalidAnswers.join(', '));
   if (sum.unansweredRequired.length) out.push('ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ ' + sum.unansweredRequired.join(', '));
@@ -312,6 +313,20 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
   return { submittedAt: res.obj.submittedAt, updatedAt: res.obj.updatedAt, scoreLo: res.sum.lo, scoreHi: res.sum.hi };
 }
 
+/** ส่วนของอีเมลยืนยันที่บอกให้ส่งผลิตภัณฑ์ (รางวัลผลิตภัณฑ์ P, E — KBS-100) · รางวัลอื่นไม่มี */
+function sampleMailLines_(obj, award) {
+  if (!award.samples) return [];
+  return [
+    '',
+    'สิ่งที่ต้องทำต่อ: ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา',
+    'โปรดส่งผลิตภัณฑ์ "' + obj.productName + '" จำนวน ' + award.samples + ' ชิ้น ตามที่รับทราบไว้ตอนส่งใบสมัคร',
+    'เขียนเลขคำขอ ' + obj.id + ' ไว้บนกล่องพัสดุ เพื่อให้คณะทำงานจับคู่กับใบสมัครได้ถูกต้อง',
+    '',
+    'ส่งถึง:',
+    String(getSetting_('sampleShipTo', '')).trim()
+  ];
+}
+
 /** อีเมลผู้ดูแลจากแท็บ "ตั้งค่า" */
 function adminEmails_() {
   return String(getSetting_('adminEmails', '')).split(',').map(function (s) { return s.trim(); }).filter(String);
@@ -330,12 +345,13 @@ function notifySubmitted_(obj, award, sum) {
     'คะแนนประเมินตนเอง: ' + score + ' / 100',
     'จำนวนไฟล์แนบ: ' + obj.fileCount,
     '',
-    'คะแนนข้างต้นเป็นการประเมินตนเองเบื้องต้น คณะทำงานจะตรวจสอบหลักฐานและพิจารณาคะแนนจริงอีกครั้ง',
+    'คะแนนข้างต้นเป็นการประเมินตนเองเบื้องต้น คณะทำงานจะตรวจสอบหลักฐานและพิจารณาคะแนนจริงอีกครั้ง'
+  ].concat(sampleMailLines_(obj, award), [
     '',
     title + ' — ' + getSetting_('orgName', '')
-  ].join('\n');
+  ]).join('\n');
   try {
-    MailApp.sendEmail(obj.email, '[' + title + '] ยืนยันการส่งใบสมัคร ' + obj.id, body);
+    MailApp.sendEmail(obj.email, '[' + title + '] ยื่นใบสมัครเรียบร้อย ' + obj.id + (award.samples ? ' — โปรดส่งผลิตภัณฑ์ ' + award.samples + ' ชิ้น' : ''), body);
   } catch (err) {
     console.warn('send applicant mail failed: ' + err);
   }
