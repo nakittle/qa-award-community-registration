@@ -649,9 +649,70 @@ var Form = (function () {
       '<div class="file-detail"><span class="fname">' + name + '</span>' +
       (isNewFile(f.id) ? ' <span class="pill pill-amber">ส่งเพิ่ม</span>' : '') +
       '<div class="muted">' + esc(f.sizeKb) + ' KB</div></div>' +
+      '<button class="btn btn-ghost x" type="button" aria-label="ดูไฟล์ ' + name + '" data-view="' + esc(f.id) + '" data-slot="' +
+        esc(slotKey) + '">' + App.icon('eye', 16) + 'ดู</button>' +
       (!locked() || isNewFile(f.id) ? '<button class="btn btn-danger x" aria-label="ลบ ' + name + '" data-del="' +
         esc(f.id) + '" data-slot="' + esc(slotKey) + '">' + App.icon('trash', 16) + 'ลบ</button>' : '') + '</li>';
   }
+  /* ---------- ดูไฟล์ที่แนบ (KBS-101): โหลดผ่านเว็บแอปเป็น blob ในหน้า ไม่มีลิงก์ Drive ---------- */
+  var viewer = null; // {wrap, url, prev, onKey}
+  function closeViewer() {
+    if (!viewer) return;
+    var v = viewer; viewer = null;
+    document.removeEventListener('keydown', v.onKey, true);
+    if (v.url) URL.revokeObjectURL(v.url);
+    v.wrap.remove();
+    if (v.prev && document.body.contains(v.prev)) try { v.prev.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+  }
+  function viewerBody(state, r, url) {
+    if (state === 'loading') return '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดไฟล์…</div>';
+    if (state === 'err') return '<div class="notice red" role="alert"><b>เปิดไฟล์ไม่ได้</b><br>' + esc(r) + '</div>';
+    if (!r.preview) return '<p class="fv-msg">ไฟล์ชนิดนี้แสดงตัวอย่างในหน้านี้ไม่ได้ กด "ดาวน์โหลด" เพื่อเปิดในเครื่อง</p>';
+    if (/^image\//.test(r.mime)) return '<img class="fv-img" src="' + esc(url) + '" alt="ตัวอย่าง ' + esc(r.name) + '">';
+    // กรอบของ Apps Script ไม่ให้ Chrome/Edge แสดง PDF ในหน้า (KBS-62) → <object> แสดงข้อความข้างในแทน
+    return '<object class="fv-pdf" type="application/pdf" data="' + esc(url) + '" aria-label="ตัวอย่าง ' + esc(r.name) + '">' +
+      '<p class="fv-msg">เบราว์เซอร์ไม่แสดง PDF ในหน้านี้ กด "เปิดในแท็บใหม่" เพื่ออ่าน</p></object>';
+  }
+  function viewFile(slotKey, fileId) {
+    var f = (A.files[slotKey] || []).filter(function (x) { return x.id === fileId; })[0];
+    if (!f) return;
+    closeViewer();
+    var app = A, wrap = document.createElement('div');
+    wrap.className = 'modal-back';
+    wrap.innerHTML = '<div class="modal file-view" role="dialog" aria-modal="true" aria-labelledby="fv-title">' +
+      '<div class="fv-h"><h2 id="fv-title">' + App.icon('file-text') + '<span>' + esc(f.name) + '</span></h2>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-fv-close="1" aria-label="ปิดตัวอย่างไฟล์">' + App.icon('x', 16) + 'ปิด</button></div>' +
+      '<div class="fv-body" aria-live="polite">' + viewerBody('loading') + '</div><div class="fv-actions"></div></div>';
+    viewer = { wrap: wrap, url: null, prev: document.activeElement, onKey: function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); closeViewer(); }
+      else if (e.key === 'Tab') { // วนโฟกัสอยู่ในกล่อง
+        var els = wrap.querySelectorAll('button, a[href]'), first = els[0], last = els[els.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    } };
+    var mine = viewer;
+    wrap.addEventListener('click', function (e) {
+      if (e.target === wrap || e.target.closest('[data-fv-close]')) closeViewer();
+    });
+    document.addEventListener('keydown', mine.onKey, true);
+    document.body.appendChild(wrap);
+    wrap.querySelector('[data-fv-close]').focus();
+    App.api('apiGetFile', S.token, app.id, fileId).then(function (r) {
+      if (viewer !== mine) return;
+      var bin = atob(r.b64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var url = mine.url = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
+      wrap.querySelector('.fv-body').innerHTML = viewerBody('ok', r, url);
+      wrap.querySelector('.fv-actions').innerHTML =
+        (r.preview ? '<a class="btn btn-outline" href="' + esc(url) + '" target="_blank" rel="noopener">' + App.icon('external-link', 16) + 'เปิดในแท็บใหม่</a>' : '') +
+        '<a class="btn btn-primary" href="' + esc(url) + '" download="' + esc(r.name) + '">' + App.icon('download', 16) + 'ดาวน์โหลด</a>';
+    }).catch(function (e) {
+      if (viewer !== mine) return;
+      wrap.querySelector('.fv-body').innerHTML = viewerBody('err', App.errMsg(e));
+    });
+  }
+
   function fileListHtml(slotKey) {
     var list = A.files[slotKey] || [], rows = uploadRows[slotKey] || [];
     var files = list.map(function (f) { return fileRow(slotKey, f); }).join('');
@@ -1143,6 +1204,8 @@ var Form = (function () {
         if (item) goItem(item); else goStep(Number(sl.getAttribute('data-step-link')));
         return;
       }
+      var vw = t.closest('[data-view]');
+      if (vw) { viewFile(vw.getAttribute('data-slot'), vw.getAttribute('data-view')); return; }
       var del = t.closest('[data-del]');
       if (del) { deleteFile(del.getAttribute('data-slot'), del.getAttribute('data-del')); return; }
       var ai = t.closest('[data-ask-item]');

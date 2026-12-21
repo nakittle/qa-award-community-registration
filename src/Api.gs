@@ -616,6 +616,38 @@ function isMissingFileError_(err) {
  * Drive ขัดข้อง → แจ้งผู้สมัครตามจริง ไม่แตะแท็บ · เขียนแท็บไม่สำเร็จ → กู้ไฟล์คืนจากถังขยะ (KBS-37)
  * ไม่เปลี่ยน updatedAt ของคำขอ (ดู checkBase_)
  */
+var APP_FILE_MAX_BYTES = 11 * 1024 * 1024; // แนบได้ไม่เกิน 10 MB ต่อไฟล์ เผื่อหัวไฟล์ (เท่ากับฝั่งกรรมการ)
+var APP_FILE_PREVIEW = /^(application\/pdf|image\/(png|jpeg|gif|webp))$/;
+
+/**
+ * ผู้สมัครเปิดดูไฟล์ที่แนบเอง (KBS-101) — ส่งเนื้อไฟล์ผ่านเว็บแอปเป็น base64 ไม่เปิดแชร์ไฟล์ใน Drive
+ * ตรวจทุกครั้ง: เป็นเจ้าของคำขอ และ fileId ต้องเป็นไฟล์ที่ยังไม่ลบของคำขอนี้ในแท็บ "ไฟล์แนบ" (ไม่ใช่ไฟล์อื่นใน Drive)
+ * อ่านอย่างเดียว ไม่ต้องล็อก
+ */
+function apiGetFile_(token, id, fileId) {
+  var email = sessionEmail_(token);
+  var hit = ownApp_(email, id);
+  var fid = typeof fileId === 'string' ? fileId.trim() : '';
+  var rec = fid ? filesOf_(hit.obj.id).filter(function (f) { return String(f.fileId) === fid; })[0] : null;
+  if (!rec) throw new Error('ไม่พบไฟล์นี้ในคำขอ ' + hit.obj.id + ' (อาจลบไปแล้ว) กรุณาโหลดหน้าใหม่');
+  var file;
+  try {
+    file = DriveApp.getFileById(fid);
+  } catch (e) {
+    console.warn('get file ' + hit.obj.id + ': ' + e);
+    throw new Error('เปิดไฟล์ไม่ได้: ไม่พบไฟล์ใน Drive หรือ Drive ขัดข้องชั่วคราว กรุณาลองใหม่ ถ้ายังไม่ได้ให้ลบแล้วแนบใหม่');
+  }
+  if (file.isTrashed()) throw new Error('เปิดไฟล์ไม่ได้: ไฟล์ถูกลบออกจาก Drive แล้ว กรุณาลบรายการนี้แล้วแนบใหม่');
+  var size = Number(file.getSize()) || 0;
+  if (size > APP_FILE_MAX_BYTES) throw new Error('ไฟล์ใหญ่เกินกว่าจะเปิดในหน้านี้ได้ (' + Math.round(size / 1048576) + ' MB)');
+  var blob = file.getBlob();
+  var mime = String(file.getMimeType() || blob.getContentType() || 'application/octet-stream');
+  return {
+    name: safeFileName_(rec.name || file.getName(), mime), mime: mime, size: size, // นามสกุลตรงกับชนิดไฟล์เสมอ
+    preview: APP_FILE_PREVIEW.test(mime), b64: Utilities.base64Encode(blob.getBytes())
+  };
+}
+
 function apiDeleteFile_(token, id, fileId) {
   var email = sessionEmail_(token);
   return withLock_(function () {

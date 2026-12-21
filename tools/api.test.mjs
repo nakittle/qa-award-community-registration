@@ -444,7 +444,7 @@ test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ�
   const src = readdirSync(dir).filter((n) => n.endsWith('.gs')).map((n) => readFileSync(new URL(n, dir), 'utf8')).join('\n');
   const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_') && !/^qa[A-Z]/.test(n)).sort();
   // ฟังก์ชันใหม่ที่ไม่ลงท้าย _ ต้องตรวจสิทธิ์เอง แล้วเพิ่มชื่อในรายการนี้
-  assert.deepEqual(pub, ['apiCreateApp', 'apiDeleteFile', 'apiDocReturn', 'apiGetApp', 'apiLogin', 'apiLogout', 'apiLogoutAll', 'apiRequestCode', 'apiSaveApp', 'apiSubmit', 'apiUpload', 'apiVerifyCode',
+  assert.deepEqual(pub, ['apiCreateApp', 'apiDeleteFile', 'apiDocReturn', 'apiGetApp', 'apiGetFile', 'apiLogin', 'apiLogout', 'apiLogoutAll', 'apiRequestCode', 'apiSaveApp', 'apiSubmit', 'apiUpload', 'apiVerifyCode',
     'doGet', 'include', 'onOpen', 'runSelfTest', 'setup', 'showWebAppUrl']);
 
   const g = fresh();
@@ -874,7 +874,7 @@ test('KBS-32 ยังไม่ยืนยันอีเมล: ดูรา�
   const before = JSON.stringify(g.exportState());
   for (const t of [EMAIL, 'owner@example.com', '', null, 'x'.repeat(64), '0'.repeat(64), g.tokenOf(EMAIL).toUpperCase()]) {
     for (const [fn, args] of [['apiLogin', []], ['apiCreateApp', ['annual']], ['apiGetApp', [id]], ['apiSaveApp', [id, data]],
-      ['apiSubmit', [id, data]], ['apiUpload', [id, '1.1a', 'a.pdf', 'application/pdf', PDF]], ['apiDeleteFile', [id, fileId]], ['apiLogoutAll', []]]) {
+      ['apiSubmit', [id, data]], ['apiUpload', [id, '1.1a', 'a.pdf', 'application/pdf', PDF]], ['apiDeleteFile', [id, fileId]], ['apiGetFile', [id, fileId]], ['apiLogoutAll', []]]) {
       throws(() => g.ctx[fn](t, ...args), /หมดเวลาเข้าระบบ/);
     }
   }
