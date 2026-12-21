@@ -1,0 +1,44 @@
+// KBS-99: คำว่า "ยื่นสมัครใหม่" และลิงก์โฟลเดอร์ตัวอย่างเอกสารในส่วนดาวน์โหลดของหน้าแรก
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { makeGas } from './gas-fake.mjs';
+
+const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function landing(B) {
+  const App = { esc, icon: (n) => '<i data-i="' + n + '"></i>', B, S: {}, medal: () => '' };
+  const context = { App, window: {}, document: {} };
+  runInNewContext(read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
+  return context.Landing.render();
+}
+function boot() {
+  const g = makeGas();
+  g.asOwner(() => g.ctx.setup());
+  return JSON.parse(JSON.stringify(g.ctx.bootData_('home')));
+}
+
+test('หน้าคำขอของฉันใช้คำว่า "ยื่นสมัครใหม่" ไม่มี "ยื่นคำขอใหม่" เหลือในหน้าเว็บ', () => {
+  const portal = read('src/js_portal.html');
+  assert.equal(portal.split('ยื่นสมัครใหม่').length - 1, 2, 'หัวข้อเลือกประเภทและปุ่มยื่นใหม่');
+  for (const f of readdirSync(new URL('../src/', import.meta.url))) {
+    if (f.endsWith('.html')) assert.doesNotMatch(read('src/' + f), /ยื่นคำขอใหม่/, f);
+  }
+});
+
+test('ส่วนดาวน์โหลด: ลิงก์โฟลเดอร์ Google Drive ปุ่มเป็น "เปิดดู" · ลิงก์ไฟล์ยังเป็น "ดาวน์โหลด"', () => {
+  const B = boot();
+  B.content.downloads = [
+    { title: 'ตัวอย่างเอกสารการยื่นสมัคร', link: 'https://drive.google.com/drive/folders/1zXg0deX_abc-9?usp=drive_link' },
+    { title: 'แบบฟอร์ม', link: 'https://drive.google.com/file/d/FILE1/view' },
+    { title: 'ยังไม่มี', link: '' }
+  ];
+  const html = landing(B);
+  const folder = 'href="https://drive.google.com/drive/folders/1zXg0deX_abc-9?usp=drive_link"';
+  assert.ok(html.includes(folder), 'ลิงก์โฟลเดอร์ต้องอยู่ในหน้า');
+  const tail = html.slice(html.indexOf(folder));
+  assert.match(tail, /^href="[^"]+" rel="noopener noreferrer" aria-label="เปิดดู ตัวอย่างเอกสารการยื่นสมัคร \(เปิดแท็บใหม่\)"><i data-i="external-link"><\/i>เปิดดู<\/a>/);
+  assert.match(html, /aria-label="ดาวน์โหลด แบบฟอร์ม"><i data-i="download"><\/i>ดาวน์โหลด<\/a>/, 'ลิงก์ไฟล์ยังเป็นดาวน์โหลด');
+  assert.match(html, /<span>ยังไม่มี<\/span><span class="muted">ยังไม่มีไฟล์<\/span>/);
+});
