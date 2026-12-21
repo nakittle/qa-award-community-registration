@@ -193,7 +193,7 @@ var Portal = (function () {
 
   function chooser() {
     var win = B.window || {}, open = win.open;
-    return '<section class="award-chooser" aria-labelledby="choose-title"><h2 id="choose-title" tabindex="-1">ยื่นคำขอใหม่</h2>' +
+    return '<section class="award-chooser" aria-labelledby="choose-title"><h2 id="choose-title" tabindex="-1">ยื่นสมัครใหม่</h2>' +
       (open ? '<p class="muted">เลือกประเภทรางวัล แล้วยืนยันเพื่อสร้างเลขคำขอ</p>' :
         win.reason ? '<div class="notice red">' + esc(win.reason) + '</div>' : '') +
       '<div class="choose-grid">' + B.awards.map(function (a) {
@@ -221,7 +221,7 @@ var Portal = (function () {
       App.icon('pencil') + 'แก้ไขร่างล่าสุด <span class="tnum">' + esc(latest.id) + '</span></button>' : '';
     if (win.open && B.awards.length) {
       actions += '<button class="btn ' + (latest ? 'btn-secondary' : 'btn-gold') + '" id="new-request" aria-controls="choose-title">' +
-        App.icon('plus') + 'ยื่นคำขอใหม่</button>';
+        App.icon('plus') + 'ยื่นสมัครใหม่</button>';
     }
     var header = '<header class="app-header"><div class="app-header-main">' +
       '<nav class="breadcrumbs" aria-label="เส้นทางหน้าเว็บ"><ol><li><a href="#" data-go="home">หน้าแรก</a></li>' +

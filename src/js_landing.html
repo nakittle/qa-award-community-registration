@@ -120,8 +120,12 @@ var Landing = (function () {
       esc(B.maxFiles) + ' ไฟล์ต่อคำขอ</p><p><strong>ปิดเลขบัตรประชาชนในเอกสารก่อนแนบไฟล์</strong></p></div></div>' +
       (dl.length || crit ? '<div class="card">' + crit + (dl.length ? '<h3>ดาวน์โหลด</h3><ul class="dl-list">' + dl.map(function (d) {
         var url = webLink(d.link);
-        return '<li><span>' + esc(d.title) + '</span>' + (url ? '<a href="' + url + '" rel="noopener noreferrer" aria-label="ดาวน์โหลด ' +
-          esc(d.title) + '">' + icon('download', 16) + 'ดาวน์โหลด</a>' : '<span class="muted">ยังไม่มีไฟล์</span>') + '</li>';
+        // ลิงก์โฟลเดอร์ Google Drive (เช่น ตัวอย่างเอกสาร KBS-99) เปิดดูในแท็บใหม่ ไม่ใช่ไฟล์ให้ดาวน์โหลด
+        var folder = /^https:\/\/drive\.google\.com\/drive\/(u\/\d+\/)?folders\//i.test(String(d.link || '').trim());
+        var act = folder ? 'เปิดดู' : 'ดาวน์โหลด';
+        return '<li><span>' + esc(d.title) + '</span>' + (url ? '<a href="' + url + '" rel="noopener noreferrer" aria-label="' + act + ' ' +
+          esc(d.title) + (folder ? ' (เปิดแท็บใหม่)' : '') + '">' + icon(folder ? 'external-link' : 'download', 16) + act + '</a>' :
+          '<span class="muted">ยังไม่มีไฟล์</span>') + '</li>';
       }).join('') + '</ul>' : '') + '</div>' : '') + '</div></div></section>';
   }
 
