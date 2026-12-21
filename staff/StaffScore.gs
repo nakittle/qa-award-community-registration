@@ -382,6 +382,11 @@ var REVIEW_FILE_PREVIEW = /^(application\/pdf|image\/(png|jpeg|gif|webp))$/;
 function apiReviewFile(token, appId, fileId) {
   var ax = reviewAccess_(token, appId);
   if (ax.me.role === 'reviewer' && ax.rec.obj.statusKey === 'withdraw') throw new Error('คุณขอถอนตัวจากคำขอนี้แล้ว เปิดไฟล์ไม่ได้');
+  return reviewFileOut_(ax, fileId);
+}
+
+/** อ่านไฟล์ของคำขอที่ตรวจสิทธิ์แล้ว (ax จาก reviewAccess_) — ใช้ร่วมกับโหมดนำเสนอ (KBS-105) */
+function reviewFileOut_(ax, fileId) {
   var fid = String(fileId == null ? '' : fileId).trim();
   var rec = fid ? filesOf_(ax.id).filter(function (f) { return String(f.fileId) === fid; })[0] : null;
   if (!rec) throw new Error('ไม่พบไฟล์นี้ในคำขอ ' + ax.id);

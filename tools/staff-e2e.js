@@ -1653,6 +1653,57 @@
     noOverflow();
   });
 
+  test('นำเสนอคณะกรรมการ (KBS-105, ผู้บริหาร): เลือก 20 อันดับแรก → สไลด์เต็มจอ ลูกศรเปลี่ยนสไลด์ ภาพประกอบ คะแนนรายข้อ ความเห็น · Esc ออกแล้วโฟกัสกลับ', async function () {
+    click('[data-nav="present"]');
+    await waitFor(function () { return Present.P.data || Present.P.error; }, 'หน้านำเสนอโหลด', 15000);
+    var codes = ['A', 'B', 'P', 'E'];
+    for (var c = 0; c < codes.length && !$('[data-pick]'); c++) {
+      click('[data-award="' + codes[c] + '"]');
+      await waitFor(function () { return Present.P.data && Present.P.award === codes[c]; }, 'รายชื่อประเภท ' + codes[c], 15000);
+    }
+    var apps = Present.P.data.apps;
+    assert(apps.length, 'ต้องมีคำขอที่ส่งผลแล้วอย่างน้อย 1 ประเภท');
+    assert(apps.every(function (a, i) { return !i || apps[i - 1].total >= a.total; }), 'เรียงคะแนนมากไปน้อย');
+    var want = Math.min(20, apps.length);
+    assert($$('[data-pick]:checked').length === want && text('#pr-count') === String(want), 'ค่าเริ่มต้นเลือก ' + want + ' อันดับแรก');
+    if (apps.length > 1) {
+      click('[data-pick="' + apps[1].id + '"]');
+      assert(text('#pr-count') === String(want - 1) && /เริ่มนำเสนอ/.test(text('#pr-start')), 'ยกเลิกเลือกแล้วจำนวนลด');
+    }
+    var n = $$('[data-pick]:checked').length;
+    click('#pr-start');
+    await waitFor(function () { return $('#pr-deck'); }, 'เปิดโหมดนำเสนอ');
+    assert($('#pr-deck').getAttribute('role') === 'dialog' && $('#app').inert, 'สไลด์เป็น dialog และหน้าข้างหลังกดไม่ได้');
+    assert(text('#pr-pos') === '1 / ' + (1 + n * 3), 'หน้าแรก + 3 สไลด์ต่อราย: ' + text('#pr-pos'));
+    var key = function (k) { document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
+    key('ArrowRight');
+    await waitFor(function () { return $('.pr-sum .pr-total') && $$('.pr-fig img').length === 3; }, 'สไลด์ภาพรวมพร้อมภาพประกอบ 3 ภาพ', 20000);
+    assert(text('.pr-name') === (apps[0].name || 'ไม่ระบุ') && text('.pr-total').indexOf(Staff.fmt.d1(apps[0].total)) === 0, 'ชื่อและคะแนนรวมของอันดับ 1');
+    assert(/เส้นรางวัล/.test(text('.pr-line')) && $$('.pr-score .s-bar').length > 0, 'เส้นได้รางวัลและคะแนนรายด้าน');
+    key('ArrowRight');
+    await waitFor(function () { return $('.pr-items tbody tr'); }, 'สไลด์คะแนนรายข้อ');
+    assert(/ประเมินตนเอง/.test(text('.pr-items thead')) && /กรรมการ/.test(text('.pr-items thead')), 'หัวตารางประเมินตนเอง/กรรมการ');
+    key('ArrowRight');
+    await waitFor(function () { return $('.pr-talk'); }, 'สไลด์ความเห็นกรรมการ');
+    assert(/ความเห็นของกรรมการ/.test(text('.pr-talk')) && /ประเด็นพิจารณา/.test(text('.pr-talk')), 'หัวข้อความเห็นและประเด็น');
+    key('ArrowLeft');
+    await waitFor(function () { return $('.pr-items'); }, 'ย้อนกลับด้วยลูกศรซ้าย');
+    key('End');
+    await waitFor(function () { return text('#pr-pos') === (1 + n * 3) + ' / ' + (1 + n * 3); }, 'ไปสไลด์สุดท้าย');
+    assert($('#pr-next').disabled && !$('#pr-prev').disabled, 'สไลด์สุดท้ายปุ่มถัดไปกดไม่ได้');
+    key('Home');
+    await waitFor(function () { return $('.pr-cover') && $$('.pr-toc [data-jump]').length === n; }, 'หน้าแรกมีรายชื่อครบ');
+    noContact();
+    assert(!/@example\.com/.test(text('#pr-deck')), 'ไม่มีอีเมลกรรมการบนสไลด์');
+    key('Escape');
+    await waitFor(function () { return !$('#pr-deck'); }, 'Esc ออกจากโหมดนำเสนอ');
+    assert(!$('#app').inert && document.activeElement === $('#pr-start'), 'ออกแล้วโฟกัสกลับปุ่มเริ่มนำเสนอ');
+    var err = '';
+    try { await server('apiPresentList', 'bad', 'A'); } catch (e) { err = e.message; }
+    assert(/หมดเวลาเข้าระบบ/.test(err), 'ไม่มี token เปิดไม่ได้: ' + err);
+    noOverflow();
+  });
+
   test('กรรมการเห็น "ความคืบหน้าของฉัน" เฉพาะงานตัวเอง ไม่เห็นผลเบื้องต้น', async function () {
     await login('reviewer@example.com');
     await waitFor(function () { return /งานของฉัน/.test(text('#main h1')); }, 'หน้างานของฉัน');
