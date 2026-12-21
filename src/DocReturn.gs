@@ -96,6 +96,10 @@ function docReqNewFiles_(appId, req, files) {
 function appReview_(o) {
   if (o.status !== STATUS_SUBMITTED) return { stage: '', request: null, newFiles: [] };
   var t = reviewSheets_();
+  // คอลัมน์เลื่อน/สลับ = อ่านผิดช่อง (เช่นอีเมลกรรมการกลายเป็นข้อความถึงผู้สมัคร) → บอกแค่ว่ากำลังพิจารณา (KBS-110 #3)
+  if ((t.docs && colsProblem_(t.docs, DOC_REQ_COLS)) || (t.reviews && colsProblem_(t.reviews, REVIEW_COLS))) {
+    return { stage: 'review', request: null, newFiles: [] };
+  }
   var open = docReqOpen_(docReqRows_(t.docs, o.id));
   if (open) {
     var q = open.obj, due = docReqDay_(q.due);
@@ -175,9 +179,35 @@ function apiDocReturn_(token, id, reqAt) {
   return { stage: 'review', returnedAt: res.returnedAt };
 }
 
-/** อีเมลแจ้งกรรมการ (ไม่มีกรรมการ → ผู้ดูแล adminEmails) · ส่งไม่ได้ไม่ทำให้การส่งเอกสารล้ม */
+/**
+ * กรรมการคนนี้ยังใช้งานอยู่ในแท็บ "เจ้าหน้าที่" หรือไม่ (อ่านอย่างเดียว — แท็บเป็นของระบบเจ้าหน้าที่)
+ * ไม่มีแท็บ/อ่านหัวคอลัมน์ไม่ได้ = ถือว่าใช้งานอยู่ (แบบเดิม) · ถูกปิดหรือถูกลบออกจากรายชื่อ = ไม่ใช้งาน (KBS-110 #4)
+ */
+function docReturnReviewerActive_(email) {
+  try {
+    var sh = ss_().getSheetByName('เจ้าหน้าที่');
+    if (!sh || sh.getLastRow() < 2) return true;
+    var width = sh.getLastColumn();
+    var head = sh.getRange(1, 1, 1, width).getValues()[0].map(function (h) { return String(cellValue_(h)).trim(); });
+    var iEmail = head.indexOf('อีเมล'), iActive = head.indexOf('ใช้งานอยู่');
+    if (iEmail < 0 || iActive < 0) return true;
+    var rows = sh.getRange(2, 1, sh.getLastRow() - 1, width).getValues();
+    for (var i = 0; i < rows.length; i++) {
+      if (String(cellValue_(rows[i][iEmail]) || '').trim().toLowerCase() !== email) continue;
+      var v = rows[i][iActive];
+      return v === true || /^(true|ใช่|y|yes|1|✓)$/i.test(String(cellValue_(v) == null ? '' : cellValue_(v)).trim());
+    }
+    return false;
+  } catch (err) {
+    console.warn('read staff tab failed: ' + err);
+    return true;
+  }
+}
+
+/** อีเมลแจ้งกรรมการ (ไม่มีกรรมการหรือกรรมการถูกปิดการใช้งาน → ผู้ดูแล adminEmails) · ส่งไม่ได้ไม่ทำให้การส่งเอกสารล้ม */
 function notifyDocReturn_(id, res) {
-  var to = res.reviewer || adminEmails_().join(',');
+  var reviewer = res.reviewer && docReturnReviewerActive_(res.reviewer) ? res.reviewer : '';
+  var to = reviewer || adminEmails_().join(',');
   if (!to) return;
   var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด');
   var per = {};

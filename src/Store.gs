@@ -193,16 +193,19 @@ function idAt_(sh, r) {
 /** คืน {row, obj} ของใบสมัคร หรือ null */
 function findApp_(id) {
   var sh = sheet_(SHEET_APPS);
-  var last = sh.getLastRow();
-  if (last < 2) return null;
-  var ids = sh.getRange(2, 1, last - 1, 1).getValues();
-  for (var i = 0; i < ids.length; i++) {
-    if (String(cellValue_(ids[i][0])) === String(id)) {
-      var vals = sh.getRange(i + 2, 1, 1, APP_COLS.length).getValues()[0];
-      return { row: i + 2, obj: rowToObj_(APP_COLS, vals) };
+  // อ่านเลขคำขอก่อนแล้วจึงอ่านทั้งแถว: ถ้ามีคนเรียง Sheet ระหว่างนั้น แถวเดิมอาจเป็นของคนอื่น → ตรวจเลขซ้ำแล้วหาใหม่ (KBS-110 #1)
+  for (var attempt = 0; attempt < 3; attempt++) {
+    var last = sh.getLastRow();
+    if (last < 2) return null;
+    var ids = sh.getRange(2, 1, last - 1, 1).getValues(), row = 0;
+    for (var i = 0; i < ids.length; i++) {
+      if (String(cellValue_(ids[i][0])) === String(id)) { row = i + 2; break; }
     }
+    if (!row) return null;
+    var obj = rowToObj_(APP_COLS, sh.getRange(row, 1, 1, APP_COLS.length).getValues()[0]);
+    if (String(obj.id) === String(id)) return { row: row, obj: obj };
   }
-  return null;
+  throw new Error('แท็บใบสมัครกำลังถูกแก้ไข กรุณาลองใหม่อีกครั้ง');
 }
 
 /** คำขอของอีเมลนี้ (ไม่อ่านคอลัมน์ JSON ซึ่งใหญ่ — ใช้ทำรายการเท่านั้น) */

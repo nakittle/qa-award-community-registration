@@ -913,7 +913,9 @@ var Score = (function () {
   /* ---------------- ขอเอกสารเพิ่มเติม (KBS-50) ---------------- */
   function askForm(v) {
     var secs = P.data.criteria.sections.map(function (s) {
-      return '<fieldset class="sc-ask-sec"><legend>' + esc(s.short || s.title) + '</legend>' + s.items.map(function (it) {
+      var its = s.items.filter(function (it) { return (it.files || []).length; }); // ข้อที่ไม่มีช่องแนบ ผู้สมัครส่งเอกสารเพิ่มไม่ได้ (KBS-110 #11)
+      if (!its.length) return '';
+      return '<fieldset class="sc-ask-sec"><legend>' + esc(s.short || s.title) + '</legend>' + its.map(function (it) {
         var on = v.items.indexOf(it.id) >= 0;
         return '<label class="sc-ask-it"><input type="checkbox" name="sc-ask-item" value="' + esc(it.id) + '"' + (on ? ' checked' : '') + '><span><b class="tnum">' + esc(it.id) + '</b> ' + esc(it.title) + '</span></label>';
       }).join('') + '</fieldset>';

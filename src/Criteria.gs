@@ -925,6 +925,7 @@ function qaYearsBetween(isoDate, refMs) {
   var mo = Number(p[1]) - 1, day = Number(p[2]);
   var d = new Date(Date.UTC(y, mo, day));
   if (isNaN(d.getTime())) return null;
+  if (d.getUTCMonth() !== mo || d.getUTCDate() !== day) return null; // วันที่ไม่มีจริง เช่น 30 ก.พ. — Date.UTC เลื่อนไปเดือนถัดไปให้เอง (KBS-110 #10)
   var dy = d.getUTCFullYear(), dm = d.getUTCMonth(), dd = d.getUTCDate();
   var r = new Date(Math.floor((Number(refMs) + 7 * 3600000) / 86400000) * 86400000); // ตัดเวลาออก: วันเดียวกันได้ค่าเดียวกันทั้งวัน (KBS-94)
   var years = r.getUTCFullYear() - dy;
@@ -933,6 +934,16 @@ function qaYearsBetween(isoDate, refMs) {
   var anniv = Date.UTC(dy + years, dm, dd);
   var next = Date.UTC(dy + years + 1, dm, dd);
   return years + (r.getTime() - anniv) / (next - anniv);
+}
+
+/**
+ * วันอ้างอิงนับปีของใบสมัคร (ms): ตั้งวันเปิดรับไว้ = วันนั้น · ไม่ได้ตั้ง = วันที่ส่ง (เที่ยงวัน เวลากรุงเทพ) · ยังไม่ส่ง = ตอนนี้
+ * คะแนนประเมินตนเองของใบที่ส่งแล้วจึงไม่เปลี่ยนตามวันที่เปิดดู และตรงกับฝั่งกรรมการ (KBS-95, KBS-110 #9)
+ */
+function qaAppRefMs(openMs, submittedAt, nowMs) {
+  if (openMs) return Number(openMs);
+  var s = String(submittedAt || '');
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? Date.parse(s.slice(0, 10) + 'T12:00:00+07:00') : nowMs;
 }
 
 /** ค่าที่ใช้ตัดสิน calc และ choice ที่ได้ → {value, choice} */
@@ -1006,6 +1017,7 @@ function qaItemResult(item, ans, ctx, pctTable) {
       var ins = item.calc.inputs || [], why = '';
       for (var q = 0; q < ins.length && !why; q++) {
         if (ins[q].type !== 'date' && qaBadNum(a[ins[q].key], null, ins[q].int)) why = ins[q].int ? 'ต้องกรอกเป็นจำนวนเต็มที่ไม่ติดลบ' : 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ';
+        else if (ins[q].type === 'date' && a[ins[q].key] && qaYearsBetween(a[ins[q].key], 0) === null) why = 'วันที่ไม่ถูกต้อง'; // KBS-110 #10
       }
       if (!why && item.calc.kind === 'ratio' && qaCalcValue(item, a, ctx.applicant, ctx.refMs).invalid) {
         var lab = function (k) { for (var i = 0; i < ins.length; i++) if (ins[i].key === k) return ins[i].label.split(' (')[0]; return k; };

@@ -36,8 +36,9 @@ function progressCached_(wantFresh) {
   var hit = progressCacheGet_(cache);
   if (hit && (!wantFresh || Date.now() - hit.generatedAt < INTAKE_REFRESH_MIN_MS)) { hit.cached = true; return hit; }
   guardReviews_();
+  var gen = progressGen_(cache); // รุ่นก่อนคำนวณ: มีการล้างแคชระหว่างนั้น (ปลดล็อก ฯลฯ) = ชุดนี้เก่าแล้ว ห้ามเก็บ (KBS-110 #2)
   var data = progressStats_();
-  try { progressCachePut_(cache, JSON.stringify(data)); } catch (err) { console.warn('progress cache put: ' + err); }
+  try { if (progressGen_(cache) === gen) progressCachePut_(cache, JSON.stringify(data), gen); } catch (err) { console.warn('progress cache put: ' + err); }
   data.cached = false;
   return data;
 }
@@ -45,6 +46,7 @@ function progressCached_(wantFresh) {
 function progressCacheGet_(cache) {
   var meta = readJson_(cache.get(PROGRESS_CACHE_KEY));
   if (!meta || !(meta.n > 0) || meta.n > PROGRESS_MAX_CHUNKS) return null;
+  if (String(meta.gen || '') !== progressGen_(cache)) return null; // เก็บก่อนการล้างแคชครั้งล่าสุด
   var parts = [];
   for (var i = 0; i < meta.n; i++) {
     var p = cache.get(PROGRESS_CACHE_KEY + ':' + meta.v + ':' + i);
@@ -54,17 +56,26 @@ function progressCacheGet_(cache) {
   return readJson_(parts.join(''));
 }
 
-function progressCachePut_(cache, json) {
+/** รุ่นของแคช Dashboard — เปลี่ยนทุกครั้งที่ล้างแคช ('' = ยังไม่เคยล้าง) */
+function progressGen_(cache) {
+  return String(cache.get(PROGRESS_CACHE_KEY + ':gen') || '');
+}
+
+function progressCachePut_(cache, json, gen) {
   var n = Math.ceil(json.length / PROGRESS_CHUNK_CHARS);
   if (n > PROGRESS_MAX_CHUNKS) { console.warn('progress dashboard ใหญ่เกินแคช: ' + json.length + ' ตัวอักษร (คำนวณใหม่ทุกครั้ง)'); return; }
   var v = Date.now().toString(36); // รุ่นของชุดข้อมูล — ส่วนของชุดเก่ากับชุดใหม่ไม่ปนกัน
   for (var i = 0; i < n; i++) cache.put(PROGRESS_CACHE_KEY + ':' + v + ':' + i, json.slice(i * PROGRESS_CHUNK_CHARS, (i + 1) * PROGRESS_CHUNK_CHARS), INTAKE_CACHE_S);
-  cache.put(PROGRESS_CACHE_KEY, JSON.stringify({ n: n, v: v }), INTAKE_CACHE_S);
+  cache.put(PROGRESS_CACHE_KEY, JSON.stringify({ n: n, v: v, gen: gen == null ? progressGen_(cache) : gen }), INTAKE_CACHE_S);
 }
 
 /** ล้างแคช (หลังเขียนคะแนน/มอบหมาย/ขอเอกสาร ให้ Dashboard เห็นทันที) — ล้มเหลวไม่เป็นไร แคชหมดอายุเองใน 2 นาที */
 function progressCacheClear_() {
-  try { staffCache_().remove(PROGRESS_CACHE_KEY); } catch (err) { /* ignore */ }
+  try {
+    var cache = staffCache_();
+    cache.put(PROGRESS_CACHE_KEY + ':gen', Date.now().toString(36) + Math.random().toString(36).slice(2, 6), 21600); // 6 ชม. (สูงสุดของ CacheService)
+    cache.remove(PROGRESS_CACHE_KEY);
+  } catch (err) { /* ignore */ }
 }
 
 /* ---------------- คำนวณ (ชุดเต็มของผู้ดูแล) ---------------- */
@@ -199,9 +210,8 @@ function progressStats_() {
       }
     }
     if (ro && a.st === 'done') {
-      var items = readJson_(ro.items);
-      if (!items || typeof items !== 'object' || Array.isArray(items)) items = {};
       try {
+        var items = reviewItemsOf_(ro); // อ่านไม่ออก = นับใน unreadable ไม่ใช่ 0 คะแนน (KBS-110 #8)
         var sum = reviewSummary_(award, items, ap.productType);
         a.total = round1_(sum.total);
         a.result = sum.result || '';

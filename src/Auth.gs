@@ -23,6 +23,8 @@ var AP_OTP_COOLDOWN_S = 60;          // ขอรหัสซ้ำได้ท�
 var AP_OTP_MAX_PER_HOUR = 5;         // ส่งรหัสถึงอีเมลเดียวกันได้ไม่เกิน 5 ครั้ง/ชั่วโมง
 var AP_OTP_MAX_PER_MIN_ALL = 30;     // ทั้งระบบไม่เกิน 30 ฉบับ/นาที (กันยิงอีเมลมั่วจำนวนมาก)
 var AP_MIN_MAIL_QUOTA = 50;          // เหลือโควตาไว้ส่งอีเมลยืนยันการส่งใบสมัคร
+var AP_OTP_MAX_PER_DAY_ALL = 1000;   // รหัสผู้สมัครรวมทั้งระบบต่อวัน (แท็บตั้งค่า applicantCodesPerDay) — เหลือโควตา 1,500 ไว้ให้อีเมลยืนยันและรหัสเจ้าหน้าที่ (KBS-110)
+var AP_OTP_DAY_PROP = 'OTP_DAY_AP';
 var AP_SESSION_LONG_MS = 30 * 24 * 3600 * 1000; // จำเครื่อง 30 วัน (นับจากเข้าระบบ ไม่ต่ออายุ)
 var AP_SESSION_SHORT_MS = 12 * 3600 * 1000;     // ไม่จำเครื่อง 12 ชั่วโมง
 var AP_CACHE_MAX_S = 21600;
@@ -75,11 +77,23 @@ function apiRequestCode_(email) {
     var all = authJson_(props.getProperty('OTP_RATE'));
     if (!all || all.m !== minute) all = { m: minute, n: 0 };
     if (all.n >= AP_OTP_MAX_PER_MIN_ALL) throw new Error('มีผู้ขอรหัสจำนวนมากในขณะนี้ กรุณาลองใหม่ในอีก 1 นาที');
+    // เพดานต่อวัน (เวลากรุงเทพ): สคริปต์ยิงอีเมลมั่ววันละหลายพันฉบับจะใช้โควตาอีเมลหมด ทั้งผู้สมัครและเจ้าหน้าที่เข้าระบบไม่ได้ (KBS-110)
+    var dayKey = Utilities.formatDate(new Date(now), 'Asia/Bangkok', 'yyyy-MM-dd');
+    var day = authJson_(props.getProperty(AP_OTP_DAY_PROP));
+    if (!day || day.d !== dayKey) day = { d: dayKey, n: 0 };
+    var dayCap = Number(String(getSetting_('applicantCodesPerDay', '')).replace(/,/g, '').trim());
+    if (!(dayCap >= 1 && Math.floor(dayCap) === dayCap)) dayCap = AP_OTP_MAX_PER_DAY_ALL;
+    if (day.n >= dayCap) {
+      console.warn('รหัสผู้สมัครครบ ' + dayCap + ' ฉบับของวันนี้แล้ว');
+      throw new Error('วันนี้ระบบส่งรหัสเข้าระบบครบตามจำนวนที่กำหนดแล้ว กรุณาลองใหม่พรุ่งนี้ หรือติดต่อผู้ดูแล');
+    }
     var quota = MailApp.getRemainingDailyQuota();
     if (quota < AP_MIN_MAIL_QUOTA) throw new Error('วันนี้ระบบส่งอีเมลครบตามโควตาแล้ว กรุณาลองใหม่พรุ่งนี้ หรือติดต่อผู้ดูแล');
     wrote_ = true; // ออกรหัสแล้ว: ส่งซ้ำจะได้ "ใช้รหัสเดิม" ทั้งที่อีเมลอาจยังไม่ถูกส่ง
     all.n++;
     props.setProperty('OTP_RATE', JSON.stringify(all));
+    day.n++;
+    props.setProperty(AP_OTP_DAY_PROP, JSON.stringify(day));
     var c = newOtp_();
     cache.put(authKey_('otp', e), JSON.stringify({ h: authSha_(e + ':' + c), exp: now + AP_OTP_TTL_S * 1000, tries: 0 }), AP_OTP_TTL_S);
     cache.put(authKey_('otpw', e), '1', AP_OTP_COOLDOWN_S);

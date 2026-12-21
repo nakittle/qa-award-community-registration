@@ -61,6 +61,8 @@ function docReqClean_(award, req) {
   req.items.forEach(function (id) {
     id = String(id == null ? '' : id);
     if (!map[id]) throw new Error('ไม่มีข้อ ' + id.slice(0, 20) + ' ในเกณฑ์ประเภทนี้');
+    // ผู้สมัครส่งกลับได้เมื่อแนบไฟล์ใหม่ในข้อที่ขอ — ข้อที่ไม่มีช่องแนบจะค้างจนต้องยกเลิก (KBS-110 #11)
+    if (!(map[id].files || []).length) throw new Error('ข้อ ' + id + ' ไม่มีช่องแนบไฟล์ ผู้สมัครส่งเอกสารเพิ่มในข้อนี้ไม่ได้ กรุณาเลือกข้ออื่น หรือแจ้งในข้อความถึงผู้สมัคร');
     picked[id] = true;
   });
   var message = String(req.message == null ? '' : req.message).trim();
@@ -140,7 +142,7 @@ function apiDocRequest(token, appId, req, base, preview) {
     o.status = REVIEW_STATUS.waiting;
     if (!o.startedAt) o.startedAt = now;
     o.updatedAt = now;
-    var s = reviewWrite_(ax, rec, o, readJson_(o.items) || {});
+    var s = reviewWrite_(ax, rec, o, reviewItemsOf_(o));
     reviewLog_(ax.tabs.log, ax.me, ax.id, 'ขอเอกสารเพิ่ม', prev, REVIEW_STATUS.waiting, 'ข้อ ' + clean.items.join(', ') + ' · กำหนดส่ง ' + clean.due);
     return reviewState_(ax, o, s);
   });
@@ -169,14 +171,17 @@ function apiDocRequestCancel(token, appId, reason, base) {
     if (!open.length) throw new Error('ไม่มีการขอเอกสารที่รอผู้สมัครอยู่');
     open.forEach(function (r) {
       var sh = ax.tabs.docs, row = r.row;
-      if (String(cellValue_(sh.getRange(row, 1).getValue())).trim() !== ax.id) throw new Error(MSG_REVIEW_CONFLICT);
+      var now = rowToObj_(DOC_REQ_COLS, sh.getRange(row, 1, 1, DOC_REQ_COLS.length).getValues()[0]);
+      if (String(cellValue_(now.appId)).trim() !== ax.id) throw new Error(MSG_REVIEW_CONFLICT);
+      // แอปผู้สมัครอยู่คนละโปรเจกต์ lock ไม่กันกัน: อ่านสถานะซ้ำก่อนเขียน ไม่เขียน "ยกเลิก" ทับการส่งกลับ (KBS-110 #7)
+      if (docReqStatusKey_(now.status) !== 'open') throw new Error('ผู้สมัครส่งเอกสารกลับแล้วเมื่อสักครู่ กรุณาโหลดข้อมูลล่าสุด');
       sh.getRange(row, DOC_REQ_COLS.length).setValue(DOC_REQ_STATUS.cancel);
     });
     var now = reviewStamp_(o.updatedAt);
     var prev = o.status;
     if (o.statusKey === 'waiting') o.status = REVIEW_STATUS.doing;
     o.updatedAt = now;
-    var s = reviewWrite_(ax, rec, o, readJson_(o.items) || {});
+    var s = reviewWrite_(ax, rec, o, reviewItemsOf_(o));
     reviewLog_(ax.tabs.log, ax.me, ax.id, 'ยกเลิกขอเอกสารเพิ่ม', prev, o.status, why);
     return reviewState_(ax, o, s);
   });

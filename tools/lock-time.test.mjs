@@ -90,3 +90,35 @@ test('ระบบเจ้าหน้าที่: มอบหมายแล
   const item = g.ctx.QA_AWARDS.annual.sections.flatMap((s) => s.items).find((i) => i.type === 'level');
   once('บันทึกคะแนน', () => g.call('apiReviewSave', reviewer, app.id, { items: { [item.id]: { level: item.levels[0].id, score: item.levels[0].hi, note: 'ทดสอบ' } } }, open.review.updatedAt));
 });
+
+test('KBS-110: บันทึกอัตโนมัติและตรวจพื้นที่ก่อนแนบไฟล์ อ่านแท็บไฟล์แนบนอกล็อก (แท็บยาวหลายพันแถว อ่านในล็อกทำให้ทุกคนรอ)', () => {
+  const g = makeGas({ fakeClock: true });
+  g.asOwner(() => g.ctx.setup());
+  const tok = g.ctx.createSession_('a@example.com', true).token;
+  const FILES = g.ctx.SHEET_FILES;
+  const { SpreadsheetApp: S, LockService: L } = g.ctx, open = S.openById, getLock = L.getScriptLock;
+  let inLock = false, reads = [];
+  S.openById = (id) => {
+    const ss = open(id);
+    return new Proxy(ss, { get: (t, k) => (k !== 'getSheetByName' ? (typeof t[k] === 'function' ? t[k].bind(t) : t[k]) : (n) => {
+      const sh = t.getSheetByName(n);
+      if (!sh || n !== FILES) return sh;
+      return new Proxy(sh, { get: (s, m) => (m === 'getRange' ? (...a) => { if (inLock) reads.push(a.join(',')); return s.getRange(...a); } : (typeof s[m] === 'function' ? s[m].bind(s) : s[m])) });
+    }) });
+  };
+  L.getScriptLock = () => {
+    const l = getLock();
+    return { tryLock: (ms) => (inLock = l.tryLock(ms)), releaseLock: () => { inLock = false; l.releaseLock(); } };
+  };
+  const { id } = g.call('apiCreateApp', tok, 'annual');
+  const base = g.call('apiGetApp', tok, id).updatedAt;
+  const saved = g.call('apiSaveApp', tok, id, { applicant: { name: 'ก', province: 'ตราด' }, answers: {} }, base);
+  g.call('apiUpload', tok, id, '1.1a', 'a.pdf', 'application/pdf', PDF);
+  reads = [];
+  g.call('apiSaveApp', tok, id, { applicant: { name: 'ข', province: 'ตราด' }, answers: {} }, saved.updatedAt);
+  assert.deepEqual(reads, [], 'บันทึก: ไม่อ่านแท็บไฟล์แนบในล็อก');
+  g.call('apiUpload', tok, id, '1.1a', 'b.pdf', 'application/pdf', PDF);
+  assert.deepEqual(reads, [], 'แนบไฟล์: ไม่อ่านแท็บไฟล์แนบในล็อก (เขียนต่อท้ายด้วย appendRow ได้)');
+  // ผลสรุปยังนับไฟล์ที่แนบแล้ว
+  assert.equal(Object.values(g.call('apiGetApp', tok, id).files).flat().length, 2);
+});

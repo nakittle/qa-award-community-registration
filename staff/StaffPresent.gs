@@ -21,7 +21,7 @@ function apiPresentList(token, awardCode, opts) {
   var apps = full.apps.filter(function (a) { return a.award === award.code && a.st === 'done' && typeof a.total === 'number'; })
     .map(function (a) {
       return { id: a.id, name: a.name || '', product: a.product, province: a.province, region: a.province ? qaRegionOf_(a.province) : 0,
-        total: a.total, result: a.result || '', secs: (a.secs || []).map(function (s) { return s[1]; }) };
+        total: a.total, result: a.result || '', upd: a.upd || '', secs: (a.secs || []).map(function (s) { return s[1]; }) };
     });
   apps.sort(function (x, y) { return y.total - x.total || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0); });
   return {
