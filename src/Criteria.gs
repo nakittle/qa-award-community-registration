@@ -884,7 +884,7 @@ function qaYearsBetween(isoDate, refMs) {
   var d = new Date(Date.UTC(y, mo, day));
   if (isNaN(d.getTime())) return null;
   var dy = d.getUTCFullYear(), dm = d.getUTCMonth(), dd = d.getUTCDate();
-  var r = new Date(Number(refMs) + 7 * 3600000);
+  var r = new Date(Math.floor((Number(refMs) + 7 * 3600000) / 86400000) * 86400000); // ตัดเวลาออก: วันเดียวกันได้ค่าเดียวกันทั้งวัน (KBS-94)
   var years = r.getUTCFullYear() - dy;
   var m = r.getUTCMonth() - dm;
   if (m < 0 || (m === 0 && r.getUTCDate() < dd)) years--;
@@ -929,9 +929,10 @@ function qaCalcValue(item, ans, applicant, refMs) {
     if (x !== null && x >= 0) v = x;
   }
   if (v === null || isNaN(v)) return { value: null, choice: null };
+  var eps = c.kind === 'ratio' ? 1e-12 : 0; // ผลหารที่พอดีเกณฑ์อาจได้ 0.04999999999999999 (KBS-94)
   for (var i = 0; i < c.rules.length; i++) {
     var r = c.rules[i];
-    var hit = r.op === '>' ? v > r.value : r.op === '>=' ? v >= r.value : r.op === '<' ? v < r.value : v <= r.value;
+    var hit = r.op === '>' ? v > r.value + eps : r.op === '>=' ? v >= r.value - eps : r.op === '<' ? v < r.value - eps : v <= r.value + eps;
     if (hit) return { value: v, choice: r.choice };
   }
   return { value: v, choice: null };

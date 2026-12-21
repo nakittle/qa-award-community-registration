@@ -29,7 +29,7 @@ var Form = (function () {
   var A = null;       // ใบสมัครที่เปิดอยู่ {id, award, status, data, files}
   var AW = null;      // เกณฑ์ของรางวัล
   var steps = [];     // [{id, title}]
-  var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0;
+  var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0, pendingOf = {}, nextSave = null;
   var CONFLICT_RE = /หน้าจออื่น/;
   var SENT_RE = /คำขอนี้ส่งแล้ว/;
   var FILE_TYPES_TEXT = 'PDF, JPG, PNG, Word, Excel, PowerPoint';
@@ -90,9 +90,9 @@ var Form = (function () {
     if (anyUploading()) { App.toast('กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง', true); return; }
     App.ask('ส่งเอกสารเพิ่มเติมของคำขอ ' + A.id + ' ?\nเมื่อส่งแล้วจะแนบไฟล์เพิ่มไม่ได้', 'ส่งเอกสารเพิ่มเติม').then(function (ok) {
       if (!ok) return;
-      var app = A, em = S.token, btn = document.getElementById('doc-return');
+      var app = A, em = S.token, btn = document.getElementById('doc-return'), req = docReq();
       if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'กำลังส่ง…'; }
-      enqueue(function () { return App.api('apiDocReturn', em, app.id); }).then(function () {
+      enqueue(app, function () { return App.api('apiDocReturn', em, app.id, req && req.at); }).then(function () {
         app.review = { stage: 'review', request: null, newFiles: [] };
         if (A !== app) return;
         clearFileUI();
@@ -125,12 +125,18 @@ var Form = (function () {
    * คิวเรียกเซิร์ฟเวอร์ทีละคำสั่ง (บันทึก/อัปโหลด/ลบ/ส่ง)
    * ผู้เรียกต้องจับ token ไว้ตอนเข้าคิว (em = S.token — ไม่อ่านตอนรัน เพราะผู้ใช้อาจออกจากระบบ/เปลี่ยนอีเมลไปแล้ว)
    */
-  function enqueue(fn) {
+  function enqueue(app, fn) {
     pending++;
+    pendingOf[app.id] = (pendingOf[app.id] || 0) + 1;
     var p = queue.then(fn);
     queue = p.then(done, done);
-    function done() { pending--; }
+    function done() { pending--; pendingOf[app.id]--; }
     return p;
+  }
+  /** คำขอนี้ยังมีงานรอคิวอยู่ ต้องรอให้จบก่อนเปิดใหม่ ไม่อย่างนั้นได้ข้อมูลก่อนบันทึก แล้วชนกับการบันทึกที่ตามมา (KBS-94) */
+  function settled(id) {
+    if (A && A.id === id) flush(); // การบันทึกล้มไปและกำลังรอลองใหม่ → ลองเดี๋ยวนี้
+    return pendingOf[id] ? queue : Promise.resolve();
   }
   function busy() { return dirty || pending > 0; }
   function anyUploading() { return Object.keys(uploading).some(function (k) { return uploading[k] > 0; }); }
@@ -180,7 +186,8 @@ var Form = (function () {
     var u = unsaved[A.id], restored = false;
     if (u) {
       delete unsaved[A.id];
-      if (!locked() && String(u.base) === String(A.updatedAt)) { A.data = u.data; restored = true; }
+      // เวอร์ชันต่าง แต่ครั้งก่อนไม่รู้ผลการบันทึก: อาจเป็นเวอร์ชันของหน้านี้เอง ให้ settleSave ตัดสิน
+      if (!locked() && (String(u.base) === String(A.updatedAt) || u.unsure)) { A.data = u.data; A.updatedAt = u.base; A.unsure = u.unsure; restored = true; }
       else App.toast('ข้อมูลที่ยังไม่ได้บันทึกจากครั้งก่อนใช้ไม่ได้ เพราะคำขอนี้ถูกแก้ไขหรือส่งไปแล้วจากหน้าจออื่น', true);
     }
     App.go('form');
@@ -207,32 +214,75 @@ var Form = (function () {
 
   /* ---------------- บันทึกอัตโนมัติ ---------------- */
 
+  // หยุดแก้ 4 วินาทีจึงบันทึก ห่างจากครั้งก่อนอย่างน้อย 10 วินาที แต่ไม่ค้างเกิน 20 วินาที (KBS-94 · เดิมทุก 1.5 วินาที)
+  // เปลี่ยนขั้น กดบันทึก ออกจากหน้า หรือสลับแอป บันทึกทันที
+  var SAVE_IDLE_MS = 4000, SAVE_GAP_MS = 10000, SAVE_MAX_MS = 20000;
+  var lastSave = 0, dirtySince = 0;
   function markDirty() {
     if (locked()) return;
+    var now = Date.now();
+    if (!dirty) dirtySince = now;
     dirty = true;
     setSave('pending');
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(flush, 1500);
+    saveTimer = setTimeout(flush, Math.max(0, Math.min(Math.max(SAVE_IDLE_MS, lastSave + SAVE_GAP_MS - now), dirtySince + SAVE_MAX_MS - now)));
+  }
+
+  /** คำสั่งบันทึกล้มโดยไม่รู้ว่าเซิร์ฟเวอร์เขียนไปแล้วหรือยัง: เน็ตหลุด หรือขัดข้องกลางทาง */
+  function unknownResult(e) {
+    var m = String(e && e.message || e);
+    return /NetworkError|HTTP 0|Exception|ระบบขัดข้องชั่วคราว/.test(m) || !/[\u0E00-\u0E7F]/.test(m); // NetworkError ของ Google มาเป็นภาษาไทย
+  }
+  /**
+   * ครั้งก่อนไม่รู้ผล → ส่งชุดเดิมซ้ำก่อน เซิร์ฟเวอร์จะตอบเวอร์ชันล่าสุดถ้าเขียนไปแล้ว (KBS-94)
+   * ถ้าส่งชุดใหม่เลย เซิร์ฟเวอร์จะเข้าใจว่าแก้จากอีกหน้าจอ แล้วข้อความที่พิมพ์ต่อหาย
+   */
+  function settleSave(app, em) {
+    if (!app.unsure) return Promise.resolve();
+    return App.api('apiSaveApp', em, app.id, app.unsure, app.updatedAt).then(function (r) {
+      app.updatedAt = r.updatedAt;
+      app.unsure = null;
+    }, function (e) {
+      if (isStale(app, e) || unknownResult(e) || !S.token || /ทำงานหนัก/.test(e.message)) throw e;
+      app.unsure = null; // เซิร์ฟเวอร์ปฏิเสธข้อมูลชุดเดิม = ยังไม่ได้เขียน
+    });
   }
 
   function flush() {
     clearTimeout(saveTimer);
     if (!dirty || !A || locked()) return Promise.resolve();
     dirty = false;
+    lastSave = Date.now();
     var app = A, em = S.token;
     var payload = JSON.parse(JSON.stringify(app.data));
     setSave('saving');
-    var base = app.updatedAt;
-    return enqueue(function () { return App.api('apiSaveApp', em, app.id, payload, app.updatedAt); }).then(function (r) {
+    // การบันทึกครั้งก่อนยังรอคิวอยู่และยังไม่ได้ส่ง → ส่งชุดล่าสุดแทน ไม่ต่อคิวเพิ่ม
+    if (nextSave && nextSave.app === app) { nextSave.payload = payload; return nextSave.done; }
+    var job = nextSave = { app: app, payload: payload }, sent = false;
+    app.saves = (app.saves || 0) + 1;
+    return job.done = enqueue(app, function () {
+      return settleSave(app, em).then(function () {
+        if (nextSave === job) nextSave = null;
+        payload = job.payload;
+        sent = true;
+        return App.api('apiSaveApp', em, app.id, payload, app.updatedAt);
+      });
+    }).then(function (r) {
+      app.saves--;
       app.updatedAt = r.updatedAt;
       retryN = 0;
       delete unsaved[app.id]; // บันทึกทั้งฟอร์มสำเร็จ (ชุดนี้ใหม่กว่าชุดที่ล้มก่อนหน้า เพราะคิวทำทีละคำสั่ง)
-      if (A === app && !dirty) setSave('saved');
-    }).catch(function (e) {
+      if (A === app && !dirty) setSave(app.saves ? 'saving' : 'saved'); // ยังมีชุดที่ใหม่กว่ารอส่ง
+    }, function (e) {
+      app.saves--;
+      if (nextSave === job) nextSave = null;
+      payload = job.payload;
+      if (sent && unknownResult(e)) app.unsure = payload;
       if (isStale(app, e)) { delete unsaved[app.id]; if (A === app) dirty = false; reloadLatest(app, em, e); return; }
       if (!S.token) return; // session หมดอายุ: App.api พาไปหน้าเข้าสู่ระบบแล้ว
-      unsaved[app.id] = { data: payload, base: base };
+      unsaved[app.id] = { data: payload, base: app.updatedAt, unsure: app.unsure };
       if (A !== app) { App.toast('บันทึกไม่สำเร็จ: ' + App.errMsg(e), true); return; }
+      if (!dirty) dirtySince = Date.now();
       dirty = true; setSave('error');
       // ลองใหม่เอง 2, 4, 8, 16, 30 วินาที… — ผู้ใช้ไม่ต้องพิมพ์ซ้ำ (แก้ข้อมูลระหว่างนั้นจะบันทึกเร็วขึ้นตามปกติ)
       retryN++;
@@ -241,6 +291,9 @@ var Form = (function () {
       if (retryN === 1) App.toast('บันทึกไม่สำเร็จ ระบบจะลองบันทึกใหม่อัตโนมัติ (' + App.errMsg(e) + ')', true);
     });
   }
+
+  /** การบันทึกที่ส่งไปต้องรอคิว (App.api ส่งซ้ำให้เอง) */
+  function waiting(id) { if (A && A.id === id && !locked() && saveState === 'saving') setSave('waiting'); }
 
   function setSave(st) {
     var justSaved = st === 'saved' && saveState !== 'saved';
@@ -252,17 +305,18 @@ var Form = (function () {
       if (justSaved && node.firstChild) node.firstChild.classList.add('just'); // เครื่องหมายถูกเด้งเฉพาะตอนบันทึกเสร็จ ไม่ใช่ทุกครั้งที่วาดหน้า
     });
     var btn = document.getElementById('save-draft');
-    if (btn) btn.disabled = submitting === A || st === 'saving' || st === 'saved';
+    if (btn) btn.disabled = submitting === A || st === 'saving' || st === 'waiting' || st === 'saved';
   }
   function saveLabel() {
     if (locked()) return '';
     var state = {
       saved: ['check-circle', 'บันทึกแล้ว'], pending: ['pencil', 'มีการแก้ไข…'],
-      saving: ['loader', 'กำลังบันทึก…'], error: ['alert-triangle', 'บันทึกไม่สำเร็จ']
+      saving: ['loader', 'กำลังบันทึก…'], waiting: ['loader', 'รอคิวบันทึก…'], error: ['alert-triangle', 'บันทึกไม่สำเร็จ']
     }[saveState];
     return '<span class="save-label ' + saveState + '">' + App.icon(state[0], 16) + state[1] + '</span>';
   }
 
+  document.addEventListener('visibilitychange', function () { if (document.hidden) flush(); }); // มือถือสลับแอปแล้วอาจปิดหน้าเว็บทิ้ง
   window.addEventListener('beforeunload', function (e) {
     if (busy()) { flush(); e.preventDefault(); e.returnValue = ''; }
   });
@@ -765,7 +819,7 @@ var Form = (function () {
     var nav = '<nav class="form-nav" aria-label="เปลี่ยนขั้นตอน">' +
       (S.step > 0 ? '<button class="btn btn-ghost" data-nav="-1">' + App.icon('chevron-left', 16) + 'ย้อนกลับ</button>' : '') +
       (!locked() ? '<div class="draft-tools"><span id="nav-save" aria-hidden="true">' + saveLabel() + '</span>' +
-        '<button class="btn btn-tertiary" id="save-draft"' + (saveState === 'saved' || saveState === 'saving' ? ' disabled' : '') + '>บันทึกร่าง</button></div>' : '') +
+        '<button class="btn btn-tertiary" id="save-draft"' + (/^(saved|saving|waiting)$/.test(saveState) ? ' disabled' : '') + '>บันทึกร่าง</button></div>' : '') +
       (S.step < steps.length - 1 ? '<button class="btn btn-forest" data-nav="1">' + (locked() ? 'ถัดไป' : 'บันทึกและถัดไป') + App.icon('arrow-right', 16) + '</button>' : '') +
       '</nav>';
     return '<div class="application">' + band() + '<main class="wrap">' + stepper(sm) +
@@ -883,8 +937,14 @@ var Form = (function () {
 
   /** ไฟล์ทั้งหมดของคำขอ รวมที่กำลังอัปโหลด (เทียบกับเพดาน B.maxFiles — เซิร์ฟเวอร์ตรวจซ้ำอีกชั้น) */
   function fileTotal(app) {
-    var n = 0;
+    var n = uploadingNow();
     Object.keys(app.files || {}).forEach(function (k) { n += app.files[k].length; });
+    return n;
+  }
+  /** ไฟล์ที่แนบเพิ่มในรอบขอเอกสารนี้ รวมที่กำลังอัปโหลด */
+  function reqTotal(app) { return (app.review.newFiles || []).length + uploadingNow(); }
+  function uploadingNow() {
+    var n = 0;
     Object.keys(uploading).forEach(function (k) { n += uploading[k] || 0; });
     return n;
   }
@@ -906,11 +966,13 @@ var Form = (function () {
       var mime = MIME_BY_EXT[ext]; // ตัดสินจากนามสกุล — file.type ของมือถือบางรุ่นว่างหรือผิด
       if (!mime) { rejectFile(file.name + ': รับเฉพาะ ' + FILE_TYPES_TEXT); return; }
       if (file.size > B.maxFileMb * 1024 * 1024) { rejectFile(file.name + ': ไฟล์ใหญ่เกิน ' + B.maxFileMb + ' MB'); return; }
-      if (B.maxFiles && fileTotal(app) >= B.maxFiles) { rejectFile('คำขอนี้แนบไฟล์ครบ ' + B.maxFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }
+      if (app.review && app.review.stage === 'docs') { // เอกสารที่เจ้าหน้าที่ขอเพิ่ม มีเพดานของรอบนั้นเอง
+        if (B.maxReqFiles && reqTotal(app) >= B.maxReqFiles) { rejectFile('รอบนี้แนบไฟล์เพิ่มครบ ' + B.maxReqFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่เพิ่งแนบ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }
+      } else if (B.maxFiles && fileTotal(app) >= B.maxFiles) { rejectFile('คำขอนี้แนบไฟล์ครบ ' + B.maxFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }
       uploading[slotKey] = (uploading[slotKey] || 0) + 1;
       rerenderItem(item.id, slotKey);
       // อ่านไฟล์เมื่อถึงคิวเท่านั้น (ไม่อ่านทุกไฟล์เข้าหน่วยความจำพร้อมกัน — มือถือจะค้าง)
-      enqueue(function () {
+      enqueue(app, function () {
         return readB64(file).then(function (b64) { return App.api('apiUpload', em, app.id, slotKey, file.name, mime, b64); });
       }).then(function (r) {
         (app.files[slotKey] = app.files[slotKey] || []).push(r.file); // ไม่รับเวอร์ชันใหม่จากการแนบไฟล์ (KBS-37)
@@ -939,7 +1001,7 @@ var Form = (function () {
   }
 
   function doDelete(app, em, slotKey, fileId) {
-    enqueue(function () { return App.api('apiDeleteFile', em, app.id, fileId); }).then(function () {
+    enqueue(app, function () { return App.api('apiDeleteFile', em, app.id, fileId); }).then(function () {
       app.files[slotKey] = (app.files[slotKey] || []).filter(function (x) { return x.id !== fileId; });
       if (app.review && app.review.newFiles) { app.review.newFiles = app.review.newFiles.filter(function (x) { return x !== fileId; }); if (A === app) refreshDocBanner(); }
       if (A === app) { var it = null; AW.sections.forEach(function (s) { s.items.forEach(function (i) { (i.files || []).forEach(function (fl) { if (fl.key === slotKey) it = i; }); }); }); rerenderItem(it.id, slotKey); }
@@ -973,7 +1035,9 @@ var Form = (function () {
     var wasDirty = dirty;
     clearTimeout(saveTimer); dirty = false; retryN = 0;
     var payload = JSON.parse(JSON.stringify(app.data));
-    enqueue(function () { return App.api('apiSubmit', em, app.id, payload, app.updatedAt); }).then(function (r) {
+    enqueue(app, function () {
+      return settleSave(app, em).then(function () { return App.api('apiSubmit', em, app.id, payload, app.updatedAt); });
+    }).then(function (r) {
       submitting = null;
       delete unsaved[app.id]; // บันทึกที่ล้มก่อนหน้าไม่ต้องทำต่อ: ข้อมูลทั้งหมดไปกับการส่งแล้ว
       app.status = 'ส่งแล้ว';
@@ -1091,6 +1155,6 @@ var Form = (function () {
     });
   }
 
-  return { open: open, leave: leave, reset: reset, forget: forget, render: render, mount: mount, busy: busy };
+  return { open: open, leave: leave, reset: reset, forget: forget, render: render, mount: mount, busy: busy, waiting: waiting, settled: settled };
 })();
 </script>

@@ -33,10 +33,13 @@ var settingsCache_ = null;
  * ค่าแสดงผลใช้ค่าเริ่มต้นแทนได้ แต่ค่าที่คุมการรับสมัคร (applyWindow_) ต้องมาจากแท็บเท่านั้น (KBS-35)
  */
 var settingsFound_ = null;
+/** ข้อผิดพลาดจากการอ่านแท็บ "ตั้งค่า" ครั้งล่าสุด · null = อ่านได้ หรือไม่มีแท็บ */
+var settingsError_ = null;
 
 function getSettings_() {
   if (settingsCache_) return settingsCache_;
   var out = {}, found = null;
+  settingsError_ = null;
   DEFAULT_SETTINGS.forEach(function (r) { out[r[0]] = r[1]; });
   try {
     var sh = ss_().getSheetByName(SHEET_SETTINGS);
@@ -49,6 +52,7 @@ function getSettings_() {
     }
   } catch (e) {
     found = null;
+    settingsError_ = e;
     console.warn('อ่านแท็บตั้งค่าไม่ได้: ' + (e && e.message || e));
   }
   settingsFound_ = found;

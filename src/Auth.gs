@@ -77,6 +77,7 @@ function apiRequestCode_(email) {
     if (all.n >= AP_OTP_MAX_PER_MIN_ALL) throw new Error('มีผู้ขอรหัสจำนวนมากในขณะนี้ กรุณาลองใหม่ในอีก 1 นาที');
     var quota = MailApp.getRemainingDailyQuota();
     if (quota < AP_MIN_MAIL_QUOTA) throw new Error('วันนี้ระบบส่งอีเมลครบตามโควตาแล้ว กรุณาลองใหม่พรุ่งนี้ หรือติดต่อผู้ดูแล');
+    wrote_ = true; // ออกรหัสแล้ว: ส่งซ้ำจะได้ "ใช้รหัสเดิม" ทั้งที่อีเมลอาจยังไม่ถูกส่ง
     all.n++;
     props.setProperty('OTP_RATE', JSON.stringify(all));
     var c = newOtp_();
@@ -124,14 +125,16 @@ function apiVerifyCode_(email, code, remember) {
     var rec = authJson_(cache.get(key));
     if (!rec || rec.exp <= now) { cache.remove(key); throw new Error(MSG_AP_CODE_EXPIRED); }
     if (!/^\d{6}$/.test(c) || rec.h !== authSha_(e + ':' + c)) {
+      wrote_ = true; // นับแล้ว: ส่งซ้ำเองจะนับรหัสผิดเพิ่ม (KBS-94)
       rec.tries++;
       if (rec.tries >= AP_OTP_MAX_TRIES) { cache.remove(key); throw new Error(MSG_AP_CODE_LOCKED); }
       cache.put(key, JSON.stringify(rec), Math.max(1, Math.ceil((rec.exp - now) / 1000)));
       throw new Error('รหัสไม่ถูกต้อง (ใส่ได้อีก ' + (AP_OTP_MAX_TRIES - rec.tries) + ' ครั้ง)');
     }
+    var s = createSession_(e, remember !== false); // ก่อนลบรหัส: Sheet ไม่ว่างแล้วส่งซ้ำได้ด้วยรหัสเดิม (KBS-94)
     cache.remove(key); // รหัสใช้ได้ครั้งเดียว
     cache.remove(authKey_('otpw', e)); // ออกแล้วเข้าใหม่ทันทีต้องได้รหัสใหม่ ไม่ใช่ "ใช้รหัสเดิม" ที่ใช้ไปแล้ว (KBS-73 · ยังนับใน 5 ครั้ง/ชั่วโมง)
-    return createSession_(e, remember !== false);
+    return s;
   });
 }
 
@@ -157,6 +160,7 @@ function createSession_(email, remember) {
   var exp = now + (remember ? AP_SESSION_LONG_MS : AP_SESSION_SHORT_MS);
   var sh = sessionsSheet_();
   pruneSessions_(sh, now);
+  wrote_ = true;
   sh.appendRow(["'" + hash, "'" + email, "'" + nowIso_(), exp, remember ? 'TRUE' : 'FALSE']);
   authCache_().put('apsess:' + hash, JSON.stringify({ e: email, exp: exp }), Math.min(AP_CACHE_MAX_S, Math.ceil((exp - now) / 1000)));
   return { token: token, email: email, expiresAt: exp, remember: !!remember };
@@ -179,27 +183,38 @@ function pruneSessions_(sh, now) {
 /**
  * ลบแถว session ที่ตรงเงื่อนไข → รายการที่ลบ (ลบออกจากแคชด้วย)
  * คำสั่งอื่นที่ถือ token เดิมอาจอ่านแท็บอยู่พอดีแล้วเขียนแคชกลับ (ใช้ต่อได้ถึง 6 ชั่วโมง) จึงต้องทำตามลำดับนี้ (KBS-73):
- * เขียน Sheet ให้เสร็จจริง → ทำเครื่องหมาย "ออกจากระบบแล้ว" → ลบแคช · sessionEmail_ ดูเครื่องหมายซ้ำหลังเขียนแคช
+ * ทำเครื่องหมาย "ออกจากระบบแล้ว" → ลบแคช → ลบแถวใน Sheet · sessionEmail_ ดูเครื่องหมายซ้ำหลังเขียนแคช
+ * แคชล้มก่อน = แถวยังอยู่ครบ กดออกใหม่ได้ (เดิมลบแถวก่อน กดใหม่แล้วไม่พบแถว จึงตอบว่าสำเร็จทั้งที่เครื่องอื่นยังใช้ได้ — KBS-94)
  */
 function removeSessionRows_(sh, match) {
   var rows = sessionRows_(sh);
   var keep = [], gone = [];
   rows.forEach(function (s) { (match(s) ? gone : keep).push(s); });
   if (!gone.length) return gone;
+  var cache = authCache_(), now = Date.now();
+  var live = gone.filter(function (s) { return s.exp > now; }); // หมดอายุแล้วใช้ไม่ได้อยู่แล้ว (pruneSessions_ ลบทีละหลายร้อยแถว)
+  try {
+    live.forEach(function (s) {
+      cache.put('aprev:' + s.hash, '1', AP_REVOKED_S);
+      cache.remove('apsess:' + s.hash);
+    });
+    deleteSessionRows_(sh, keep, gone.length);
+  } catch (err) { // ยังไม่ได้ออกจริง: เอาเครื่องหมายออก ผู้ใช้จะได้กดออกใหม่ได้
+    live.forEach(function (s) { try { cache.remove('aprev:' + s.hash); } catch (e) { /* หมดอายุเองใน 10 นาที */ } });
+    throw err;
+  }
+  return gone;
+}
+
+/** เขียนแถวที่เหลือทับจากบน แล้วลบแถวท้าย (2 คำสั่ง) */
+function deleteSessionRows_(sh, keep, n) {
   if (keep.length) {
     sh.getRange(2, 1, keep.length, SESSION_HEADERS.length).setValues(keep.map(function (s) {
       return ["'" + s.hash, "'" + s.email, "'" + String(cellValue_(s.raw[2])), s.exp, String(s.raw[4]).toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE'];
     }));
   }
-  sh.deleteRows(keep.length + 2, gone.length);
+  sh.deleteRows(keep.length + 2, n);
   SpreadsheetApp.flush();
-  var cache = authCache_(), now = Date.now();
-  gone.forEach(function (s) {
-    if (s.exp <= now) return; // หมดอายุแล้วใช้ไม่ได้อยู่แล้ว (pruneSessions_ ลบทีละหลายร้อยแถว)
-    cache.put('aprev:' + s.hash, '1', AP_REVOKED_S);
-    cache.remove('apsess:' + s.hash);
-  });
-  return gone;
 }
 
 /** token → อีเมลของผู้สมัคร หรือ throw MSG_AP_SESSION */

@@ -14,7 +14,7 @@
               if (r.ok) { if (ok) ok(r.result); }
               else if (fail) fail(new Error(r.error));
             })
-            .catch(function (e) { if (fail) fail(new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้: ' + e.message)); });
+            .catch(function () { if (fail) fail(new Error('NetworkError: การเชื่อมต่อล้มเหลวเนื่องจาก HTTP 0')); });
         };
       }
     });

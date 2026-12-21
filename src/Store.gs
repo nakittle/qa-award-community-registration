@@ -66,6 +66,9 @@ function ss_() {
   return ss;
 }
 
+/** คำสั่งนี้เริ่มเขียนข้อมูลแล้ว → ส่งซ้ำเองไม่ได้ (guard_ ล้างค่าตอนเริ่มทุกคำสั่ง — KBS-94) */
+var wrote_ = false;
+
 /** รอคิวล็อกได้นานเท่านี้: 14 คนแนบไฟล์แรกพร้อมกันบนระบบจริงต้องรอเกิน 30 วินาที (KBS-89) */
 var LOCK_WAIT_MS = 60000;
 
@@ -78,7 +81,11 @@ var LOCK_WAIT_MS = 60000;
 function withLock_(fn, waitMs) {
   getSettings_();
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(waitMs || LOCK_WAIT_MS)) throw new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
+  if (!lock.tryLock(waitMs || LOCK_WAIT_MS)) {
+    var full = new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
+    full.busy = true; // guard_ ดูก่อนว่าคำสั่งนี้เขียนอะไรไปแล้วหรือยัง (KBS-94)
+    throw full;
+  }
   lockSs_ = {};
   try {
     SpreadsheetApp.flush(); // ทิ้งค่าที่อ่านไว้ก่อนได้ล็อก (KBS-91)
@@ -261,11 +268,13 @@ function writeApp_(rowNum, obj) {
     if (!again) throw new Error('ไม่พบคำขอ ' + obj.id + ' ในแท็บใบสมัคร (แถวอาจถูกลบ)');
     rowNum = again.row;
   }
+  wrote_ = true;
   sh.getRange(rowNum, 1, 1, APP_COLS.length).setValues([objToRow_(APP_COLS, obj)]);
 }
 
 function appendApp_(obj) {
   var sh = sheet_(SHEET_APPS);
+  wrote_ = true;
   sh.appendRow(objToRow_(APP_COLS, obj));
   return sh.getLastRow();
 }

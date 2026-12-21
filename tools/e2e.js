@@ -52,7 +52,7 @@
     var row = $$('#panel-details .bar-row').filter(function (r) { return r.querySelector('.t span').textContent.trim() === title; })[0];
     return row ? row.querySelector('.t b').textContent.trim() : '';
   }
-  function saved() { return waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกอัตโนมัติ'); }
+  function saved() { return waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกอัตโนมัติ', 15000); }
   function goStepTitled(t) {
     var b = $$('.step').filter(function (x) { return x.textContent.indexOf(t) >= 0; })[0];
     assert(b, 'ไม่พบขั้นตอน ' + t); b.click();
@@ -235,7 +235,7 @@
     };
     try {
       type('[data-ap="nameEn"]', 'Retry Test Co.');
-      await waitFor(function () { return /บันทึกไม่สำเร็จ/.test(text('#save-state')); }, 'แสดงสถานะบันทึกไม่สำเร็จ');
+      await waitFor(function () { return /บันทึกไม่สำเร็จ/.test(text('#save-state')); }, 'แสดงสถานะบันทึกไม่สำเร็จ', 15000);
       assert(/ลองบันทึกใหม่อัตโนมัติ/.test(toastText()), 'ต้องบอกผู้ใช้ว่าระบบจะลองใหม่เอง: ' + toastText());
       clearToast();
       await waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'ลองใหม่จนบันทึกสำเร็จ', 20000);
@@ -518,7 +518,7 @@
     goStepTitled('ข้อมูลผู้สมัคร');
     await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'ขั้นข้อมูลผู้สมัคร');
     type('[data-ap="nameEn"]', 'From Laptop');
-    await waitFor(function () { return /หน้าจออื่น/.test(toastText()); }, 'แจ้งว่าถูกแก้จากหน้าจออื่น');
+    await waitFor(function () { return /หน้าจออื่น/.test(toastText()); }, 'แจ้งว่าถูกแก้จากหน้าจออื่น', 15000);
     await waitFor(function () { return $('[data-ap="nameEn"]') && $('[data-ap="nameEn"]').value === 'From Phone'; }, 'โหลดข้อมูลล่าสุด');
     clearToast();
     var r = await server('apiGetApp', tok(EMAIL), productId);
@@ -614,7 +614,8 @@
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#submit') && !$('#submit').disabled; }, 'พร้อมส่ง');
     window.fetch = function (url) {
-      if (/\/api\/apiSaveApp/.test(String(url))) { fails++; return Promise.reject(new TypeError('Failed to fetch')); }
+      // เน็ตกลับมาตอนกดส่ง: ก่อนส่งจริง หน้าเว็บส่งชุดที่ไม่รู้ผลซ้ำเพื่อให้รู้ว่าบันทึกไปแล้วหรือยัง (KBS-94)
+      if (/\/api\/apiSaveApp/.test(String(url)) && !$('#submit[aria-busy]')) { fails++; return Promise.reject(new TypeError('Failed to fetch')); }
       return realFetch.apply(this, arguments);
     };
     try {
@@ -804,6 +805,173 @@
     } finally { window.fetch = realFetch; }
   });
 
+  test('ระบบไม่ว่าง: หน้าเว็บรอคิวแล้วส่งซ้ำเอง ทุกคำสั่งสำเร็จ ไม่ซ้ำ และบอกว่ากำลังรอคิว (KBS-94)', async function () {
+    var realFetch = window.fetch, calls = {}, busy = {}, realRandom = Math.random, sawQueue = {};
+    var THAI = 'Exception: มีการส่งคำขอพร้อมกันมากเกินไป: สเปรดชีต', OURS = 'Error: ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง (รหัสอ้างอิง AB12CD)';
+    window.fetch = function (url) {
+      var m = /\/api\/(api\w+)/.exec(String(url)), fn = m && m[1];
+      if (fn) calls[fn] = (calls[fn] || 0) + 1;
+      if (fn && busy[fn] > 0) {
+        busy[fn]--;
+        return Promise.resolve(new Response(JSON.stringify({ ok: false, error: busy[fn] % 2 ? THAI : OURS })));
+      }
+      return realFetch.apply(this, arguments);
+    };
+    Math.random = function () { return 0; }; // รอสั้นที่สุด ให้เทสต์จบเร็ว
+    var watch = setInterval(function () {
+      if (/รอคิวให้/.test(toastText())) sawQueue.toast = true;
+      if (/รอคิวบันทึก/.test(text('#save-state'))) sawQueue.save = true;
+    }, 30);
+    try {
+      busy = { apiRequestCode: 1, apiVerifyCode: 1, apiLogin: 2 };
+      await login('queue-' + RUN + '@example.com');
+      assert(sawQueue.toast, 'ต้องบอกว่ากำลังรอคิว');
+      assert(!/รอคิว/.test(toastText()), 'สำเร็จแล้วต้องเลิกบอกว่ารอคิว');
+      busy = { apiCreateApp: 1, apiGetApp: 1 };
+      var id = await create('annual');
+      var token = App.S.token;
+      assert((await server('apiLogin', token)).apps.length === 1, 'ต้องได้คำขอเดียว');
+      // บันทึกรอคิวระหว่างที่ยังแก้ต่อ → ส่งชุดล่าสุดครั้งเดียว
+      await fillApplicant('food');
+      await saved();
+      busy = { apiSaveApp: 3 }; calls.apiSaveApp = 0;
+      type('[data-ap="nameEn"]', 'A'); click('#save-draft');
+      for (var i = 0; i < 6; i++) { await sleep(250); type('[data-ap="nameEn"]', 'B' + i); document.dispatchEvent(new Event('visibilitychange')); var b = $('#save-draft'); if (b) { b.disabled = false; b.click(); } }
+      await saved();
+      assert(sawQueue.save, 'ป้ายสถานะต้องบอกว่ารอคิวบันทึก');
+      assert(calls.apiSaveApp === 5, 'ไม่ว่าง 3 ครั้ง แล้วบันทึกสำเร็จ 2 ครั้ง แต่ส่งไป ' + calls.apiSaveApp + ' ครั้ง');
+      assert((await server('apiGetApp', token, id)).data.applicant.nameEn === 'B5', 'ต้องได้ข้อมูลล่าสุด');
+      // แนบไฟล์
+      click('[data-nav="1"]');
+      await waitFor(function () { return $('input[data-up="1.1a"]'); }, 'ขั้นคุณสมบัติ');
+      busy = { apiUpload: 2 };
+      attach('1.1a', [pdf('queue.pdf')]);
+      await waitFor(function () { return $('[data-slot-box="1.1a"] .file') && !$('[data-slot-box="1.1a"] .uploading'); }, 'แนบไฟล์หลังรอคิว', 15000);
+      assert((await server('apiGetApp', token, id)).files['1.1a'].length === 1, 'ต้องได้ไฟล์เดียว');
+      // ออกจากใบสมัครขณะรอคิวบันทึก แล้วเปิดใหม่ทันที ต้องได้ข้อมูลที่เพิ่งพิมพ์
+      click('[data-step="0"]');
+      await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'ขั้นข้อมูลผู้สมัคร');
+      busy = { apiSaveApp: 2 };
+      type('[data-ap="nameEn"]', 'Reopen While Queued');
+      click('.back-link');
+      await waitFor(function () { return $('[data-open="' + id + '"]'); }, 'รายการ');
+      click('[data-open="' + id + '"]');
+      await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'เปิดคำขออีกครั้ง', 15000);
+      assert($('[data-ap="nameEn"]').value === 'Reopen While Queued', 'ต้องเห็นข้อมูลที่เพิ่งบันทึก: ' + $('[data-ap="nameEn"]').value);
+      await backToList();
+    } finally { window.fetch = realFetch; Math.random = realRandom; clearInterval(watch); }
+  });
+
+  test('บันทึกอัตโนมัติ: หยุดพิมพ์ 4 วินาทีจึงบันทึก และห่างกันอย่างน้อย 10 วินาที (KBS-94)', async function () {
+    var realFetch = window.fetch, at = [];
+    window.fetch = function (url) { if (/apiSaveApp/.test(String(url))) at.push(Date.now()); return realFetch.apply(this, arguments); };
+    try {
+      await login('gap-' + RUN + '@example.com');
+      await create('annual');
+      click('#save-draft');
+      await sleep(10500); // พ้นระยะห่างจากการบันทึกก่อนหน้า
+      at = [];
+      var t0 = Date.now();
+      type('[data-ap="nameEn"]', 'one');
+      await waitFor(function () { return at.length === 1; }, 'บันทึกครั้งแรก', 6000);
+      assert(at[0] - t0 >= 3900, 'บันทึกเร็วเกินไป: ' + (at[0] - t0));
+      await saved();
+      type('[data-ap="nameEn"]', 'two');
+      await waitFor(function () { return at.length === 2; }, 'บันทึกครั้งที่สอง', 12000);
+      assert(at[1] - at[0] >= 9900, 'ห่างกันแค่ ' + (at[1] - at[0]));
+      await saved();
+      await backToList();
+    } finally { window.fetch = realFetch; }
+  });
+
+  /** ดักคำสั่งที่ส่งไปเซิร์ฟเวอร์ · hook(ชื่อ, ส่งจริง) คืน Promise ของคำตอบ หรือ undefined = ส่งตามปกติ */
+  async function withHook(hook, fn) {
+    var realFetch = window.fetch;
+    window.fetch = function (url) {
+      var me = this, args = arguments, m = /\/api\/(api\w+)/.exec(String(url));
+      var send = function () { return realFetch.apply(me, args); };
+      return m && hook(m[1], send) || send();
+    };
+    try { await fn(); } finally { window.fetch = realFetch; }
+  }
+  function gate() { var g = {}; g.p = new Promise(function (ok) { g.open = ok; }); return g; }
+  function lost() { throw new TypeError('Failed to fetch'); }
+
+  test('บันทึกสำเร็จแต่คำตอบมาไม่ถึง แล้วพิมพ์ต่อ: ข้อความที่พิมพ์ต่อต้องไม่หาย (KBS-94)', async function () {
+    var n = 0, g = gate();
+    await login('lost-' + RUN + '@example.com');
+    var id = await create('annual');
+    await withHook(function (name, send) { if (name === 'apiSaveApp' && ++n === 1) return send().then(function () { return g.p; }).then(lost); }, async function () {
+      type('[data-ap="nameEn"]', 'A'); click('#save-draft');
+      await waitFor(function () { return n === 1; }, 'ส่งครั้งแรก');
+      type('[data-ap="nameEn"]', 'A and B');
+      await sleep(400);
+      g.open();
+      await waitFor(function () { return /บันทึกแล้ว/.test(text('#save-state')); }, 'บันทึกชุดที่พิมพ์ต่อ', 20000);
+    });
+    assert($('[data-ap="nameEn"]').value === 'A and B', 'ข้อความบนจอหาย: ' + $('[data-ap="nameEn"]').value);
+    assert((await server('apiGetApp', App.S.token, id)).data.applicant.nameEn === 'A and B', 'เซิร์ฟเวอร์ต้องได้ชุดล่าสุด');
+    clearToast();
+  });
+
+  test('ออกจากใบสมัครตอนบันทึกไม่สำเร็จ แล้วเปิดใหม่ทันที: ต้องเห็นข้อมูลล่าสุด ไม่ใช่ข้อมูลก่อนแก้ (KBS-94)', async function () {
+    var id = $('.form-band .pill').textContent, n = 0;
+    await withHook(function (name, send) {
+      if (name === 'apiSaveApp' && ++n === 1) return Promise.reject(new TypeError('Failed to fetch'));
+      if (name === 'apiGetApp') return send().then(function (r) { return sleep(3000).then(function () { return r; }); }); // คำตอบมาช้ากว่ารอบลองบันทึกใหม่ (2 วินาที)
+    }, async function () {
+      type('[data-ap="nameEn"]', 'Typed Before Leaving');
+      await backToList();
+      await waitFor(function () { return n === 1 && $('[data-open="' + id + '"]'); }, 'บันทึกครั้งแรกล้ม');
+      click('[data-open="' + id + '"]');
+      await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'เปิดใหม่', 15000);
+    });
+    assert($('[data-ap="nameEn"]').value === 'Typed Before Leaving', 'ได้ข้อมูลเก่า: ' + $('[data-ap="nameEn"]').value);
+    clearToast();
+  });
+
+  test('ไม่ขึ้น "บันทึกแล้ว" ขณะที่ข้อมูลชุดล่าสุดยังบันทึกไม่เสร็จ (KBS-94)', async function () {
+    var n = 0, a = gate(), b = gate();
+    await saved();
+    await withHook(function (name, send) { if (name === 'apiSaveApp') { n++; return (n === 1 ? a : b).p.then(send); } }, async function () {
+      type('[data-ap="nameEn"]', 'First'); click('#save-draft');
+      await waitFor(function () { return n === 1; }, 'ส่งชุดแรก');
+      type('[data-ap="nameEn"]', 'Second'); click('#save-draft');
+      a.open();
+      await waitFor(function () { return n === 2; }, 'ส่งชุดที่สอง');
+      await sleep(100);
+      assert(!/บันทึกแล้ว/.test(text('#save-state')), 'ขึ้นบันทึกแล้วเร็วเกินไป');
+      b.open();
+      await saved();
+    });
+  });
+
+  test('ออกจากระบบขณะกำลังเปิดคำขอ: คำตอบที่มาช้าต้องไม่แสดงใบสมัคร (KBS-94)', async function () {
+    var id = $('.form-band .pill').textContent, g = gate(), got = false;
+    await backToList();
+    await waitFor(function () { return $('[data-open="' + id + '"]'); }, 'รายการ');
+    await withHook(function (name, send) { if (name === 'apiGetApp') return send().then(function (r) { got = true; return g.p.then(function () { return r; }); }); }, async function () {
+      var open = $('[data-open="' + id + '"]');
+      click('#logout');
+      open.click(); // ปุ่มเปิดยังกดได้ระหว่างรอออกจากระบบ
+      await waitFor(function () { return $('#login-form') && got; }, 'ออกจากระบบ');
+      g.open();
+      await sleep(400);
+    });
+    assert(App.S.view === 'portal' && !App.S.app && $('#login-form'), 'ต้องอยู่หน้าเข้าสู่ระบบ ไม่ใช่ใบสมัคร');
+  });
+
+  test('session ถูกยกเลิกตอนโหลดรายการ: หน้าเข้าสู่ระบบต้องกดได้ (KBS-94)', async function () {
+    await login('revoked-' + RUN + '@example.com');
+    await server('apiLogoutAll', App.S.token); // ออกทุกเครื่องจากเครื่องอื่น
+    App.S.apps = null;
+    App.render();
+    await waitFor(function () { return $('#login-form'); }, 'กลับหน้าเข้าสู่ระบบ');
+    await sleep(200);
+    assert(!$('#email').disabled && !$('#login-form [type="submit"]').disabled, 'ช่องอีเมลและปุ่มส่งรหัสต้องใช้ได้');
+    clearToast();
+  });
+
   // ต้องเป็นกรณีสุดท้าย
   test('ตลอดการรัน: ไม่มีข้อความดิบ "Error:" บนหน้าจอ (KBS-73)', async function () {
     assert(!rawErrors.length, 'ข้อความดิบบนหน้าจอ: ' + rawErrors.join(' | '));
@@ -826,6 +994,8 @@
     watchRawErrors();
     window.alert = function (m) { console.warn('alert:', m); };
     window.confirm = function () { throw new Error('ห้ามใช้ confirm() — อาจถูกบล็อกใน iframe ของ Apps Script'); };
+    var only = new URLSearchParams(location.search).get('only'); // ?e2e=1&only=KBS-94 รันเฉพาะข้อที่ชื่อมีคำนี้ (ก่อนเปิด PR ต้องรันครบ)
+    if (only) T = T.filter(function (t) { return t.name.indexOf(only) >= 0; });
     for (var i = 0; i < T.length; i++) {
       var t = T[i], t0 = Date.now();
       try { await t.fn(); results.push({ name: t.name, ok: true, ms: Date.now() - t0 }); }

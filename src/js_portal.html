@@ -12,7 +12,7 @@ var Portal = (function () {
     var token = S.token;
     return App.api('apiLogin', token).then(function (r) {
       busy = false;
-      if (token !== S.token) return; // ออกจากระบบไปแล้วระหว่างรอ
+      if (token !== S.token) return left(); // ออกจากระบบไปแล้วระหว่างรอ
       loadErr = '';
       S.email = r.email;
       S.apps = r.apps;
@@ -20,10 +20,12 @@ var Portal = (function () {
       if (S.view === 'portal') App.render();
     }).catch(function (e) {
       busy = false;
-      if (token !== S.token) return;
+      if (token !== S.token) return left();
       loadErr = App.errMsg(e);
       if (S.view === 'portal') App.render();
     });
+    // หน้าเข้าสู่ระบบวาดไปแล้วตอน busy ยังค้าง ปุ่มจึงกดไม่ได้ → วาดใหม่ (KBS-94)
+    function left() { if (S.view === 'portal' && !S.token) App.render(); }
   }
 
   function requestCode(email, isResend) {
@@ -259,10 +261,13 @@ var Portal = (function () {
   }
 
   function openApp(id) {
+    var token = S.token;
+    var gone = function () { return S.token !== token || S.view !== 'portal'; }; // ออกจากระบบหรือไปหน้าอื่นแล้วระหว่างรอ: ไม่แสดงใบสมัคร (KBS-94)
     document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังเปิดคำขอ ' + esc(id) + '…</div>';
-    App.api('apiGetApp', S.token, id).then(function (r) {
-      Form.open(r);
+    Form.settled(id).then(function () { return gone() ? null : App.api('apiGetApp', token, id); }).then(function (r) {
+      if (!gone()) Form.open(r);
     }).catch(function (e) {
+      if (gone()) return;
       App.toast(App.errMsg(e), true);
       App.go('portal');
     });
@@ -277,11 +282,14 @@ var Portal = (function () {
 
   function doCreate(awardId) {
     document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังสร้างคำขอ…</div>';
-    App.api('apiCreateApp', S.token, awardId).then(function (r) {
+    var token = S.token;
+    App.api('apiCreateApp', token, awardId).then(function (r) {
+      if (S.token !== token) return;
       S.preAward = null;
       S.apps = null;
-      openApp(r.id);
+      if (S.view === 'portal') openApp(r.id);
     }).catch(function (e) {
+      if (S.token !== token) return;
       App.toast(App.errMsg(e), true);
       App.go('portal');
     });

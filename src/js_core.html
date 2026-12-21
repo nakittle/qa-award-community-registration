@@ -19,21 +19,57 @@ var App = (function () {
   }
 
   var SESSION_RE = /หมดเวลาเข้าระบบ/;
-  /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ → Promise · session หมดอายุ/ถูกออกจากระบบทุกเครื่อง → กลับหน้าเข้าสู่ระบบ */
+  // "ระบบกำลังทำงานหนัก" จากเซิร์ฟเวอร์ (guard_, withLock_) หรือ Google ไม่รับคำสั่งเพราะมีคำสั่งพร้อมกันมากเกินไป = ยังไม่ได้เขียนอะไร ส่งซ้ำได้
+  var BUSY_RE = /ระบบกำลังทำงานหนัก/;
+  var GOOGLE_BUSY_RE = /too many scripts|simultaneous|พร้อมกัน.*มากเกินไป|มากเกินไป.*พร้อมกัน/i;
+  var CODE_FULL_RE = /มีผู้ขอรหัสจำนวนมาก/; // รหัสเข้าระบบออกได้นาทีละ 30 คน (Auth.gs)
+  var QUEUE_MAX_MS = 600000;
+  var QUEUE_MSG = 'ขณะนี้มีผู้ใช้งานพร้อมกันมาก ระบบกำลังรอคิวให้ ไม่ต้องกดซ้ำ และอย่าปิดหน้านี้';
+  var queued = 0;
+
+  /** คำสั่งที่ต้องรอคิว: สุ่มเวลารอ ไม่ให้ทุกคนส่งซ้ำพร้อมกันอีก · 0 = ไม่ส่งซ้ำ */
+  function retryWait(name, args, msg, tries, since) {
+    if (/^apiLogout/.test(name) || Date.now() - since > QUEUE_MAX_MS) return 0; // ออกจากระบบต้องออกจากเครื่องนี้ทันที
+    if (!/^api(RequestCode|VerifyCode)$/.test(name) && args[0] !== S.token) return 0; // ออกจากระบบไปแล้วระหว่างรอ
+    if (CODE_FULL_RE.test(msg)) return 20000 + Math.random() * 40000;
+    return BUSY_RE.test(msg) || GOOGLE_BUSY_RE.test(msg) ? Math.min(15000, 1000 * Math.pow(2, tries)) * (0.5 + Math.random()) : 0;
+  }
+
+  /**
+   * เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ → Promise · session หมดอายุ/ถูกออกจากระบบทุกเครื่อง → กลับหน้าเข้าสู่ระบบ
+   * ระบบไม่ว่าง → รอแล้วส่งคำสั่งเดิมซ้ำเองไม่เกิน 10 นาที (KBS-94)
+   */
   function api(name) {
     var args = Array.prototype.slice.call(arguments, 1);
+    var since = Date.now(), tries = 0, waiting = false;
+    function leaveQueue() {
+      if (!waiting) return;
+      waiting = false;
+      var el = document.getElementById('toast');
+      if (!--queued && el && el.textContent === QUEUE_MSG) el.style.display = 'none';
+    }
     return new Promise(function (resolve, reject) {
-      var run = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (err) {
-        var e = err instanceof Error ? err : new Error(String(err && err.message || err));
-        if (SESSION_RE.test(e.message) && args[0] && args[0] === S.token) sessionLost(errMsg(e)); // ของจริงมี "Error: " นำหน้า (KBS-73)
-        reject(e);
-      });
-      run[name].apply(run, args);
+      (function send() {
+        var run = google.script.run.withSuccessHandler(function (r) { leaveQueue(); resolve(r); }).withFailureHandler(function (err) {
+          var e = err instanceof Error ? err : new Error(String(err && err.message || err));
+          var wait = retryWait(name, args, e.message, ++tries, since);
+          if (wait) {
+            if (!waiting) { waiting = true; queued++; }
+            if (name === 'apiSaveApp' && S.app) Form.waiting(args[1]); else toast(QUEUE_MSG, false, true); // บันทึกอัตโนมัติบอกที่ป้ายสถานะ ไม่บังหน้า
+            setTimeout(send, wait);
+            return;
+          }
+          leaveQueue();
+          if (SESSION_RE.test(e.message) && args[0] && args[0] === S.token) sessionLost(errMsg(e)); // ของจริงมี "Error: " นำหน้า (KBS-73)
+          reject(e);
+        });
+        run[name].apply(run, args);
+      })();
     });
   }
 
   var toastTimer, loginError = '';
-  function toast(msg, isErr) {
+  function toast(msg, isErr, stay) {
     // เก็บข้อความไว้ที่ช่องกรอกด้วยเมื่อหน้าเข้าสู่ระบบวาดใหม่หลังส่งคำขอ
     if (isErr && document.querySelector('.login-card [aria-busy="true"]')) loginError = msg;
     var el = document.getElementById('toast');
@@ -43,7 +79,7 @@ var App = (function () {
     el.textContent = msg;
     el.style.display = 'block';
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.style.display = 'none'; }, isErr ? 6000 : 3000);
+    if (!stay) toastTimer = setTimeout(function () { el.style.display = 'none'; }, isErr ? 6000 : 3000);
   }
   /** กล่องยืนยันในหน้าเว็บ (ใช้แทน confirm() ซึ่งอาจถูกบล็อกใน iframe ของ Apps Script) → Promise<boolean> */
   function ask(msg, okLabel) {
@@ -116,7 +152,7 @@ var App = (function () {
     var m = String(e && e.message || e || 'เกิดข้อผิดพลาด');
     // ข้อความภาษาอังกฤษจาก Google → ภาษาไทยที่ผู้สมัครเข้าใจ
     if (/NetworkError|HTTP 0|Failed to fetch|Load failed/i.test(m)) return 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ กรุณาตรวจสอบสัญญาณ';
-    if (/too many|simultaneous|Service invoked|Service unavailable|timed? ?out/i.test(m)) return 'ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง';
+    if (GOOGLE_BUSY_RE.test(m) || /too many|Service invoked|Service unavailable|timed? ?out/i.test(m)) return 'ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง';
     return m.replace(/^Error:\s*/, '').replace(/^Exception:\s*/, '');
   }
 
