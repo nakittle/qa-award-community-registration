@@ -11,16 +11,39 @@ var Present = (function () {
   var RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
 
   // pick[award] = {id: true} ที่เลือกไว้ (จำแยกประเภท) · deck = กำลังนำเสนอ · det/F = รายละเอียดและไฟล์ที่โหลดแล้ว
-  var P = { req: 0 };
+  // det[id] = {state, award, ver, d|msg} · F[fileId] = {state, app, url…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
+  var P = { req: 0, vq: 0 };
   function reset() {
-    P.req++;
+    P.req++; P.vq++;
     closeDeck(true);
-    Object.keys(P.F || {}).forEach(function (k) { if (P.F[k].url) URL.revokeObjectURL(P.F[k].url); });
+    dropFiles(function () { return true; });
     P.award = ''; P.data = null; P.loading = false; P.error = ''; P.pick = {}; P.det = {}; P.F = {}; P.deck = null;
   }
   P.F = {};
   reset();
   Staff.onReset(reset);
+
+  /** ทิ้งไฟล์ที่โหลดไว้ตามเงื่อนไข และคืนหน่วยความจำของ blob */
+  function dropFiles(test) {
+    Object.keys(P.F || {}).forEach(function (k) {
+      var f = P.F[k];
+      if (!test(f)) return;
+      if (f.url) URL.revokeObjectURL(f.url);
+      delete P.F[k];
+    });
+  }
+  /** ทิ้งรายละเอียดและไฟล์ของคำขอนี้ (คะแนนเปลี่ยน หรือไม่อยู่ในรายชื่อแล้ว) */
+  function dropApp(id) {
+    delete P.det[id];
+    dropFiles(function (f) { return f.app === id; });
+  }
+  /** ที่ยังรอคำตอบอยู่ — ออกจากเมนูแล้วคำตอบจะกลายเป็นคำตอบเก่า ต้องไม่ค้างสถานะกำลังโหลด */
+  function dropLoading() {
+    Object.keys(P.det).forEach(function (id) { if (P.det[id].state === 'loading') delete P.det[id]; });
+    dropFiles(function (f) { return f.state === 'loading'; });
+  }
+  /** รุ่นของคะแนนจากรายชื่อ: เวลาแก้ล่าสุด คะแนนรวม ผล และรายด้าน — ผู้ดูแลแก้คะแนนแล้วค่านี้เปลี่ยน */
+  function verOf(a) { return [a.upd || '', a.total, a.result || '', (a.secs || []).join(',')].join('|'); }
 
   function awardName(code) { return code + ' ' + R.AWARD_CHIP[code]; }
   function place(a) { return (a.province ? 'จ.' + a.province : 'ไม่ระบุจังหวัด') + (a.region ? ' · เขตสุขภาพที่ ' + a.region : ''); }
@@ -103,11 +126,20 @@ var Present = (function () {
   function load(again) {
     var my = ++P.req;
     if (!P.award) P.award = Staff.B.awards[0].code;
+    var award = P.award;
     P.loading = true; P.error = ''; P.data = null;
     draw();
-    Staff.call('apiPresentList', P.award, { refresh: !!again }).then(function (d) {
+    Staff.call('apiPresentList', award, { refresh: !!again }).then(function (d) {
       if (my !== P.req) return;
       P.loading = false; P.data = d;
+      // อันดับจริงจากรายชื่อทั้งหมด (ลำดับในชุดที่เลือกนำเสนอเป็นอีกเรื่อง)
+      var ver = {};
+      d.apps.forEach(function (a, i) { a.rank = i + 1; ver[a.id] = verOf(a); });
+      // รายละเอียดที่โหลดไว้ของประเภทนี้: กดโหลดใหม่ = ทิ้งทั้งหมด · ไม่เช่นนั้นทิ้งเฉพาะรายที่คะแนนเปลี่ยนหรือไม่อยู่ในรายชื่อแล้ว
+      Object.keys(P.det).forEach(function (id) {
+        var x = P.det[id];
+        if (x.award === award && (again || x.ver !== ver[id])) dropApp(id);
+      });
       if (!P.pick[P.award]) { P.pick[P.award] = {}; d.apps.slice(0, DEFAULT_PICK).forEach(function (a) { P.pick[P.award][a.id] = true; }); }
       else Object.keys(P.pick[P.award]).forEach(function (id) { if (!d.apps.some(function (a) { return a.id === id; })) delete P.pick[P.award][id]; });
       draw(again ? '#pr-reload' : '');
@@ -119,40 +151,52 @@ var Present = (function () {
     });
   }
 
-  /* ---------------- โหลดรายละเอียดและไฟล์ ---------------- */
-  function detail(id) {
-    var d = P.det[id];
-    if (d && d.state !== 'err') return;
-    P.det[id] = { state: 'loading' };
+  /* ---------------- โหลดรายละเอียดและไฟล์ ----------------
+     ใช้ then(สำเร็จ, ล้มเหลว) แยกกัน: ข้อผิดพลาดตอนวาดสไลด์ต้องไม่ถูกนับเป็น API ล้มเหลว
+     ถ้ารายการถูกทิ้งไประหว่างรอ (P.det[id] !== x) คำตอบนั้นทิ้งไป */
+  function detail(a) {
+    var id = a.id;
+    // มีอยู่แล้ว รวมถึงโหลดไม่สำเร็จ → ไม่โหลดซ้ำเอง (กันเรียก API วนไม่รู้จบเมื่อเซิร์ฟเวอร์ปฏิเสธ) โหลดใหม่เมื่อกด "ลองอีกครั้ง"
+    if (P.det[id]) return;
+    var x = P.det[id] = { state: 'loading', award: P.award, ver: verOf(a) };
     Staff.call('apiPresentApp', id).then(function (r) {
-      P.det[id] = { state: 'ok', d: r };
+      if (P.det[id] !== x) return;
+      x.state = 'ok'; x.d = r;
       r.photos.forEach(function (p) { if (p.files[0]) file(id, p.files[0].id); });
       redrawIf(id);
-    }).catch(function (e) {
-      if (e.stale) return;
-      P.det[id] = { state: 'err', msg: e.message };
+    }, function (e) {
+      if (P.det[id] !== x) return;
+      if (e.stale) { delete P.det[id]; return; }
+      x.state = 'err'; x.msg = e.message;
       redrawIf(id);
     });
   }
   function file(appId, fid) {
     var f = P.F[fid];
-    if (f && f.state !== 'err') return Promise.resolve(f);
-    P.F[fid] = { state: 'loading' };
-    return Staff.call('apiPresentFile', appId, fid).then(function (r) {
+    if (f && f.state !== 'err') return f.wait;
+    var x = P.F[fid] = { state: 'loading', app: appId };
+    x.wait = Staff.call('apiPresentFile', appId, fid).then(function (r) {
+      if (P.F[fid] !== x) return null;
       var bin = atob(r.b64), bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      P.F[fid] = { state: 'ok', url: URL.createObjectURL(new Blob([bytes], { type: r.mime })), mime: r.mime, name: r.name, preview: r.preview };
+      x.state = 'ok'; x.url = URL.createObjectURL(new Blob([bytes], { type: r.mime })); x.mime = r.mime; x.name = r.name; x.preview = r.preview;
       redrawIf(appId);
-      return P.F[fid];
-    }).catch(function (e) {
-      if (e.stale) return null;
-      P.F[fid] = { state: 'err', msg: e.message };
+      return x;
+    }, function (e) {
+      if (P.F[fid] !== x) return null;
+      if (e.stale) { delete P.F[fid]; return null; }
+      x.state = 'err'; x.msg = e.message;
       redrawIf(appId);
-      return P.F[fid];
+      return x;
     });
+    return x.wait;
   }
-  /** วาดสไลด์ใหม่เมื่อข้อมูลที่มาถึงเป็นของสไลด์ที่เปิดอยู่ */
-  function redrawIf(id) { if (P.deck && cur().app.id === id) drawSlide(); }
+  /** วาดสไลด์ใหม่เมื่อข้อมูลที่มาถึงเป็นของสไลด์ที่เปิดอยู่ (หน้าแรกไม่มี app) */
+  function redrawIf(id) {
+    var s = P.deck && cur();
+    if (s && s.app && s.app.id === id) drawSlide();
+  }
+  function appOf(id) { return (P.deck ? P.deck.apps : []).filter(function (a) { return a.id === id; })[0] || null; }
 
   /* ---------------- สไลด์ ---------------- */
   function slides() {
@@ -169,10 +213,19 @@ var Present = (function () {
     return '<div class="pr-ph" aria-busy="true"><div class="spinner"></div></div>';
   }
   function topLine(s, d) {
-    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span><span>อันดับ <b class="tnum">' + (s.n + 1) + '</b> จาก ' + fmt.n(P.data.apps.length) +
+    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span><span>อันดับ <b class="tnum">' + s.app.rank + '</b> จาก ' + fmt.n(P.deck.of) +
       '</span><span class="pr-kind">' + esc(KIND_LABEL[s.kind]) + '</span></div>' +
       '<h2 class="pr-name" id="pr-title">' + R.orNone(d ? d.app.name : s.app.name) + '</h2>' +
       '<p class="pr-sub">' + esc([d && d.app.productName, R.productLabel[s.app.product] || s.app.product, place(s.app)].filter(Boolean).join(' · ')) + '</p>';
+  }
+  /** ข้อคุณสมบัติ 3 สถานะ: กรรมการส่งผลได้ทันทีที่ไม่ผ่าน 1 ข้อ ข้อที่เหลือจึงเป็น null (ไม่ได้ประเมิน) ไม่ใช่ไม่ผ่าน */
+  var GATE = { ok: 'ผ่าน', no: 'ไม่ผ่าน', na: 'ไม่ได้ประเมิน' };
+  function gateKey(x) { return x.pass === true ? 'ok' : x.pass === false ? 'no' : 'na'; }
+  function gateLine(d) {
+    var n = { ok: 0, no: 0, na: 0 }, total = 0;
+    d.sections.forEach(function (sec) { sec.items.forEach(function (x) { if (x.type === 'gate') { n[gateKey(x)]++; total++; } }); });
+    return '<p class="pr-gate">' + icon('list-checks', 16) + ' คุณสมบัติผ่าน ' + fmt.n(n.ok) + '/' + fmt.n(total) + ' ข้อ' +
+      (n.no ? ' <span class="no">ไม่ผ่าน ' + fmt.n(n.no) + ' ข้อ</span>' : '') + (n.na ? ' <span class="na">ไม่ได้ประเมิน ' + fmt.n(n.na) + ' ข้อ</span>' : '') + '</p>';
   }
   function slideSum(s, d) {
     var a = s.app, th = P.data.threshold;
@@ -186,7 +239,7 @@ var Present = (function () {
     return topLine(s, d) + '<div class="pr-sum"><div class="pr-photos">' + photos + '</div><div class="pr-score">' +
       '<div class="pr-total"><span class="tnum">' + fmt.d1(d.total) + '</span><small>/' + fmt.n(d.max) + '</small></div>' + resultChip(d.result) +
       '<div class="pr-line" role="img" aria-label="คะแนน ' + fmt.d1(d.total) + ' เส้นได้รางวัล ' + th + '"><i style="width:' + Math.min(100, d.total) + '%"></i><b style="left:' + th + '%"></b><span style="left:' + th + '%">เส้นรางวัล ' + th + '</span></div>' +
-      '<p class="pr-gate">' + icon('list-checks', 16) + ' คุณสมบัติผ่าน ' + fmt.n(d.gates.pass) + '/' + fmt.n(d.gates.total) + ' ข้อ</p>' +
+      gateLine(d) +
       '<div class="s-bars stack">' + secs + '</div></div></div>';
   }
   function selfTxt(x) {
@@ -210,7 +263,8 @@ var Present = (function () {
         '<thead><tr><th scope="col">ข้อ</th><th scope="col">เรื่อง / ที่กรรมการเลือก</th><th scope="col" class="n">ประเมินตนเอง</th><th scope="col" class="n">กรรมการ</th></tr></thead><tbody>' + rows + '</tbody></table>' : '';
     }).join('');
     var g = gates.length ? '<p class="pr-gate">' + icon('list-checks', 16) + ' คุณสมบัติ: ' + gates.map(function (x) {
-      return '<span class="' + (x.pass ? 'ok' : 'no') + '">' + esc(x.id) + ' ' + (x.pass ? 'ผ่าน' : 'ไม่ผ่าน') + '</span>';
+      var k = gateKey(x);
+      return '<span class="' + k + '">' + esc(x.id) + ' ' + GATE[k] + '</span>';
     }).join(' ') + '</p>' : '';
     return topLine(s, d) + g + '<div class="pr-items">' + body + '</div>';
   }
@@ -225,7 +279,8 @@ var Present = (function () {
     var points = [];
     d.sections.forEach(function (sec) {
       sec.items.forEach(function (x) {
-        if (x.type === 'gate') { if (x.pass === false) points.push({ x: x, why: 'ไม่ผ่านคุณสมบัติ' }); return; }
+        // ข้อคุณสมบัติ: ไม่ผ่าน = ประเด็น · ผ่านหรือไม่ได้ประเมินแต่มีความเห็น = แสดงความเห็น
+        if (x.type === 'gate') { if (x.pass === false) points.push({ x: x, why: 'ไม่ผ่านคุณสมบัติ' }); else if (x.note) points.push({ x: x, why: '' }); return; }
         var why = [];
         if (x.dq) why.push('ตัดสิทธิ์');
         if (x.rv !== null && x.self && x.self.answered && x.rv < x.self.lo) why.push('กรรมการให้ ' + fmt.d1(x.rv) + ' ผู้สมัครประเมิน ' + selfTxt(x));
@@ -277,15 +332,15 @@ var Present = (function () {
     var jump = document.getElementById('pr-jump');
     jump.value = s.kind === 'cover' ? '0' : String(1 + s.n * KINDS.length);
     // โหลดล่วงหน้า: รายนี้และรายถัดไป
-    if (s.app) { detail(s.app.id); if (P.deck.apps[s.n + 1]) detail(P.deck.apps[s.n + 1].id); }
-    else if (P.deck.apps[0]) detail(P.deck.apps[0].id);
+    if (s.app) { detail(s.app); if (P.deck.apps[s.n + 1]) detail(P.deck.apps[s.n + 1]); }
+    else if (P.deck.apps[0]) detail(P.deck.apps[0]);
   }
   function goSlide(i) {
     if (!P.deck) return;
     var n = Math.max(0, Math.min(P.deck.list.length - 1, i));
     if (n === P.deck.i) return;
     P.deck.i = n;
-    closeView();
+    closeView(true);
     drawSlide();
     var s = cur();
     Staff.announce('สไลด์ ' + (n + 1) + ' จาก ' + P.deck.list.length + (s.app ? ' · ' + (s.app.name || '') + ' · ' + KIND_LABEL[s.kind] : ''));
@@ -295,7 +350,7 @@ var Present = (function () {
   function openDeck() {
     var apps = picked();
     if (!apps.length) return;
-    P.deck = { apps: apps, i: 0, back: document.activeElement };
+    P.deck = { apps: apps, of: P.data.apps.length, i: 0, back: document.activeElement, view: null };
     P.deck.list = slides();
     var opts = '<option value="0">หน้าแรก</option>' + apps.map(function (a, i) {
       return '<option value="' + (1 + i * KINDS.length) + '">' + (i + 1) + '. ' + esc(a.name || a.id) + '</option>';
@@ -308,13 +363,13 @@ var Present = (function () {
     el.setAttribute('aria-labelledby', 'pr-title');
     el.tabIndex = -1;
     el.innerHTML = '<div class="pr-progress" aria-hidden="true"><i id="pr-bar"></i></div><div class="pr-slide" id="pr-slide" tabindex="-1"></div>' +
-      '<div class="pr-ctrl"><button class="btn btn-sm" type="button" id="pr-prev" aria-label="สไลด์ก่อนหน้า">' + icon('chevron-left') + '<span>ก่อนหน้า</span></button>' +
+      '<div class="pr-ctrl" id="pr-ctrl"><button class="btn btn-sm" type="button" id="pr-prev" aria-label="สไลด์ก่อนหน้า">' + icon('chevron-left') + '<span>ก่อนหน้า</span></button>' +
       '<span class="pr-pos tnum" id="pr-pos" aria-hidden="true"></span>' +
       '<label class="pr-jumpl"><span class="sr">ไปที่สถานประกอบการ</span><select class="input" id="pr-jump">' + opts + '</select></label>' +
       '<button class="btn btn-sm" type="button" id="pr-next" aria-label="สไลด์ถัดไป"><span>ถัดไป</span>' + icon('chevron-right') + '</button>' +
       (document.fullscreenEnabled ? '<button class="btn btn-sm btn-ghost" type="button" id="pr-fs" aria-label="เต็มจอ" title="เต็มจอ">' + icon('maximize') + '</button>' : '') +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-exit" aria-label="ออกจากโหมดนำเสนอ" title="ออก (Esc)">' + icon('x') + '<span>ออก</span></button></div>' +
-      '<div class="pr-view" id="pr-view" hidden></div>';
+      '<div class="pr-view" id="pr-view" role="dialog" aria-modal="true" aria-labelledby="pr-view-t" hidden></div>';
     document.body.appendChild(el);
     document.getElementById('app').inert = true;
     document.body.classList.add('pr-open');
@@ -357,12 +412,15 @@ var Present = (function () {
     else if (e.key === 'End') { e.preventDefault(); goSlide(P.deck.list.length - 1); }
     else if (e.key === 'Tab') trap(e);
   }
+  /** วน Tab ภายในสไลด์ · ขณะเปิดกรอบหลักฐาน วนเฉพาะในกรอบ (ข้างหลัง inert) */
   function trap(e) {
-    var all = Array.prototype.filter.call(document.querySelectorAll('#pr-deck button:not([disabled]), #pr-deck select, #pr-deck a[href]'), function (x) { return x.offsetParent !== null; });
+    var v = document.getElementById('pr-view');
+    var root = v && !v.hidden ? v : document.getElementById('pr-deck');
+    var all = Array.prototype.filter.call(root.querySelectorAll('button:not([disabled]), select, a[href]'), function (x) { return x.offsetParent !== null; });
     if (!all.length) return;
-    var first = all[0], last = all[all.length - 1];
-    if (e.shiftKey && (document.activeElement === first || document.activeElement.id === 'pr-deck')) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    var first = all[0], last = all[all.length - 1], at = document.activeElement, inside = all.indexOf(at) >= 0;
+    if (e.shiftKey && (at === first || !inside)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (at === last || (!inside && root === v))) { e.preventDefault(); first.focus(); }
   }
   function onDeckClick(e) {
     var b = e.target.closest('button');
@@ -373,34 +431,52 @@ var Present = (function () {
     if (b.id === 'pr-fs') return document.fullscreenElement ? document.exitFullscreen() : document.getElementById('pr-deck').requestFullscreen().catch(function () { /* ignore */ });
     if (b.id === 'pr-view-x') return closeView();
     if (b.hasAttribute('data-jump')) return goSlide(Number(b.getAttribute('data-jump')));
-    if (b.hasAttribute('data-again')) { delete P.det[b.getAttribute('data-again')]; detail(b.getAttribute('data-again')); return drawSlide(); }
-    if (b.hasAttribute('data-file')) return openFile(b.getAttribute('data-file'));
+    if (b.hasAttribute('data-again')) {
+      var a = appOf(b.getAttribute('data-again'));
+      if (a) { delete P.det[a.id]; detail(a); }
+      drawSlide();
+      return document.getElementById('pr-slide').focus();
+    }
+    if (b.hasAttribute('data-file')) return openFile(b.getAttribute('data-file'), b);
   }
-  /** รูปเปิดในกรอบบนสไลด์ · ไฟล์อื่นได้ลิงก์เปิดในแท็บใหม่ */
-  function openFile(fid) {
-    var s = cur();
+  /** รูปเปิดในกรอบบนสไลด์ · ไฟล์อื่นได้ลิงก์เปิดในแท็บใหม่
+      ระหว่างรอ ถ้าเปลี่ยนสไลด์ ปิดสไลด์ หรือเปิดไฟล์อื่น ผลนี้ทิ้งไป (ไม่แสดงไฟล์ของรายเดิมทับสไลด์ใหม่) */
+  function openFile(fid, btn) {
+    var s = cur(), deck = P.deck, my = ++P.vq;
     file(s.app.id, fid).then(function (f) {
-      if (!f || !P.deck) return;
+      if (!f || P.deck !== deck || my !== P.vq || cur() !== s) return;
       var v = document.getElementById('pr-view');
       if (f.state !== 'ok') return Staff.toast(f.msg, true);
-      v.innerHTML = '<div class="pr-view-h"><b>' + esc(f.name) + '</b><a class="btn btn-sm btn-ghost" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' +
+      v.innerHTML = '<div class="pr-view-h"><b id="pr-view-t">' + esc(f.name) + '</b><a class="btn btn-sm btn-ghost" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' +
         '<button class="btn btn-sm" type="button" id="pr-view-x">' + icon('x', 16) + ' ปิด</button></div>' +
         (/^image\//.test(f.mime) ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '">' : f.mime === 'application/pdf' ? '<object type="application/pdf" data="' + esc(f.url) + '" aria-label="' + esc(f.name) + '"><p class="s-empty">เบราว์เซอร์แสดง PDF บนสไลด์ไม่ได้ กด “เปิดในแท็บใหม่”</p></object>' :
           '<p class="s-empty">แสดงไฟล์ชนิดนี้บนสไลด์ไม่ได้ กด “เปิดในแท็บใหม่”</p>');
       v.hidden = false;
+      backdrop(true);
+      deck.view = { fid: fid, back: btn };
       document.getElementById('pr-view-x').focus();
     });
   }
-  function closeView() {
+  /** สไลด์และแถบควบคุมข้างหลังกรอบหลักฐาน: inert ขณะเปิดกรอบ */
+  function backdrop(on) {
+    ['pr-slide', 'pr-ctrl'].forEach(function (id) { var el = document.getElementById(id); if (el) el.inert = on; });
+  }
+  /** ปิดกรอบหลักฐาน แล้วโฟกัสกลับปุ่มที่เปิด (ถ้าสไลด์วาดใหม่ระหว่างนั้น ใช้ปุ่มของไฟล์เดียวกัน) · toSlide = กำลังเปลี่ยนสไลด์ */
+  function closeView(toSlide) {
+    P.vq++; // ไฟล์ที่ยังโหลดไม่เสร็จไม่ต้องเปิดแล้ว
     var v = document.getElementById('pr-view');
     if (!v || v.hidden) return;
     v.hidden = true; v.innerHTML = '';
-    document.getElementById('pr-slide').focus();
+    backdrop(false);
+    var w = P.deck && P.deck.view, slide = document.getElementById('pr-slide');
+    if (P.deck) P.deck.view = null;
+    var back = !toSlide && w ? (w.back && w.back.isConnected ? w.back : Array.prototype.filter.call(slide.querySelectorAll('button'), function (b) { return b.getAttribute('data-file') === w.fid; })[0]) : null;
+    (back || slide).focus();
   }
 
   Staff.views.present = {
     show: function () { load(); },
-    leave: function () { P.req++; P.loading = false; closeDeck(true); }
+    leave: function () { P.req++; P.loading = false; closeDeck(true); dropLoading(); }
   };
   return { P: P };
 })();

@@ -254,6 +254,9 @@ function applySummary_(obj, award, data, files) {
 
 function apiSaveApp_(token, id, data, baseUpdatedAt) {
   var email = sessionEmail_(token);
+  // อ่านแท็บไฟล์แนบก่อนเข้าคิว: แท็บยาวหลายพันแถว อ่านในล็อกทำให้ทุกคนที่บันทึกพร้อมกันรอ (KBS-110)
+  // ใช้แค่คำนวณสรุปที่แสดงในแท็บใบสมัคร — แนบไฟล์พร้อมกันพอดีจะขาดไป 1 ไฟล์จนบันทึกครั้งถัดไป · ตอนกดส่งยังอ่านในล็อก
+  var files = filesMap_(String(id == null ? '' : id));
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แก้ไขไม่ได้');
@@ -265,7 +268,7 @@ function apiSaveApp_(token, id, data, baseUpdatedAt) {
     var obj = hit.obj;
     var before = placeOf_(obj);
     obj.updatedAt = nowIso_(obj.updatedAt);
-    applySummary_(obj, award, clean, filesMap_(id));
+    applySummary_(obj, award, clean, files);
     writeApp_(hit.row, obj);
     return { obj: obj, moved: !!folderIdOf_(obj) && !samePlace_(before, placeOf_(obj)) };
   });
@@ -523,6 +526,8 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   var w = applyWindow_();
   var incomingKb = Math.max(1, Math.round(b64.length * 3 / 4 / 1024));
   var totalCap = capKb_('maxTotalGb', 500), emailCap = capKb_('maxEmailGb', 5);
+  // พื้นที่ที่ใช้ไปอ่านนอกล็อก (อ่านทั้งแท็บไฟล์แนบ) — แนบพร้อมกันตอนใกล้เต็มอาจเกินได้ไม่กี่ไฟล์ ตามที่ยอมรับไว้แล้ว (KBS-36, KBS-110)
+  var used = storageUsedKb_(email);
 
   var prep = withLock_(function () {
     var hit = ownApp_(email, id);
@@ -534,7 +539,6 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     else if (!w.open) throw new Error('แนบไฟล์ไม่ได้: ' + w.reason);
     else if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
     // เพดานพื้นที่ (KBS-36): ตรวจก่อนสร้างไฟล์ใน Drive
-    var used = storageUsedKb_(email);
     if (used.total + incomingKb > totalCap) throw new Error(STORAGE_FULL_MSG);
     if (used.email + incomingKb > emailCap) {
       throw new Error('ไฟล์แนบจากอีเมลนี้รวมเกิน ' + (emailCap / 1024 / 1024) + ' GB แล้ว (นับรวมไฟล์ที่ลบไปแล้ว) กรุณาย่อขนาดไฟล์ หรือติดต่อผู้ดูแลระบบ');

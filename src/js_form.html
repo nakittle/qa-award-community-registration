@@ -110,9 +110,11 @@ var Form = (function () {
   function todayIso() { return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10); }
   function ap() { return A.data.applicant; }
   function ans(id) { return (A.data.answers[id] = A.data.answers[id] || {}); }
-  function ctx() { var a = ap(); return { productType: a.productType, herbForm: a.herbForm, applicant: a, refMs: B.refMs }; }
+  /** วันอ้างอิงนับปี: ใบที่ส่งแล้วใช้วันที่ส่ง (ถ้าไม่ได้ตั้งวันเปิดรับ) คะแนนจึงไม่เปลี่ยนตามวันที่เปิดดู (KBS-110 #9) */
+  function refMs() { return qaAppRefMs(B.openMs, A.submittedAt, Date.now()); }
+  function ctx() { var a = ap(); return { productType: a.productType, herbForm: a.herbForm, applicant: a, refMs: refMs() }; }
   function summary() {
-    return qaSummary(AW, { applicant: ap(), answers: A.data.answers, files: A.files }, B.refMs, B.levelPct);
+    return qaSummary(AW, { applicant: ap(), answers: A.data.answers, files: A.files }, refMs(), B.levelPct);
   }
   function findItem(id) {
     for (var s = 0; s < AW.sections.length; s++) for (var i = 0; i < AW.sections[s].items.length; i++) if (AW.sections[s].items[i].id === id) return AW.sections[s].items[i];
@@ -198,7 +200,7 @@ var Form = (function () {
   }
 
   /** session หมดอายุระหว่างกรอก: หยุดบันทึกอัตโนมัติ (คำสั่งที่ค้างจะถูกเซิร์ฟเวอร์ปฏิเสธอยู่แล้ว) */
-  function reset() { clearFileUI(); clearTimeout(saveTimer); dirty = false; uploading = {}; A = null; }
+  function reset() { closeViewer(); clearFileUI(); clearTimeout(saveTimer); dirty = false; uploading = {}; A = null; } // ปิดหน้าต่างดูไฟล์ด้วย (KBS-110 #6)
   /** ออกจากระบบ: ทิ้งข้อมูลที่ค้าง (เครื่องอาจใช้ร่วมกับผู้อื่น) */
   function forget() { unsaved = {}; reset(); }
 
@@ -340,6 +342,8 @@ var Form = (function () {
       if (i === last) return locked() ? 'sent' : 'pending';
       if (issues.some(function (p) { return p.step === i; })) return 'incomplete';
       if (i === 0 && qaProfileSlots(AW).some(function (p) { return uploading[p.key]; })) return 'incomplete'; // KBS-107
+      // ช่องแบบฟอร์มประวัติอยู่ขั้นนี้ แม้ข้อเกณฑ์อยู่ขั้นอื่น — ขอเอกสารเพิ่มในข้อนั้นต้องเห็นที่นี่ด้วย (KBS-110)
+      if (i === 0 && qaProfileSlots(AW).some(function (p) { var it = itemOfSlot(p.key); return it && asked(it.id); })) return 'asked';
       if (i > 0) {
         var sec = sm.sections[i - 1];
         var items = AW.sections[i - 1].items;
@@ -570,7 +574,7 @@ var Form = (function () {
 
   function calcOut(item) {
     var a = A.data.answers[item.id] || {};
-    var cv = qaCalcValue(item, a, ap(), B.refMs);
+    var cv = qaCalcValue(item, a, ap(), refMs());
     var c = item.calc, txt;
     var ir = qaItemResult(item, a, ctx(), B.levelPct);
     if (ir.invalid) txt = '<span class="lvl below">' + esc(ir.invalidReason || 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ') + '</span>';
@@ -752,7 +756,7 @@ var Form = (function () {
     var body = '';
     if (item.byType) body += '<div class="bytype">' + (pt ? '<b>' + esc(typeLabel(pt)) + ':</b> ' + esc(item.byType[pt]) : 'เลือกประเภทผลิตภัณฑ์ในขั้นตอนข้อมูลผู้สมัคร เพื่อดูเอกสารที่ต้องใช้') + '</div>';
     if (item.warnYears && ap().establishedDate) {
-      var yrs = qaYearsBetween(ap().establishedDate, B.refMs);
+      var yrs = qaYearsBetween(ap().establishedDate, refMs());
       if (yrs !== null && yrs < item.warnYears) body += '<div class="notice amber">วันที่จัดตั้งที่กรอกไว้ (' + esc(App.thDate(ap().establishedDate)) + ') ยังไม่ถึง ' + esc(item.warnYears) + ' ปี — โปรดตรวจสอบคุณสมบัติข้อนี้</div>';
     }
     body += fieldsHtml(item, uid);

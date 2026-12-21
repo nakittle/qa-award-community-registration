@@ -221,3 +221,21 @@ test('สองโปรเจกต์ lock ไม่กันกัน: หน
   assert.equal(sv.review.status, 'doing');
   assert.equal(s.call('apiReviewSubmit', reviewer, APP.id, sv.review.updatedAt).review.status, 'done');
 });
+
+test('KBS-110 #4 กรรมการถูกปิดการใช้งานแล้ว → อีเมลส่งเอกสารกลับไปที่ผู้ดูแล ไม่ใช่กรรมการคนนั้น', async () => {
+  const { s } = await requested();
+  const st = s.sheets.get('เจ้าหน้าที่');
+  const head = st.rows[0].map(String);
+  const r = st.rows.findIndex((x) => String(x[head.indexOf('อีเมล')]).toLowerCase() === 'reviewer@example.com');
+  st.rows[r][head.indexOf('ใช้งานอยู่')] = 'FALSE';
+  const a = applicantFrom(s.exportState(), s.clock.offset + 3600 * 1000);
+  a.setSetting('adminEmails', 'admin@example.com');
+  const me = applicantOf(a, APP.id);
+  a.call('apiUpload', me.token, APP.id, slotOf(me.award, '2.1'), 'พื้นที่บรรจุ.pdf', 'application/pdf', PDF);
+  const mails0 = a.mails.length;
+  a.call('apiDocReturn', me.token, APP.id);
+  const m = a.mails.slice(mails0);
+  assert.equal(m.length, 1);
+  assert.doesNotMatch(m[0].to, /reviewer@example\.com/, 'ไม่ส่งถึงกรรมการที่ถูกปิดการใช้งาน');
+  assert.match(m[0].to, /admin@example\.com/);
+});

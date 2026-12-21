@@ -141,8 +141,7 @@ function reviewSummary_(award, items, productType) {
 
 /** วันอ้างอิงนับปีของใบที่ส่งแล้ว: วันเปิดรับ · ไม่ได้ตั้งไว้ = วันที่ส่ง ไม่ใช่วันที่เปิดดู คะแนนจะได้ไม่เปลี่ยนภายหลัง (KBS-95) */
 function reviewRefMs_(submittedAt) {
-  var od = parseSettingDate_(getSetting_('openDate', '')), day = dayKey_(submittedAt);
-  return od ? od.getTime() : day ? Date.parse(day + 'T12:00:00+07:00') : Date.now();
+  return qaAppRefMs(openDateMs_(), submittedAt, Date.now()); // ฟังก์ชันเดียวกับหน้าผู้สมัคร (KBS-110 #9)
 }
 
 /** คะแนนที่ผู้สมัครประเมินตนเองรายข้อ (คำนวณด้วย Criteria.gs ชุดเดียวกับตอนผู้สมัครกดส่ง) */
@@ -182,11 +181,25 @@ function reviewStamp_(prev) {
   return Utilities.formatDate(new Date(ms), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss.SSS");
 }
 
+/**
+ * คะแนนรายข้อของแถวการให้คะแนน: เซลล์ว่าง = ยังไม่เคยให้คะแนน ({}) · อ่านไม่ออก = มีคนแก้เซลล์ → หยุด
+ * ห้ามถือเป็นคะแนนว่าง: Dashboard จะเห็น 0 คะแนน และการบันทึก/ปลดล็อกจะเขียนชุดว่างทับข้อมูลที่ยังกู้ได้ (KBS-110 #8)
+ */
+function reviewItemsOf_(o) {
+  var raw = String(cellValue_(o.items) || '').trim();
+  if (!raw) return {};
+  var items = readJson_(raw);
+  if (!items || typeof items !== 'object' || Array.isArray(items)) {
+    throw adminError_('data', 'คะแนนรายข้อของคำขอ ' + String(o.appId || '') + ' อ่านไม่ออก (มีคนแก้เซลล์ในแท็บ "' + SHEET_REVIEWS + '") ระบบหยุดไว้เพื่อไม่ให้คะแนนหาย กรุณาแจ้งผู้ดูแลระบบ: ' + ADMIN_FIX.data);
+  }
+  return items;
+}
+
 function reviewPublic_(o) {
-  var items = readJson_(o.items);
+  var items = reviewItemsOf_(o);
   return {
     status: o.statusKey, reviewer: o.reviewer, assignedAt: String(o.assignedAt || ''), startedAt: String(o.startedAt || ''),
-    submittedAt: String(o.submittedAt || ''), items: items && typeof items === 'object' && !Array.isArray(items) ? items : {},
+    submittedAt: String(o.submittedAt || ''), items: items,
     comment: String(o.comment || ''), adminEditedAt: String(o.adminEditedAt || ''), adminEditedBy: String(o.adminEditedBy || ''),
     adminItems: String(o.adminItems || '').split(/[\s,]+/).filter(String), updatedAt: String(o.updatedAt || '')
   };
@@ -434,8 +447,7 @@ function apiReviewSave(token, appId, patch, base) {
     var o = rec.obj, st = o.statusKey, isAdmin = ax.me.role === 'admin';
     if (!isAdmin && st === 'done') throw new Error('ส่งผลคะแนนแล้ว แก้ไม่ได้ (ให้ผู้ดูแลปลดล็อก)');
     if (st === 'withdraw') throw new Error(isAdmin ? 'กรรมการขอถอนตัวแล้ว กรุณามอบหมายกรรมการใหม่ก่อน' : 'คุณขอถอนตัวจากคำขอนี้แล้ว แก้ไม่ได้');
-    var items = readJson_(o.items);
-    if (!items || typeof items !== 'object' || Array.isArray(items)) items = {};
+    var items = reviewItemsOf_(o);
     var now = reviewStamp_(o.updatedAt);
     var changes = [];
     Object.keys(clean).forEach(function (id) {
@@ -499,8 +511,7 @@ function apiReviewSubmit(token, appId, base) {
     if (st === 'withdraw') throw new Error('ขอถอนตัวแล้ว ส่งผลไม่ได้');
     // ถือแท็บ "ขอเอกสารเพิ่ม" เป็นหลัก (แอปผู้สมัครอยู่คนละโปรเจกต์ lock ไม่กันกัน — สถานะในแท็บนี้อาจค้าง "รอเอกสารเพิ่ม")
     if (docReqOpen_(docReqRows_(ax.tabs.docs, ax.id))) throw new Error('ยังรอเอกสารเพิ่มจากผู้สมัคร — ยกเลิกการขอเอกสารก่อนจึงส่งผลได้');
-    var items = readJson_(o.items);
-    if (!items || typeof items !== 'object' || Array.isArray(items)) items = {};
+    var items = reviewItemsOf_(o);
     var s = reviewSummary_(ax.award, items, ax.productType);
     if (!s.complete) throw new Error('ยังให้คะแนนไม่ครบ ' + s.missing.length + ' ข้อ: ข้อ ' + s.missing.join(', '));
     if (reviewNoteBelowSelfOn_()) Object.keys(items).forEach(function (id) { if (map[id]) reviewCheckNote_(map[id], items[id], self[id], ax.productType); });
@@ -526,7 +537,7 @@ function apiReviewUnlock(token, appId, reason, base) {
     var o = rec.obj;
     reviewer = o.reviewer;
     if (o.statusKey !== 'done') throw new Error('คำขอนี้ยังไม่ได้ส่งผลคะแนน');
-    var items = readJson_(o.items) || {};
+    var items = reviewItemsOf_(o);
     o.status = REVIEW_STATUS.doing;
     o.submittedAt = '';
     o.updatedAt = reviewStamp_(o.updatedAt);
@@ -558,7 +569,7 @@ function apiReviewWithdraw(token, appId, reason, base) {
     var prev = o.status;
     o.status = REVIEW_STATUS.withdraw;
     o.updatedAt = reviewStamp_(o.updatedAt);
-    var s = reviewWrite_(ax, rec, o, readJson_(o.items) || {});
+    var s = reviewWrite_(ax, rec, o, reviewItemsOf_(o));
     reviewLog_(ax.tabs.log, ax.me, ax.id, 'ขอถอนตัว', prev, REVIEW_STATUS.withdraw, why);
     return reviewState_(ax, o, s);
   });

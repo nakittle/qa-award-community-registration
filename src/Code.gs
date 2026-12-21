@@ -84,6 +84,7 @@ function bootData_(page) {
     content: content,
     window: win,
     refMs: refDateMs_(),
+    openMs: openDateMs_(), // null = ไม่ได้ตั้งวันเปิดรับ: ใบที่ส่งแล้วนับปีถึงวันที่ส่ง (KBS-110 #9)
     awards: QA_AWARD_ORDER.map(function (id) { return QA_AWARDS[id]; }),
     criteriaPdf: criteriaPdfs_(all),
     historyForm: driveLinks_(all.historyFormUrl), // KBS-107
@@ -127,6 +128,6 @@ function safeJson_(obj) {
 
 /** ฟังก์ชันคำนวณคะแนนชุดเดียวกับเซิร์ฟเวอร์ ส่งไปใช้บนหน้าเว็บ */
 function sharedJs_() {
-  return [qaYearsBetween, qaNum, qaBadNum, qaCalcValue, qaLevelOf, qaItemResult, qaGateResult, qaProfileSlots, qaSummary, qaApplicantOptional]
+  return [qaYearsBetween, qaAppRefMs, qaNum, qaBadNum, qaCalcValue, qaLevelOf, qaItemResult, qaGateResult, qaProfileSlots, qaSummary, qaApplicantOptional]
     .map(function (f) { return f.toString(); }).join('\n');
 }
