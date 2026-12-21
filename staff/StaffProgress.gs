@@ -14,7 +14,7 @@
  */
 
 var PROGRESS_ROLES = ['admin', 'viewer', 'reviewer'];
-var PROGRESS_CACHE_KEY = 'progress:v1';
+var PROGRESS_CACHE_KEY = 'progress:v2'; // v2: คะแนนรายข้อ (KBS-103)
 var PROGRESS_CHUNK_CHARS = 30000;  // ≤ 90 KB ต่อคีย์แม้เป็นภาษาไทยทั้งหมด (3 ไบต์/ตัว)
 var PROGRESS_MAX_CHUNKS = 40;
 var PROGRESS_NEAR = 5;             // ใกล้เส้นรางวัล: ห่างเส้นไม่เกิน 5 คะแนน (แผน 6.2)
@@ -98,7 +98,7 @@ function progressDocReqs_(sh) {
 /** ผลเทียบประเมินตนเองกับกรรมการของคำขอที่ส่งผลแล้ว */
 function progressCompare_(award, data, files, items, productType, submittedAt) {
   var self = reviewSelf_(award, data, files, submittedAt);
-  var secs = [], cut = [], cmp = 0;
+  var secs = [], cut = [], cmp = 0, its = []; // its: คะแนนกรรมการรายข้อ ตามลำดับ progressItems_ (KBS-103)
   award.sections.forEach(function (sec) {
     if (!(sec.max > 0)) return;
     var sm = 0, rv = 0;
@@ -108,11 +108,25 @@ function progressCompare_(award, data, files, items, productType, submittedAt) {
       var mine = s && s.answered ? (s.lo + s.hi) / 2 : 0;
       var sc = v ? reviewItemScore_(it, v, productType).score : 0;
       sm += mine; rv += sc;
+      its.push(v ? round1_(sc) : null);
       if (s && s.answered && v) { cmp++; if (sc < s.lo) cut.push(it.id); }
     });
     secs.push([round1_(sm), round1_(rv)]);
   });
-  return { secs: secs, cut: cut, cmp: cmp };
+  return { secs: secs, cut: cut, cmp: cmp, its: its };
+}
+
+/** ข้อที่มีคะแนนของประเภท (ไม่รวมข้อคุณสมบัติ) ตามลำดับในเกณฑ์ — ตรงกับ its ของ progressCompare_ (KBS-103) */
+function progressItems_(award) {
+  var out = [], si = -1;
+  award.sections.forEach(function (sec) {
+    if (!(sec.max > 0)) return;
+    si++;
+    sec.items.forEach(function (it) {
+      if (it.type !== 'gate') out.push({ id: it.id, max: it.max || 0, s: si, t: String(it.title || '').slice(0, 80) });
+    });
+  });
+  return out;
 }
 
 function progressStats_() {
@@ -196,7 +210,7 @@ function progressStats_() {
         var fmap = bag_();
         (filesBy[id] || []).forEach(function (f) { (fmap[f.slot] = fmap[f.slot] || []).push(f); });
         var c = progressCompare_(award, data, fmap, items, ap.productType, o.submittedAt);
-        a.secs = c.secs; a.cut = c.cut; a.cmp = c.cmp;
+        a.secs = c.secs; a.cut = c.cut; a.cmp = c.cmp; a.it = c.its;
         c.cut.forEach(function (it) { var k = award.code + ':' + it; if (!titles[k]) titles[k] = itemTitle_(award.code, it); });
       } catch (err2) {
         unreadable++;
@@ -206,15 +220,16 @@ function progressStats_() {
     apps.push(a);
   });
 
-  var sections = {}, thresholds = {};
+  var sections = {}, thresholds = {}, itemCols = {};
   QA_AWARD_ORDER.forEach(function (k) {
     var aw = QA_AWARDS[k];
     thresholds[aw.code] = reviewThreshold_(aw.code);
     sections[aw.code] = aw.sections.filter(function (s) { return s.max > 0; }).map(function (s) { return { title: s.short || s.title, max: s.max }; });
+    itemCols[aw.code] = progressItems_(aw);
   });
   return {
     generatedAt: nowMs, today: today, due: reviewDue_(), thresholds: thresholds, sections: sections, near: PROGRESS_NEAR,
-    apps: apps, reviewers: reviewers, itemTitles: titles, unreadable: unreadable,
+    apps: apps, reviewers: reviewers, itemTitles: titles, items: itemCols, unreadable: unreadable,
     activity: progressActivity_(logSh, names)
   };
 }
@@ -250,7 +265,7 @@ function progressFor_(full, me) {
     near: full.near, role: me.role, cached: !!full.cached, unreadable: full.unreadable
   };
   if (me.role === 'admin') {
-    out.apps = full.apps; out.reviewers = full.reviewers; out.itemTitles = full.itemTitles; out.activity = full.activity;
+    out.apps = full.apps; out.reviewers = full.reviewers; out.itemTitles = full.itemTitles; out.items = full.items; out.activity = full.activity;
     return out;
   }
   if (me.role === 'viewer') {
@@ -260,10 +275,11 @@ function progressFor_(full, me) {
       if (a.doc) c.doc = { k: a.doc.k }; // นับรอเอกสารได้ ไม่เห็นรายการ
       if (a.st === 'done') {
         c.id = a.id; c.name = a.name; c.self = a.self; c.total = a.total; c.result = a.result; c.secs = a.secs; c.cut = a.cut;
+        if (a.it) c.it = a.it;
       }
       return c;
     });
-    out.itemTitles = full.itemTitles;
+    out.itemTitles = full.itemTitles; out.items = full.items;
     return out;
   }
   // กรรมการ: เฉพาะงานของตนเอง ไม่มีคะแนน/อันดับ (ดูคะแนนของตนในหน้าให้คะแนน)
@@ -300,11 +316,13 @@ function apiProgressExport(token, filter) {
   var prodLabel = {};
   STAFF_PRODUCT_GROUPS.forEach(function (p) { prodLabel[p.key] = p.label; });
   var resLabel = { pass: REVIEW_RESULT.pass, fail: REVIEW_RESULT.fail, notQualified: REVIEW_RESULT.notQualified };
+  // ประเภทเดียว: ต่อท้ายด้วยคะแนนกรรมการรายข้อ (หลายประเภทรวมกัน ข้อไม่ตรงกัน จึงไม่ใส่ — KBS-103)
+  var itemCols = f.award === 'all' ? [] : (full.items || {})[f.award] || [];
   var cols = [ // [หัวคอลัมน์, ความกว้าง px ตอนสร้างแท็บ]
     ['ลำดับ', 55], ['เลขคำขอ', 110], ['ประเภทรางวัล', 100], ['ประเภทผลิตภัณฑ์', 150], ['จังหวัด', 130], ['ชื่อสถานประกอบการ', 240],
     ['สถานะการให้คะแนน', 140], ['กรรมการ', 170], ['คะแนนรวม', 85], ['เส้นรางวัล', 80], ['ผล (เบื้องต้น)', 120], ['คะแนนรายด้าน', 360],
     ['ผลคุณสมบัติ', 170], ['ข้อตัดสิทธิ์', 90], ['คะแนนประเมินตนเอง (กึ่งกลาง)', 210], ['ส่งผลเมื่อ', 135], ['ผู้ดูแลแก้ล่าสุด', 135]
-  ];
+  ].concat(itemCols.map(function (it) { return ['ข้อ ' + it.id + ' (เต็ม ' + it.max + ')', 95]; }));
   var body = list.map(function (a, i) {
     var r = rv.byId[a.id] ? rv.byId[a.id].obj : {};
     var done = a.st === 'done';
@@ -313,7 +331,7 @@ function apiProgressExport(token, filter) {
       done && a.total != null ? a.total : '', full.thresholds[a.award], done ? resLabel[a.result] || '' : '',
       done ? String(r.bySection || '') : '', done ? String(r.gates || '') : '', done ? String(r.disqualify || '') : '',
       a.self == null ? '' : a.self, a.t1 ? a.t1.replace('T', ' ') : '', String(cellValue_(r.adminEditedAt) || '').slice(0, 16).replace('T', ' ')
-    ].map(cellSafe_);
+    ].concat(itemCols.map(function (it, k) { return done && a.it && a.it[k] != null ? a.it[k] : ''; })).map(cellSafe_);
   });
   var title = 'ผลเบื้องต้น (ยังไม่ประกาศ) · ส่งออกเมื่อ ' + Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd HH:mm') + ' น. โดย ' + (me.name || me.email) +
     ' · ตัวกรอง: รางวัล ' + (f.award === 'all' ? 'ทั้งหมด' : f.award) + ' · ผลิตภัณฑ์ ' + (f.product === 'all' ? 'ทั้งหมด' : prodLabel[f.product] || f.product) +

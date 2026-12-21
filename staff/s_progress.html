@@ -279,10 +279,51 @@ var Progress = (function () {
         if (!done.length) return '<div class="s-empty">ยังไม่มีคำขอประเภทนี้ที่ส่งผลคะแนน</div>';
         var row = function (a, i) {
           return '<tr><td class="n tnum">' + (i == null ? '—' : fmt.n(i + 1)) + '</td><th scope="row" class="r-id">' + esc(a.id) + (a.name ? '<small class="p-sub">' + esc(a.name) + '</small>' : '') + '</th>' +
-            '<td class="n tnum">' + scoreBar(a.total, th) + '</td>' + td(pill(RES, a.result)) + '</tr>';
+            '<td class="n tnum">' + scoreBar(a.total, th) + '</td>' + td(pill(RES, a.result)) + (isAdmin() ? td(openBtn(a.id)) : '') + '</tr>';
         };
         return '<p class="p-legend"><span class="p-line-key"></span>เส้นประ = เกณฑ์ ' + esc(th) + ' คะแนน · ใช้คำว่า "ผลเบื้องต้น" จนกว่าจะประกาศ</p>' +
-          table([{ t: 'อันดับ', n: 1 }, 'คำขอ', { t: 'คะแนน (เต็ม 100)', n: 1 }, 'ผล'], ok.map(row).concat(nq.length ? ['<tr class="p-group"><td colspan="4">ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร</td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); })), 'p-tbl p-rank');
+          table([{ t: 'อันดับ', n: 1 }, 'คำขอ', { t: 'คะแนน (เต็ม 100)', n: 1 }, 'ผล'].concat(isAdmin() ? [{ t: 'คะแนนรายข้อ' }] : []), ok.map(row).concat(nq.length ? ['<tr class="p-group"><td colspan="' + (isAdmin() ? 5 : 4) + '">ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร</td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); })), 'p-tbl p-rank');
+      });
+  }
+
+  /** ตารางคะแนนรายข้อ (KBS-103): 1 แถว = 1 คำขอที่ส่งผลแล้ว เรียงตามอันดับ · 1 คอลัมน์ = 1 ข้อของประเภทนี้ */
+  function itemCard(list, aw) {
+    var cols = (P.data.items || {})[aw] || [];
+    var secs = (P.data.sections || {})[aw] || [];
+    var done = list.filter(function (a) { return a.award === aw && a.st === 'done' && a.total != null && a.it; });
+    var ok = done.filter(function (a) { return a.result !== 'notQualified'; }).sort(function (a, b) { return b.total - a.total || (a.id < b.id ? -1 : 1); });
+    var nq = done.filter(function (a) { return a.result === 'notQualified'; });
+    var adm = isAdmin();
+    return card('items', 's-span-12 s-order-5', 'คะแนนรายข้อ · ' + aw + ' ' + AWARD_CHIP[aw],
+      'คะแนนที่กรรมการให้แต่ละข้อ ' + fmt.n(cols.length) + ' ข้อ · ' + fmt.n(done.length) + ' คำขอที่ส่งผลแล้ว เรียงตามอันดับ', '', function () {
+        if (!done.length || !cols.length) return '<div class="s-empty">ยังไม่มีคำขอประเภทนี้ที่ส่งผลคะแนน</div>';
+        var num = function (v) { return v == null ? '—' : v % 1 ? fmt.d1(v) : fmt.n(v); };
+        var cell = function (v, c) {
+          var low = v != null && c.max > 0 && v < c.max / 2;
+          return '<td class="n tnum' + (low ? ' p-low' : '') + (c.first ? ' p-s0' : '') + '">' + num(v) + '</td>';
+        };
+        var row = function (a, i) {
+          return '<tr><td class="n tnum">' + (i == null ? '—' : fmt.n(i + 1)) + '</td><th scope="row" class="r-id">' + esc(a.id) + (a.name ? '<small class="p-sub">' + esc(a.name) + '</small>' : '') + '</th>' +
+            '<td class="n tnum p-tot">' + fmt.d1(a.total) + '</td>' + cols.map(function (c, k) { return cell(a.it[k], c); }).join('') + (adm ? td(openBtn(a.id)) : '') + '</tr>';
+        };
+        cols = cols.map(function (c, k) { return { id: c.id, max: c.max, t: c.t, s: c.s, first: k > 0 && cols[k - 1].s !== c.s }; });
+        var head = '<tr><th scope="col" class="n tnum">อันดับ</th><th scope="col" class="r-id">คำขอ</th><th scope="col" class="n tnum">รวม<small>/100</small></th>' + cols.map(function (c) {
+          return '<th scope="col" class="n tnum' + (c.first ? ' p-s0' : '') + '"><abbr title="' + esc(c.id + ' ' + c.t) + '">' + esc(c.id) + '</abbr><small>/' + esc(c.max) + '</small></th>';
+        }).join('') + (adm ? '<th scope="col"><span class="sr">เปิดคำขอ</span></th>' : '') + '</tr>';
+        var secLine = secs.map(function (s, i) {
+          var ids = cols.filter(function (c) { return c.s === i; });
+          return ids.length ? '<li><b>' + esc(ids[0].id.split('.')[0]) + '</b> ' + esc(s.title) + ' <span class="r-muted">(ข้อ ' + esc(ids[0].id) + '–' + esc(ids[ids.length - 1].id) + ' · เต็ม ' + esc(s.max) + ')</span></li>' : '';
+        }).join('');
+        var avg = cols.map(function (c, k) {
+          var xs = done.map(function (a) { return a.it[k]; }).filter(function (v) { return v != null; });
+          return xs.length ? xs.reduce(function (s, v) { return s + v; }, 0) / xs.length : null;
+        });
+        var foot = '<tr class="p-avg"><td></td><th scope="row" class="r-id">เฉลี่ย ' + fmt.n(done.length) + ' คำขอ</th><td class="n tnum">' +
+          fmt.d1(done.reduce(function (s, a) { return s + a.total; }, 0) / done.length) + '</td>' + avg.map(function (v, k) { return cell(v == null ? null : Math.round(v * 10) / 10, cols[k]); }).join('') + (adm ? '<td></td>' : '') + '</tr>';
+        var body = ok.map(row).concat(nq.length ? ['<tr class="p-group"><td colspan="' + (cols.length + 3 + (adm ? 1 : 0)) + '"><span>ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์</span></td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); }));
+        return '<ul class="p-secs">' + secLine + '</ul><p class="p-legend">ตัวเลขสีแดง = ได้ไม่ถึงครึ่งของคะแนนเต็มข้อนั้น · ชี้ที่เลขข้อเพื่อดูชื่อข้อ · เลื่อนตารางไปทางขวาเพื่อดูข้อที่เหลือ</p>' +
+          '<div class="scroll table-scroll" role="region" tabindex="0" aria-label="' + esc('คะแนนรายข้อ ประเภท ' + aw) + '"><table class="s-tbl data-table compact p-tbl p-items"><caption class="sr">' +
+          esc('คะแนนรายข้อของคำขอประเภท ' + aw + ' ที่ส่งผลแล้ว เรียงตามอันดับ') + '</caption><thead>' + head + '</thead><tbody>' + body.join('') + '</tbody><tfoot>' + foot + '</tfoot></table></div>';
       });
   }
 
@@ -383,7 +424,7 @@ var Progress = (function () {
     var aw = analysisAward(list);
     if (isAdmin()) out += reviewerCard(list) + awardCard(list) + docCard(list) + nearCard(list);
     else out += awardCard(list).replace('s-span-4', 's-span-12');
-    out += analysisHead(aw) + selfCard(list, aw) + cutCard(list, aw) + rankCard(list, aw) + (isAdmin() ? activityCard() : '');
+    out += analysisHead(aw) + selfCard(list, aw) + cutCard(list, aw) + rankCard(list, aw) + itemCard(list, aw) + (isAdmin() ? activityCard() : '');
     return out + '</div>';
   }
 
