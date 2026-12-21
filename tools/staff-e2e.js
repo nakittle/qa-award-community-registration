@@ -557,6 +557,10 @@
     assert(todo === '3', 'การ์ดยังไม่เริ่มต้องเป็น 3: ' + todo);
     assert(/ตรวจแล้ว 0\/\d+ ข้อ/.test(text('.r-item')), 'ต้องแสดงจำนวนข้อที่ตรวจแล้ว');
     assert(/ยังไม่กำหนดวันส่งผลคะแนน/.test(text('#r-due')), 'ยังไม่ตั้ง reviewDueDate');
+    // งานของประเภทที่กรองไว้ถูกย้ายไปหมดแล้ว โหลดใหม่ → เห็นงานที่เหลือ (KBS-95)
+    Review.W.award = 'E';
+    click('#r-wreload');
+    await waitFor(function () { return !Review.W.loading && $$('.r-item').length === 3; }, 'แสดงงานที่เหลือหลังประเภทที่กรองไม่มีงาน');
     click('[data-card="done"]');
     await waitFor(function () { return /ไม่มีรายการในสถานะนี้/.test(text('#main')); }, 'การ์ดส่งผลแล้วว่าง');
     click('[data-card="done"]');
@@ -662,6 +666,138 @@
     click($$('.r-item [data-open]').filter(function (b) { return b.getAttribute('data-open') === scoreId; })[0]);
     await scoreReady();
     assert(!scoreOpen().data.review.items[g.id], 'ค่าที่ไม่ผ่านการตรวจต้องไม่ถูกบันทึก');
+  });
+
+  /* ---------------- แก้คะแนนระหว่างรอเซิร์ฟเวอร์ (KBS-95) ---------------- */
+  /** กักคำสั่งบันทึกคะแนนไว้ · send() = ปล่อยไปถึงเซิร์ฟเวอร์ · drop() = เน็ตหลุดก่อนถึงเซิร์ฟเวอร์ */
+  function holdSaves() {
+    var real = window.fetch, held = [];
+    window.fetch = function (url, o) {
+      if (!/apiReviewSave$/.test(String(url)) || held.off) return real.apply(this, arguments);
+      return new Promise(function (res, rej) {
+        held.push({ send: function () { real(url, o).then(res, rej); }, drop: function () { rej(new TypeError('Failed to fetch')); } });
+      });
+    };
+    held.next = function (n) { return waitFor(function () { return held.length >= n; }, 'คำสั่งบันทึกที่ ' + n); };
+    held.end = function () { window.fetch = real; held.off = true; };
+    return held;
+  }
+  async function onServer(id) { return (await server('apiReviewOpen', Staff.S.token, scoreId)).review.items[id]; }
+  function okOpts(it) { return it.options.filter(function (o) { return !o.disqualify; }); }
+  /** ข้อแบบเลือก 1 ข้อ ที่มีตัวเลือกไม่ตัดสิทธิ์อย่างน้อย 2 ตัว · skip = ข้ามข้อนี้ */
+  function twoWay(skip) { return function (x) { return x.it.type === 'choice' && x.it.id !== skip && okOpts(x.it).length > 1; }; }
+  function pickOpt(it, i) { click('[data-f="sc-' + it.id + ':' + okOpts(it)[i].id + '"]'); }
+  function optId(it, i) { return okOpts(it)[i].id; }
+  function openScore() { click($$('.r-item [data-open]').filter(function (x) { return x.getAttribute('data-open') === scoreId; })[0]); }
+
+  test('เปลี่ยนคะแนนแล้วเปลี่ยนกลับระหว่างบันทึก: เก็บค่าที่เห็นบนจอ (KBS-95)', async function () {
+    var it = await toItem(twoWay());
+    pickOpt(it, 0);
+    await savedOk();
+    var held = holdSaves();
+    try {
+      pickOpt(it, 1);
+      await held.next(1);
+      pickOpt(it, 0);
+      held[0].send();
+      await held.next(2);
+      held[1].send();
+      await savedOk();
+      assert($('[data-f="sc-' + it.id + ':' + optId(it, 0) + '"]').checked, 'บนจอต้องเป็นค่าล่าสุดที่เลือก');
+      assert((await onServer(it.id)).choice === optId(it, 0), 'เซิร์ฟเวอร์ต้องเก็บค่าล่าสุดที่เลือก');
+      // เน็ตหลุดระหว่างบันทึก แล้วเปลี่ยนกลับ: ค่าเก่าที่ส่งไม่สำเร็จต้องไม่กลับมา
+      pickOpt(it, 1);
+      await held.next(3);
+      pickOpt(it, 0);
+      held[2].drop();
+      await waitFor(function () { return $('#sc-save.err'); }, 'แจ้งว่าบันทึกไม่สำเร็จ');
+      held.end();
+      click('#sc-retry');
+      await savedOk();
+      assert((await onServer(it.id)).choice === optId(it, 0), 'ค่าที่ส่งไม่สำเร็จกลับมาทับค่าล่าสุด');
+    } finally { held.end(); }
+  });
+
+  test('ออกจากหน้าระหว่างบันทึก: คะแนนข้อถัดไปไม่หาย เปิดใหม่ทันทีเห็นครบ (KBS-95)', async function () {
+    var held = holdSaves();
+    try {
+      var a = await toItem(twoWay());
+      pickOpt(a, 1);
+      await held.next(1);
+      var b = await toItem(twoWay(a.id));
+      pickOpt(b, 1);
+      click('[data-nav="mywork"]');
+      await waitFor(function () { return Staff.S.view === 'mywork' && $$('.r-item').length === 3; }, 'กลับงานของฉัน', 12000);
+      openScore();
+      held[0].send();
+      await held.next(2);
+      held[1].send();
+      await scoreReady();
+      var items = scoreOpen().data.review.items;
+      assert(items[a.id].choice === optId(a, 1) && items[b.id] && items[b.id].choice === optId(b, 1), 'เปิดใหม่ต้องเห็นคะแนนที่เพิ่งให้ทั้งสองข้อ: ' + JSON.stringify([items[a.id], items[b.id]]));
+    } finally { held.end(); }
+  });
+
+  test('ออกจากระบบระหว่างบันทึก: คะแนนที่ยังไม่ได้ส่งถูกบันทึกก่อน (KBS-95)', async function () {
+    var held = holdSaves();
+    try {
+      var a = await toItem(twoWay());
+      pickOpt(a, 0);
+      await held.next(1);
+      var b = await toItem(twoWay(a.id));
+      pickOpt(b, 0);
+      click('#s-logout');
+      await waitFor(function () { return $('#s-email'); }, 'หน้าเข้าสู่ระบบ');
+      held[0].send();
+      await held.next(2);
+      held[1].send();
+      held.end();
+      await sleep(300);
+      await dev('clear-otp');
+      await login('reviewer@example.com');
+      await waitFor(function () { return $$('.r-item [data-open]').length === 3; }, 'งานของฉัน', 12000);
+      openScore();
+      await scoreReady();
+      var items = scoreOpen().data.review.items;
+      assert(items[a.id].choice === optId(a, 0) && items[b.id].choice === optId(b, 0), 'คะแนนหลังออกจากระบบ: ' + JSON.stringify([items[a.id], items[b.id]]));
+    } finally { held.end(); }
+  });
+
+  test('ข้อเลือกได้หลายรายการ: พิมพ์แค่ความเห็นยังไม่นับเป็น 0 คะแนน (KBS-95)', async function () {
+    var it = await toItem(function (x) { return x.it.type === 'checks' && !scoreOpen().data.review.items[x.it.id]; });
+    type('#sc-note', 'ขอดูเอกสารก่อน');
+    await sleep(1600); // เกินเวลาบันทึกอัตโนมัติของช่องข้อความ
+    assert(!(await onServer(it.id)), 'ยังไม่ได้เลือกรายการใด ต้องไม่บันทึกเป็น 0 คะแนน');
+    assert(!$('[data-cknone]').checked && /เลือกรายการ/.test(text('#sc-err')), 'ต้องบอกให้เลือกรายการ: ' + text('#sc-err'));
+    click('[data-ck]');
+    await savedOk();
+    var v = await onServer(it.id);
+    assert(v.checks.length === 1 && v.note === 'ขอดูเอกสารก่อน', 'เลือกแล้วความเห็นที่พิมพ์ไว้ต้องอยู่: ' + JSON.stringify(v));
+  });
+
+  test('กดส่งผลระหว่างบันทึก แล้วแก้ข้ออื่นค้างไว้: ไม่ส่งด้วยค่าเก่า · ผลรวมไม่ขัดกับคะแนน (KBS-95)', async function () {
+    var g = await toItem(function (x) { return x.it.type === 'gate'; });
+    if (!$('[data-f="sc-' + g.id + ':pass"]').checked) {
+      click('[data-f="sc-' + g.id + ':pass"]');
+      await savedOk();
+    }
+    var held = holdSaves();
+    try {
+      var a = await toItem(twoWay()), now = scoreOpen().data.review.items[a.id];
+      pickOpt(a, now && now.choice === optId(a, 0) ? 1 : 0);
+      Score.goItem(-1);
+      assert(/รอบันทึกคะแนนล่าสุด/.test(text('.sc-rv-tbl tfoot')), 'ระหว่างรอบันทึกต้องไม่แสดงผลของคะแนนเก่า: ' + text('.sc-rv-tbl tfoot'));
+      click('#sc-submit');
+      await held.next(1);
+      await toItem(function (x) { return x.it.id === g.id; });
+      click('[data-f="sc-' + g.id + ':fail"]');
+      clearToast();
+      held[0].send();
+      await waitFor(function () { return toastText() || $('.sc-modal'); }, 'หยุดส่งผล');
+      assert(!$('.sc-modal') && toastText().indexOf('ยังบันทึกไม่ได้: ข้อ ' + g.id) >= 0, 'ต้องบอกว่าข้อไหนยังไม่ครบ ไม่เปิดกล่องยืนยันส่ง: ' + toastText());
+      click('[data-f="sc-' + g.id + ':pass"]');
+      clearToast();
+    } finally { held.end(); }
   });
 
   test('ให้คะแนนต่ำกว่าที่ผู้สมัครประเมิน (D10): ไม่ใส่ความเห็นก็บันทึก ใส่แล้วเก็บไว้ · แท็บตั้งค่าบังคับได้', async function () {
@@ -802,6 +938,7 @@
     click('.sc-modal [data-m="1"]');
     await null; // หน้าวาดใหม่ทันทีที่กดยืนยัน ตรวจเลย ไม่วนรอ: ถ้าเบราว์เซอร์หน่วงตัวจับเวลา คำตอบจะมาถึงก่อนแล้วมองไม่ทัน (KBS-82)
     assert(Score.P().busy && $('#sc-save.ok') && !$('#sc-save.just'), 'กดส่งผลแล้วเครื่องหมายถูกต้องไม่เล่นซ้ำ (KBS-81)');
+    assert($('#sc-comment').disabled, 'ระหว่างส่งผลต้องพิมพ์เพิ่มไม่ได้ ข้อความจะหาย (KBS-95)');
     await waitFor(function () { return /ส่งผลแล้ว/.test(text('.sc-head')); }, 'ล็อกหลังส่ง', 12000);
     assert(!$('#sc-submit') && $('#sc-comment').disabled && $('#sc-comment').value === 'ความเห็นรวมทดสอบ', 'ส่งแล้วต้องแก้ไม่ได้ และความเห็นรวมต้องยังอยู่');
     assert(/^ผลคะแนนที่ส่งแล้ว\s+ส่งผลเมื่อ /.test(text('.sc-review .s-card-h')), 'ส่งแล้วหัวข้อต้องบอกว่าส่งผลเมื่อไร: ' + text('.sc-review .s-card-h'));
@@ -839,6 +976,13 @@
     assert(getComputedStyle($('.sc-orig')).color !== getComputedStyle($('.sc-now b')).color, 'คะแนนเดิมต้องเป็นสีต่างจากคะแนนปัจจุบัน');
     var st = await server('apiReviewOpen', Staff.S.token, scoreId);
     assert(st.review.items[it.id].choice === to && st.review.adminItems.indexOf(it.id) >= 0, 'ต้องบันทึกค่าที่ผู้ดูแลแก้');
+    // แก้ความเห็นรวมแต่ยังไม่ใส่เหตุผล แล้วกดเมนูอื่น → ถามก่อน (KBS-95)
+    Score.goItem(-1);
+    type('#sc-comment', 'ผู้ดูแลพิมพ์เพิ่ม');
+    click('[data-nav="manage"]');
+    await dialog(/ความเห็นรวม[^]*ยังไม่ได้บันทึก/, false);
+    assert(Staff.S.view === 'score' && $('#sc-comment').value === 'ผู้ดูแลพิมพ์เพิ่ม', 'ยกเลิกแล้วต้องอยู่หน้าเดิมและข้อความยังอยู่');
+    type('#sc-comment', st.review.comment);
     noPersonal();
     noOverflow();
   });
@@ -1338,6 +1482,14 @@
     click('#p-exp-go');
     await waitFor(function () { return /ส่งออกแล้ว/.test(text('.p-exp')); }, 'ส่งออกเสร็จ', 15000);
     assert(text('.p-exp').indexOf('ส่งออกแล้ว ' + nf(nA) + ' คำขอ') >= 0, 'จำนวนที่ส่งออก: ' + text('.p-exp'));
+    // รีเฟรชอัตโนมัติระหว่างส่งออก: ผลการส่งออกต้องยังขึ้น ไม่ค้างที่ "กำลังส่งออก…" (KBS-95)
+    click('#p-exp-x');
+    click('#p-export');
+    await waitFor(function () { return $('#p-exp-go'); }, 'กล่องยืนยันส่งออกอีกครั้ง');
+    click('#p-exp-go');
+    Staff.S.writes++;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(function () { return /ส่งออกแล้ว/.test(text('.p-exp')); }, 'ส่งออกเสร็จหลังรีเฟรชอัตโนมัติ', 15000);
     var a = $('.p-exp a');
     assert(a && /#gid=/.test(a.href) && a.target === '_blank', 'ต้องมีลิงก์เปิดแท็บใน Sheet');
     click('#p-exp-x');

@@ -99,7 +99,7 @@ var Stats = (function () {
     var list = c.items.filter(function (x) { return x.s.n && r1(x[key]) < 100; }).sort(function (a, b) { return a[key] - b[key] || a.i - b.i; }).slice(0, TOP);
     return Progress.card('weak', c.f.all ? 's-span-12' : 's-span-6', c.f.all ? 'ข้อที่ผู้สมัครประเมินตนเองน้อยที่สุด' : 'ข้อที่ควรพัฒนามากที่สุด',
       (c.f.all ? 'คะแนนเฉลี่ยที่ผู้สมัครประเมินตนเอง' : 'คะแนนเฉลี่ยที่กรรมการให้') + ' เทียบกับคะแนนเต็มของข้อ', '', function () {
-        if (!list.length) return '<div class="s-empty">ทุกข้อได้คะแนนเต็ม</div>';
+        if (!list.length) return '<div class="s-empty">' + (c.items.some(function (x) { return x.s.n; }) ? 'ทุกข้อที่มีคะแนนได้คะแนนเต็ม' : 'ยังไม่มีข้อที่มีคะแนน') + '</div>';
         return bars(list, c.f.all ? 'seg-one' : 'seg-sub', function (x) { return x[key]; }, function (x) { return pct(x[key]); }, function (x) { return 'เฉลี่ย ' + fmt.d1(x.s[key]) + outOf(x); });
       });
   }
