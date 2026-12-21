@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { makeGas } from './gas-fake.mjs';
 
+const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const EMAIL = 'owner@example.com';
 const PDF = Buffer.from('%PDF-1.4 test file').toString('base64');
@@ -28,6 +29,7 @@ function readyProduct(g) {
   const { id } = g.api('apiCreateApp', 'product');
   g.api('apiSaveApp', id, { applicant: { name: AP.name, province: AP.province }, answers: {} });
   for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a']) g.api('apiUpload', id, s, s + '.pdf', 'application/pdf', PDF);
+  for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.api('apiUpload', id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   return id;
 }
 
