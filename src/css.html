@@ -433,6 +433,7 @@
   .dl-list li + li { border-top: 1px solid var(--divider); padding-top: var(--space-3); }
   .dl-list li > :last-child { flex: none; max-width: 45%; font-size: var(--text-label); }
   .dl-list .dl-acts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+  .dl-list + h3 { margin-top: var(--space-5); }
   .dl-list .dl-acts a { display: inline-flex; align-items: center; gap: var(--space-1); }
   .carousel { margin-bottom: var(--space-7); }
   .carousel img { display: block; width: 100%; height: auto; border-radius: var(--radius-card); }
@@ -610,7 +611,9 @@
   .applicant fieldset { padding: 0; margin: 0; border: 0; }
   .application legend { max-width: 100%; font: 600 var(--text-label)/var(--leading-body) var(--font-ui); }
   .application .input:not(textarea) { height: var(--control-height); }
-  .application .field .input[type="date"] { max-width: 100%; }
+  /* วันที่ วัน / เดือน / ปี พ.ศ. (KBS-98) ใช้ทั้งสองระบบ · ช่องเดือนกว้างพอชื่อเดือนเต็ม */
+  .qa-date { display: grid; grid-template-columns: minmax(4.5rem, 5rem) minmax(7.5rem, 1fr) minmax(5.5rem, 6.5rem); gap: var(--space-2); max-width: 26rem; }
+  .qa-date .input { height: var(--control-height); padding-inline: var(--space-2); }
   .application .field > .error:empty { display: none; }
   .item > .field, .item > .inline-row { margin-block: var(--space-3); }
   .opts, .fgrid, .recap { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }

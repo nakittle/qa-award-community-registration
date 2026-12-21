@@ -1,0 +1,117 @@
+<script>
+/*
+ * ช่องกรอกวันที่แบบ วัน / เดือน / ปี พ.ศ. (KBS-98) — ใช้ร่วมกันทั้งแอปผู้สมัครและระบบเจ้าหน้าที่
+ * ช่องวันที่ของเบราว์เซอร์ (input ชนิด date) แสดงตามภาษาของเครื่อง (มักเป็น ค.ศ.) จึงเปลี่ยนเป็นช่องเลือก 3 ช่อง
+ * ค่าที่ระบบเก็บยังเป็น ปปปป-ดด-วว (ค.ศ.) ในช่องซ่อนที่มี id และ data-* เดิม:
+ * โค้ดที่อ่าน .value และฟัง input/change ของช่องเดิมใช้ได้เหมือนเดิม
+ */
+var QaDate = (function () {
+  var MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+  var BE = 543;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  /** 'ปปปป-ดด-วว' (ค.ศ. หรือ พ.ศ.) → {y: ค.ศ., m, d} | null */
+  function parse(v) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''));
+    if (!m) return null;
+    var y = Number(m[1]);
+    return { y: y > 2400 ? y - BE : y, m: Number(m[2]), d: Number(m[3]) };
+  }
+  /** จำนวนวันในเดือน (ปฏิทินล้วน ไม่ขึ้นกับเขตเวลาเครื่อง) */
+  function daysIn(y, m) { return m === 2 ? (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : 28) : [4, 6, 9, 11].indexOf(m) >= 0 ? 30 : 31; }
+  function key(y, m, d) { return y * 10000 + m * 100 + d; }
+
+  /** วัน เดือน ปี พ.ศ. → 'ปปปป-ดด-วว' (ค.ศ.) · เลือกไม่ครบหรือไม่มีวันนั้นจริง → '' */
+  function compose(d, m, yBe) {
+    d = Number(d); m = Number(m); var y = Number(yBe) - BE;
+    if (!d || !m || !Number(yBe) || m > 12 || d > daysIn(y, m)) return '';
+    return y + '-' + pad(m) + '-' + pad(d);
+  }
+
+  function range(o) {
+    var lo = parse(o.min) || { y: 1950, m: 1, d: 1 };
+    var hi = parse(o.max) || { y: lo.y + 100, m: 12, d: 31 };
+    return { lo: lo, hi: hi };
+  }
+  function opt(v, label, on, off) {
+    return '<option value="' + v + '"' + (on ? ' selected' : '') + (off ? ' disabled' : '') + '>' + label + '</option>';
+  }
+  /** ตัวเลือกเดือนของปี y (ค.ศ.) · เดือนที่ทั้งเดือนอยู่นอกช่วงเลือกไม่ได้ */
+  function monthOpts(y, cur, r) {
+    var out = opt('', 'เดือน', !cur);
+    for (var m = 1; m <= 12; m++) {
+      var off = y && (key(y, m, daysIn(y, m)) < key(r.lo.y, r.lo.m, r.lo.d) || key(y, m, 1) > key(r.hi.y, r.hi.m, r.hi.d));
+      out += opt(m, MONTHS[m - 1], cur === m, off);
+    }
+    return out;
+  }
+  /** ตัวเลือกวัน · วันที่ไม่มีในเดือนนั้นหรืออยู่นอกช่วงเลือกไม่ได้ */
+  function dayOpts(y, m, cur, r) {
+    var out = opt('', 'วัน', !cur);
+    for (var d = 1; d <= 31; d++) {
+      var off = m && ((y ? d > daysIn(y, m) : d > daysIn(2000, m)) ||
+        (y && (key(y, m, d) < key(r.lo.y, r.lo.m, r.lo.d) || key(y, m, d) > key(r.hi.y, r.hi.m, r.hi.d))));
+      out += opt(d, String(d), cur === d, off);
+    }
+    return out;
+  }
+  function yearOpts(cur, r) {
+    var out = opt('', 'ปี พ.ศ.', !cur);
+    for (var y = r.hi.y; y >= r.lo.y; y--) out += opt(y + BE, String(y + BE), cur === y);
+    return out;
+  }
+
+  /**
+   * o: { id, value, min, max ('ปปปป-ดด-วว'), attrs (data-* ของช่องซ่อน), disabled, required, describedby, cls }
+   * id อยู่ที่ช่องซ่อน · ช่องวันใช้ id + '-d' ให้ <label for> · กลุ่มใช้ id + '-g'
+   */
+  function html(o) {
+    var r = range(o), v = parse(o.value);
+    var y = v ? v.y : 0, m = v ? v.m : 0, d = v ? v.d : 0;
+    var common = ' class="input"' + (o.required ? ' aria-required="true"' : '') +
+      (o.describedby ? ' aria-describedby="' + esc(o.describedby) + '"' : '') + (o.disabled ? ' disabled' : '');
+    var value = v ? v.y + '-' + pad(v.m) + '-' + pad(v.d) : '';
+    return '<div class="qa-date' + (o.cls ? ' ' + esc(o.cls) : '') + '" role="group" id="' + esc(o.id) + '-g"' +
+      ' data-min="' + esc(o.min || '') + '" data-max="' + esc(o.max || '') + '">' +
+      '<select id="' + esc(o.id) + '-d" data-qadate="d" aria-label="วัน"' + common + '>' + dayOpts(y, m, d, r) + '</select>' +
+      '<select data-qadate="m" aria-label="เดือน"' + common + '>' + monthOpts(y, m, r) + '</select>' +
+      '<select data-qadate="y" aria-label="ปี พ.ศ."' + common + '>' + yearOpts(y, r) + '</select>' +
+      '<input type="hidden" id="' + esc(o.id) + '"' + (o.attrs || '') + ' value="' + esc(value) + '">' +
+      '</div>';
+  }
+
+  /** เลือกช่องใดช่องหนึ่งแล้ว: ปรับตัวเลือกวัน/เดือนที่เลือกได้ แล้วเขียนค่าลงช่องซ่อนและแจ้ง input/change */
+  function sync(g) {
+    var s = {}, i, list = g.querySelectorAll('select[data-qadate]');
+    for (i = 0; i < list.length; i++) s[list[i].getAttribute('data-qadate')] = list[i];
+    var r = range({ min: g.getAttribute('data-min'), max: g.getAttribute('data-max') });
+    var yBe = Number(s.y.value) || 0, y = yBe ? yBe - BE : 0, m = Number(s.m.value) || 0, d = Number(s.d.value) || 0;
+    if (y && m && d > daysIn(y, m)) d = daysIn(y, m); // 31 → วันสุดท้ายของเดือนที่เปลี่ยนไป
+    s.m.innerHTML = monthOpts(y, m, r);
+    if (s.m.selectedOptions && s.m.selectedOptions[0] && s.m.selectedOptions[0].disabled) { m = 0; s.m.value = ''; }
+    s.d.innerHTML = dayOpts(y, m, d, r);
+    if (s.d.selectedOptions && s.d.selectedOptions[0] && s.d.selectedOptions[0].disabled) { s.d.value = ''; d = 0; }
+    var out = compose(d, m, yBe), hid = g.querySelector('input[type="hidden"]');
+    if (hid.value === out) return;
+    hid.value = out;
+    hid.dispatchEvent(new Event('input', { bubbles: true }));
+    hid.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  // ฟังทั้งหน้าในช่วง capture: ช่องซ่อนได้ค่าใหม่ก่อนตัวจัดการเดิมของหน้าจะเห็นเหตุการณ์ของช่องเลือก
+  document.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (!t || !t.getAttribute || !t.getAttribute('data-qadate')) return;
+    var g = t.closest('.qa-date');
+    if (g) sync(g);
+  }, true);
+
+  return { html: html, compose: compose, parse: parse, MONTHS: MONTHS };
+})();
+</script>

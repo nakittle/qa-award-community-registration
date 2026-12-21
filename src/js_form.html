@@ -461,14 +461,16 @@ var Form = (function () {
     var descriptions = [hint, req ? 'err-' + f.key : ''].filter(Boolean).join(' ');
     var attrs = ' class="input" id="' + id + '" data-ap="' + f.key + '"' +
       (descriptions ? ' aria-describedby="' + descriptions + '"' : '') + (req ? ' aria-required="true"' : '') + dis();
-    var input = f.select
+    var input = f.type === 'date'
+      ? QaDate.html({ id: id, value: a[f.key], min: '1950-01-01', max: todayIso(), attrs: ' data-ap="' + f.key + '"',
+          required: req, describedby: descriptions, disabled: locked() })
+      : f.select
       ? '<select' + attrs + '><option value="">— เลือกจังหวัด —</option>' +
         PROVINCES.map(function (p) { return '<option value="' + esc(p) + '"' + (a[f.key] === p ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>'
       : f.area
       ? '<textarea' + attrs + ' rows="2" maxlength="500">' + esc(a[f.key]) + '</textarea>'
-      : '<input' + attrs + ' type="' + (f.type || 'text') + '" value="' + esc(a[f.key]) + '"' +
-        (f.type === 'date' ? ' min="1950-01-01" max="' + todayIso() + '"' : ' maxlength="500"') + '>';
-    return '<div class="field' + (f.full ? ' full' : '') + '"><label for="' + id + '">' + esc(f.label || AW.productLabel) +
+      : '<input' + attrs + ' type="text" value="' + esc(a[f.key]) + '" maxlength="500">';
+    return '<div class="field' + (f.full ? ' full' : '') + '"><label for="' + id + (f.type === 'date' ? '-d' : '') + '">' + esc(f.label || AW.productLabel) +
       (req ? requiredMark() : '') + '</label>' + input +
       (hint ? '<div class="hint" id="' + hint + '">' + esc(f.hint) + '</div>' : '') + (req ? fieldError(f.key) : '') + '</div>';
   }
@@ -512,6 +514,8 @@ var Form = (function () {
       msg.textContent = invalid ? (/^(province|productType|herbForm)$/.test(key) ? 'กรุณาเลือก' : 'กรุณากรอก') + AP_LABELS[key] : '';
       Array.prototype.forEach.call(document.querySelectorAll('[data-ap="' + key + '"]'), function (el) {
         el.setAttribute('aria-invalid', String(invalid));
+        // ช่องวันที่ (KBS-98): ช่องซ่อนเก็บค่า ช่องเลือก วัน/เดือน/ปี แสดงสถานะผิด
+        if (el.type === 'hidden' && el.parentNode) Array.prototype.forEach.call(el.parentNode.querySelectorAll('select'), function (s) { s.setAttribute('aria-invalid', String(invalid)); });
       });
     });
   }
@@ -589,8 +593,14 @@ var Form = (function () {
       inputs = '<div class="hint">วันที่จัดตั้ง: <b>' + (ap().establishedDate ? esc(App.thDate(ap().establishedDate)) : 'ยังไม่ได้กรอก (ขั้นตอนข้อมูลผู้สมัคร)') + '</b></div>';
     } else {
       inputs = '<div class="inline-row">' + c.inputs.map(function (inp) {
-        var attrs = inp.type === 'date' ? ' type="date" min="1950-01-01" max="' + todayIso() + '"' : ' type="text" inputmode="decimal" maxlength="20" placeholder="' + esc(inp.placeholder || 'เช่น 120000') + '"';
         var id = 'calc-' + uid + '-' + esc(inp.key);
+        if (inp.type === 'date') {
+          // วันที่: วัน / เดือน / ปี พ.ศ. (KBS-98) · ช่องซ่อนมี data-calc/data-key เดิม
+          return '<div class="field"><label for="' + id + '-d">' + esc(inp.label) + '</label>' +
+            QaDate.html({ id: id, value: a[inp.key], min: '1950-01-01', max: todayIso(), describedby: 'result-' + uid, disabled: locked(),
+              attrs: ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '"' }) + '</div>';
+        }
+        var attrs = ' type="text" inputmode="decimal" maxlength="20" placeholder="' + esc(inp.placeholder || 'เช่น 120000') + '"';
         return '<div class="field"><label for="' + id + '">' + esc(inp.label) + '</label><input id="' + id + '" class="input"' + attrs +
           ' aria-describedby="result-' + uid + '"' +
           ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '" value="' + esc(a[inp.key]) + '"' + dis() + '></div>';
