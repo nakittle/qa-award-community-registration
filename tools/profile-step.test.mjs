@@ -9,7 +9,8 @@ const EMAIL = 'owner@example.com';
 const PDF = Buffer.from('%PDF-1.4 test file').toString('base64');
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
 const PHOTOS = ['ph-product', 'ph-sign', 'ph-wide'];
-const HISTORY = { annual: ['4.1', '4.1a'], product: ['3.5', '3.5a'], export: ['3.10', '3.10a'] };
+// KBS-109: B ไม่มีข้อประวัติในเกณฑ์ จึงผูกกับข้อ 1 (เป็นผู้ประกอบการเศรษฐกิจฐานราก)
+const HISTORY = { annual: ['4.1', '4.1a'], best: ['1', '1b'], product: ['3.5', '3.5a'], export: ['3.10', '3.10a'] };
 const throws = (fn, re) => assert.throws(fn, (e) => { assert.match(e.message, re); return true; });
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
@@ -20,9 +21,9 @@ function fresh() {
   return { g, tok };
 }
 
-test('ช่องในขั้นข้อมูลผู้สมัคร: แบบฟอร์มประวัติความเป็นมา (จำเป็น) + ภาพ 3 ภาพ · B มีเฉพาะภาพ', () => {
+test('ช่องในขั้นข้อมูลผู้สมัคร: แบบฟอร์มประวัติความเป็นมา (จำเป็น) + ภาพ 3 ภาพ ทุกประเภทรวม B (KBS-109)', () => {
   const { g } = fresh();
-  for (const k of ['annual', 'product', 'export']) {
+  for (const k of ['annual', 'best', 'product', 'export']) {
     const aw = g.ctx.QA_AWARDS[k];
     const slots = plain(g.ctx.qaProfileSlots(aw));
     assert.deepEqual(slots.map((s) => s.key), [HISTORY[k][1], ...PHOTOS], k);
@@ -33,7 +34,18 @@ test('ช่องในขั้นข้อมูลผู้สมัคร: 
     const item = aw.sections.flatMap((s) => s.items).find((it) => it.id === HISTORY[k][0]);
     assert.ok((item.files || []).some((f) => f.key === HISTORY[k][1] && f.profile), k + ': ยังเป็นไฟล์ของข้อ ' + HISTORY[k][0]);
   }
-  assert.deepEqual(plain(g.ctx.qaProfileSlots(g.ctx.QA_AWARDS.best)).map((s) => s.key), PHOTOS);
+});
+
+test('KBS-109 B: ยังไม่แนบแบบฟอร์มประวัติ ส่งไม่ได้ · แจ้งที่ขั้นข้อมูลผู้สมัครที่เดียว ข้อ 1 (gate) ไม่แจ้งซ้ำ', () => {
+  const { g } = fresh();
+  const best = g.ctx.QA_AWARDS.best;
+  const item1 = best.sections[0].items.find((it) => it.id === '1');
+  const files = { '1a': [{ id: 'f' }] };
+  assert.deepEqual(plain(g.ctx.qaGateResult(item1, { choice: 'sme' }, files)), { ok: true }, 'gate ข้อ 1 ไม่นับไฟล์ profile');
+  const sum = plain(g.ctx.qaSummary(best, { applicant: {}, answers: { '1': { choice: 'sme' } }, files }, Date.now(), g.ctx.QA_LEVEL_PCT));
+  assert.ok(sum.missingProfile.includes('แบบฟอร์มประวัติความเป็นมา'), 'missingProfile บอกแบบฟอร์มประวัติ');
+  assert.ok(!sum.gates.issues.some((i) => i.id === '1'), 'ข้อ 1 ไม่ถูกนับว่าไม่ผ่านเพราะแบบฟอร์มประวัติ');
+  assert.ok(!sum.missingRequiredFiles.some((f) => /ประวัติความเป็นมา/.test(JSON.stringify(f))), 'ไม่นับซ้ำในไฟล์จำเป็นของหมวด');
 });
 
 test('สรุปใบสมัครบอกไฟล์ขั้นข้อมูลผู้สมัครที่ยังไม่แนบ (missingProfile) ไม่นับซ้ำในไฟล์จำเป็นของหมวด', () => {
