@@ -50,6 +50,7 @@ function addMissingSettings_(st) {
   var add = DEFAULT_SETTINGS.filter(function (r) { return !have[r[0]]; });
   if (add.length) st.getRange(st.getLastRow() + 1, 1, add.length, 3).setValues(add);
   settingsCache_ = null;
+  return add.map(function (r) { return r[0]; });
 }
 
 /** สร้างแท็บ/หัวตาราง/โฟลเดอร์ Drive — รันซ้ำได้ ไม่ลบข้อมูลเดิม */
@@ -70,8 +71,9 @@ function setup() {
 
   var st = ensureSheet_(ss, SHEET_SETTINGS, ['key', 'ค่า', 'คำอธิบาย']);
   st.getRange('B:B').setNumberFormat('@');
+  var added = [];
   if (st.getLastRow() < 2) st.getRange(2, 1, DEFAULT_SETTINGS.length, 3).setValues(DEFAULT_SETTINGS);
-  else addMissingSettings_(st);
+  else added = addMissingSettings_(st);
 
   var ct = ensureSheet_(ss, SHEET_CONTENT, CONTENT_HEADERS);
   ct.getRange('E:E').setNumberFormat('@');
@@ -88,6 +90,15 @@ function setup() {
   ss.getSheetByName(SHEET_APPS).setFrozenColumns(1);
   // ไม่ตั้งรูปแบบ "ข้อความธรรมดา" ให้แท็บใบสมัคร/ไฟล์แนบ — โค้ดเก็บค่าเป็นข้อความด้วย ' นำหน้าอยู่แล้ว
 
+  // มีลิงก์เว็บแอปแล้ว = ระบบใช้งานอยู่ · ห้ามบอกให้ New deployment: จะได้ลิงก์ใหม่ ลิงก์ที่ประกาศไปแล้วไม่ได้โค้ดใหม่ (KBS-106)
+  var url = null;
+  try { url = applicantUrl_(); } catch (e) { url = null; }
+  if (url) {
+    ui.alert('ตั้งค่าเรียบร้อย\n\n' +
+      (added.length ? 'เพิ่มแถวในแท็บ "ตั้งค่า": ' + added.join(', ') + '\nตรวจค่าในแถวนั้นได้' : 'ไม่มีแถวตั้งค่าใหม่') +
+      '\n\nระบบใช้งานอยู่แล้ว ไม่ต้อง deploy ใหม่ ลิงก์สำหรับผู้สมัครยังเป็นลิงก์เดิม:\n' + url);
+    return;
+  }
   ui.alert('ตั้งค่าเรียบร้อย\n\nขั้นต่อไป: Deploy > New deployment > Web app\n(Execute as: Me, Who has access: Anyone)\n' +
     'แล้วเพิ่มแถว applicantUrl ในแท็บ "ตั้งค่า" ใส่ลิงก์ /exec ที่ได้');
 }

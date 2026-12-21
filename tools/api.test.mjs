@@ -498,6 +498,32 @@ test('KBS-77 ลิงก์เว็บแอปในเมนูและต�
   assert.match(setupDone, /applicantUrl/, 'ตั้งค่าระบบครั้งแรกเสร็จแล้วบอกให้ใส่ลิงก์');
 });
 
+test('KBS-106 กดเมนูตั้งค่าระบบซ้ำบนระบบที่ใช้งานแล้ว → ไม่บอกให้ New deployment (จะได้ลิงก์ใหม่) · บอกแถวที่เพิ่มและลิงก์เดิม', () => {
+  const g = fresh();
+  const setup = () => { g.asOwner(() => g.call('setup')); return g.alerts.at(-1); };
+  // ยังไม่มีลิงก์ = ติดตั้งครั้งแรก → คงขั้นตอนเดิม
+  assert.match(setup(), /New deployment[\s\S]*applicantUrl/);
+
+  g.setSetting('applicantUrl', LIVE_URL);
+  const st = g.sheets.get('ตั้งค่า');
+  st.rows.splice(st.rows.findIndex((r) => r[0] === 'sampleShipTo'), 1); // ระบบที่ติดตั้งก่อน KBS-100
+  const msg = setup();
+  assert.match(msg, /ตั้งค่าเรียบร้อย/);
+  assert.doesNotMatch(msg, /New deployment/);
+  assert.match(msg, /เพิ่มแถวในแท็บ "ตั้งค่า": sampleShipTo/);
+  assert.match(msg, /ไม่ต้อง deploy ใหม่/);
+  assert.ok(msg.includes(LIVE_URL), msg);
+  assert.equal(st.rows.filter((r) => r[0] === 'sampleShipTo').length, 1);
+
+  const again = setup();
+  assert.doesNotMatch(again, /New deployment|เพิ่มแถว/);
+  assert.match(again, /ไม่มีแถวตั้งค่าใหม่/);
+  // ลิงก์ที่ผู้สมัครเปิดไม่ได้ (/dev) ยังถือว่าไม่มีลิงก์ → บอกขั้นตอนเดิม
+  g.setSetting('applicantUrl', LIVE_URL.replace('/exec', '/dev'));
+  g.ctx.settingsCache_ = null;
+  assert.match(setup(), /New deployment/);
+});
+
 test('วันที่ในตั้งค่า: รับทั้ง ค.ศ. และ พ.ศ. ค่าผิดรูปแบบให้ปิดรับไว้ก่อน', () => {
   const g = fresh();
   const p = (v) => { const d = g.ctx.parseSettingDate_(v); return d ? g.ctx.Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM-dd').split('-').map(Number) : d; };
