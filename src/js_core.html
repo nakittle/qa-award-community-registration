@@ -81,13 +81,19 @@ var App = (function () {
     clearTimeout(toastTimer);
     if (!stay) toastTimer = setTimeout(function () { el.style.display = 'none'; }, isErr ? 6000 : 3000);
   }
-  /** กล่องยืนยันในหน้าเว็บ (ใช้แทน confirm() ซึ่งอาจถูกบล็อกใน iframe ของ Apps Script) → Promise<boolean> */
-  function ask(msg, okLabel) {
+  /**
+   * กล่องยืนยันในหน้าเว็บ (ใช้แทน confirm() ซึ่งอาจถูกบล็อกใน iframe ของ Apps Script) → Promise<boolean>
+   * notice = เงื่อนไขที่ต้องรู้ก่อนกด แสดงเป็นกล่องเตือนเด่นเหนือคำถาม (KBS-97)
+   */
+  function ask(msg, okLabel, notice) {
     return new Promise(function (resolve) {
       var prev = document.activeElement;
       var wrap = document.createElement('div');
       wrap.className = 'modal-back';
-      wrap.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-msg">' +
+      wrap.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-msg"' +
+        (notice ? ' aria-describedby="modal-notice"' : '') + '>' +
+        (notice ? '<div class="notice amber modal-notice" role="note" id="modal-notice">' + icon('alert-triangle') +
+          '<strong>' + esc(notice) + '</strong></div>' : '') +
         '<p id="modal-msg">' + esc(msg).replace(/\n/g, '<br>') + '</p><div class="modal-actions">' +
         '<button class="btn btn-ghost" data-ans="0">ยกเลิก</button>' +
         '<button class="btn btn-forest" data-ans="1">' + esc(okLabel || 'ยืนยัน') + '</button></div></div>';

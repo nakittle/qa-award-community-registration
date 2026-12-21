@@ -196,6 +196,33 @@
     assert(!$('.choose.hl'), 'เข้าจากปุ่ม "คำขอของฉัน" ต้องไม่เน้นกรอบใด');
   });
 
+  test('KBS-97 Best of the best: เงื่อนไขเคยได้รางวัล 3 ปี เด่นในการ์ด · popup แจ้งก่อนสร้างคำขอ · ยกเลิกแล้วไม่มีคำขอ', async function () {
+    var notice = App.award('best').notice;
+    assert(/อย่างน้อย 3 ปี/.test(notice), 'ประเภท B ต้องมีเงื่อนไข: ' + notice);
+    assert(text('[data-new="best"] .choose-notice') === notice, 'การ์ดเลือกประเภท B ต้องแสดงเงื่อนไข');
+    assert($$('.choose-notice').length === 1, 'ประเภทอื่นไม่มีเงื่อนไขนี้');
+    assert(getComputedStyle($('.choose-notice')).fontWeight >= 700, 'ข้อความเงื่อนไขต้องเป็นตัวหนา');
+    click('[data-new="best"]');
+    await waitFor(function () { return $('.modal .modal-notice'); }, 'popup เงื่อนไข');
+    assert(text('.modal .modal-notice') === notice, 'popup ต้องแจ้งเงื่อนไข: ' + text('.modal .modal-notice'));
+    assert($('.modal').getAttribute('aria-describedby') === 'modal-notice', 'โปรแกรมอ่านหน้าจออ่านเงื่อนไขด้วย');
+    assert(text('.modal [data-ans="1"]') === 'มีคุณสมบัติครบ สร้างคำขอ', 'ปุ่มยืนยันต้องย้ำว่ามีคุณสมบัติ');
+    click('.modal [data-ans="0"]');
+    await waitFor(function () { return !$('.modal'); }, 'ปิด popup');
+    assert(!$('.app-list') && $('.choose-grid'), 'ยกเลิกแล้วต้องไม่สร้างคำขอ');
+    click('[data-new="annual"]');
+    await waitFor(function () { return $('.modal [data-ans="1"]'); }, 'popup ประเภท A');
+    assert(!$('.modal .modal-notice') && text('.modal [data-ans="1"]') === 'สร้างคำขอ', 'ประเภทอื่นถามแบบเดิม');
+    click('.modal [data-ans="0"]');
+    await waitFor(function () { return !$('.modal'); }, 'ปิด popup ประเภท A');
+    App.go('home');
+    await waitFor(function () { return $('.award-card .award-notice'); }, 'การ์ดหน้าแรก');
+    assert($$('.award-card .award-notice').length === 1 && text('.award-card .award-notice') === notice, 'หน้าแรกแสดงเงื่อนไขในการ์ด B');
+    App.go('portal');
+    await waitFor(function () { return $('.choose-grid'); }, 'กลับหน้าคำขอของฉัน');
+    await sleep(50);
+  });
+
   test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {
     annualId = await create('annual');
     assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);

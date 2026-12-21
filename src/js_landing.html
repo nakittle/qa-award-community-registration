@@ -44,15 +44,34 @@ var Landing = (function () {
         return '<li><span>' + esc(it.id) + ' ' + esc(it.title) + '</span><b>' + (it.type === 'gate' ? 'ต้องผ่าน' : esc(it.max)) + '</b></li>';
       }).join('');
     }).join('');
+    var pdf = (B.criteriaPdf || {})[a.id];
     return '<article class="card award-card">' +
       '<div class="award-heading"><span class="award-code">ประเภท <b>' + esc(a.code) + '</b></span><h3>' + esc(a.title) + '</h3></div>' +
       '<p>' + esc(a.summary) + '</p>' +
+      // เงื่อนไขผู้สมัครของประเภทนี้ (Best of the best) แสดงเด่นก่อนกดสมัคร (KBS-97)
+      (a.notice ? '<div class="notice amber award-notice" role="note">' + icon('alert-triangle') + '<strong>' + esc(a.notice) + '</strong></div>' : '') +
       '<div class="chips"><span class="chip gray">คุณสมบัติ ' + gates + ' ข้อ</span>' +
       scored.map(function (s) { return '<span class="chip">' + esc(s.short) + ' ' + esc(s.max) + ' คะแนน</span>'; }).join('') + '</div>' +
       '<div class="actions"><button class="btn btn-primary" data-go="portal" data-award="' + id + '">สมัครประเภทนี้</button>' +
       '<button class="btn btn-tertiary" aria-expanded="false" aria-controls="crit-' + id + '" data-crit="' + id + '">' +
-      '<span>ดูเกณฑ์โดยย่อ</span>' + icon('chevron-down', 16) + '</button></div>' +
+      '<span>ดูเกณฑ์โดยย่อ</span>' + icon('chevron-down', 16) + '</button>' +
+      (pdf ? '<a class="btn btn-tertiary" href="' + esc(pdf.view) + '" rel="noopener noreferrer">' + icon('file-text', 16) + 'ดูเกณฑ์ฉบับเต็ม (PDF)</a>' +
+        '<a class="btn btn-tertiary" href="' + esc(pdf.download) + '" rel="noopener noreferrer" aria-label="ดาวน์โหลด PDF เกณฑ์ประเภท ' +
+        esc(a.code) + '">' + icon('download', 16) + 'ดาวน์โหลด</a>' : '') + '</div>' +
       '<ul class="crit-list hidden" id="crit-' + id + '">' + crit + '</ul></article>';
+  }
+
+  /** ไฟล์ PDF เกณฑ์ทุกประเภทในส่วนดาวน์โหลด (KBS-97) */
+  function criteriaFiles() {
+    var pdf = B.criteriaPdf || {};
+    var rows = B.awards.filter(function (a) { return pdf[a.id]; }).map(function (a) {
+      var p = pdf[a.id];
+      return '<li><span>ประเภท ' + esc(a.code) + ' · ' + esc(a.title) + '</span><span class="dl-acts">' +
+        '<a href="' + esc(p.view) + '" rel="noopener noreferrer" aria-label="ดูเกณฑ์ประเภท ' + esc(a.code) + ' (PDF)">' + icon('eye', 16) + 'ดู</a>' +
+        '<a href="' + esc(p.download) + '" rel="noopener noreferrer" aria-label="ดาวน์โหลด PDF เกณฑ์ประเภท ' + esc(a.code) + '">' +
+        icon('download', 16) + 'ดาวน์โหลด</a></span></li>';
+    });
+    return rows.length ? '<h3>เกณฑ์รางวัล (PDF)</h3><ul class="dl-list">' + rows.join('') + '</ul>' : '';
   }
 
   function awards() {
@@ -92,18 +111,18 @@ var Landing = (function () {
   }
 
   function prepare() {
-    var dl = B.content.downloads || [];
+    var dl = B.content.downloads || [], crit = criteriaFiles();
     return '<section class="section" id="prepare" tabindex="-1"><div class="wrap">' +
       '<h2>เอกสารที่ควรเตรียม</h2><div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
       '<div class="disclosures">' + B.awards.map(documents).join('') + '</div>' +
       '<div class="notice blue"><h3>' + icon('paperclip') + ' ข้อกำหนดไฟล์</h3>' +
       '<p>PDF, JPG, PNG, Word, Excel หรือ PowerPoint ไม่เกิน ' + esc(B.maxFileMb) + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ รวมไม่เกิน ' +
       esc(B.maxFiles) + ' ไฟล์ต่อคำขอ</p><p><strong>ปิดเลขบัตรประชาชนในเอกสารก่อนแนบไฟล์</strong></p></div></div>' +
-      (dl.length ? '<div class="card"><h3>ดาวน์โหลด</h3><ul class="dl-list">' + dl.map(function (d) {
+      (dl.length || crit ? '<div class="card">' + crit + (dl.length ? '<h3>ดาวน์โหลด</h3><ul class="dl-list">' + dl.map(function (d) {
         var url = webLink(d.link);
         return '<li><span>' + esc(d.title) + '</span>' + (url ? '<a href="' + url + '" rel="noopener noreferrer" aria-label="ดาวน์โหลด ' +
           esc(d.title) + '">' + icon('download', 16) + 'ดาวน์โหลด</a>' : '<span class="muted">ยังไม่มีไฟล์</span>') + '</li>';
-      }).join('') + '</ul></div>' : '') + '</div></div></section>';
+      }).join('') + '</ul>' : '') + '</div>' : '') + '</div></div></section>';
   }
 
   function banners() {
