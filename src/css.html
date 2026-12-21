@@ -1219,6 +1219,137 @@
   @keyframes medal-drift { to { translate: 0 var(--space-9); } }
   @keyframes orbit-in { from { opacity: 0; rotate: var(--orbit-from, -150deg); } }
 
+  /* ===== หน้ารู้จักรางวัล + หลักเกณฑ์การใช้ตรา (KBS-102 · ออกแบบโดย Codex) ===== */
+  /* เมนูสาธารณะ */
+  .qa-group { position: relative; }
+  #qa-trigger { display: inline-flex; align-items: center; gap: var(--space-1); }
+  #qa-trigger[aria-expanded="true"] { background: var(--info-bg); color: var(--info-text); }
+  #qa-trigger[aria-expanded="true"] .icon { transform: rotate(180deg); }
+  .qa-group:has([aria-current]) #qa-trigger { color: var(--link-text); }
+  .qa-group:has([aria-current]) #qa-trigger::after { transform: scaleX(1); opacity: 1; }
+  #qa-links { display: none; position: absolute; top: 100%; left: 0; width: 19rem;
+    padding: var(--space-2); background: var(--surface-bg); border: 1px solid var(--divider);
+    border-radius: var(--radius-card); box-shadow: var(--shadow-raised); }
+  #qa-links button { width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+  #qa-trigger[aria-expanded="true"] + #qa-links { display: block; }
+  @media (max-width: 1099px) {
+    #qa-trigger { display: none; }
+    #qa-links { display: block; position: static; width: auto; padding: 0; border: 0; box-shadow: none; }
+    .nav:has(.qa-group) > * { flex-shrink: 0; }
+  }
+
+  @media (min-width: 1100px) and (max-width: 1199px) {
+    .site-header:has(.qa-group) .wrap { gap: var(--space-2); }
+    .nav:has(.qa-group) > button, #qa-trigger { padding-inline: var(--space-1); }
+  }
+
+  /* หน้าข้อมูลสาธารณะ */
+  .qa-info { overflow-wrap: anywhere; }
+  .qa-info .wrap { padding-inline: var(--space-5); }
+  .qa-info :is(h1,h2,h3,p,dl,dd,figure) { margin: 0; }
+  .qa-info :is(h1,h2,h3) { text-wrap: balance; }
+  .qa-info :is(button,[tabindex]) { scroll-margin-top: 7rem; }
+  .qa-intro { background: var(--inverse-bg); color: var(--inverse-text); }
+  .qa-intro .wrap { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr);
+    gap: var(--space-7); align-items: center; padding-block: var(--space-8); }
+  .qa-intro :focus-visible { outline-color: var(--c-gold-light); box-shadow: none; }
+  .qa-kicker { display: flex; gap: var(--space-3); align-items: center; color: var(--c-gold-light);
+    font: 600 var(--text-label)/var(--leading-body) var(--font-ui); }
+  .qa-kicker::before { content: ""; flex: none; width: var(--space-6); height: 1px; background: var(--accent-bg); }
+  .qa-intro h1 { margin-block: var(--space-3) var(--space-4); }
+  #qa-title:focus { outline: none; box-shadow: none; } /* รับโฟกัสตอนเปลี่ยนหน้าให้โปรแกรมอ่านจอเท่านั้น ไม่ใช่ปุ่ม */
+  .qa-intro h1 span:not(.qa-line), .qa-intro strong { color: var(--c-gold-light); }
+  .qa-intro p { max-width: 60ch; }
+  .qa-intro .qa-alias { color: var(--divider); font-size: var(--text-label); margin-top: var(--space-3); }
+  .qa-info .hero-actions { margin-top: var(--space-5); }
+  .qa-medal { display: block; height: auto; width: var(--space-7); flex: none; }
+  .qa-scene, .qa-diagram { position: relative; color: var(--accent-bg); width: 100%; margin: auto; }
+  .qa-scene svg, .qa-diagram svg { display: block; width: 100%; height: auto; }
+  .qa-ink { fill: var(--inverse-bg); }
+  .qa-scene img, .qa-diagram img { position: absolute; filter: var(--shadow-medal); }
+  .qa-scene img { left: 30%; top: 13.6%; width: 40%; }
+  .qa-diagram { max-width: 28rem; }
+  .qa-diagram img { left: 10%; top: 23%; width: 30%; }
+  .qa-diagram div { position: absolute; inset: 11.25% 3% 11.25% 60%; display: grid;
+    grid-template-rows: repeat(3, 1fr); align-items: center; color: var(--inverse-text);
+    font: 600 var(--text-card)/var(--leading-heading) var(--font-ui); }
+
+  .qa-years { display: flex; list-style: none; margin: 0; padding: var(--space-5) 0; gap: var(--space-5); }
+  .qa-years li { flex: 1; }
+  .qa-years b { display: flex; align-items: center; gap: var(--space-3); color: var(--info-text);
+    font: 700 var(--text-card)/var(--leading-heading) var(--font-ui); }
+  .qa-years b::before { content: ""; width: var(--space-2); height: var(--space-2); background: var(--accent-bg); transform: rotate(45deg); }
+  .qa-years b::after { content: ""; height: 1px; flex: 1; background: var(--accent-bg); }
+  .qa-years p { margin-top: var(--space-1); color: var(--muted-text); }
+  .qa-info .qa-goals { display: grid; grid-template-columns: repeat(5,minmax(0,1fr));
+    gap: var(--space-5); margin-top: var(--space-6); }
+  .qa-goals li > div { display: flex; align-items: center; gap: var(--space-3); color: var(--gold-text);
+    font: 600 var(--text-label)/var(--leading-heading) var(--font-ui); }
+  .qa-goals .icon { width: var(--space-8); height: var(--space-8); padding: var(--space-3);
+    color: var(--info-text); background: var(--info-bg); border-radius: var(--radius-circle); }
+  .qa-goals li > div::after { content: ""; height: 1px; background: var(--accent-bg); flex: 1; }
+  .qa-goals h3 { margin-block: var(--space-4) var(--space-2); }
+  .qa-goals p, .qa-compare dd { color: var(--muted-text); }
+  .qa-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--space-5); margin-top: var(--space-5); }
+  .qa-pair .card h3 { display: flex; align-items: center; gap: var(--space-3); }
+  .qa-info .qa-compare { padding: 0; }
+  .qa-compare h3 { padding: var(--space-4) var(--space-5); min-height: calc(var(--space-7) + 2 * var(--space-4));
+    background: var(--info-bg); border-radius: var(--radius-card) var(--radius-card) 0 0; }
+  .qa-info .qa-compare:last-child h3 { color: var(--c-gold-light); background: var(--inverse-bg); }
+  .qa-compare dl { padding-inline: var(--space-5); }
+  .qa-compare dl div { padding-block: var(--space-4); }
+  .qa-compare dl div + div { border-top: 1px solid var(--divider); }
+  .qa-info dt { color: var(--info-text); font: 600 var(--text-body)/var(--leading-body) var(--font-ui); }
+  .qa-more { margin-top: var(--space-5); }
+  .qa-info .notice { margin: 0; }
+  .qa-info .notice h2 { margin-bottom: var(--space-2); color: inherit; font-size: var(--text-card); }
+  .qa-info .notice h2::before { content: none; }
+
+  .qa-example { display: flex; flex-direction: column; }
+  .qa-info .qa-example h3 { color: var(--success-text); }
+  .qa-info .qa-bad h3, .qa-bad s { color: var(--error-text); }
+  .qa-example figure { display: flex; flex-direction: column; flex: 1; }
+  .qa-paper { display: flex; align-items: center; justify-content: center; gap: var(--space-5); flex: 1;
+    margin-block: var(--space-4); padding: var(--space-5); border: 1px solid var(--c-gold);
+    outline: 1px solid var(--c-gold); outline-offset: calc(-1 * var(--space-2)); }
+  .qa-paper img { width: var(--space-10); }
+  .qa-paper strong { color: var(--info-text); font: 700 var(--text-card)/var(--leading-heading) var(--font-ui); }
+  .qa-paper dl { margin-top: var(--space-2); }
+  .qa-paper dl div { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+  .qa-paper dt { min-width: 4.5em; }
+  .qa-example figcaption { background: var(--success-bg); color: var(--success-text);
+    padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); }
+  .qa-bad figcaption { background: var(--error-bg); color: var(--error-text); }
+  .qa-names li { font: 600 var(--text-card)/var(--leading-heading) var(--font-ui); color: var(--info-text);
+    padding-block: var(--space-4); border-bottom: 1px solid var(--divider); }
+  .qa-names li:first-child { padding-top: 0; }
+  .qa-names .tnum { margin-right: var(--space-5); color: var(--gold-text); font-size: var(--text-label); }
+  @media (max-width: 1023px) {
+    .qa-info .qa-goals { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .qa-paper { flex-direction: column; }
+    .qa-intro .wrap { gap: var(--space-4); padding-block: var(--space-7); }
+  }
+  @media (max-width: 767px) {
+    .qa-info .wrap { padding-inline: var(--space-4); }
+    .qa-intro .wrap, .qa-info .qa-goals, .qa-pair { grid-template-columns: minmax(0,1fr); }
+    .qa-intro .wrap { padding-block: var(--space-5) var(--space-7); }
+    .qa-scene, .qa-diagram { grid-row: 1; max-width: 19rem; }
+    .qa-years { flex-direction: column; gap: var(--space-3); }
+    .qa-diagram div { font-size: var(--text-body); }
+    .qa-info .card:not(.qa-compare) { padding: var(--space-4); }
+    .qa-info .qa-goals { gap: var(--space-4); }
+    .qa-goals li { display: grid; grid-template-columns: auto minmax(0,1fr); column-gap: var(--space-4); }
+    .qa-goals li > div { grid-row: span 2; flex-direction: column; gap: var(--space-2); }
+    .qa-goals li > div::after { width: 1px; height: auto; }
+    .qa-goals h3 { margin-top: 0; }
+    .qa-paper { padding-inline: var(--space-4); gap: var(--space-3); }
+    .qa-paper dt { font-size: var(--text-label); }
+  }
+  @media (max-width: 419px) {
+    .qa-intro .qa-line { display: block; }
+    .qa-paper dl div { flex-direction: column; }
+    .qa-paper dl div + div { margin-top: var(--space-2); }
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
     .btn:hover { transform: none; }
@@ -1227,6 +1358,12 @@
     /* พิมพ์: เนื้อหาที่รอเลื่อนเข้าจอต้องเห็นครบ */
     .landing, .landing * { animation: none !important; }
     .landing .reveal::before { animation: none !important; }
+    /* หน้ารู้จักรางวัล/หลักเกณฑ์การใช้ตรา (KBS-102): ซ่อนปุ่มและภาพประดับ คงเนื้อหาและตัวอย่างฉลาก */
+    .qa-info, .qa-info * { animation: none !important; }
+    .qa-info :is(button,.cta-band,.qa-scene,.qa-diagram) { display: none; }
+    .qa-info .qa-intro .wrap { display: block; }
+    .qa-info .qa-intro, .qa-info .qa-intro *, .qa-info .qa-compare:last-child h3 { color: var(--body-text); background: var(--surface-bg); }
+    .qa-info :is(.card,.notice,li) { break-inside: avoid; }
     .site-header, .site-footer, .form-nav, .stepper, .panel, .toast, .modal-back, .application button,
     .application .confirmation, .application .screen-step, .form-band #save-state, .form-band .award-short, .slot .info,
     .application .breadcrumbs li:first-child, .application .breadcrumbs li + li::before { display: none !important; }

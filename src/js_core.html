@@ -297,7 +297,7 @@ var App = (function () {
       '<nav class="nav" id="nav" aria-label="เมนูหลัก">' +
       '<button data-go="home"' + (S.view === 'home' ? ' aria-current="page"' : '') + '>หน้าแรก</button>' +
       '<button data-scroll="process">วิธีสมัคร</button>' +
-      '<button data-scroll="awards">ประเภทรางวัล</button>' +
+      About.nav(S.view) + // เกี่ยวกับรางวัล: รู้จักรางวัล · ประเภทรางวัล · หลักเกณฑ์การใช้ตรา (KBS-102)
       (content.schedule && content.schedule.length ? '<button data-scroll="schedule">กำหนดการ</button>' : '') +
       '<button data-scroll="prepare">เอกสาร</button>' +
       (content.news && content.news.length ? '<button data-scroll="news">ข่าว</button>' : '') +
@@ -329,6 +329,7 @@ var App = (function () {
     Landing.unmount();
     var html;
     if (S.view === 'home') html = header() + Landing.render() + footer();
+    else if (S.view === 'about' || S.view === 'emblem') html = header() + About.render(S.view) + footer(); // KBS-102
     else if (S.view === 'portal') html = header() + Portal.render();
     else html = Form.render();
     // เปลี่ยนหน้า (หรือเพิ่งเข้าระบบ) เนื้อหาเลื่อนขึ้นครั้งเดียว · วาดซ้ำในหน้าเดิมไม่เล่นซ้ำ
@@ -351,6 +352,10 @@ var App = (function () {
     S.view = view;
     render();
     if (!opts || !opts.keepScroll) window.scrollTo(0, 0);
+    if ((!opts || !opts.keepScroll) && (view === 'about' || view === 'emblem')) {
+      var heading = document.getElementById('qa-title'); // เปลี่ยนหน้าแล้วโปรแกรมอ่านจอเริ่มที่หัวเรื่อง
+      if (heading) heading.focus({ preventScroll: true });
+    }
   }
 
   function scrollToId(id) {

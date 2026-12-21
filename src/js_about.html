@@ -1,0 +1,201 @@
+<script>
+var About = (function () {
+  var esc = App.esc, icon = App.icon, B = App.B;
+  var names = ['อย. ควอลิตี้ อวอร์ด', 'อย. Quality Award', 'ThaiFDA Quality Award'];
+  var titles = { about: 'รู้จัก ' + names[0], emblem: 'หลักเกณฑ์การใช้ตราสัญลักษณ์' };
+
+  function nav(view) {
+    function link(key) {
+      return '<button data-go="' + key + '"' + (view === key ? ' aria-current="page"' : '') + '>' + esc(titles[key]) + '</button>';
+    }
+    return '<div class="qa-group"><button type="button" id="qa-trigger" aria-controls="qa-links" aria-expanded="false">' +
+      'เกี่ยวกับรางวัล' + icon('chevron-down', 16) + '</button><div id="qa-links">' + link('about') +
+      '<button data-scroll="awards">ประเภทรางวัล</button>' + link('emblem') + '</div></div>';
+  }
+
+  // ติดตั้งครั้งเดียวเมื่อ include ไฟล์ ใช้ #nav ชุดเดียวทั้งสองขนาดจอ
+  function closeGroup(restore) {
+    var trigger = document.querySelector('#qa-trigger[aria-expanded="true"]');
+    if (!trigger) return;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restore) trigger.focus();
+  }
+  document.addEventListener('click', function (e) {
+    var trigger = e.target.closest('#qa-trigger');
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', String(trigger.getAttribute('aria-expanded') !== 'true'));
+    } else closeGroup(false);
+  });
+  document.addEventListener('focusin', function (e) {
+    if (!e.target.closest('.qa-group')) closeGroup(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeGroup(true);
+  });
+  var mobile = window.matchMedia('(max-width: 1099px)');
+  if (mobile.addEventListener) mobile.addEventListener('change', function () {
+    var active = document.activeElement, toggle = document.querySelector('[data-toggle-nav]');
+    if (!toggle || !active) return;
+    var inNav = active.closest('#nav');
+    closeGroup(false);
+    if (mobile.matches && inNav) toggle.focus();
+    if (!mobile.matches) {
+      if (toggle.getAttribute('aria-expanded') === 'true') toggle.click();
+      if (active === toggle || active.closest('#qa-links')) document.getElementById('qa-trigger').focus();
+    }
+  });
+
+  function emblem(alt) {
+    var src = window.QA_IMG && window.QA_IMG.award;
+    return src ? '<img class="qa-medal" width="360" height="354" src="' + esc(src) + '" alt="' + esc(alt) + '">' : '';
+  }
+  function art(box, body) {
+    return '<svg viewBox="' + box + '" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" ' +
+      'aria-hidden="true" focusable="false">' + body + '</svg>';
+  }
+
+  // เส้นภูเขา นาขั้นบันไดและบ้านสองฝั่งเป็นฉากหลัง แยกจากไฟล์ตราจริง
+  function landscape() {
+    var rays = '', fields = '', i;
+    for (i = 0; i < 96; i++) {
+      rays += '<path transform="rotate(' + (i * 3.75) + ' 280 158)" d="M280 30v-' + (i % 4 ? 7 : 19) + '"/>';
+    }
+    for (i = 0; i < 6; i++) {
+      fields += '<path transform="translate(0 ' + (i * 6) + ')" d="M15 270Q92 257 201 291T399 289Q477 261 545 263"/>';
+    }
+    function house(x, y, s) {
+      return '<g transform="translate(' + x + ' ' + y + ') scale(' + s + ')" class="qa-ink">' +
+        '<path d="M6 25h70v30H6zM0 27Q13 20 24 0h35q8 18 24 27H45Q32 18 24 0 14 21 0 27Z"/>' +
+        '<path d="M6 27h39v28M2 55h78M12 55v9m27-9v9m31-9v9M18 55V35h12v20m22-18h14v10H52zM24 11l6 9H18z"/></g>';
+    }
+    return '<div class="qa-scene">' + art('0 0 560 350',
+      '<g opacity=".52"><circle cx="280" cy="158" r="122"/><circle cx="280" cy="158" r="125"/>' + rays + '</g>' +
+      '<g opacity=".7"><path d="M78 133h68m-48-6h32m285-21h54m-32-6h16M63 163h42m349-24h48"/>' +
+      '<path d="M122 88q9 0 12 7 3-7 12-7m-47 15q6 0 9 5 2-5 8-5m298-31q9 0 12 7 3-7 12-7"/></g>' +
+      '<path class="qa-ink" d="M12 232Q63 204 99 172q27 30 47 32l34-24 81 79 116-59 26 5 58-55q33 37 86 54v52L280 313 12 258"/>' +
+      '<g opacity=".65"><path d="M17 248q84-71 170-6m174-17q40 1 100-75l-9 29 36 27m-39-23 7-6m-30 25 21-17M63 209l36-37-9 26 8-5-5 10"/>' +
+      '<path d="M19 262q62-69 153-14t213-12q84-52 156-9M369 260q97-59 166-19"/></g>' +
+      house(68,207,.79) + house(419,197,.94) + house(493,220,.53) +
+      '<path class="qa-ink" d="M14 268q52-26 177 14t211-5q94-36 144-15l-9 31q-77-4-152 22t-225-1Q92 291 25 300"/>' +
+      '<g opacity=".65">' + fields + '</g><path d="M40 253q2-38-19-49 0 22 19 32-4-35 6-58 11 34-6 58 8-17 25-18-4 14-25 18M517 212q1-24-14-35 0 16 14 24-5-21 3-34 8 18-3 34 5-13 17-14-3 10-17 14"/>') +
+      emblem('ตรา อย. ควอลิตี้ อวอร์ด คุณภาพ ปลอดภัย ใส่ใจสังคม') + '</div>';
+  }
+
+  function diagram() {
+    return '<div class="qa-diagram">' + art('0 0 440 240',
+      '<rect x="14" y="14" width="412" height="212" stroke-dasharray="4 5" opacity=".65"/>' +
+      '<path d="M14 0v8M0 14h8m418-14v8m6 6h8M14 232v8M0 226h8m418 6v8m6-14h8"/>' +
+      '<path d="M184 88l30-30h30m-50 62h50m-60 32 30 30h30"/>' +
+      '<g fill="currentColor"><circle cx="244" cy="58" r="3"/><circle cx="244" cy="120" r="3"/><circle cx="244" cy="182" r="3"/></g>') +
+      emblem('ตราสัญลักษณ์ อย. ควอลิตี้ อวอร์ด') +
+      '<div><span>ประเภท</span><span>ด้าน</span><span>ปีที่ได้รับ</span></div></div>';
+  }
+  function intro(key) {
+    var rules = key === 'emblem', other = rules ? 'about' : 'emblem';
+    return '<header class="qa-intro"><div class="wrap"><div>' +
+      '<div class="qa-kicker">' + (rules ? 'สำหรับผู้ได้รับรางวัลตั้งแต่ พ.ศ. 2565 เป็นต้นไป' : 'รางวัลเกียรติยศของสำนักงานคณะกรรมการอาหารและยา') + '</div>' +
+      '<h1 tabindex="-1" id="qa-title">' + (rules ? '<span class="qa-line">หลักเกณฑ์การใช้</span><wbr>ตราสัญลักษณ์' : 'รู้จัก <span>อย. ควอลิตี้ <span class="nowrap">อวอร์ด</span></span>') + '</h1>' +
+      (rules ? '<p>อย. อนุญาตให้แสดงตราสัญลักษณ์บนฉลากและสื่อประชาสัมพันธ์ โดยต้องระบุ<strong>ประเภทและด้านของรางวัล</strong> รวมทั้ง<strong>ปีที่ได้รับรางวัล</strong> กำกับไว้ให้ชัดเจน</p>' :
+        '<p>สำนักงานคณะกรรมการอาหารและยา (อย.) จัดตั้งรางวัลนี้และมอบให้ผู้ประกอบการทุกปีตั้งแต่ พ.ศ. 2552 เพื่อเฟ้นหา คัดเลือก และเชิดชูเกียรติสถานประกอบการและผลิตภัณฑ์สุขภาพที่เป็นเลิศ</p>' +
+        '<p class="qa-alias">ชื่ออื่นที่ใช้เรียกรางวัลนี้คือ อย. <span lang="en">Quality Award</span> และ <span lang="en">ThaiFDA Quality Award</span></p>') +
+      '<div class="hero-actions"><button class="btn btn-ghost" data-go="' + other + '"><span>' + esc(titles[other]) + '</span>' +
+      icon('arrow-right') + '</button></div></div>' + (rules ? diagram() : landscape()) + '</div></header>';
+  }
+
+  function historyLine() {
+    var rows = [['2552', 'อย. เริ่มมอบรางวัลแก่ผู้ประกอบการ'],
+      ['2565', 'หลักเกณฑ์การใช้ตราครอบคลุมผู้ได้รับรางวัลตั้งแต่ปีนี้']];
+    if (B.settings.awardYear && B.awards && B.awards.length) {
+      rows.push([B.settings.awardYear, 'รอบรางวัลผลิตภัณฑ์สุขภาพชุมชนในระบบนี้']);
+    }
+    return '<div class="wrap"><ol role="list" class="qa-years" aria-label="ปีสำคัญของรางวัล">' +
+      rows.map(function (item) {
+        return '<li><b class="tnum">พ.ศ. ' + esc(item[0]) + '</b><p>' + esc(item[1]) + '</p></li>';
+      }).join('') + '</ol></div>';
+  }
+
+  function objectives() {
+    var rows = [
+      ['shield-check', 'รักษามาตรฐาน', 'ส่งเสริมให้ผู้ประกอบการรักษาคุณภาพและความปลอดภัยของผลิตภัณฑ์ตามที่กฎหมายกำหนด'],
+      ['building', 'เชิดชูคุณธรรมองค์กร', 'ยกย่ององค์กรที่มีคุณธรรม จริยธรรม และรับผิดชอบต่อสังคมและสิ่งแวดล้อม'],
+      ['award', 'สร้างต้นแบบธุรกิจ', 'ให้ผู้ประกอบการที่เป็นเลิศเป็นแบบอย่างและสร้างแรงจูงใจให้รายอื่นพัฒนาธุรกิจ'],
+      ['user', 'สร้างความเชื่อมั่น', 'ให้ผู้บริโภคมั่นใจในคุณภาพและความปลอดภัยของผลิตภัณฑ์สุขภาพ'],
+      ['map-pin', 'พัฒนาชุมชนสู่สากล', 'ร่วมพัฒนาชุมชน สังคม และเศรษฐกิจฐานราก พร้อมยกระดับอุตสาหกรรมผลิตภัณฑ์สุขภาพไทยสู่สากล']
+    ];
+    return '<section class="section paper"><div class="wrap"><h2>วัตถุประสงค์ของรางวัล</h2>' +
+      '<ol role="list" class="qa-goals">' + rows.map(function (r, i) {
+        return '<li><div aria-hidden="true">' + icon(r[0], 24) + '<span class="tnum">0' + (i + 1) +
+          '</span></div><h3>' + esc(r[1]) + '</h3><p>' + esc(r[2]) + '</p></li>';
+      }).join('') + '</ol></div></section>';
+  }
+
+  function comparison() {
+    var rows = [
+      ['เงื่อนไข', 'ต้องมีตามที่กฎหมายกำหนดสำหรับผลิตภัณฑ์แต่ละประเภท', 'สมัครใจเข้ารับการคัดเลือก รางวัลใช้แทนเลข อย. ไม่ได้'],
+      ['สิ่งที่พิจารณา', 'ผ่านการตรวจสอบขั้นพื้นฐานเพื่อขึ้นทะเบียน แจ้งรายละเอียด หรือขออนุญาตตามประเภทผลิตภัณฑ์',
+       'คัดเลือกอย่างเข้มข้น โดยพิจารณาความพร้อมรอบด้านที่นอกเหนือจากข้อกำหนดทางกฎหมาย'],
+      ['ตัวอย่าง', 'เลขทะเบียน เลขสารบบ หรือเลขที่อนุญาต', 'นวัตกรรม การใช้วัตถุดิบในประเทศ การเป็นมิตรต่อสิ่งแวดล้อม และความรับผิดชอบต่อสังคม (CSR)']
+    ];
+    return '<section class="section"><div class="wrap"><h2>รางวัลนี้ต่างจากเลข อย. ทั่วไปอย่างไร</h2>' +
+      '<div class="qa-pair">' + ['เลข อย.', names[0]].map(function (name, i) {
+        return '<article class="card qa-compare"><h3>' + (i ? emblem('') : icon('file-text', 24)) + esc(name) + '</h3><dl>' +
+          rows.map(function (r) { return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[i + 1]) + '</dd></div>'; }).join('') +
+          '</dl></article>';
+      }).join('') + '</div></div></section>';
+  }
+  function awards() {
+    var year = B.settings.awardYear, list = B.awards || [];
+    if (!list.length) return '';
+    return '<section class="section paper" id="qa-types" tabindex="-1"><div class="wrap"><h2>ประเภทรางวัล' +
+      (year ? ' ปี ' + esc(year) : '') + '</h2><p class="lead">สำหรับผู้ประกอบการผลิตภัณฑ์สุขภาพชุมชน</p>' +
+      '<div class="award-grid">' + list.map(function (a) {
+        return '<article class="card award-card"><div class="award-heading"><span class="award-code">ประเภท <b>' +
+          esc(a.code) + '</b></span><h3>' + esc(a.title) + '</h3></div>' +
+          (a.notice ? '<div class="notice amber award-notice" role="note">' + icon('alert-triangle') +
+            '<strong>' + esc(a.notice) + '</strong></div>' : '') + '</article>';
+      }).join('') + '</div><button class="btn btn-outline qa-more" data-scroll="awards">ดูเกณฑ์รางวัล' +
+      icon('arrow-right') + '</button></div></section>';
+  }
+  function cta() {
+    var open = B.window && B.window.open;
+    return '<section class="cta-band"><div class="wrap"><h2>' + (open && !App.S.email ? 'เริ่มสมัครรางวัล' : 'ติดตามคำขอของคุณ') +
+      '</h2><button class="btn btn-gold btn-lg" data-go="portal">' +
+      (App.S.email ? 'คำขอของฉัน' : open ? 'สมัครรางวัลออนไลน์' : 'เข้าสู่ระบบ') + icon('arrow-right') + '</button></div></section>';
+  }
+
+  // ภาพฉลากกระดาษ ใช้ตัวอักษร HTML เพื่อขยายและอ่านได้โดยไม่ต้องอ่าน SVG
+  function label(bad) {
+    return '<article class="card qa-example' + (bad ? ' qa-bad' : '') + '"><h3>' +
+      icon(bad ? 'x' : 'check-circle', 24) + (bad ? 'ไม่ถูกต้อง' : 'ถูกต้อง') + '</h3>' +
+      '<figure><div class="qa-paper">' + emblem('ตรา อย. ควอลิตี้ อวอร์ด') +
+      '<div><strong>' + (bad ? '<s>อย. ควอลิตี้ พลัส</s>' : esc(names[0])) + '</strong>' +
+      '<dl><div><dt>ประเภท</dt><dd>ผลิตภัณฑ์สุขภาพชุมชน</dd></div>' +
+      '<div><dt>ด้าน</dt><dd>สถานประกอบการดีเด่น</dd></div>' +
+      (bad ? '' : '<div><dt>ปีที่ได้รับ</dt><dd class="tnum">พ.ศ. 2568</dd></div>') + '</dl></div></div>' +
+      '<figcaption>' + (bad ? 'ใช้ชื่อที่ไม่ได้รับอนุญาตและขาดปีที่ได้รับรางวัล' :
+        'ใช้ชื่อที่อนุญาต พร้อมระบุประเภท ด้าน และปีที่ได้รับครบถ้วน') + '</figcaption></figure></article>';
+  }
+  function examples() {
+    return '<section class="section"><div class="wrap"><h2>ตัวอย่างการแสดงตราบนฉลาก</h2>' +
+      '<p class="lead">ภาพจำลองเพื่ออธิบายหลักเกณฑ์เท่านั้น โปรดใช้ข้อมูลตามรางวัลที่ได้รับจริง</p>' +
+      '<div class="qa-pair">' + label(false) + label(true) + '</div></div></section>';
+  }
+  function rules() {
+    return '<section class="section paper"><div class="wrap section-columns"><div><h2>ชื่อรางวัลที่อนุญาต</h2>' +
+      '<p class="lead">เรียกชื่อรางวัลได้ 3 รูปแบบเท่านั้น</p></div><ol class="qa-names" role="list">' +
+      names.map(function (n, i) {
+        return '<li><span class="tnum" aria-hidden="true">0' + (i + 1) + '</span>' +
+          (i === 1 ? 'อย. <span lang="en">Quality Award</span>' : i === 2 ? '<span lang="en">' + esc(n) + '</span>' : esc(n)) + '</li>';
+      }).join('') + '</ol></div></section>' +
+      '<section class="section"><div class="wrap"><div class="notice amber" role="note"><h2>' +
+      icon('alert-triangle', 24) + 'เงื่อนไขการใช้ตราบนฉลาก</h2>' +
+      '<p>หากการใช้ตราสัญลักษณ์บนฉลากทำให้เกิดความเข้าใจผิดในสาระสำคัญ อย. สงวนสิทธิ์ตัดสิทธิ์การใช้ตราสัญลักษณ์ และผู้ใช้ตราอาจถูกดำเนินการตามกฎหมาย</p></div>' +
+      '<button class="btn btn-tertiary qa-more" data-go="about">' + icon('chevron-left') + '<span>' + esc(titles.about) + '</span></button></div></section>';
+  }
+  function render(key) {
+    return '<main class="qa-info" aria-labelledby="qa-title">' + intro(key) +
+      (key === 'emblem' ? examples() + rules() : historyLine() + objectives() + comparison() + awards() + cta()) + '</main>';
+  }
+  return { render: render, nav: nav };
+})();
+</script>

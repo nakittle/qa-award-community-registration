@@ -236,6 +236,33 @@
     } finally { box.remove(); }
   });
 
+  test('KBS-102 เมนูเกี่ยวกับรางวัล: เปิดรายการ → รู้จักรางวัล → หลักเกณฑ์การใช้ตรา → กลับไปประเภทรางวัลบนหน้าแรก', async function () {
+    App.go('home');
+    await waitFor(function () { return $('#qa-trigger'); }, 'เมนูเกี่ยวกับรางวัล');
+    var trig = $('#qa-trigger');
+    assert(trig.getAttribute('aria-expanded') === 'false', 'เริ่มต้นปิด');
+    trig.focus(); click(trig);
+    assert(trig.getAttribute('aria-expanded') === 'true', 'กดแล้วเปิด');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert(trig.getAttribute('aria-expanded') === 'false' && document.activeElement === trig, 'Esc ปิดและคืนโฟกัส');
+    click('#qa-links [data-go="about"]');
+    await waitFor(function () { return $('main.qa-info'); }, 'หน้ารู้จักรางวัล');
+    assert(document.activeElement === $('#qa-title'), 'โฟกัสหัวเรื่อง');
+    assert(/รู้จัก อย\. ควอลิตี้ อวอร์ด/.test(text('#qa-title')), 'หัวเรื่องหน้ารู้จัก');
+    assert($('#qa-links [data-go="about"]').getAttribute('aria-current') === 'page', 'เมนูบอกหน้าปัจจุบัน');
+    assert($$('.qa-goals > li').length === 5, 'วัตถุประสงค์ 5 ข้อ');
+    assert(document.documentElement.scrollWidth <= window.innerWidth, 'ไม่มีเลื่อนแนวนอน');
+    click('.qa-intro [data-go="emblem"]');
+    await waitFor(function () { return /หลักเกณฑ์การใช้/.test(text('#qa-title')); }, 'หน้าหลักเกณฑ์');
+    assert($$('.qa-names li').length === 3, 'ชื่อที่อนุญาต 3 แบบ');
+    assert($('.qa-example') && $('.qa-bad'), 'ตัวอย่างถูกและผิด');
+    click('#qa-links [data-scroll="awards"]');
+    await waitFor(function () { return $('#awards') && !$('main.qa-info'); }, 'กลับหน้าแรกส่วนประเภทรางวัล');
+    assert(document.activeElement === $('#awards'), 'โฟกัสส่วนประเภทรางวัล');
+    App.go('portal');
+    await waitFor(function () { return $('[data-new="annual"]'); }, 'กลับหน้าคำขอของฉัน');
+  });
+
   test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {
     annualId = await create('annual');
     assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);
