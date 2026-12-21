@@ -287,6 +287,7 @@ function submitProblems_(award, clean, sum) {
   if (sum.unansweredRequired.length) out.push('ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ ' + sum.unansweredRequired.join(', '));
   if (sum.disqualify.length) out.push('มีข้อที่เข้าข่ายตัดสิทธิ์: ข้อ ' + sum.disqualify.join(', '));
   if (sum.missingRequiredFiles.length) out.push('ยังไม่ได้แนบไฟล์ที่จำเป็น: ' + sum.missingRequiredFiles.join(', '));
+  if ((sum.missingPhotos || []).length) out.push('ยังไม่ได้แนบภาพประกอบ: ' + sum.missingPhotos.join(', ')); // KBS-104
   return out;
 }
 
@@ -376,6 +377,8 @@ function slotInfo_(award, slotKey) {
       for (var f = 0; f < fl.length; f++) if (fl[f].key === slotKey) return { key: slotKey, item: items[i].id, label: fl[f].label, section: s };
     }
   }
+  var ph = award.photos || []; // ภาพประกอบการนำเสนอ: ไม่อยู่ในหมวดใด (KBS-104)
+  for (var p = 0; p < ph.length; p++) if (ph[p].key === slotKey) return { key: slotKey, item: 'photos', label: ph[p].label, section: -1, image: true };
   return null;
 }
 
@@ -526,6 +529,7 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     var award = award_(hit.obj.award);
     var slot = slotInfo_(award, slotKey);
     if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
+    if (slot.image && type.kind !== 'image') throw new Error('ช่อง "' + slot.label + '" รับเฉพาะรูปภาพ JPG หรือ PNG'); // KBS-104
     if (hit.obj.status === STATUS_SUBMITTED) docReqUploadCheck_(hit.obj, slot); // ส่งแล้ว: เฉพาะข้อที่ขอเอกสารเพิ่ม
     else if (!w.open) throw new Error('แนบไฟล์ไม่ได้: ' + w.reason);
     else if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);

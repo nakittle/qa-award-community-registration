@@ -23,6 +23,7 @@ var PROFILE_SLOTS = {
 var FOLDER_INFO_MSG = 'กรุณากรอกชื่อสถานประกอบการและเลือกจังหวัดในขั้นที่ 1 (ข้อมูลผู้สมัคร) ให้ถูกต้อง แล้วบันทึกก่อนแนบไฟล์';
 
 function isProfileSlot_(award, slotKey) {
+  if ((award.photos || []).some(function (p) { return p.key === slotKey; })) return true; // ภาพประกอบการนำเสนอ (KBS-104)
   return (PROFILE_SLOTS[award.code] || []).indexOf(slotKey) >= 0;
 }
 
@@ -181,6 +182,7 @@ function slotFolder_(obj, award, slot, appFolderId) {
     var est = parentOf_(appFolder);
     var rootId = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
     if (est && est.getId() !== rootId) return childFolder_(est, PROFILE_FOLDER_NAME);
+    if (slot.section < 0) return childFolder_(appFolder, PROFILE_FOLDER_NAME); // ภาพประกอบไม่มีหมวด
   }
   return childFolder_(appFolder, sectionFolderName_(award, slot.section));
 }

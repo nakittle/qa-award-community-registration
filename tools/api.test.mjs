@@ -76,6 +76,7 @@ function fullAnnual(g, email = EMAIL) {
   for (const slot of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a']) {
     g.call('apiUpload', email, id, slot, slot + '.pdf', 'application/pdf', PDF);
   }
+  for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', email, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   return { id, data };
 }
 
@@ -295,6 +296,7 @@ test('ข้อที่ตัดสิทธิ์และไฟล์จำ�
   const g = fresh();
   const { id } = placed(g, EMAIL, 'best');
   for (const s of ['1a', '2a', '3a', '4a', '4b', '5a', '6a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF);
+  for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', EMAIL, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   const ap = { productType: 'cosmetic', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
   const base = { applicant: ap, consent: true };
   const req = { '1': { choice: 'sme' }, '4': { choice: 'good' }, '5': { date: '2010-01-01' }, '6': { choice: 'clean' } };
@@ -309,6 +311,7 @@ test('ผลิตภัณฑ์ดีเด่น: ฉลากไม่ถู
   const g = fresh();
   const { id } = placed(g, EMAIL, 'product');
   for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF);
+  for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', EMAIL, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   const ap = { productType: 'hazard', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
   throws(() => g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, sampleAck: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'bad' } } }), /ข้อ 3.2/);
   const r = g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, sampleAck: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'ok' }, '3.14': { price: 100, qty: 5000 } } });

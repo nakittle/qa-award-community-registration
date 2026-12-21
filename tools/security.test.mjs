@@ -52,7 +52,7 @@ function draft(g, t, applicant = APPLICANT) {
 /** คำขอประจำปีที่พร้อมส่ง */
 function ready(g, t, applicant = APPLICANT) {
   const id = draft(g, t);
-  for (const slot of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a']) g.call('apiUpload', t, id, slot, slot + '.pdf', MIME.pdf, PDF);
+  for (const slot of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a']) g.call('apiUpload', t, id, slot, slot + '.pdf', MIME.pdf, PDF); for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', t, id, p, p + '.png', MIME.png, PNG); // ภาพประกอบ (KBS-104)
   const data = { applicant, answers: ANSWERS, consent: true };
   save(g, t, id, data);
   return { id, data };
