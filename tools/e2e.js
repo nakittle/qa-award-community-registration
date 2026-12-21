@@ -378,6 +378,31 @@
     assert(r.data.answers['1.6'] && r.data.answers['1.6'].choice === 'certify', 'เซิร์ฟเวอร์ต้องเก็บการรับรองข้อ 1.6: ' + JSON.stringify(r.data.answers['1.6']));
   });
 
+  test('KBS-101 ดูไฟล์ที่แนบ: รูปแสดงในกล่อง · PDF มีปุ่มเปิดในแท็บใหม่และดาวน์โหลด · Esc ปิดแล้วโฟกัสกลับปุ่มเดิม', async function () {
+    var box = '[data-slot-box="1.5a"]';
+    var btns = $$(box + ' [data-view]');
+    assert(btns.length === 2, 'ทุกไฟล์มีปุ่มดู: ' + btns.length);
+    var imgBtn = btns.filter(function (b) { return /ภาพ\.png/.test(b.getAttribute('aria-label')); })[0];
+    assert(imgBtn, 'ปุ่มดูมีชื่อไฟล์ใน aria-label');
+    imgBtn.focus(); click(imgBtn);
+    await waitFor(function () { return $('.file-view .fv-img'); }, 'แสดงรูปในกล่อง');
+    var dlg = $('.file-view');
+    assert(dlg.getAttribute('role') === 'dialog' && dlg.getAttribute('aria-modal') === 'true', 'เป็น dialog');
+    assert(/ภาพ\.png/.test(text('#fv-title')), 'หัวกล่องเป็นชื่อไฟล์');
+    assert(/^blob:/.test($('.fv-img').src), 'รูปมาจาก blob ในหน้า ไม่ใช่ลิงก์ Drive');
+    var dl = $('.fv-actions a[download]');
+    assert(dl && /\.png$/.test(dl.getAttribute('download')), 'มีปุ่มดาวน์โหลดพร้อมชื่อไฟล์');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await waitFor(function () { return !$('.file-view'); }, 'Esc ปิดกล่อง');
+    assert(document.activeElement === imgBtn, 'โฟกัสกลับปุ่มดูเดิม');
+    var pdfBtn = $$(box + ' [data-view]').filter(function (b) { return /\.pdf/.test(b.getAttribute('aria-label')); })[0];
+    click(pdfBtn);
+    await waitFor(function () { return $('.file-view .fv-pdf'); }, 'แสดง PDF');
+    assert($('.fv-actions a[target="_blank"]'), 'PDF มีปุ่มเปิดในแท็บใหม่');
+    click('[data-fv-close]');
+    await waitFor(function () { return !$('.file-view'); }, 'ปุ่มปิดปิดกล่อง');
+  });
+
   test('แนบไฟล์ครบเพดานต่อคำขอ: แจ้งเตือนและไม่อัปโหลดเพิ่ม', async function () {
     var real = App.B.maxFiles;
     assert(real === 100, 'เพดานไฟล์ต่อคำขอควรเป็น 100 แต่เป็น ' + real);
