@@ -223,6 +223,19 @@
     await sleep(50);
   });
 
+  test('KBS-98 หน้าแรก: หัวข้อ "ดาวน์โหลด" ใต้รายการ PDF เกณฑ์มีระยะห่าง ไม่ชิดรายการ', async function () {
+    var box = document.createElement('div');
+    box.className = 'landing';
+    box.innerHTML = '<section class="section"><div class="card"><h3>เกณฑ์รางวัล (PDF)</h3><ul class="dl-list"><li><span>ก</span><span>ข</span></li></ul><h3 id="t-dl-h">ดาวน์โหลด</h3><ul class="dl-list"><li><span>ค</span><span>ง</span></li></ul></div></section>';
+    document.body.appendChild(box);
+    try {
+      var gap = parseFloat(getComputedStyle($('#t-dl-h')).marginTop);
+      var first = parseFloat(getComputedStyle(box.querySelector('.card h3')).marginTop);
+      assert(gap >= 16, 'หัวข้อดาวน์โหลดต้องเว้นจากรายการก่อนหน้า: ' + gap + 'px');
+      assert(first === 0, 'หัวข้อแรกในการ์ดไม่ต้องเว้นด้านบน: ' + first + 'px');
+    } finally { box.remove(); }
+  });
+
   test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {
     annualId = await create('annual');
     assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);

@@ -433,7 +433,7 @@
   .dl-list li + li { border-top: 1px solid var(--divider); padding-top: var(--space-3); }
   .dl-list li > :last-child { flex: none; max-width: 45%; font-size: var(--text-label); }
   .dl-list .dl-acts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-  .dl-list + h3 { margin-top: var(--space-5); }
+  .card .dl-list + h3 { margin-top: var(--space-5); } /* ต้องแรงกว่า .card h3 ที่ตั้ง margin เป็น 0 ด้านล่าง */
   .dl-list .dl-acts a { display: inline-flex; align-items: center; gap: var(--space-1); }
   .carousel { margin-bottom: var(--space-7); }
   .carousel img { display: block; width: 100%; height: auto; border-radius: var(--radius-card); }
