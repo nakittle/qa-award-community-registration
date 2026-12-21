@@ -213,6 +213,12 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
         files.count++; files.kb += kb; files.kinds[fk.kind]++;
       }
     }
+    // ภาพประกอบ 3 ภาพ (จำเป็นก่อนส่ง — KBS-104) · ไม่ใช้ตัวสุ่ม ข้อมูลส่วนอื่นของ seed จึงเหมือนเดิม
+    if (canUpload && fillAll) for (const p of award.photos || []) {
+      const up = g.call('apiUpload', tok(email), id, p.key, `ทดสอบ-${p.key}.jpg`, 'image/jpeg', JPG);
+      setFileSize(g, up.file.id, 800);
+      files.count++; files.kb += 800; files.kinds.image++;
+    }
 
     g.call('apiSaveApp', tok(email), id, data, ver(id));
     let mid = null;

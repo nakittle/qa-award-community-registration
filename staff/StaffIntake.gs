@@ -163,7 +163,7 @@ function intakeFact_(o, files, refMs, provIndex) {
     (ap.productType === 'herb' && !ap.herbForm) || !staffProvinceOf_(ap.province);
   if (missingAp) f.stage = 0;
   else if (sum.gates.ok < sum.gates.total) f.stage = 1;
-  else if (sum.missingRequiredFiles.length || sum.unansweredRequired.length || sum.invalidAnswers.length || sum.disqualify.length) f.stage = 2;
+  else if (sum.missingRequiredFiles.length || (sum.missingPhotos || []).length || sum.unansweredRequired.length || sum.invalidAnswers.length || sum.disqualify.length) f.stage = 2;
   else f.stage = 3;
   return f;
 }

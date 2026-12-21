@@ -111,11 +111,25 @@ function qaSiteItem_(n, title, desc) {
   };
 }
 
+/**
+ * ภาพประกอบการนำเสนอ 3 ภาพ ทุกประเภทรางวัล (KBS-104) — จำเป็นก่อนส่ง รับเฉพาะรูปภาพ ไม่คิดคะแนน ไม่อยู่ใน sections
+ * ใช้แสดงในโหมดนำเสนอคณะกรรมการใหญ่ของระบบเจ้าหน้าที่ (KBS-105) · เก็บในโฟลเดอร์ "00 ข้อมูลสถานประกอบการ"
+ */
+function qaPhoto_(key, label, hint) {
+  return { key: key, label: label, hint: hint, required: true, image: true };
+}
+var QA_PHOTOS = [
+  qaPhoto_('ph-product', 'ภาพผลิตภัณฑ์', 'ผลิตภัณฑ์ที่สมัคร เห็นบรรจุภัณฑ์และฉลากด้านหน้าชัดเจน'),
+  qaPhoto_('ph-sign', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ด้านหน้าสถานที่ผลิต อ่านป้ายชื่อสถานประกอบการได้'),
+  qaPhoto_('ph-wide', 'ภาพสถานที่ผลิต มุมกว้าง', 'มุมกว้างให้เห็นอาคารและบริเวณสถานที่ผลิต')
+];
+
 var QA_AWARDS = {
   /* ------------------------------------------------------------------ */
   annual: {
     id: 'annual',
     code: 'A',
+    photos: QA_PHOTOS, // KBS-104
     title: 'สถานประกอบการดีเด่น ประเภทผลิตภัณฑ์สุขภาพชุมชน (ประจำปี)',
     short: 'สถานประกอบการดีเด่น (ประจำปี)',
     summary: 'สำหรับผู้ประกอบการเศรษฐกิจฐานรากที่ผลิตผลิตภัณฑ์สุขภาพได้มาตรฐาน พิจารณาด้านสถานที่ผลิต ผลิตภัณฑ์ และเศรษฐกิจฐานราก',
@@ -289,6 +303,7 @@ var QA_AWARDS = {
   best: {
     id: 'best',
     code: 'B',
+    photos: QA_PHOTOS, // KBS-104
     title: 'สถานประกอบการดีเด่น ประเภทผลิตภัณฑ์สุขภาพชุมชน (Best of the best)',
     short: 'Best of the best',
     summary: 'สำหรับสถานประกอบการที่รักษามาตรฐานต่อเนื่อง เคยได้รับรางวัลสถานประกอบการดีเด่น และมีความเป็นเลิศด้านสังคมและการตลาด',
@@ -427,6 +442,7 @@ var QA_AWARDS = {
   product: {
     id: 'product',
     code: 'P',
+    photos: QA_PHOTOS, // KBS-104
     title: 'ผลิตภัณฑ์ดีเด่น ประเภทส่งเสริมเศรษฐกิจฐานราก',
     short: 'ผลิตภัณฑ์ดีเด่น (เศรษฐกิจฐานราก)',
     summary: 'สำหรับผลิตภัณฑ์สุขภาพชุมชนที่ใช้วัตถุดิบท้องถิ่น มีเอกลักษณ์ บรรจุภัณฑ์เหมาะสม และมีศักยภาพทางการตลาด (สมัครได้ครั้งละ 1 ผลิตภัณฑ์)',
@@ -619,6 +635,7 @@ var QA_AWARDS = {
   export: {
     id: 'export',
     code: 'E',
+    photos: QA_PHOTOS, // KBS-104
     title: 'ผลิตภัณฑ์ดีเด่น ประเภทส่งออกผลิตภัณฑ์สุขภาพชุมชน',
     short: 'ผลิตภัณฑ์ดีเด่น (ส่งออก)',
     summary: 'สำหรับผลิตภัณฑ์สุขภาพชุมชนที่ส่งออกไปต่างประเทศแล้วอย่างน้อย 1 ประเทศ มีมาตรฐาน แผนและการดำเนินการส่งออก (สมัครได้ครั้งละ 1 ผลิตภัณฑ์)',
@@ -1017,7 +1034,7 @@ function qaGateResult(item, ans, files) {
 function qaSummary(award, data, refMs, pctTable) {
   var d = data || {}, ap = d.applicant || {}, answers = d.answers || {}, files = d.files || {};
   var ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: refMs };
-  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [], unansweredRequired: [], invalidAnswers: [] };
+  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [], missingPhotos: [], unansweredRequired: [], invalidAnswers: [] };
   for (var s = 0; s < award.sections.length; s++) {
     var sec = award.sections[s], sr = { id: sec.id, title: sec.short || sec.title, max: sec.max, lo: 0, hi: 0, answered: 0, scored: 0 };
     for (var i = 0; i < sec.items.length; i++) {
@@ -1042,5 +1059,7 @@ function qaSummary(award, data, refMs, pctTable) {
     out.lo += sr.lo; out.hi += sr.hi; out.max += sec.max;
     out.sections.push(sr);
   }
+  var ph = award.photos || []; // ภาพประกอบการนำเสนอ (KBS-104)
+  for (var p = 0; p < ph.length; p++) if (ph[p].required && !(files[ph[p].key] || []).length) out.missingPhotos.push(ph[p].label);
   return out;
 }

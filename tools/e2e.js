@@ -124,6 +124,8 @@
       s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.required) slots.push(f.key); }); });
     });
     await Promise.all(slots.map(function (k) { return server('apiUpload', t, id, k, k + '.pdf', 'application/pdf', btoa('%PDF-1.4\n% e2e')); }));
+    var PNG64 = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0)); // ภาพประกอบ (KBS-104)
+    await Promise.all((App.award(src.award).photos || []).map(function (p) { return server('apiUpload', t, id, p.key, p.key + '.png', 'image/png', PNG64); }));
     return id;
   }
   async function attachRequired() {
@@ -266,7 +268,8 @@
   test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {
     annualId = await create('annual');
     assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);
-    assert($$('.step').length === 6, 'ต้องมี 6 ขั้นตอน');
+    assert($$('.step').length === 7, 'ต้องมี 7 ขั้นตอน (ข้อมูลผู้สมัคร + 4 หมวด + ภาพประกอบ + ตรวจทาน — KBS-104)');
+    assert($$('.step')[5].textContent.indexOf('ภาพประกอบ') >= 0, 'ขั้นก่อนตรวจทานต้องเป็นภาพประกอบ');
   });
 
   test('KBS-31 ข้อมูลผู้สมัครยังไม่ครบ: ไปขั้นถัดไป/แนบไฟล์ไม่ได้ · จังหวัดเลือกจากรายการ', async function () {
@@ -504,6 +507,32 @@
     await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'เปิดใบสมัครอีกครั้ง');
     assert($('[data-ap="nameEn"]').value === 'E2E Group Quick Leave', 'ค่าที่พิมพ์ก่อนออกหายไป');
     assert($('input[data-ap="herbForm"]:checked').value === 'internal', 'รูปแบบสมุนไพรหาย');
+  });
+
+  test('KBS-104 ภาพประกอบ 3 ภาพ: ยังไม่แนบส่งไม่ได้ · ช่องภาพไม่รับ PDF · แนบรูปครบแล้วขั้นนี้ครบ', async function () {
+    var keys = ['ph-product','ph-sign','ph-wide'];
+    var box = function (k) { return '[data-slot-box="' + k + '"]'; };
+    goStepTitled('ตรวจทาน');
+    await waitFor(function () { return $('#submit'); }, 'หน้าตรวจทาน');
+    var photoLinks = $$('[data-step-link]').filter(function (a) { return /^ภาพประกอบ — ยังไม่ได้แนบ /.test(a.textContent); });
+    assert(photoLinks.length === 3, 'ต้องแจ้งว่ายังไม่ได้แนบภาพประกอบครบ 3 ภาพ: ' + text('.notice.red'));
+    photoLinks[0].click();
+    await waitFor(function () { return $(box('ph-product')); }, 'คลิกแล้วไปขั้นภาพประกอบ');
+    assert(text('#stage-title') === 'ภาพประกอบ', 'หัวขั้นต้องเป็นภาพประกอบ: ' + text('#stage-title'));
+    keys.forEach(function (k) {
+      var inp = $('input[data-up="' + k + '"]');
+      assert(inp && inp.accept === '.jpg,.jpeg,.png', k + ' ต้องรับเฉพาะรูป: ' + (inp && inp.accept));
+      assert(/จำเป็น/.test(text(box(k) + ' legend')), k + ' ต้องบอกว่าจำเป็น');
+    });
+    assert(/ป้ายชื่อ/.test(text(box('ph-sign'))) && /มุมกว้าง/.test(text(box('ph-wide'))), 'ชื่อช่องภาพ');
+    attach('ph-product', [pdf('สินค้า.pdf')]);
+    await waitFor(function () { return /รับเฉพาะรูปภาพ/.test(toastText()); }, 'ปฏิเสธ PDF ในช่องภาพ');
+    attach('ph-product', [png('สินค้า.png')]); attach('ph-sign', [png('ป้าย.png')]); attach('ph-wide', [png('มุมกว้าง.png')]);
+    await waitFor(function () { return !$('.uploading') && keys.every(function (k) { return $$(box(k) + ' .file').length === 1; }); }, 'แนบรูปครบ 3 ช่อง', 20000);
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
+    assert(keys.every(function (k) { return (r.files[k] || []).length === 1; }), 'เซิร์ฟเวอร์ต้องมีภาพครบ: ' + JSON.stringify(Object.keys(r.files)));
+    var st = $$('[data-step]').filter(function (b) { return /ภาพประกอบ/.test(b.textContent); })[0];
+    assert(st && /ครบแล้ว/.test(st.textContent), 'ขั้นภาพประกอบต้องครบแล้ว: ' + (st && st.textContent));
   });
 
   test('ตรวจทาน: ปุ่มส่งต้องรอติ๊กรับรอง แล้วส่งสำเร็จ', async function () {
