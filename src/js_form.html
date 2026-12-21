@@ -177,7 +177,6 @@ var Form = (function () {
     AW = App.award(A.award);
     steps = [{ id: 'applicant', title: 'ข้อมูลผู้สมัคร' }]
       .concat(AW.sections.map(function (s) { return { id: s.id, title: s.title }; }))
-      .concat((AW.photos || []).length ? [{ id: 'photos', title: 'ภาพประกอบ' }] : []) // KBS-104
       .concat([{ id: 'review', title: locked() ? 'สรุปใบสมัคร' : 'ตรวจทานและส่ง' }]);
     S.step = locked() ? steps.length - 1 : 0;
     if (docReq()) S.step = stepOfItem(docReq().items[0]); // ขอเอกสารเพิ่ม: เปิดที่ข้อแรกที่ขอ
@@ -340,7 +339,7 @@ var Form = (function () {
     return steps.map(function (step, i) {
       if (i === last) return locked() ? 'sent' : 'pending';
       if (issues.some(function (p) { return p.step === i; })) return 'incomplete';
-      if (steps[i].id === 'photos') return (AW.photos || []).some(function (p) { return uploading[p.key]; }) ? 'incomplete' : 'done';
+      if (i === 0 && qaProfileSlots(AW).some(function (p) { return uploading[p.key]; })) return 'incomplete'; // KBS-107
       if (i > 0) {
         var sec = sm.sections[i - 1];
         var items = AW.sections[i - 1].items;
@@ -500,7 +499,7 @@ var Form = (function () {
     return html + '<div class="field full"><label for="ap-email">อีเมลผู้ประสานงาน</label>' +
       '<input id="ap-email" class="input" aria-describedby="hint-email" value="' + esc(S.email) + '" disabled>' +
       '<div class="hint" id="hint-email">อีเมลที่ใช้เข้าสู่ระบบ ใช้รับการแจ้งเตือน</div></div></div></section>' +
-      (locked() ? '' : '<p class="hint">ข้อมูลนี้ใช้ติดต่อกลับ แสดงในเอกสารนำเสนอคณะทำงาน และใช้จัดเก็บไฟล์แนบตามจังหวัด</p>') + '</div>';
+      (locked() ? '' : '<p class="hint">ข้อมูลนี้ใช้ติดต่อกลับ แสดงในเอกสารนำเสนอคณะทำงาน และใช้จัดเก็บไฟล์แนบตามจังหวัด</p>') + profileSection() + '</div>';
   }
   function refreshApplicantErrors() {
     if (!S.apGate || locked() || S.step !== 0) return;
@@ -724,17 +723,28 @@ var Form = (function () {
     }).join('');
     return (files || (uploading[slotKey] ? '' : '<li class="empty">ยังไม่มีไฟล์</li>')) + up;
   }
-  function slotHtml(slot, item, uid) {
-    var canUp = !locked() || asked(item.id), key = esc(slot.key);
+  /** ยังไม่มีชื่อสถานประกอบการหรือจังหวัด = ยังสร้างโฟลเดอร์ Drive ไม่ได้ (KBS-31) */
+  function placeMissing() { var a = ap(); return !String(a.name || '').trim() || PROVINCES.indexOf(a.province) < 0; }
+  /** gated: ช่องในขั้นข้อมูลผู้สมัคร (KBS-107) กดแนบได้เมื่อกรอกชื่อและเลือกจังหวัดแล้ว */
+  function slotHtml(slot, item, uid, gated) {
+    var canUp = !locked() || asked(item.id), key = esc(slot.key), off = !!gated && !locked() && placeMissing();
     var files = fileListHtml(slot.key);
     return '<fieldset class="file-uploader slot' + (slot.required ? '' : ' opt-slot') + (canUp ? '' : ' readonly') +
       '" data-slot-box="' + key + '" aria-busy="' + !!uploading[slot.key] + '"><legend>' + esc(slot.label) +
       (slot.required ? ' <span class="req">* จำเป็น</span>' : '') + '</legend>' +
       (canUp ? '<div class="info"><div class="slot-hint" id="file-hint-' + uid + '">' + (slot.hint ? esc(slot.hint) + ' · ' : '') + esc(slot.image ? IMAGE_TYPES_TEXT : FILE_TYPES_TEXT) + ' · ไม่เกิน ' +
-        esc(B.maxFileMb) + ' MB ต่อไฟล์</div><label for="up-' + uid + '" class="btn btn-outline">' + App.icon('upload') +
+        esc(B.maxFileMb) + ' MB ต่อไฟล์</div><label for="up-' + uid + '" class="btn btn-outline"' + (gated ? ' data-gated' : '') + (off ? ' aria-disabled="true"' : '') + '>' + App.icon('upload') +
         (locked() ? 'แนบไฟล์เพิ่ม' : 'แนบไฟล์') + '<input id="up-' + uid + '" type="file" class="sr" multiple accept="' +
-        esc(slot.image ? IMAGE_ACCEPT : ACCEPT) + '" aria-describedby="file-hint-' + uid + '" data-up="' + key + '"></label></div>' : '') +
-      '<ul class="files file-list" aria-live="polite">' + files + '</ul></fieldset>';
+        esc(slot.image ? IMAGE_ACCEPT : ACCEPT) + '" aria-describedby="file-hint-' + uid + (gated ? ' profile-gate' : '') + '" data-up="' + key + '"' + (off ? ' disabled' : '') + '></label></div>' : '') +
+      (slot.template ? templateHtml() : '') + '<ul class="files file-list" aria-live="polite">' + files + '</ul></fieldset>';
+  }
+  /** ปุ่มดาวน์โหลดแบบฟอร์มตัวอย่าง (KBS-107) · ยังไม่ใส่ลิงก์ historyFormUrl ในแท็บตั้งค่า = ปุ่มกดไม่ได้ */
+  function templateHtml() {
+    var f = B.historyForm;
+    if (f) return '<div class="slot-template"><a class="btn btn-tertiary btn-sm" href="' + esc(f.download) + '" target="_blank" rel="noopener">' +
+      App.icon('download', 16) + 'ดาวน์โหลดแบบฟอร์มตัวอย่าง</a></div>';
+    return '<div class="slot-template"><button type="button" class="btn btn-tertiary btn-sm" disabled aria-disabled="true" aria-describedby="tpl-soon">' +
+      App.icon('download', 16) + 'ดาวน์โหลดแบบฟอร์มตัวอย่าง</button><span class="hint" id="tpl-soon">ไฟล์ตัวอย่างจะเปิดให้ดาวน์โหลดเร็ว ๆ นี้</span></div>';
   }
 
   function itemHtml(item, uid, slotId) {
@@ -753,7 +763,10 @@ var Form = (function () {
     else if (item.type === 'calc') body += calcHtml(item, uid);
     else if (item.type === 'level') body += levelHtml(item, uid);
     if (asked(item.id)) body += '<div class="notice amber asked">คณะทำงานขอเอกสารเพิ่มในข้อนี้ — แนบไฟล์เพิ่มด้านล่าง</div>';
-    body += (item.files || []).map(function (sl) { return slotHtml(sl, item, slotId(sl.key)); }).join('');
+    body += (item.files || []).map(function (sl) {
+      if (sl.profile) return '<p class="hint profile-ref">' + App.icon('info', 16) + esc(sl.label) + ' แนบที่ขั้น <a href="#" data-step-link="0">ข้อมูลผู้สมัคร</a></p>'; // KBS-107
+      return slotHtml(sl, item, slotId(sl.key));
+    }).join('');
     return '<div class="item' + (asked(item.id) ? ' item-asked' : '') + '" data-item="' + esc(item.id) + '"><div class="item-h"><h3 id="title-' + uid + '"><span class="no">' + esc(item.id) + '</span>' + esc(item.title) + (item.requireAnswer ? requiredMark() : '') + '</h3>' +
       '<span aria-live="polite" data-pts="' + esc(item.id) + '">' + ptsPill(item) + '</span></div>' +
       (item.desc ? '<p class="desc">' + esc(item.desc) + '</p>' : '') + body + '</div>';
@@ -775,13 +788,9 @@ var Form = (function () {
     return note + sec.items.map(function (it) { return itemHtml(it, itemId(it.id), slotId); }).join('');
   }
 
-  /* ---------- ภาพประกอบ (KBS-104) ---------- */
+  /* ---------- เอกสารและภาพประกอบในขั้นข้อมูลผู้สมัคร (KBS-104, KBS-107) ---------- */
 
   var PHOTO_ITEM = { id: 'photos' };
-  function photoStep() {
-    for (var i = 0; i < steps.length; i++) if (steps[i].id === 'photos') return i;
-    return 0;
-  }
   function isPhotoSlot(key) { return (AW.photos || []).some(function (p) { return p.key === key; }); }
   /** ข้อที่ช่องแนบไฟล์นี้อยู่ · ภาพประกอบไม่อยู่ในข้อใด */
   function itemOfSlot(key) {
@@ -790,12 +799,27 @@ var Form = (function () {
     AW.sections.forEach(function (s) { s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.key === key) item = it; }); }); });
     return item;
   }
-  function stepPhotos() {
-    var slotId = uniqueDomId();
-    return '<div class="notice blue">ภาพ 3 ภาพนี้ใช้นำเสนอสถานประกอบการต่อคณะกรรมการ ไม่คิดคะแนน แต่<b>ต้องแนบครบก่อนส่ง</b> · ใช้ภาพถ่ายที่คมชัด แนวนอนจะดูดีที่สุด</div>' +
-      '<div class="item photo-item"><div class="item-h"><h3>ภาพประกอบการนำเสนอ' + requiredMark() + '</h3></div>' +
-      '<p class="desc">แต่ละช่องรับรูปภาพ JPG หรือ PNG ช่องละ 1 ภาพขึ้นไป</p>' +
-      (AW.photos || []).map(function (p) { return slotHtml(p, PHOTO_ITEM, slotId(p.key)); }).join('') + '</div>';
+  /** แบบฟอร์มประวัติ (ช่องของข้อเกณฑ์เดิม) + ภาพ 3 ภาพ — จำเป็นก่อนส่ง ไม่ต้องแนบก่อนไปขั้นถัดไป */
+  function profileSection() {
+    var slots = qaProfileSlots(AW);
+    if (!slots.length) return '';
+    var slotId = uniqueDomId(), hasHistory = slots.some(function (s) { return !s.image; });
+    return '<section class="profile-files" aria-labelledby="profile-h"><h3 id="profile-h">' + App.icon('paperclip') +
+      (hasHistory ? 'ประวัติความเป็นมาและภาพประกอบ' : 'ภาพประกอบการนำเสนอ') + requiredMark() + '</h3>' +
+      '<p class="desc">ใช้นำเสนอสถานประกอบการต่อคณะกรรมการ <b>ต้องแนบครบก่อนส่ง</b> · ภาพรับ JPG หรือ PNG ใช้ภาพที่คมชัด แนวนอนจะดูดีที่สุด</p>' +
+      (locked() ? '' : '<p class="hint" id="profile-gate"' + (placeMissing() ? '' : ' hidden') + '>กรอกชื่อสถานประกอบการและเลือกจังหวัดด้านบนก่อน จึงจะแนบไฟล์ได้</p>') +
+      slots.map(function (sl) { return slotHtml(sl, sl.image ? PHOTO_ITEM : itemOfSlot(sl.key), slotId(sl.key), true); }).join('') + '</section>';
+  }
+  /** กรอกชื่อ/เลือกจังหวัดแล้ว เปิดปุ่มแนบไฟล์ในขั้นข้อมูลผู้สมัครทันที (ไม่วาดใหม่ทั้งขั้น) */
+  function refreshProfileGate() {
+    if (locked()) return;
+    var off = placeMissing(), note = document.getElementById('profile-gate');
+    if (note) note.hidden = !off;
+    Array.prototype.forEach.call(document.querySelectorAll('label[data-gated]'), function (l) {
+      if (off) l.setAttribute('aria-disabled', 'true'); else l.removeAttribute('aria-disabled');
+      var inp = l.querySelector('input[data-up]');
+      if (inp) inp.disabled = off;
+    });
   }
 
   /* ---------- ตรวจทานและส่ง ---------- */
@@ -824,7 +848,7 @@ var Form = (function () {
     function add(id, text) { out.push({ step: stepOfItem(id), item: id, text: text }); }
     sm.gates.issues.forEach(function (g) { add(g.id, 'ข้อ ' + g.id + ' — ' + g.reason); });
     sm.missingRequiredFiles.forEach(function (m) { add(m.split(' ')[0], 'ข้อ ' + m + ' — ยังไม่ได้แนบไฟล์'); });
-    (sm.missingPhotos || []).forEach(function (label) { add('photos', 'ภาพประกอบ — ยังไม่ได้แนบ ' + label); });
+    sm.missingProfile.forEach(function (label) { out.push({ step: 0, text: 'ข้อมูลผู้สมัคร — ยังไม่ได้แนบ ' + label }); }); // KBS-107
     sm.unansweredRequired.forEach(function (id) {
       var it = findItem(id);
       add(id, 'ข้อ ' + id + ' — ข้อนี้ต้องตอบ (' + ((it && it.requireNote) || 'ไม่มีข้อมูลถือว่าถูกตัดสิทธิ์') + ')');
@@ -847,7 +871,6 @@ var Form = (function () {
     return out;
   }
   function stepOfItem(id) {
-    if (id === 'photos') return photoStep();
     for (var s = 0; s < AW.sections.length; s++) for (var i = 0; i < AW.sections[s].items.length; i++) if (AW.sections[s].items[i].id === id) return s + 1;
     return 0;
   }
@@ -931,7 +954,7 @@ var Form = (function () {
   function stepBody(sm) {
     var st = steps[S.step];
     if (st.id === 'review') return stepReview(sm);
-    var body = st.id === 'applicant' ? stepApplicant() : st.id === 'photos' ? stepPhotos() : stepSection(AW.sections[S.step - 1]);
+    var body = st.id === 'applicant' ? stepApplicant() : stepSection(AW.sections[S.step - 1]);
     if (!locked()) return body;
     return '<div class="screen-step">' + (!docReq() ? '<div class="notice blue">ใบสมัครนี้ส่งแล้ว แสดงแบบอ่านอย่างเดียว</div>' : '') +
       body + '</div><div class="print-summary">' + stepReview(sm) + '</div>';
@@ -1076,6 +1099,9 @@ var Form = (function () {
 
   function uploadFiles(slotKey, fileList) {
     var app = A, em = S.token, item = itemOfSlot(slotKey), photo = isPhotoSlot(slotKey);
+    // ช่องในขั้นข้อมูลผู้สมัคร (KBS-107): โฟลเดอร์ใช้ชื่อสถานประกอบการ + จังหวัด → ต้องกรอกก่อน และบันทึกก่อนอัปโหลด (คิวเดียวกัน)
+    var noPlace = !locked() && (!String(ap().name || '').trim() || PROVINCES.indexOf(ap().province) < 0);
+    if (!locked()) flush();
     var rows = uploadRows[slotKey] = uploadRows[slotKey] || [];
     for (var i = rows.length - 1; i >= 0; i--) if (rows[i].error) rows.splice(i, 1);
     Array.prototype.forEach.call(fileList, function (file) {
@@ -1089,6 +1115,7 @@ var Form = (function () {
       var ext = String(file.name.split('.').pop() || '').toLowerCase();
       var mime = MIME_BY_EXT[ext]; // ตัดสินจากนามสกุล — file.type ของมือถือบางรุ่นว่างหรือผิด
       if (!mime) { rejectFile(file.name + ': รับเฉพาะ ' + FILE_TYPES_TEXT); return; }
+      if (noPlace) { rejectFile(file.name + ': กรอกชื่อสถานประกอบการและเลือกจังหวัดในขั้นข้อมูลผู้สมัครก่อนแนบไฟล์'); return; }
       if (photo && !/^image\//.test(mime)) { rejectFile(file.name + ': ช่องนี้รับเฉพาะรูปภาพ ' + IMAGE_TYPES_TEXT); return; }
       if (file.size > B.maxFileMb * 1024 * 1024) { rejectFile(file.name + ': ไฟล์ใหญ่เกิน ' + B.maxFileMb + ' MB'); return; }
       if (app.review && app.review.stage === 'docs') { // เอกสารที่เจ้าหน้าที่ขอเพิ่ม มีเพดานของรอบนั้นเอง
@@ -1284,7 +1311,7 @@ var Form = (function () {
     root.addEventListener('input', function (ev) {
       if (S.view !== 'form' || locked()) return;
       var t = ev.target;
-      if (t.hasAttribute('data-ap') && t.type !== 'radio') { ap()[t.getAttribute('data-ap')] = t.value; markDirty(); refreshApplicantErrors(); refreshPanel(); return; }
+      if (t.hasAttribute('data-ap') && t.type !== 'radio') { ap()[t.getAttribute('data-ap')] = t.value; markDirty(); refreshApplicantErrors(); refreshProfileGate(); refreshPanel(); return; }
       var key = t.getAttribute('data-key');
       var id = t.getAttribute('data-field') || t.getAttribute('data-calc') || t.getAttribute('data-pct');
       if (!id) return;

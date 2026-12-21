@@ -287,7 +287,7 @@ function submitProblems_(award, clean, sum) {
   if (sum.unansweredRequired.length) out.push('ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ ' + sum.unansweredRequired.join(', '));
   if (sum.disqualify.length) out.push('มีข้อที่เข้าข่ายตัดสิทธิ์: ข้อ ' + sum.disqualify.join(', '));
   if (sum.missingRequiredFiles.length) out.push('ยังไม่ได้แนบไฟล์ที่จำเป็น: ' + sum.missingRequiredFiles.join(', '));
-  if ((sum.missingPhotos || []).length) out.push('ยังไม่ได้แนบภาพประกอบ: ' + sum.missingPhotos.join(', ')); // KBS-104
+  if ((sum.missingProfile || []).length) out.push('ยังไม่ได้แนบในขั้นข้อมูลผู้สมัคร: ' + sum.missingProfile.join(', ')); // KBS-104, KBS-107
   return out;
 }
 

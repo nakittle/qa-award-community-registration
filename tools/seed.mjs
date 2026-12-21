@@ -166,7 +166,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
     const disq = [];
     let skipFileOf = null, skipAnswerOf = null;
     if (stage === 'files') {
-      const fileItems = scored.filter((it) => (it.files || []).some((f) => f.required));
+      const fileItems = scored.filter((it) => (it.files || []).some(req));
       const reqItems = scored.filter((it) => it.requireAnswer);
       const disqItems = scored.filter((it) => badAnswer(it, ap));
       const how = R.weighted([['file', fileItems.length ? 4 : 0], ['answer', reqItems.length ? 2 : 0], ['disq', disqItems.length ? 4 : 0]]);
@@ -175,17 +175,19 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
       else { const it = R.pick(disqItems); answers[it.id] = badAnswer(it, ap); disq.push(it.id); }
     }
     const fillAll = stage !== 'applicant';
+    // ช่องที่ย้ายไปขั้นข้อมูลผู้สมัคร (แบบฟอร์มประวัติ KBS-107) สุ่มเหมือนเดิมตอนยังไม่บังคับ — ตัวสุ่มของ seed จึงไม่เลื่อน แล้วแนบให้ครบด้านล่าง
+    function req(f) { return f.required && !f.profile; }
     for (const it of gates) {
       if (it === brokenGate) {
         // ทำให้ไม่ครบ 1 อย่าง: ไม่แนบไฟล์จำเป็น หรือไม่เลือกตัวเลือก
         if (it.options && (R.chance(0.5) || !(it.files || []).some((f) => f.required))) {
-          for (const f of it.files || []) if (f.required) uploads.push(f.key);
+          for (const f of it.files || []) if (req(f)) uploads.push(f.key);
         } else if (it.options) answers[it.id] = { choice: it.options.find((o) => !o.disqualify).id };
         continue;
       }
       if (!fillAll && R.chance(0.6)) continue;
       if (it.options) answers[it.id] = { choice: it.options.find((o) => !o.disqualify).id };
-      for (const f of it.files || []) if (f.required) uploads.push(f.key);
+      for (const f of it.files || []) if (req(f)) uploads.push(f.key);
     }
     for (const it of scored) {
       if (answers[it.id]) continue;
@@ -193,8 +195,8 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
       if (fillAll ? !it.requireAnswer && R.chance(0.12) : R.chance(0.5)) continue;
       const a = goodAnswer(it, ap);
       if (a) answers[it.id] = a;
-      if (it.id !== skipFileOf && (fillAll || R.chance(0.3))) for (const f of it.files || []) if (f.required) uploads.push(f.key);
-      for (const f of it.files || []) if (!f.required && R.chance(0.25)) uploads.push(f.key);
+      if (it.id !== skipFileOf && (fillAll || R.chance(0.3))) for (const f of it.files || []) if (req(f)) uploads.push(f.key);
+      for (const f of it.files || []) if (!req(f) && R.chance(0.25)) uploads.push(f.key);
     }
 
     const data = { applicant: ap, answers, consent: stage === 'submitted' || R.chance(0.5) };
@@ -214,6 +216,13 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
       }
     }
     // ภาพประกอบ 3 ภาพ (จำเป็นก่อนส่ง — KBS-104) · ไม่ใช้ตัวสุ่ม ข้อมูลส่วนอื่นของ seed จึงเหมือนเดิม
+    // แบบฟอร์มประวัติความเป็นมา (จำเป็นก่อนส่ง — KBS-107) ถ้ายังไม่ได้แนบจากการสุ่มด้านบน
+    if (canUpload && fillAll) for (const it of items) for (const f of it.files || []) {
+      if (!f.profile || uploads.includes(f.key)) continue;
+      const up = g.call('apiUpload', tok(email), id, f.key, `ทดสอบ-${f.key}.pdf`, FILE_KINDS[0].mime, FILE_KINDS[0].b64);
+      setFileSize(g, up.file.id, 300);
+      files.count++; files.kb += 300; files.kinds[FILE_KINDS[0].kind]++;
+    }
     if (canUpload && fillAll) for (const p of award.photos || []) {
       const up = g.call('apiUpload', tok(email), id, p.key, `ทดสอบ-${p.key}.jpg`, 'image/jpeg', JPG);
       setFileSize(g, up.file.id, 800);

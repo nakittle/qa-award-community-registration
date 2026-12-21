@@ -100,11 +100,12 @@ var Landing = (function () {
     a.sections.forEach(function (s) {
       s.items.forEach(function (item) {
         (item.files || []).forEach(function (file) {
-          (file.required ? required : optional).push('<li>' + esc(file.label) + '</li>');
+          if (!file.profile) (file.required ? required : optional).push('<li>' + esc(file.label) + '</li>');
         });
       });
     });
-    (a.photos || []).forEach(function (p) { required.push('<li>' + esc(p.label) + ' (รูปภาพ)</li>'); }); // KBS-104
+    // แบบฟอร์มประวัติ + ภาพประกอบ 3 ภาพ แนบในขั้นข้อมูลผู้สมัคร (KBS-104, KBS-107)
+    qaProfileSlots(a).forEach(function (p) { if (p.required) required.push('<li>' + esc(p.label) + (p.image ? ' (รูปภาพ)' : '') + '</li>'); });
     if (!required.length && !optional.length) return '';
     return '<details><summary>ประเภท ' + esc(a.code) + ' · ' + esc(a.short) + icon('chevron-down') + '</summary>' +
       (required.length ? '<h4>เอกสารจำเป็น</h4><ul>' + required.join('') + '</ul>' : '') +

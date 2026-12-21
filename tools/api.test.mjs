@@ -77,6 +77,7 @@ function fullAnnual(g, email = EMAIL) {
     g.call('apiUpload', email, id, slot, slot + '.pdf', 'application/pdf', PDF);
   }
   for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', email, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
+  g.call('apiUpload', email, id, '4.1a', 'ประวัติ.pdf', 'application/pdf', PDF); // แบบฟอร์มประวัติ (KBS-107)
   return { id, data };
 }
 
@@ -310,7 +311,7 @@ test('ข้อที่ตัดสิทธิ์และไฟล์จำ�
 test('ผลิตภัณฑ์ดีเด่น: ฉลากไม่ถูกต้อง (3.2) ถูกตัดสิทธิ์', () => {
   const g = fresh();
   const { id } = placed(g, EMAIL, 'product');
-  for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF);
+  for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a', '3.5a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF); // 3.5a แบบฟอร์มประวัติ (KBS-107)
   for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', EMAIL, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   const ap = { productType: 'hazard', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
   throws(() => g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, sampleAck: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'bad' } } }), /ข้อ 3.2/);

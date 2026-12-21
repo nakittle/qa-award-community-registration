@@ -6,6 +6,8 @@ import { runInNewContext } from 'node:vm';
 import { makeGas } from './gas-fake.mjs';
 
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+/** ฟังก์ชันร่วมที่หน้าเว็บได้ก่อน js_landing (qaProfileSlots ฯลฯ — KBS-107) */
+const SHARED = (() => { const g0 = makeGas(); g0.asOwner(() => g0.ctx.setup()); return g0.ctx.sharedJs_(); })();
 function fresh() {
   const g = makeGas();
   g.asOwner(() => g.ctx.setup());
@@ -22,7 +24,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</
 function landing(B) {
   const App = { esc, icon: (n) => '<i data-i="' + n + '"></i>', B, S: {}, medal: () => '' };
   const context = { App, window: {}, document: {} };
-  runInNewContext(read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
+  runInNewContext(SHARED + '\n' + read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
   return context.Landing.render();
 }
 
