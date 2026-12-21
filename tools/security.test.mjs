@@ -40,7 +40,7 @@ const APPLICANT = {
   establishedDate: '2010-01-01', productName: 'น้ำพริก', productRegNo: '12-1-1-1', coordinator: 'นางข', phone: '0811111111'
 };
 const ANSWERS = {
-  '1.1': { choice: 'community' }, '2.1': { pct: '96' }, '2.2': { pct: '96' }, '2.3': { pct: '96' }, '2.4': { pct: '96' }, '2.5': { pct: '96' },
+  '1.1': { choice: 'community' }, '1.6': { choice: 'certify' }, '2.1': { pct: '96' }, '2.2': { pct: '96' }, '2.3': { pct: '96' }, '2.4': { pct: '96' }, '2.5': { pct: '96' },
   '3.2': { choice: 'ok' }, '4.6': { choice: 'balance' }
 };
 /** คำขอประจำปีที่พร้อมแนบไฟล์ */
@@ -52,7 +52,7 @@ function draft(g, t, applicant = APPLICANT) {
 /** คำขอประจำปีที่พร้อมส่ง */
 function ready(g, t, applicant = APPLICANT) {
   const id = draft(g, t);
-  for (const slot of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a', '1.6a']) g.call('apiUpload', t, id, slot, slot + '.pdf', MIME.pdf, PDF);
+  for (const slot of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a']) g.call('apiUpload', t, id, slot, slot + '.pdf', MIME.pdf, PDF);
   const data = { applicant, answers: ANSWERS, consent: true };
   save(g, t, id, data);
   return { id, data };

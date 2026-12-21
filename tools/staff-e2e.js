@@ -1351,7 +1351,8 @@
 
   test('จัดการคำขอ: แก้คะแนนจากปุ่มในแถว · เปลี่ยนกรรมการหลังส่งผลแล้วต้องใส่เหตุผล คนใหม่เริ่มใหม่ (KBS-83)', async function () {
     await card('done');
-    var a = Review.A.data.apps.filter(function (x) { return x.status === 'done' && x.result !== 'notQualified' && x.reviewer !== 'reviewer3@example.com' && manageRow(x.id); })[0];
+    var a = Review.A.data.apps.filter(function (x) { return x.status === 'done' && x.result !== 'notQualified' && x.reviewer !== 'reviewer3@example.com' && x.region >= 7 && x.region <= 13 && manageRow(x.id); })[0]; // reviewer3 ดูแลเขต 7–13 (seed-reviews.mjs)
+    assert(a, 'ต้องมีคำขอที่ส่งผลแล้วในเขต 7–13 ให้ทดสอบเปลี่ยนเป็น reviewer3');
     assert(/^แก้คะแนน$/.test(manageRow(a.id).querySelector('[data-score]').innerText.trim()), 'ปุ่มแก้คะแนน');
     click('[data-score="' + a.id + '"]');
     await scoreReady();

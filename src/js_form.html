@@ -13,12 +13,12 @@ var Form = (function () {
     'อุตรดิตถ์', 'อุทัยธานี', 'อุบลราชธานี'];
 
   var APPLICANT_FIELDS = [
-    { key: 'name', label: 'ชื่อสถานประกอบการ / กลุ่ม', req: true, full: true },
+    { key: 'name', label: 'ชื่อสถานประกอบการ (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)', req: true, full: true },
     { key: 'nameEn', label: 'ชื่อภาษาอังกฤษ', full: true, hint: 'ใช้ทำสไลด์นำเสนอและเกียรติบัตร' },
     { key: 'chairman', label: 'ชื่อประธานกลุ่ม / ผู้รับอนุญาต', req: true },
     { key: 'province', label: 'จังหวัด', req: true, select: 'provinces', hint: 'ใช้จัดเก็บไฟล์แนบตามเขตสุขภาพและจังหวัด' },
-    { key: 'address', label: 'ที่ตั้งสถานที่ผลิต', req: true, full: true, area: true },
-    { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true },
+    { key: 'address', label: 'ที่ตั้งสถานที่ผลิต (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)', req: true, full: true, area: true },
+    { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต (กรณีเครื่องสำอางไม่ต้องระบุ)', req: true },
     { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาตครั้งแรก', req: true, type: 'date', hint: 'ใช้คำนวณอายุกิจการ' },
     { key: 'productName', label: null, req: true },
     { key: 'productRegNo', label: 'เลขสารบบ / เลขที่อนุญาตผลิตภัณฑ์', req: true },
@@ -457,9 +457,10 @@ var Form = (function () {
   }
   function applicantField(f) {
     var a = ap(), id = 'ap-' + f.key, hint = f.hint ? 'hint-' + f.key : '';
-    var descriptions = [hint, f.req ? 'err-' + f.key : ''].filter(Boolean).join(' ');
+    var req = f.req && !qaApplicantOptional(f.key, a);
+    var descriptions = [hint, req ? 'err-' + f.key : ''].filter(Boolean).join(' ');
     var attrs = ' class="input" id="' + id + '" data-ap="' + f.key + '"' +
-      (descriptions ? ' aria-describedby="' + descriptions + '"' : '') + (f.req ? ' aria-required="true"' : '') + dis();
+      (descriptions ? ' aria-describedby="' + descriptions + '"' : '') + (req ? ' aria-required="true"' : '') + dis();
     var input = f.select
       ? '<select' + attrs + '><option value="">— เลือกจังหวัด —</option>' +
         PROVINCES.map(function (p) { return '<option value="' + esc(p) + '"' + (a[f.key] === p ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>'
@@ -468,8 +469,8 @@ var Form = (function () {
       : '<input' + attrs + ' type="' + (f.type || 'text') + '" value="' + esc(a[f.key]) + '"' +
         (f.type === 'date' ? ' min="1950-01-01" max="' + todayIso() + '"' : ' maxlength="500"') + '>';
     return '<div class="field' + (f.full ? ' full' : '') + '"><label for="' + id + '">' + esc(f.label || AW.productLabel) +
-      (f.req ? requiredMark() : '') + '</label>' + input +
-      (hint ? '<div class="hint" id="' + hint + '">' + esc(f.hint) + '</div>' : '') + (f.req ? fieldError(f.key) : '') + '</div>';
+      (req ? requiredMark() : '') + '</label>' + input +
+      (hint ? '<div class="hint" id="' + hint + '">' + esc(f.hint) + '</div>' : '') + (req ? fieldError(f.key) : '') + '</div>';
   }
   function stepApplicant() {
     var groups = [
@@ -544,6 +545,14 @@ var Form = (function () {
       return '<label class="opt' + (o.disqualify ? ' dq' : '') + '" for="' + id + '"><input id="' + id + '" type="' + (multi ? 'checkbox' : 'radio') + '" name="o-' + uid + '" value="' + esc(o.id) + '" data-opt="' + esc(item.id) + '"' + (on ? ' checked' : '') + dis() + '>' +
         '<span>' + esc(o.label) + '</span>' + pts + '</label>';
     }).join('') + '</div>';
+  }
+
+  /** ข้อรับรองตนเอง (KBS-96): ช่องติ๊กเดียว ติ๊ก = เลือกตัวเลือก ยกเลิก = ไม่ได้รับรอง */
+  function certifyHtml(item, uid) {
+    var o = item.options[0], id = 'opt-' + uid + '-0', on = (A.data.answers[item.id] || {}).choice === o.id;
+    return '<div class="opts"><label class="opt" for="' + id + '"><input id="' + id + '" type="checkbox" value="' + esc(o.id) +
+      '" data-certify="' + esc(item.id) + '" aria-describedby="title-' + uid + '"' + (on ? ' checked' : '') + dis() + '>' +
+      '<span>' + esc(o.label) + '</span></label></div>';
   }
 
   function fieldsHtml(item, uid) {
@@ -647,7 +656,7 @@ var Form = (function () {
     var files = fileListHtml(slot.key);
     return '<fieldset class="file-uploader slot' + (slot.required ? '' : ' opt-slot') + (canUp ? '' : ' readonly') +
       '" data-slot-box="' + key + '" aria-busy="' + !!uploading[slot.key] + '"><legend>' + esc(slot.label) +
-      (slot.required ? ' <span class="req">* จำเป็น</span>' : ' <span class="muted">(ถ้ามี)</span>') + '</legend>' +
+      (slot.required ? ' <span class="req">* จำเป็น</span>' : '') + '</legend>' +
       (canUp ? '<div class="info"><div class="slot-hint" id="file-hint-' + uid + '">' + esc(FILE_TYPES_TEXT) + ' · ไม่เกิน ' +
         esc(B.maxFileMb) + ' MB ต่อไฟล์</div><label for="up-' + uid + '" class="btn btn-outline">' + App.icon('upload') +
         (locked() ? 'แนบไฟล์เพิ่ม' : 'แนบไฟล์') + '<input id="up-' + uid + '" type="file" class="sr" multiple accept="' +
@@ -664,7 +673,8 @@ var Form = (function () {
       if (yrs !== null && yrs < item.warnYears) body += '<div class="notice amber">วันที่จัดตั้งที่กรอกไว้ (' + esc(App.thDate(ap().establishedDate)) + ') ยังไม่ถึง ' + esc(item.warnYears) + ' ปี — โปรดตรวจสอบคุณสมบัติข้อนี้</div>';
     }
     body += fieldsHtml(item, uid);
-    if (item.type === 'gate' && item.options) body += optionsHtml(item, false, uid);
+    if (item.type === 'gate' && item.certify) body += certifyHtml(item, uid);
+    else if (item.type === 'gate' && item.options) body += optionsHtml(item, false, uid);
     else if (item.type === 'choice') body += optionsHtml(item, false, uid);
     else if (item.type === 'checks') body += optionsHtml(item, true, uid) + '<div class="hint" id="limit-' + uid + '">คะแนนรวมไม่เกิน ' + esc(item.max) + ' คะแนน</div>';
     else if (item.type === 'calc') body += calcHtml(item, uid);
@@ -703,6 +713,7 @@ var Form = (function () {
     return Object.keys(AP_LABELS).filter(function (k) {
       if (k === 'herbForm') return a.productType === 'herb' && !a.herbForm;
       if (k === 'province') return PROVINCES.indexOf(a.province) < 0;
+      if (qaApplicantOptional(k, a)) return false;
       return !String(a[k] || '').trim();
     });
   }
@@ -1128,6 +1139,13 @@ var Form = (function () {
         if (t.getAttribute('data-ap') === 'productType' && t.value !== 'herb') delete ap().herbForm;
         markDirty();
         renderWithFocus(t.id);
+        return;
+      }
+      if (t.hasAttribute('data-certify')) {
+        var cid = t.getAttribute('data-certify'), ca = ans(cid);
+        if (t.checked) ca.choice = t.value; else delete ca.choice;
+        markDirty();
+        refreshItemBits(cid);
         return;
       }
       if (t.hasAttribute('data-opt')) {

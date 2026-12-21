@@ -159,7 +159,7 @@ function intakeFact_(o, files, refMs, provIndex) {
   var sum = qaSummary(award, { applicant: ap, answers: answers, files: fmap }, refMs, QA_LEVEL_PCT);
   f.disq = sum.disqualify.slice();
   // ตรงกับ submitProblems_ ของแอปผู้สมัคร (ยกเว้นช่องรับรองข้อมูลที่ติ๊กตอนกดส่ง) — "พร้อมส่ง" = กดส่งแล้วผ่าน (KBS-56)
-  var missingAp = STAFF_REQUIRED_APPLICANT.some(function (k) { return !String(ap[k] || '').trim(); }) ||
+  var missingAp = STAFF_REQUIRED_APPLICANT.some(function (k) { return !qaApplicantOptional(k, ap) && !String(ap[k] || '').trim(); }) ||
     (ap.productType === 'herb' && !ap.herbForm) || !staffProvinceOf_(ap.province);
   if (missingAp) f.stage = 0;
   else if (sum.gates.ok < sum.gates.total) f.stage = 1;

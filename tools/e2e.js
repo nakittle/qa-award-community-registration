@@ -286,19 +286,31 @@
     }
   });
 
-  test('คุณสมบัติ: แนบครบ + เลือกประเภทผู้ประกอบการ → ผ่านทุกข้อ, ลบไฟล์ → ไม่ผ่าน', async function () {
+  test('คุณสมบัติ: แนบครบ + เลือกประเภทผู้ประกอบการ + กดรับรองข้อ 1.6 → ผ่านทุกข้อ, ลบไฟล์/ยกเลิกรับรอง → ไม่ผ่าน', async function () {
     click('input[data-opt="1.1"][value="community"]');
     var slots = await attachRequired();
-    assert(slots.length === 8, 'ควรมีไฟล์จำเป็น 8 ช่อง แต่พบ ' + slots.length);
+    assert(slots.length === 7, 'ควรมีไฟล์จำเป็น 7 ช่อง แต่พบ ' + slots.length);
+    // KBS-96 ประวัติการดำเนินคดี: กดรับรองตนเอง ไม่มีช่องแนบไฟล์ · ช่องไม่บังคับไม่มีคำว่า (ถ้ามี)
+    assert(!$('[data-slot-box="1.6a"]'), 'ข้อ 1.6 ต้องไม่มีช่องแนบไฟล์');
+    assert(!$$('.slot legend').some(function (l) { return /ถ้ามี/.test(l.textContent); }), 'หัวช่องแนบไฟล์ต้องไม่มีคำว่า (ถ้ามี)');
+    assert(pill('1.6') === 'ยังไม่ครบ', 'ยังไม่กดรับรอง ข้อ 1.6 ต้องยังไม่ครบ: ' + pill('1.6'));
+    click('input[data-certify="1.6"]');
+    await waitFor(function () { return pill('1.6') === 'ผ่าน'; }, 'กดรับรองแล้วข้อ 1.6 ผ่าน');
     ['1.1', '1.2', '1.3', '1.4', '1.5', '1.6'].forEach(function (id) { assert(pill(id) === 'ผ่าน', 'ข้อ ' + id + ' ยังไม่ผ่าน: ' + pill(id)); });
     assert(/6\/6/.test(text('#panel')), 'แผงคะแนนต้องแสดงคุณสมบัติ 6/6');
-    click('[data-slot-box="1.6a"] [data-del]');
+    click('input[data-certify="1.6"]');
+    await waitFor(function () { return pill('1.6') === 'ยังไม่ครบ'; }, 'ยกเลิกรับรองแล้วข้อ 1.6 ไม่ผ่าน');
+    click('input[data-certify="1.6"]');
+    await waitFor(function () { return pill('1.6') === 'ผ่าน'; }, 'กดรับรองอีกครั้ง');
+    click('[data-slot-box="1.5a"] [data-del]');
     await okModal();
-    await waitFor(function () { return pill('1.6') === 'ยังไม่ครบ'; }, 'ลบไฟล์แล้วข้อ 1.6 ไม่ผ่าน');
-    attach('1.6a', [pdf('1.6a-new.pdf'), png('ภาพ.png')]);
-    await waitFor(function () { return pill('1.6') === 'ผ่าน' && $$('[data-slot-box="1.6a"] .file').length === 2; }, 'แนบใหม่ 2 ไฟล์');
+    await waitFor(function () { return pill('1.5') === 'ยังไม่ครบ'; }, 'ลบไฟล์แล้วข้อ 1.5 ไม่ผ่าน');
+    attach('1.5a', [pdf('1.5a-new.pdf'), png('ภาพ.png')]);
+    await waitFor(function () { return pill('1.5') === 'ผ่าน' && $$('[data-slot-box="1.5a"] .file').length === 2; }, 'แนบใหม่ 2 ไฟล์');
+    await saved();
     var r = await server('apiGetApp', tok(EMAIL), annualId);
-    assert(r.files['1.6a'].length === 2, 'เซิร์ฟเวอร์ต้องมี 2 ไฟล์ในข้อ 1.6');
+    assert(r.files['1.5a'].length === 2, 'เซิร์ฟเวอร์ต้องมี 2 ไฟล์ในข้อ 1.5');
+    assert(r.data.answers['1.6'] && r.data.answers['1.6'].choice === 'certify', 'เซิร์ฟเวอร์ต้องเก็บการรับรองข้อ 1.6: ' + JSON.stringify(r.data.answers['1.6']));
   });
 
   test('แนบไฟล์ครบเพดานต่อคำขอ: แจ้งเตือนและไม่อัปโหลดเพิ่ม', async function () {

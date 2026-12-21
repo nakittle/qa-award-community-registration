@@ -68,12 +68,12 @@ function fullAnnual(g, email = EMAIL) {
       productType: 'food', name: 'วิสาหกิจชุมชนทดสอบ', chairman: 'นายก', address: '1 ม.1', province: 'นนทบุรี',
       siteLicense: '12-1-1', establishedDate: '2010-01-01', productName: 'น้ำพริก', productRegNo: '12-1-1-1', coordinator: 'นางข', phone: '0811111111'
     },
-    answers: { '1.1': { choice: 'community' }, '2.1': { pct: '96' }, '2.2': { pct: '96' }, '2.3': { pct: '96' }, '2.4': { pct: '96' }, '2.5': { pct: '96' }, // 2.1–2.5 ต้องตอบ (KBS-52)
+    answers: { '1.1': { choice: 'community' }, '1.6': { choice: 'certify' }, '2.1': { pct: '96' }, '2.2': { pct: '96' }, '2.3': { pct: '96' }, '2.4': { pct: '96' }, '2.5': { pct: '96' }, // 2.1–2.5 ต้องตอบ (KBS-52)
        '3.2': { choice: 'ok' }, '4.6': { choice: 'balance' } },
     consent: true
   };
   g.call('apiSaveApp', email, id, data); // หน้าเว็บบันทึกข้อมูลผู้สมัครก่อนแนบไฟล์
-  for (const slot of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a', '1.6a']) {
+  for (const slot of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a']) {
     g.call('apiUpload', email, id, slot, slot + '.pdf', 'application/pdf', PDF);
   }
   return { id, data };
@@ -308,10 +308,10 @@ test('ข้อที่ตัดสิทธิ์และไฟล์จำ�
 test('ผลิตภัณฑ์ดีเด่น: ฉลากไม่ถูกต้อง (3.2) ถูกตัดสิทธิ์', () => {
   const g = fresh();
   const { id } = placed(g, EMAIL, 'product');
-  for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '1.4a', '3.1a', '3.2a', '3.3a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF);
+  for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF);
   const ap = { productType: 'hazard', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
-  throws(() => g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, answers: { '3.1': { choice: 'community' }, '3.2': { choice: 'bad' } } }), /ข้อ 3.2/);
-  const r = g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, answers: { '3.1': { choice: 'community' }, '3.2': { choice: 'ok' }, '3.14': { price: 100, qty: 5000 } } });
+  throws(() => g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'bad' } } }), /ข้อ 3.2/);
+  const r = g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'ok' }, '3.14': { price: 100, qty: 5000 } } });
   assert.equal(r.scoreLo, 3);
 });
 
