@@ -460,6 +460,7 @@
     assert(/ครบถ้วนแล้ว/.test(text('#step-body')), 'ควรแจ้งว่าครบถ้วน: ' + text('.notice.red'));
     assert(/ต่ำกว่าระดับพอใช้/.test(text('#step-body')), 'ควรเตือนข้อ 2.4 ต่ำกว่าเกณฑ์');
     assert($('#submit').disabled, 'ยังไม่ติ๊กรับรอง ปุ่มต้องกดไม่ได้');
+    assert(!$('#sample-ack') && !$('#sample-ship'), 'ประเภท A ไม่ต้องรับทราบการส่งผลิตภัณฑ์ (KBS-100)');
     click('#consent');
     await waitFor(function () { return $('#submit') && !$('#submit').disabled; }, 'ปุ่มส่งเปิด');
     click('#submit');
@@ -586,6 +587,23 @@
     click('input[data-opt="3.2"][value="bad"]');
     assert(pill('3.2') === 'ตัดสิทธิ์', 'ข้อ 3.2 ฉลากไม่ถูกต้องต้องตัดสิทธิ์');
     await saved();
+  });
+
+  test('KBS-100 ผลิตภัณฑ์ดีเด่น: หน้าตรวจทานแจ้งส่งผลิตภัณฑ์ 3 ชิ้นพร้อมที่อยู่ · ติ๊กรับทราบแล้วบันทึกถึงเซิร์ฟเวอร์', async function () {
+    goStepTitled('ตรวจทาน');
+    await waitFor(function () { return $('#sample-ack'); }, 'ช่องรับทราบการส่งผลิตภัณฑ์');
+    var box = text('#sample-ship');
+    assert(/3 ชิ้น/.test(box) && box.indexOf(productId) >= 0 && box.indexOf(APPLICANT.productName) >= 0, 'ต้องบอกจำนวน เลขคำขอ และชื่อผลิตภัณฑ์: ' + box);
+    assert(/ติวานนท์/.test(text('#sample-ship .ship-to')) && getComputedStyle($('#sample-ship .ship-to')).whiteSpace === 'pre-line', 'ที่อยู่จัดส่งแสดงตามบรรทัด');
+    assert($('#sample-ack').getAttribute('aria-describedby') === 'sample-ship' && $('label[for="sample-ack"]'), 'ช่องติ๊กมี label และผูกกับคำอธิบาย');
+    assert(!$('#sample-ack').checked, 'เริ่มต้นยังไม่ติ๊ก');
+    var order = $('#sample-ack').compareDocumentPosition($('#submit'));
+    assert(order & Node.DOCUMENT_POSITION_FOLLOWING, 'ช่องรับทราบอยู่ก่อนปุ่มส่ง');
+    click('#sample-ack');
+    await saved();
+    var r = await server('apiGetApp', tok(EMAIL), productId);
+    assert(r.data.sampleAck === true, 'บันทึกการรับทราบถึงเซิร์ฟเวอร์');
+    assert($('#sample-ack').checked, 'วาดใหม่แล้วยังติ๊กอยู่');
   });
 
   test('แก้จากสองหน้าจอ: หน้าจอที่ข้อมูลเก่าโหลดข้อมูลล่าสุด ไม่เขียนทับ', async function () {

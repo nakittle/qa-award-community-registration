@@ -310,8 +310,8 @@ test('ผลิตภัณฑ์ดีเด่น: ฉลากไม่ถู
   const { id } = placed(g, EMAIL, 'product');
   for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF);
   const ap = { productType: 'hazard', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
-  throws(() => g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'bad' } } }), /ข้อ 3.2/);
-  const r = g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'ok' }, '3.14': { price: 100, qty: 5000 } } });
+  throws(() => g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, sampleAck: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'bad' } } }), /ข้อ 3.2/);
+  const r = g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, sampleAck: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'ok' }, '3.14': { price: 100, qty: 5000 } } });
   assert.equal(r.scoreLo, 3);
 });
 

@@ -141,7 +141,7 @@ test('#21 ความเห็นรายข้อรวมกันเกิ�
 
 /* ---------------- #22 Dashboard "พร้อมส่ง" ---------------- */
 
-/** ใบสมัครร่าง: ขั้นที่ Dashboard จัด (3 = พร้อมส่ง) เทียบกับ submitProblems_ ของแอปผู้สมัคร (ติ๊กรับรองแล้ว) */
+/** ใบสมัครร่าง: ขั้นที่ Dashboard จัด (3 = พร้อมส่ง) เทียบกับ submitProblems_ ของแอปผู้สมัคร (ติ๊กรับรองและรับทราบการส่งผลิตภัณฑ์แล้ว) */
 function compareReady(state) {
   return Promise.all([makeStaffGas({ fakeClock: true }), makeGas({ fakeClock: true })]).then(([s, a]) => {
     for (const g of [s, a]) { g.importState(JSON.parse(JSON.stringify(state))); g.clock.offset = Date.parse(END_DAY + 'T12:00:00+07:00') - Date.now(); }
@@ -156,7 +156,7 @@ function compareReady(state) {
       let problems;
       try {
         const award = A.award_(o.award);
-        const clean = A.cleanData_(award, { ...JSON.parse(o.json || '{}'), consent: true });
+        const clean = A.cleanData_(award, { ...JSON.parse(o.json || '{}'), consent: true, sampleAck: true }); // ช่องติ๊กท้ายสุดก่อนส่ง (รับรอง + รับทราบการส่งผลิตภัณฑ์ KBS-100) ไม่นับในขั้นพร้อมส่ง
         const sum = A.applySummary_({}, award, clean, A.filesMap_(String(o.id)));
         problems = A.submitProblems_(award, clean, sum);
       } catch (e) { problems = [String(e.message)]; }

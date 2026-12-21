@@ -198,6 +198,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
     }
 
     const data = { applicant: ap, answers, consent: stage === 'submitted' || R.chance(0.5) };
+    data.sampleAck = data.consent; // รางวัลผลิตภัณฑ์ต้องรับทราบการส่งผลิตภัณฑ์ 3 ชิ้น (KBS-100) · ไม่สุ่มเพิ่ม ลำดับสุ่มเดิมไม่เปลี่ยน
     // KBS-31: ต้องบันทึกชื่อสถานประกอบการ + จังหวัดในรายการก่อน จึงแนบไฟล์ได้ (หน้าเว็บก็บังคับแบบเดียวกัน)
     g.call('apiSaveApp', tok(email), id, data, ver(id));
     const canUpload = !!g.ctx.qaProvinceOf_(ap.province || '') && !!ap.name;
