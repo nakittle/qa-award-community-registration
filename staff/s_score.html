@@ -923,7 +923,7 @@ var Score = (function () {
       '<div class="sc-note-l" id="sc-ask-items-l">ข้อที่ต้องการเอกสารเพิ่ม *</div><div class="sc-ask-items" role="group" aria-labelledby="sc-ask-items-l">' + secs + '</div>' +
       '<label class="sc-note-l" for="sc-ask-msg">ข้อความถึงผู้สมัคร * <small>(บอกว่าต้องการเอกสารอะไร)</small></label>' +
       '<textarea id="sc-ask-msg" aria-required="true" class="sc-note input" rows="4" maxlength="2000">' + esc(v.message) + '</textarea>' +
-      '<label class="sc-note-l" for="sc-ask-due">กำหนดส่ง *</label><input id="sc-ask-due" aria-required="true" class="input sc-reason sc-ask-due" type="date" min="' + esc(min) + '" max="' + esc(max) + '" value="' + esc(v.due) + '">' +
+      '<label class="sc-note-l" for="sc-ask-due-d">กำหนดส่ง *</label>' + QaDate.html({ id: 'sc-ask-due', value: v.due, min: min, max: max, required: true, cls: 'sc-ask-due' }) +
       '<p class="sc-hint-s">ค่าเริ่มต้น ' + esc(P.data.docReqDays) + ' วัน (เปลี่ยนได้ไม่เกิน 60 วัน) · เลยกำหนดแล้วระบบไม่ปิดเอง</p>';
   }
   function askDocs(v) {
@@ -942,7 +942,7 @@ var Score = (function () {
           v = req;
           if (!req.items.length) throw Object.assign(new Error('เลือกข้อที่ต้องการเอกสารเพิ่มอย่างน้อย 1 ข้อ'), { focus: '[name="sc-ask-item"]' });
           if (!req.message) throw Object.assign(new Error('พิมพ์ข้อความถึงผู้สมัคร'), { focus: '#sc-ask-msg' });
-          if (!req.due) throw Object.assign(new Error('เลือกกำหนดส่ง'), { focus: '#sc-ask-due' });
+          if (!req.due) throw Object.assign(new Error('เลือกกำหนดส่ง'), { focus: '#sc-ask-due-d' });
           return boxCall('apiDocRequest', P.id, req, P.data.review.updatedAt, true).then(function (mail) { return { req: req, mail: mail }; });
         }
       }).then(function (r) {

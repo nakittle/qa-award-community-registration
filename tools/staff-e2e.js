@@ -1006,7 +1006,9 @@
     var checked = $$('[name="sc-ask-item"]').filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
     assert(JSON.stringify(checked) === JSON.stringify([it.id]), 'ข้อปัจจุบันต้องถูกเลือกไว้ให้: ' + checked);
     assert($('#sc-ask-due').value === fmt7(), 'กำหนดส่งเริ่มต้น 7 วัน: ' + $('#sc-ask-due').value);
-    hintClear('#sc-ask-due');
+    hintClear('#sc-ask-due-g');
+    assert($$('#sc-ask-due-g select').length === 3 && $('#sc-ask-due-g [data-qadate="y"]').selectedOptions[0].text === String(Number(fmt7().slice(0, 4)) + 543), 'กำหนดส่งเลือกเป็น วัน / เดือน / ปี พ.ศ. (KBS-98)');
+    assert(!$('.sc-modal input[type="date"]'), 'ไม่มีช่องวันที่ของเบราว์เซอร์');
     click(modalBtn('1'));
     await waitFor(function () { return /ข้อความ/.test(text('#sc-m-err')); }, 'แจ้งให้พิมพ์ข้อความ');
     assert($('.sc-modal #sc-ask-msg'), 'ข้อมูลไม่ครบต้องไม่ปิดกล่อง');

@@ -245,6 +245,31 @@
     clearToast();
   });
 
+  test('KBS-98 วันที่กรอกเป็น วัน / เดือนไทย / ปี พ.ศ. · ระบบเก็บเป็น ค.ศ. เหมือนเดิม · ไม่มีวันที่ที่ไม่มีจริง', async function () {
+    function pick(sel, v) { var e = $(sel); assert(e, 'ไม่พบ ' + sel); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }
+    var g = '#ap-establishedDate-g';
+    assert(!$('input[type="date"]'), 'ต้องไม่มีช่องวันที่ของเบราว์เซอร์ (แสดง ค.ศ. ตามเครื่อง)');
+    assert($$(g + ' select').length === 3 && $('label[for="ap-establishedDate-d"]'), 'ต้องมีช่อง วัน เดือน ปี และ label ชี้ช่องวัน');
+    var years = $(g + ' [data-qadate="y"]').options;
+    var thisYear = Number(new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 4)) + 543;
+    assert(Number(years[1].value) === thisYear && years[1].text === String(thisYear), 'ปีแรกในรายการต้องเป็นปีนี้ (พ.ศ.): ' + years[1].text);
+    assert($(g + ' [data-qadate="m"]').options[8].text === 'สิงหาคม', 'ชื่อเดือนภาษาไทย');
+    assert($(g + ' [data-qadate="d"]').getAttribute('aria-invalid') === 'true', 'ยังไม่กรอก ช่องเลือกต้องแสดงว่าขาด (ต่อจากเทสต์ก่อน)');
+    pick(g + ' [data-qadate="d"]', 31); pick(g + ' [data-qadate="m"]', 8);
+    assert($('#ap-establishedDate').value === '', 'ยังไม่เลือกปี = ยังไม่มีค่า');
+    pick(g + ' [data-qadate="y"]', 2553);
+    assert($('#ap-establishedDate').value === '2010-08-31', 'เก็บเป็น ค.ศ.: ' + $('#ap-establishedDate').value);
+    assert($(g + ' [data-qadate="d"]').getAttribute('aria-invalid') === 'false', 'กรอกครบแล้วไม่แสดงว่าขาด');
+    pick(g + ' [data-qadate="m"]', 2);
+    assert($(g + ' [data-qadate="d"]').value === '28' && $('#ap-establishedDate').value === '2010-02-28', 'เปลี่ยนเป็น ก.พ. 2553 วันที่ 31 ต้องเหลือ 28: ' + $('#ap-establishedDate').value);
+    assert($(g + ' [data-qadate="d"] option[value="29"]').disabled, 'ก.พ. 2553 ไม่มีวันที่ 29');
+    await saved();
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
+    assert(r.data.applicant.establishedDate === '2010-02-28', 'บันทึกถึงเซิร์ฟเวอร์เป็น ค.ศ.: ' + r.data.applicant.establishedDate);
+    var box = $(g).getBoundingClientRect(), field = $(g).closest('.field').getBoundingClientRect();
+    assert(box.right <= field.right + 1, 'ช่องวันที่ต้องไม่ล้นกรอบ');
+  });
+
   test('ข้อมูลผู้สมัคร: สมุนไพรต้องถามรูปแบบ และบันทึกอัตโนมัติถึงเซิร์ฟเวอร์', async function () {
     await fillApplicant('herb', 'internal');
     await saved();
