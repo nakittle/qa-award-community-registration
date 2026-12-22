@@ -418,22 +418,23 @@
     }
   });
 
-  test('คุณสมบัติ: แนบครบ + เลือกประเภทผู้ประกอบการ + กดรับรองข้อ 1.6 → ผ่านทุกข้อ, ลบไฟล์/ยกเลิกรับรอง → ไม่ผ่าน', async function () {
+  test('คุณสมบัติ: แนบครบ + เลือกประเภทผู้ประกอบการ + ตอบข้อ 1.6 → ผ่านทุกข้อ, ลบไฟล์/มีคดี → ไม่ผ่าน', async function () {
     click('input[data-opt="1.1"][value="community"]');
     var slots = await attachRequired();
     assert(slots.length === 7, 'ควรมีไฟล์จำเป็น 7 ช่อง แต่พบ ' + slots.length);
-    // KBS-96 ประวัติการดำเนินคดี: กดรับรองตนเอง ไม่มีช่องแนบไฟล์ · ช่องไม่บังคับไม่มีคำว่า (ถ้ามี)
+    // KBS-125 ประวัติการดำเนินคดี: เลือก 1 จาก 2 ช่อง ไม่มีช่องแนบไฟล์ · ช่องไม่บังคับไม่มีคำว่า (ถ้ามี) (KBS-96)
     assert(!$('[data-slot-box="1.6a"]'), 'ข้อ 1.6 ต้องไม่มีช่องแนบไฟล์');
     assert(!$$('.slot legend').some(function (l) { return /ถ้ามี/.test(l.textContent); }), 'หัวช่องแนบไฟล์ต้องไม่มีคำว่า (ถ้ามี)');
-    assert(pill('1.6') === 'ยังไม่ครบ', 'ยังไม่กดรับรอง ข้อ 1.6 ต้องยังไม่ครบ: ' + pill('1.6'));
-    click('input[data-certify="1.6"]');
-    await waitFor(function () { return pill('1.6') === 'ผ่าน'; }, 'กดรับรองแล้วข้อ 1.6 ผ่าน');
+    assert(pill('1.6') === 'ยังไม่ครบ', 'ยังไม่ตอบ ข้อ 1.6 ต้องยังไม่ครบ: ' + pill('1.6'));
+    assert($$('input[data-opt="1.6"]').length === 2, 'ข้อ 1.6 ต้องมี 2 ช่องให้เลือก');
+    click('input[data-opt="1.6"][value="certify"]');
+    await waitFor(function () { return pill('1.6') === 'ผ่าน'; }, 'ไม่มีคดี ข้อ 1.6 ผ่าน');
     ['1.1', '1.2', '1.3', '1.4', '1.5', '1.6'].forEach(function (id) { assert(pill(id) === 'ผ่าน', 'ข้อ ' + id + ' ยังไม่ผ่าน: ' + pill(id)); });
     assert(/6\/6/.test(text('#panel')), 'แผงคะแนนต้องแสดงคุณสมบัติ 6/6');
-    click('input[data-certify="1.6"]');
-    await waitFor(function () { return pill('1.6') === 'ยังไม่ครบ'; }, 'ยกเลิกรับรองแล้วข้อ 1.6 ไม่ผ่าน');
-    click('input[data-certify="1.6"]');
-    await waitFor(function () { return pill('1.6') === 'ผ่าน'; }, 'กดรับรองอีกครั้ง');
+    click('input[data-opt="1.6"][value="case"]');
+    await waitFor(function () { return pill('1.6') === 'ตัดสิทธิ์'; }, 'มีคดี ข้อ 1.6 ถูกตัดสิทธิ์');
+    click('input[data-opt="1.6"][value="certify"]');
+    await waitFor(function () { return pill('1.6') === 'ผ่าน'; }, 'เลือกไม่มีคดีอีกครั้ง');
     click('[data-slot-box="1.5a"] [data-del]');
     await okModal();
     await waitFor(function () { return pill('1.5') === 'ยังไม่ครบ'; }, 'ลบไฟล์แล้วข้อ 1.5 ไม่ผ่าน');
@@ -442,7 +443,7 @@
     await saved();
     var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.files['1.5a'].length === 2, 'เซิร์ฟเวอร์ต้องมี 2 ไฟล์ในข้อ 1.5');
-    assert(r.data.answers['1.6'] && r.data.answers['1.6'].choice === 'certify', 'เซิร์ฟเวอร์ต้องเก็บการรับรองข้อ 1.6: ' + JSON.stringify(r.data.answers['1.6']));
+    assert(r.data.answers['1.6'] && r.data.answers['1.6'].choice === 'certify', 'เซิร์ฟเวอร์ต้องเก็บคำตอบข้อ 1.6: ' + JSON.stringify(r.data.answers['1.6']));
   });
 
   test('KBS-101 ดูไฟล์ที่แนบ: รูปแสดงในกล่อง · PDF มีปุ่มเปิดในแท็บใหม่และดาวน์โหลด · Esc ปิดแล้วโฟกัสกลับปุ่มเดิม', async function () {
