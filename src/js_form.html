@@ -56,7 +56,7 @@ var Form = (function () {
         App.icon(icon) + '<b>' + label + '</b>' + (detail || '') + '</li>';
     }
     return '<section class="card application-tracking' + (summaryStep ? ' success' : '') + '" aria-labelledby="tracking-title">' +
-      '<div class="tracking-head"><div><h2 id="tracking-title">' + (summaryStep ? App.icon('check-circle', 24) + ' ส่งใบสมัครเรียบร้อยแล้ว' : 'ติดตามคำขอ') +
+      '<div class="tracking-head"><div><h2 id="tracking-title">' + (summaryStep ? App.icon('check-circle', 24) + ' ส่งใบสมัครเรียบร้อยแล้ว' : 'ติดตามใบสมัคร') +
       '</h2><p>เลขคำขอ <b class="tnum">' + esc(A.id) + '</b></p></div>' + Portal.statusPill(A) + '</div>' +
       '<ol class="tracking-timeline" aria-label="สถานะการพิจารณา">' +
       milestone('done', 'check-circle', 'ส่งใบสมัครแล้ว', submitted) +

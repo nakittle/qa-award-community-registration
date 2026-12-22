@@ -89,7 +89,7 @@ var Landing = (function () {
 
   function awards() {
     return '<section class="section" id="awards" tabindex="-1"><div class="wrap">' +
-      banner('north', 'ประเภทรางวัล', 'เลือกประเภทที่ตรงกับสถานประกอบการหรือผลิตภัณฑ์ของคุณ อีเมลเดียวยื่นได้หลายคำขอ') +
+      banner('north', 'ประเภทรางวัล', 'เลือกประเภทที่ตรงกับสถานประกอบการหรือผลิตภัณฑ์ของคุณ อีเมลเดียวยื่นได้หลายใบสมัคร') +
       '<div class="award-grid">' + B.awards.map(awardCard).join('') + '</div></div></section>';
   }
 
@@ -136,7 +136,7 @@ var Landing = (function () {
       '<div class="disclosures">' + B.awards.map(documents).join('') + '</div>' +
       '<div class="notice blue"><h3>' + icon('paperclip') + ' ข้อกำหนดไฟล์</h3>' +
       '<p>PDF, JPG, PNG, Word, Excel หรือ PowerPoint ไม่เกิน ' + esc(B.maxFileMb) + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ รวมไม่เกิน ' +
-      esc(B.maxFiles) + ' ไฟล์ต่อคำขอ</p><p><strong>ปิดเลขบัตรประชาชนในเอกสารก่อนแนบไฟล์</strong></p></div></div>' +
+      esc(B.maxFiles) + ' ไฟล์ต่อใบสมัคร</p><p><strong>ปิดเลขบัตรประชาชนในเอกสารก่อนแนบไฟล์</strong></p></div></div>' +
       (dl.length || crit ? '<div class="card">' + crit + (dl.length ? '<h3>ดาวน์โหลด</h3><ul class="dl-list">' + dl.map(function (d) {
         var url = webLink(d.link);
         // ลิงก์โฟลเดอร์ Google Drive (เช่น ตัวอย่างเอกสาร KBS-99) เปิดดูในแท็บใหม่ ไม่ใช่ไฟล์ให้ดาวน์โหลด
@@ -191,8 +191,8 @@ var Landing = (function () {
 
   function cta() {
     var open = B.window && B.window.open;
-    return '<section class="cta-band">' + scene('close') + '<div class="wrap"><div><h2>' + (open ? 'เริ่มสมัครรางวัล' : 'ติดตามคำขอของคุณ') + '</h2>' +
-      '<p>ใช้อีเมลเดิมเพื่อดูคำขอและติดตามสถานะ</p></div>' +
+    return '<section class="cta-band">' + scene('close') + '<div class="wrap"><div><h2>' + (open ? 'เริ่มสมัครรางวัล' : 'ติดตามใบสมัครของคุณ') + '</h2>' +
+      '<p>ใช้อีเมลเดิมเพื่อดูใบสมัครและติดตามสถานะ</p></div>' +
       '<button class="btn btn-gold btn-lg" data-go="portal">' + (App.S.email ? 'ใบสมัครของฉัน' : open ? 'สมัครรางวัลออนไลน์' : 'เข้าสู่ระบบ') +
       icon('arrow-right') + '</button></div></section>';
   }
