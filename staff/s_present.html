@@ -283,6 +283,7 @@ var Present = (function () {
   function evict(want) {
     var keep = {}, sum = 0;
     want.forEach(function (w) { keep[w[1]] = true; });
+    if (P.deck && P.deck.view) keep[P.deck.view.fid] = true;
     var ids = Object.keys(P.F).filter(function (k) { return P.F[k].state === 'ok'; }).sort(function (p, q) { return P.F[p].used - P.F[q].used; });
     ids.forEach(function (k) { sum += P.F[k].size; });
     ids.forEach(function (k) {
@@ -385,8 +386,9 @@ var Present = (function () {
   }
   function slideSum(a, d) {
     var th = P.data.threshold;
-    var photos = d.photos.map(function (p) {
-      return '<figure class="pr-fig">' + photo(p.files[0]) + '<figcaption>' + esc(p.label) + '</figcaption></figure>';
+    var photos = d.photos.map(function (p, i) {
+      return '<figure class="pr-fig">' + photo(p.files[0]) + '<figcaption>' + esc(p.label) + (p.files.length > 1 ?
+        '<button class="btn btn-sm btn-ghost" type="button" data-photos="' + i + '" aria-label="ดู' + esc(p.label) + 'ทั้งหมด ' + p.files.length + ' ภาพ">' + icon('image', 16) + '<span>ดูทั้งหมด ' + p.files.length + ' ภาพ</span></button>' : '') + '</figcaption></figure>';
     }).join('');
     var secs = d.sections.filter(function (x) { return x.max > 0; }).map(function (x) {
       return '<div class="s-bar"><div class="lb">' + esc(x.title) + '</div><div class="val tnum">' + fmt.d1(x.score) + '<small>/' + fmt.n(x.max) + '</small></div>' +
@@ -683,6 +685,9 @@ var Present = (function () {
     }
     if (tag === 'SELECT' || e.altKey || e.ctrlKey || e.metaKey) return;
     var open = !document.getElementById('pr-view').hidden;
+    // กรอบภาพประกอบที่มีหลายภาพ: เลื่อนทีละภาพก่อน (รีโมตพรีเซนต์ส่ง PageUp/PageDown) หมดแล้วจึงเปลี่ยนสไลด์
+    var turn = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
+    if (open && turn && movePhoto(turn)) return e.preventDefault();
     // Space บนรูปที่เพิ่งปิดการขยาย = หน้าถัดไป (Enter ยังขยายได้)
     if (e.key === 'ArrowRight' || (e.key === 'PageDown' && !open) || (e.key === ' ' && (tag !== 'BUTTON' || t.hasAttribute('data-zoom')))) { e.preventDefault(); next(); }
     else if (e.key === 'ArrowLeft' || (e.key === 'PageUp' && !open)) { e.preventDefault(); prev(); }
@@ -726,7 +731,9 @@ var Present = (function () {
       drawSlide();
       return document.getElementById('pr-slide').focus();
     }
-    if (b.hasAttribute('data-zoom')) { var z = b.getAttribute('data-zoom').split(':'); return showFile(P.F[z[0]], z[0], Number(z[1]), b); }
+    if (b.hasAttribute('data-photos')) return showPhoto(Number(b.getAttribute('data-photos')), 0, b);
+    if (b.id === 'pr-ph-prev' || b.id === 'pr-ph-next' || b.hasAttribute('data-photo-again')) { b.focus(); return movePhoto(b.id === 'pr-ph-prev' ? -1 : b.id === 'pr-ph-next' ? 1 : 0); }
+    if (b.hasAttribute('data-zoom')) { var z = b.getAttribute('data-zoom').split(':'), slot = photoSlot(z[0]); if (slot >= 0) return showPhoto(slot, 0, b); return showFile(P.F[z[0]], z[0], Number(z[1]), b); }
     if (b.hasAttribute('data-file')) return openFile(b.getAttribute('data-file'), b);
   }
   /** ไฟล์ที่แสดงบนสไลด์ไม่ได้ (Word ฯลฯ): โหลดเมื่อกด แล้วให้ลิงก์เปิดในแท็บใหม่
@@ -756,6 +763,45 @@ var Present = (function () {
     P.deck.view = { fid: fid, back: btn };
     (document.getElementById('pr-view-b') || document.getElementById('pr-view-x')).focus();
   }
+  function photosOf() { var s = step(), x = P.det[P.deck.apps[Math.max(0, P.deck.n)].id]; return s && s.kind === 'sum' && x && x.d ? x.d.photos : []; }
+  /** ช่องภาพประกอบที่มีไฟล์นี้และมีมากกว่า 1 ภาพ (ไม่มี = -1) */
+  function photoSlot(fid) {
+    var out = -1;
+    photosOf().forEach(function (p, i) { if (p.files.length > 1 && p.files[0].id === fid) out = i; });
+    return out;
+  }
+  /** กรอบขยายของช่องภาพประกอบที่แนบหลายภาพ (KBS-122): ภาพแรกอยู่บนสไลด์แล้ว ภาพที่เหลือโหลดเมื่อเปิดดู · again = ผู้ใช้กดลองใหม่ (ไม่โหลดซ้ำเองเมื่อล้ม) */
+  function showPhoto(slot, i, btn, again) {
+    var D = P.deck, p = photosOf()[slot], f = p.files[i], n = p.files.length, my = ++P.vq, was = D.view, focusId = (document.activeElement || {}).id;
+    var x = P.F[f.id], v = document.getElementById('pr-view');
+    D.view = { fid: f.id, home: p.files[0].id, slot: slot, i: i, back: btn || (was && was.back) };
+    if (!x || x.state === 'loading' || (x.state === 'err' && again)) {
+      file(D.apps[D.n].id, f.id).then(function (r) { if (r && P.deck === D && my === P.vq) showPhoto(slot, i); });
+      x = P.F[f.id];
+    }
+    var no = x.state === 'err' ? x.msg : x.no;
+    v.innerHTML = '<div class="pr-view-h"><b id="pr-view-t">' + esc(p.label) + ' · ภาพ ' + (i + 1) + '/' + n + (f.extra ? ' <span class="pr-extra">ส่งเพิ่ม</span>' : '') + '</b>' +
+      '<button class="btn btn-sm btn-ghost" type="button" id="pr-ph-prev"' + (i ? '' : ' disabled') + '>' + icon('chevron-left', 16) + 'ภาพก่อน</button>' +
+      '<button class="btn btn-sm btn-ghost" type="button" id="pr-ph-next"' + (i < n - 1 ? '' : ' disabled') + '>ภาพถัดไป' + icon('chevron-right', 16) + '</button>' +
+      (x.state === 'ok' ? '<a class="btn btn-sm btn-ghost" href="' + esc(x.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' : '') +
+      '<button class="btn btn-sm" type="button" id="pr-view-x">' + icon('x', 16) + ' ปิด</button></div>' +
+      (x.state === 'loading' ? waitBox('กำลังโหลดภาพ…') : no ? '<div class="pr-ph none" role="alert">' + icon('alert-circle', 32) + '<span>' + esc(no) + '</span>' +
+        (x.state === 'err' ? '<button class="btn btn-sm btn-ghost" type="button" data-photo-again>ลองอีกครั้ง</button>' : '') + '</div>' :
+        '<img src="' + esc(x.url) + '" alt="' + esc(p.label) + ' ภาพ ' + (i + 1) + '">');
+    v.hidden = false;
+    backdrop(true);
+    // วาดใหม่แล้วโฟกัสอยู่ปุ่มเดิม จะได้กดต่อได้ทันที
+    var at = /^pr-ph-/.test(focusId || '') && document.getElementById(focusId);
+    (at && !at.disabled ? at : document.getElementById('pr-view-x')).focus();
+    if (x.state !== 'loading') Staff.announce(p.label + ' ภาพ ' + (i + 1) + ' จาก ' + n);
+  }
+  /** เลื่อนภาพในกรอบขยาย (0 = โหลดภาพนี้ใหม่) · ไม่มีภาพทางนั้นแล้ว → false */
+  function movePhoto(dir) {
+    var w = P.deck.view, p = w && w.slot !== undefined && photosOf()[w.slot];
+    if (!p || !p.files[w.i + dir]) return false;
+    showPhoto(w.slot, w.i + dir, null, !dir);
+    return true;
+  }
   /** สไลด์และแถบควบคุมข้างหลังกรอบหลักฐาน: inert ขณะเปิดกรอบ */
   function backdrop(on) {
     ['pr-slide', 'pr-ctrl'].forEach(function (id) { var el = document.getElementById(id); if (el) el.inert = on; });
@@ -767,10 +813,10 @@ var Present = (function () {
     if (!v || v.hidden) return;
     v.hidden = true; v.innerHTML = '';
     backdrop(false);
-    var w = P.deck && P.deck.view, slide = document.getElementById('pr-slide');
+    var w = P.deck && P.deck.view, slide = document.getElementById('pr-slide'), home = w && (w.home || w.fid);
     if (P.deck) P.deck.view = null;
     var back = !toSlide && w ? (w.back && w.back.isConnected ? w.back : Array.prototype.filter.call(slide.querySelectorAll('button'), function (b) {
-      return b.getAttribute('data-file') === w.fid || String(b.getAttribute('data-zoom')).split(':')[0] === w.fid;
+      return b.getAttribute('data-file') === home || String(b.getAttribute('data-zoom')).split(':')[0] === home;
     })[0]) : null;
     (back || slide).focus();
   }

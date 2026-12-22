@@ -96,3 +96,9 @@ test('แถว "แบบฟอร์มประวัติความเป
   assert.equal(B.historyForm, undefined);
   assert.ok(!g.sheets.get('ตั้งค่า').rows.some((r) => r[0] === 'historyFormUrl'));
 });
+
+test('แนะนำให้แนบแบบฟอร์มประวัติเป็น PDF ทั้งหน้าแรกและช่องแนบ โดยยังรับ Word (KBS-122)', () => {
+  const { HF, Landing } = web(), html = Landing.render();
+  assert.match(html.slice(html.indexOf('hist-forms'), html.indexOf('hf-grid')), /บันทึกเป็น PDF ก่อนแนบ/);
+  for (const a of B.awards) assert.match(HF.slot(a), /บันทึกเป็น PDF ก่อนแนบ[\s\S]*แนบไฟล์ Word ได้เช่นกัน/, a.code);
+});
