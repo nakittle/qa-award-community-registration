@@ -39,12 +39,15 @@ var Terms = (function () {
     ];
   }
 
+  /** ชื่อรางวัลเป็นคำทับศัพท์ เบราว์เซอร์ตัดกลางคำเป็น "อ" / "วอร์ด" จึงกันไว้เฉพาะคำนี้ */
+  function para(text) { return esc(text).replace(/ควอลิตี้|อวอร์ด/g, '<span class="nowrap">$&</span>'); }
+
   /** รายการข้อกำหนด ใช้ทั้งหน้านี้และตอนเปิดอ่านซ้ำในขั้นตรวจทาน · tag = ระดับหัวข้อ */
   function list(tag) {
     tag = tag || 'h4';
     return '<ol class="terms-list">' + sections().map(function (s, i) {
       return '<li class="card"><' + tag + '>' + (i + 1) + '. ' + esc(s[0]) + '</' + tag + '>' +
-        s[1].map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</li>';
+        s[1].map(function (p) { return '<p>' + para(p) + '</p>'; }).join('') + '</li>';
     }).join('') + '</ol>';
   }
 
@@ -57,7 +60,7 @@ var Terms = (function () {
     return '<main class="portal dashboard terms"><div class="wrap"><header class="app-header"><div class="app-header-main">' +
       '<nav class="breadcrumbs" aria-label="เส้นทางหน้าเว็บ"><ol><li><a href="#" data-go="home">หน้าแรก</a></li>' +
       '<li><a href="#" data-go="portal">ใบสมัครของฉัน</a></li><li aria-current="page">ข้อกำหนดและเงื่อนไข</li></ol></nav>' +
-      '<h1 tabindex="-1" id="qa-title">ข้อกำหนด เงื่อนไข และคำรับรองการยื่นใบสมัครโครงการประกวดรางวัล อย. ควอลิตี้ อวอร์ด ประจำปี ' + esc(B.settings.awardYear) + '</h1>' +
+      '<h1 tabindex="-1" id="qa-title">' + para('ข้อกำหนด เงื่อนไข และคำรับรองการยื่นใบสมัครโครงการประกวดรางวัล อย. ควอลิตี้ อวอร์ด ประจำปี ' + (B.settings.awardYear || '')) + '</h1>' +
       '<p class="terms-award">' + App.icon('award', 16) + '<span>ประเภทที่เลือก <b>' + esc(aw.title) + '</b></span></p></div></header>' +
       '<p class="terms-intro">ก่อนเริ่มกรอกใบสมัคร โปรดอ่านและทำความเข้าใจเงื่อนไขต่อไปนี้อย่างละเอียด</p>' +
       list('h2') +

@@ -96,7 +96,7 @@ test('หน้าข้อกำหนดมี 6 หัวข้อ ช่อ�
 test('ข้อความตรงกับกติกาของระบบ: ประเภทรางวัล จำนวนผลิตภัณฑ์ การล็อกหลังส่ง และการขอเอกสารเพิ่ม', () => {
   const { html, B } = page('annual'), t = plain(html), by = (id) => B.awards.find((a) => a.id === id);
   assert.match(t, /ใบสมัคร 1 ใบใช้สมัครได้ 1 ประเภทรางวัล/);
-  assert.ok(html.includes(esc(by('best').notice)), 'เงื่อนไข Best of the best ใช้ข้อความเดียวกับการ์ดเลือกประเภท');
+  assert.ok(t.includes(by('best').notice), 'เงื่อนไข Best of the best ใช้ข้อความเดียวกับการ์ดเลือกประเภท');
   for (const id of ['product', 'export']) assert.ok(html.includes(esc(by(id).title)), id);
   assert.ok(t.includes('จำนวน ' + by('product').samples + ' ชิ้น'));
   assert.match(t, /เมื่อกดส่งใบสมัครแล้ว.*แก้ไขไม่ได้/);
