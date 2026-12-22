@@ -125,12 +125,12 @@ test('อีเมลอื่นเปิด/แก้/ส่ง/แนบ/ล�
   const { id } = placed(g, EMAIL, 'annual');
   const up = g.call('apiUpload', EMAIL, id, '1.1a', 'a.pdf', 'application/pdf', PDF);
   const bad = 'intruder@x.com';
-  throws(() => g.call('apiGetApp', bad, id), /ไม่พบคำขอ/);
-  throws(() => g.call('apiSaveApp', bad, id, { applicant: { name: 'x' } }), /ไม่พบคำขอ/);
-  throws(() => g.call('apiSubmit', bad, id, {}), /ไม่พบคำขอ/);
-  throws(() => g.call('apiUpload', bad, id, '1.1a', 'a.pdf', 'application/pdf', PDF), /ไม่พบคำขอ/);
-  throws(() => g.call('apiDeleteFile', bad, id, up.file.id), /ไม่พบคำขอ/);
-  throws(() => g.call('apiGetApp', EMAIL, 'QA70-A-9999'), /ไม่พบคำขอ/);
+  throws(() => g.call('apiGetApp', bad, id), /ไม่พบใบสมัคร/);
+  throws(() => g.call('apiSaveApp', bad, id, { applicant: { name: 'x' } }), /ไม่พบใบสมัคร/);
+  throws(() => g.call('apiSubmit', bad, id, {}), /ไม่พบใบสมัคร/);
+  throws(() => g.call('apiUpload', bad, id, '1.1a', 'a.pdf', 'application/pdf', PDF), /ไม่พบใบสมัคร/);
+  throws(() => g.call('apiDeleteFile', bad, id, up.file.id), /ไม่พบใบสมัคร/);
+  throws(() => g.call('apiGetApp', EMAIL, 'QA70-A-9999'), /ไม่พบใบสมัคร/);
   // ลบไฟล์ของคำขออื่นผ่านคำขอตัวเองไม่ได้
   const mine = g.call('apiCreateApp', bad, 'annual').id;
   throws(() => g.call('apiDeleteFile', bad, mine, up.file.id), /ไม่พบไฟล์/);

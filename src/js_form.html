@@ -31,7 +31,7 @@ var Form = (function () {
   var steps = [];     // [{id, title}]
   var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0, pendingOf = {}, nextSave = null;
   var CONFLICT_RE = /หน้าจออื่น/;
-  var SENT_RE = /คำขอนี้ส่งแล้ว/;
+  var SENT_RE = /(ใบสมัคร|คำขอ)นี้ส่งแล้ว/; // คำเดิมไว้รองรับช่วงเพิ่ง deploy ที่เซิร์ฟเวอร์อาจยังเป็นรุ่นก่อน (KBS-121)
   var FILE_TYPES_TEXT = 'PDF, JPG, PNG, Word, Excel, PowerPoint';
   var retryN = 0; // จำนวนครั้งที่บันทึกล้มเหลวติดกัน (เน็ตหลุด/ระบบหนาแน่น) — ลองใหม่เองแบบเว้นระยะเพิ่มขึ้น
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
@@ -88,7 +88,7 @@ var Form = (function () {
   }
   function docReturn() {
     if (anyUploading()) { App.toast('กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง', true); return; }
-    App.ask('ส่งเอกสารเพิ่มเติมของคำขอ ' + A.id + ' ?\nเมื่อส่งแล้วจะแนบไฟล์เพิ่มไม่ได้', 'ส่งเอกสารเพิ่มเติม').then(function (ok) {
+    App.ask('ส่งเอกสารเพิ่มเติมของใบสมัคร ' + A.id + ' ?\nเมื่อส่งแล้วจะแนบไฟล์เพิ่มไม่ได้', 'ส่งเอกสารเพิ่มเติม').then(function (ok) {
       if (!ok) return;
       var app = A, em = S.token, btn = document.getElementById('doc-return'), req = docReq();
       if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = 'กำลังส่ง…'; }
@@ -153,11 +153,11 @@ var Form = (function () {
     var sent = SENT_RE.test(App.errMsg(err));
     if (S.token !== em) return; // ออกจากระบบไปแล้ว
     if (S.app !== app) { // กลับหน้ารายการหรือเปิดคำขออื่นไปแล้ว: แจ้งอย่างเดียว ไม่พากลับเข้าฟอร์ม
-      App.toast('คำขอ ' + app.id + (sent ? ' ส่งแล้ว การแก้ไขหลังจากส่งไม่ถูกบันทึก'
-        : ' ถูกแก้ไขจากหน้าจออื่น การแก้ไขล่าสุดในหน้านี้ไม่ถูกบันทึก กรุณาเปิดคำขอเพื่อดูข้อมูลล่าสุด'), true);
+      App.toast('ใบสมัคร ' + app.id + (sent ? ' ส่งแล้ว การแก้ไขหลังจากส่งไม่ถูกบันทึก'
+        : ' ถูกแก้ไขจากหน้าจออื่น การแก้ไขล่าสุดในหน้านี้ไม่ถูกบันทึก กรุณาเปิดใบสมัครเพื่อดูข้อมูลล่าสุด'), true);
       return;
     }
-    App.toast(sent ? 'คำขอนี้ส่งแล้ว การแก้ไขหลังจากส่งไม่ถูกบันทึก' : 'ใบสมัครนี้ถูกแก้ไขจากหน้าจออื่น ระบบโหลดข้อมูลล่าสุดแล้ว', true);
+    App.toast(sent ? 'ใบสมัครนี้ส่งแล้ว การแก้ไขหลังจากส่งไม่ถูกบันทึก' : 'ใบสมัครนี้ถูกแก้ไขจากหน้าจออื่น ระบบโหลดข้อมูลล่าสุดแล้ว', true);
     App.api('apiGetApp', em, app.id).then(function (r) {
       if (S.app !== app) return;
       var step = S.step;
@@ -190,7 +190,7 @@ var Form = (function () {
       delete unsaved[A.id];
       // เวอร์ชันต่าง แต่ครั้งก่อนไม่รู้ผลการบันทึก: อาจเป็นเวอร์ชันของหน้านี้เอง ให้ settleSave ตัดสิน
       if (!locked() && (String(u.base) === String(A.updatedAt) || u.unsure)) { A.data = u.data; A.updatedAt = u.base; A.unsure = u.unsure; restored = true; }
-      else App.toast('ข้อมูลที่ยังไม่ได้บันทึกจากครั้งก่อนใช้ไม่ได้ เพราะคำขอนี้ถูกแก้ไขหรือส่งไปแล้วจากหน้าจออื่น', true);
+      else App.toast('ข้อมูลที่ยังไม่ได้บันทึกจากครั้งก่อนใช้ไม่ได้ เพราะใบสมัครนี้ถูกแก้ไขหรือส่งไปแล้วจากหน้าจออื่น', true);
     }
     App.go('form');
     if (restored) {
@@ -209,7 +209,7 @@ var Form = (function () {
     S.apps = null;
     var app = A;
     S.flushing = flush().then(function () { return queue; }).then(function () { // รอทั้งคิว (รวมไฟล์ที่กำลังอัปโหลด)
-      if (app && unsaved[app.id]) App.toast('คำขอ ' + app.id + ' ยังบันทึกไม่สำเร็จ ระบบจะลองต่อให้ — ถ้ายังไม่สำเร็จ เปิดคำขอนี้อีกครั้งเพื่อบันทึกต่อ (ข้อมูลยังอยู่ในหน้านี้ อย่าปิดหน้าเว็บ)', true);
+      if (app && unsaved[app.id]) App.toast('ใบสมัคร ' + app.id + ' ยังบันทึกไม่สำเร็จ ระบบจะลองต่อให้ — ถ้ายังไม่สำเร็จ เปิดใบสมัครนี้อีกครั้งเพื่อบันทึกต่อ (ข้อมูลยังอยู่ในหน้านี้ อย่าปิดหน้าเว็บ)', true);
     });
     S.app = null;
   }
@@ -1119,7 +1119,7 @@ var Form = (function () {
       if (file.size > B.maxFileMb * 1024 * 1024) { rejectFile(file.name + ': ไฟล์ใหญ่เกิน ' + B.maxFileMb + ' MB'); return; }
       if (app.review && app.review.stage === 'docs') { // เอกสารที่เจ้าหน้าที่ขอเพิ่ม มีเพดานของรอบนั้นเอง
         if (B.maxReqFiles && reqTotal(app) >= B.maxReqFiles) { rejectFile('รอบนี้แนบไฟล์เพิ่มครบ ' + B.maxReqFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่เพิ่งแนบ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }
-      } else if (B.maxFiles && fileTotal(app) >= B.maxFiles) { rejectFile('คำขอนี้แนบไฟล์ครบ ' + B.maxFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }
+      } else if (B.maxFiles && fileTotal(app) >= B.maxFiles) { rejectFile('ใบสมัครนี้แนบไฟล์ครบ ' + B.maxFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }
       uploading[slotKey] = (uploading[slotKey] || 0) + 1;
       rerenderItem(item.id, slotKey);
       // อ่านไฟล์เมื่อถึงคิวเท่านั้น (ไม่อ่านทุกไฟล์เข้าหน่วยความจำพร้อมกัน — มือถือจะค้าง)

@@ -268,7 +268,7 @@ function writeApp_(rowNum, obj) {
   var sh = sheet_(SHEET_APPS);
   if (idAt_(sh, rowNum) !== String(obj.id)) {
     var again = findApp_(obj.id);
-    if (!again) throw new Error('ไม่พบคำขอ ' + obj.id + ' ในแท็บใบสมัคร (แถวอาจถูกลบ)');
+    if (!again) throw new Error('ไม่พบใบสมัคร ' + obj.id + ' ในแท็บใบสมัคร (แถวอาจถูกลบ)');
     rowNum = again.row;
   }
   wrote_ = true;

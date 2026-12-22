@@ -12,7 +12,7 @@ var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของ�
 var MAX_FILES_PER_REQUEST = 30; // ไฟล์ที่แนบเพิ่มได้ต่อการขอเอกสาร 1 รอบ แยกจาก 100 ไฟล์แรก: ส่งแล้วลบไฟล์เดิมไม่ได้ ถ้านับรวมจะส่งเอกสารที่ขอไม่ได้เลย (KBS-94)
 var STORAGE_WARN_RATIO = 0.9; // ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือนผู้ดูแล 1 ครั้ง (KBS-36)
 var STORAGE_FULL_MSG = 'พื้นที่เก็บไฟล์ของระบบเต็มแล้ว ขณะนี้แนบไฟล์เพิ่มไม่ได้ กรุณาแจ้งผู้ดูแลระบบ';
-var FILE_LIMIT_MSG = 'คำขอนี้แนบไฟล์ครบ ' + MAX_FILES_PER_APP + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว';
+var FILE_LIMIT_MSG = 'ใบสมัครนี้แนบไฟล์ครบ ' + MAX_FILES_PER_APP + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว';
 var MAX_JSON_CHARS = 45000; // 1 เซลล์ใน Google Sheets เก็บได้ไม่เกิน 50,000 ตัวอักษร
 // ชนิดไฟล์ที่รับ → ชื่อที่แสดงในข้อความ และรูปแบบเนื้อไฟล์ (pdf/jpg/png ตรวจไบต์ตรง ๆ · Office แบบใหม่ = ZIP, แบบเก่า = OLE)
 // ไม่รับไฟล์ที่มีมาโคร (.docm/.xlsm/.pptm)
@@ -54,7 +54,7 @@ function normEmail_(email) {
 function ownApp_(email, id) {
   var e = normEmail_(email);
   var hit = findApp_(id);
-  if (!hit || String(hit.obj.email).trim().toLowerCase() !== e) throw new Error('ไม่พบคำขอนี้ในอีเมลของคุณ');
+  if (!hit || String(hit.obj.email).trim().toLowerCase() !== e) throw new Error('ไม่พบใบสมัครนี้ในอีเมลของคุณ');
   return hit;
 }
 
@@ -113,7 +113,7 @@ function apiCreateApp_(token, awardId) {
   var w = applyWindow_();
   if (!w.open) throw new Error(w.reason);
   return withLock_(function () {
-    if (appsByEmail_(e).length >= MAX_APPS_PER_EMAIL) throw new Error('อีเมลนี้มีคำขอครบ ' + MAX_APPS_PER_EMAIL + ' รายการแล้ว กรุณาติดต่อผู้ดูแล');
+    if (appsByEmail_(e).length >= MAX_APPS_PER_EMAIL) throw new Error('อีเมลนี้มีใบสมัครครบ ' + MAX_APPS_PER_EMAIL + ' รายการแล้ว กรุณาติดต่อผู้ดูแล');
     var id = nextAppId_(award);
     var now = nowIso_();
     appendApp_({
@@ -162,7 +162,7 @@ function apiGetApp_(token, id) {
   var data = null;
   try { data = JSON.parse(o.json); } catch (err) { data = null; }
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw adminError_('data', 'เปิดคำขอ ' + o.id + ' ไม่ได้ เพราะข้อมูลในระบบอ่านไม่ออก กรุณาแจ้งผู้ดูแลระบบพร้อมเลขคำขอ');
+    throw adminError_('data', 'เปิดใบสมัคร ' + o.id + ' ไม่ได้ เพราะข้อมูลในระบบอ่านไม่ออก กรุณาแจ้งผู้ดูแลระบบพร้อมเลขคำขอ');
   }
   return {
     id: o.id, award: o.award, status: o.status, createdAt: o.createdAt, updatedAt: o.updatedAt,
@@ -262,7 +262,7 @@ function apiSaveApp_(token, id, data, baseUpdatedAt) {
   var files = filesMap_(String(id == null ? '' : id));
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
-    if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว แก้ไขไม่ได้');
+    if (hit.obj.status === STATUS_SUBMITTED) throw new Error('ใบสมัครนี้ส่งแล้ว แก้ไขไม่ได้');
     var award = award_(hit.obj.award);
     var clean = cleanData_(award, data);
     // ครั้งก่อนบันทึกสำเร็จแต่คำตอบมาไม่ถึงหน้าเว็บ แล้วส่งชุดเดิมซ้ำ → ไม่ใช่การแก้จากหน้าจออื่น (KBS-94)
@@ -301,7 +301,7 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
   var email = sessionEmail_(token);
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
-    if (hit.obj.status === STATUS_SUBMITTED) throw new Error('คำขอนี้ส่งแล้ว');
+    if (hit.obj.status === STATUS_SUBMITTED) throw new Error('ใบสมัครนี้ส่งแล้ว');
     var w = applyWindow_();
     if (!w.open) throw new Error(w.reason);
     checkBase_(hit.obj, baseUpdatedAt);
@@ -640,7 +640,7 @@ function apiGetFile_(token, id, fileId) {
   var hit = ownApp_(email, id);
   var fid = typeof fileId === 'string' ? fileId.trim() : '';
   var rec = fid ? filesOf_(hit.obj.id).filter(function (f) { return String(f.fileId) === fid; })[0] : null;
-  if (!rec) throw new Error('ไม่พบไฟล์นี้ในคำขอ ' + hit.obj.id + ' (อาจลบไปแล้ว) กรุณาโหลดหน้าใหม่');
+  if (!rec) throw new Error('ไม่พบไฟล์นี้ในใบสมัคร ' + hit.obj.id + ' (อาจลบไปแล้ว) กรุณาโหลดหน้าใหม่');
   var file;
   try {
     file = DriveApp.getFileById(fid);
@@ -664,7 +664,7 @@ function apiDeleteFile_(token, id, fileId) {
   return withLock_(function () {
     var hit = ownApp_(email, id);
     var rec = filesOf_(id).filter(function (f) { return f.fileId === fileId; })[0];
-    if (hit.obj.status === STATUS_SUBMITTED && !rec) throw new Error('คำขอนี้ส่งแล้ว ลบไฟล์ไม่ได้');
+    if (hit.obj.status === STATUS_SUBMITTED && !rec) throw new Error('ใบสมัครนี้ส่งแล้ว ลบไฟล์ไม่ได้');
     if (!rec) throw new Error('ไม่พบไฟล์');
     if (hit.obj.status === STATUS_SUBMITTED) docReqDeleteCheck_(hit.obj, rec); // ลบได้เฉพาะไฟล์ที่เพิ่งแนบหลังการขอ (KBS-51)
     var file = null;
