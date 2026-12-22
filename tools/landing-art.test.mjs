@@ -24,8 +24,8 @@ function renderLanding(open = true, scenes = QA_SCENES) {
     icon: () => '', medal: () => '<span class="medal-art"></span>', S: {},
     B: { settings: { heroTitle: 'อย. ควอลิตี้ อวอร์ด' }, window: { open }, awards: [], content: {}, criteriaPdf: {}, maxFileMb: 10, maxFiles: 100 }
   };
-  const context = { App, window: { QA_SCENES: scenes }, document: {} };
-  runInNewContext(read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
+  const context = { App, window: { QA_SCENES: scenes }, document: { addEventListener() {} } };
+  runInNewContext(read('src/js_history.html').replace(/<\/?script>/g, '') + '\n' + read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
   return context.Landing.render();
 }
 

@@ -23,8 +23,8 @@ const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</
 /** วาดหน้าแรกจากข้อมูลที่เซิร์ฟเวอร์ส่งจริง */
 function landing(B) {
   const App = { esc, icon: (n) => '<i data-i="' + n + '"></i>', B, S: {}, medal: () => '' };
-  const context = { App, window: {}, document: {} };
-  runInNewContext(SHARED + '\n' + read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
+  const context = { App, window: {}, document: { addEventListener() {} } };
+  runInNewContext(SHARED + '\n' + read('src/js_history.html').replace(/<\/?script>/g, '') + '\n' + read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
   return context.Landing.render();
 }
 

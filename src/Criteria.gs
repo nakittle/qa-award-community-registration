@@ -121,7 +121,7 @@ function qaPhoto_(key, label, hint) {
 /**
  * แบบฟอร์มประวัติความเป็นมา (KBS-107) — จำเป็นก่อนส่ง · หน้าผู้สมัครแสดงในขั้นแรก "ข้อมูลผู้สมัคร" (profile)
  * แต่ยังเป็นไฟล์ของข้อเกณฑ์เดิม (A 4.1 · P 3.5 · E 3.10) กรรมการจึงเห็นไฟล์ตอนให้คะแนนข้อนั้น
- * template: มีปุ่มดาวน์โหลดแบบฟอร์มตัวอย่าง (ลิงก์จากแถว historyFormUrl ในแท็บ "ตั้งค่า" · ว่าง = ปุ่มกดไม่ได้)
+ * template: มีปุ่มดาวน์โหลดแบบฟอร์มและดูตัวอย่างตามชุดของรางวัล (HistoryForm ใน js_history.html — KBS-114)
  */
 function qaHistoryFile_(key) {
   return { key: key, label: 'แบบฟอร์มประวัติความเป็นมา', required: true, profile: true, template: true,

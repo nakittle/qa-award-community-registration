@@ -1,5 +1,5 @@
 // KBS-107: ขั้นแรก "ข้อมูลผู้สมัคร" รวมแบบฟอร์มประวัติความเป็นมา (จำเป็น) และภาพประกอบ 3 ภาพ
-// พร้อมปุ่มดาวน์โหลดแบบฟอร์มตัวอย่าง (ใส่ลิงก์แถว historyFormUrl ในแท็บตั้งค่า · ว่าง = ปุ่มกดไม่ได้) — Google จำลอง ไม่แตะข้อมูลจริง
+// (แบบฟอร์มและตัวอย่างให้ดาวน์โหลด: tools/history-forms.test.mjs — KBS-114) — Google จำลอง ไม่แตะข้อมูลจริง
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -83,24 +83,11 @@ test('ส่งไม่ได้จนกว่าจะแนบแบบฟ�
   assert.ok(submit().scoreHi > 0);
 });
 
-test('ลิงก์แบบฟอร์มตัวอย่าง: แถว historyFormUrl ว่างไว้ (ค่าเริ่มต้น) = ไม่ส่งลิงก์ · ใส่ลิงก์ Drive แล้วได้ลิงก์ดาวน์โหลดตรง', () => {
-  const { g } = fresh();
-  const row = g.sheets.get('ตั้งค่า').rows.find((r) => r[0] === 'historyFormUrl');
-  assert.ok(row, 'ตั้งค่าระบบเพิ่มแถว historyFormUrl');
-  assert.equal(row[1], '');
-  assert.equal(plain(g.ctx.bootData_('apply')).historyForm, null);
-  const g2 = fresh().g;
-  g2.setSetting('historyFormUrl', 'https://drive.google.com/file/d/ABC_123/view?usp=sharing');
-  assert.deepEqual(plain(g2.ctx.bootData_('apply')).historyForm,
-    { view: 'https://drive.google.com/file/d/ABC_123/view', download: 'https://drive.google.com/uc?export=download&id=ABC_123' });
-  assert.equal(g.ctx.driveLinks_('javascript:alert(1)'), null, 'ไม่ใช่ https ไม่แสดง');
-});
-
-test('หน้าเว็บ: ไม่มีขั้น "ภาพประกอบ" แยก · ขั้นแรกมีช่องเอกสารและภาพ · ปุ่มแบบฟอร์มตัวอย่างกดไม่ได้เมื่อยังไม่มีลิงก์', () => {
+test('หน้าเว็บ: ไม่มีขั้น "ภาพประกอบ" แยก · ขั้นแรกมีช่องเอกสารและภาพ', () => {
   const form = readFileSync(new URL('../src/js_form.html', import.meta.url), 'utf8');
   assert.doesNotMatch(form, /id: 'photos', title: 'ภาพประกอบ'/);
   assert.match(form, /qaProfileSlots\(AW\)/);
-  assert.match(form, /ดาวน์โหลดแบบฟอร์มตัวอย่าง/);
+  assert.match(form, /slot\.template && canUp \? HistoryForm\.slot\(AW\)/);
   assert.match(form, /aria-disabled="true"/);
   assert.match(form, /ยังไม่ได้แนบ/);
   const landing = readFileSync(new URL('../src/js_landing.html', import.meta.url), 'utf8');
