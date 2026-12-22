@@ -1159,7 +1159,8 @@
   .fv-body { border: 1px solid var(--divider); border-radius: var(--radius-card); background: var(--page-bg); overflow: auto; }
   .fv-body .loading, .fv-body .notice, .fv-msg { margin: var(--space-4); }
   .fv-img { display: block; max-width: 100%; max-height: min(70vh, 720px); margin: 0 auto; object-fit: contain; }
-  .fv-pdf { max-height: min(70vh, 720px); }
+  .fv-body.has-pdf { display: flex; overflow: hidden; } /* จอเตี้ย: กรอบ PDF หดตามกล่อง เลื่อนที่เดียว (KBS-129) */
+  .fv-pdf { flex: 1; min-width: 0; max-height: min(70vh, 720px); }
   .fv-actions { display: flex; justify-content: flex-end; gap: var(--space-3); flex-wrap: wrap; }
   .fv-actions:empty { display: none; }
   /* ตัวอย่างแบบฟอร์มที่กรอกแล้ว: หน้ากระดาษอ่านได้บนมือถือโดยไม่ต้องซูม (KBS-114) */

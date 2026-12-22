@@ -687,6 +687,7 @@ var Form = (function () {
       if (viewer !== mine) { if (x.doc) x.doc.destroy(); return; } // ปิดกล่องไประหว่างอ่าน
       if (x.no) { body.innerHTML = '<p class="fv-msg" role="alert">' + esc(x.no) + ' กด "เปิดในแท็บใหม่" หรือ "ดาวน์โหลด" เพื่ออ่าน</p>'; return; }
       mine.wrap.querySelector('#fv-title span').insertAdjacentHTML('beforeend', ' <small class="muted">' + x.pages.length + ' หน้า</small>');
+      body.classList.add('has-pdf');
       body.innerHTML = '<div class="fv-pdf pdf-pages" tabindex="0" role="region" aria-live="off" aria-label="ตัวอย่าง ' + esc(r.name) + '">' + PdfView.pagesHtml(x) + '</div>';
       mine.off = PdfView.mount(body.firstChild, x);
     });
