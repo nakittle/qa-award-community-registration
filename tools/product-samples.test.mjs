@@ -49,6 +49,8 @@ test('ที่อยู่จัดส่งอยู่ในแท็บต�
   assert.match(row[1], /กองส่งเสริมงานคุ้มครองผู้บริโภค/);
   assert.match(row[1], /88\/24 ถนนติวานนท์/);
   assert.match(row[1], /11000/);
+  const year = g.ctx.DEFAULT_SETTINGS.find((r) => r[0] === 'awardYear')[1];
+  assert.deepEqual(row[1].match(/25\d\d/g), [year], 'ปีในที่อยู่ตรงกับปีรางวัล (KBS-117)');
   assert.ok(g.sheets.get('ตั้งค่า').objects().some((o) => Object.values(o).includes('sampleShipTo')), 'setup เขียนแถวลงแท็บ');
   assert.equal(g.ctx.bootData_('home').settings.sampleShipTo, row[1]);
 });
