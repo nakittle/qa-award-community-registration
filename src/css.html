@@ -477,12 +477,13 @@
   .cta-band .wrap { padding-block: var(--space-7); }
   .cta-band p { color: var(--divider); margin-top: var(--space-1); }
 
-  /* ---------- ภาพสถานที่สำคัญของหน้าแรก (KBS-112) · ภาพประดับ ข้อความอยู่บนพื้นกรมท่าเสมอ ---------- */
+  /* ---------- ภาพเอกลักษณ์ไทยของหน้าแรก (KBS-112, KBS-119) · ภาพประดับ ข้อความอยู่บนพื้นกรมท่าเสมอ ---------- */
   .scene { position: absolute; inset: 0; pointer-events: none; }
   .scene img { position: absolute; display: block; right: 0; bottom: 0; width: 100%; height: auto; }
-  /* ขอบบนของภาพกลืนกับพื้นกรมท่า ไม่เห็นรอยต่อทุกความสูง · จบก่อนถึงยอดอาคารเสมอ */
-  .scene img { mask-image: linear-gradient(transparent, #000 var(--scene-fade, 14%)); -webkit-mask-image: linear-gradient(transparent, #000 var(--scene-fade, 14%)); }
+  /* ขอบบนของภาพกลืนกับพื้นกรมท่า ไม่เห็นรอยต่อทุกความสูง · จบก่อนถึงยอดของสิ่งในภาพเสมอ */
+  .scene img { mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)); -webkit-mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)); }
   .scene-hero { --scene-fade: 38%; }
+  .scene-sukhothai { --scene-fade: 11%; }
   /* เว้นที่ใต้ปุ่มตามความสูงของสถานที่ในภาพ ซึ่งโตตามความกว้างจอ */
   .hero .wrap { padding-bottom: clamp(var(--space-9), 11vw, 14rem); }
   .section-banner {
@@ -506,7 +507,7 @@
   }
   @media (min-width: 1500px) {
     .landing .cta-band .scene img, .scene-hero img {
-      mask-image: linear-gradient(transparent, #000 var(--scene-fade, 14%)), linear-gradient(90deg, transparent, #000 var(--scene-side, 18%), #000 calc(100% - var(--scene-side, 18%)), transparent);
+      mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)), linear-gradient(90deg, transparent, #000 var(--scene-side, 18%), #000 calc(100% - var(--scene-side, 18%)), transparent);
       mask-composite: intersect; -webkit-mask-composite: source-in;
     }
     .scene-hero { --scene-side: max(0px, min(12%, 100vw - 2000px)); }
@@ -522,8 +523,19 @@
     .section-banner { align-items: flex-start; }
     .banner-copy { width: 100%; padding: var(--space-5) var(--space-5) 34vw; }
     .section-banner .scene img { height: auto; width: 185%; max-width: none; }
-    .landing .cta-band .wrap { padding-bottom: 42vw; }
+    .landing .cta-band .wrap { padding-bottom: 49vw; }
     .landing .cta-band .scene img { height: auto; width: 230%; max-width: none; right: -65%; }
+  }
+  /* ของชิ้นเล็กข้างหัวข้อ (KBS-119): อยู่ใต้หัวข้อในคอลัมน์ซ้าย จอเล็กอยู่ขวาของหัวข้อ */
+  .section-side { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+  .spot { position: relative; flex: none; display: block; width: 5rem; }
+  .spot img { display: block; width: 100%; height: auto; transform-origin: 50% 0; }
+  .spot-kite img { transform-origin: 50% 70%; }
+  @media (min-width: 1024px) {
+    .section-columns .section-side { display: block; }
+    .section-columns .spot { width: 12rem; margin: var(--space-5) 0 0 var(--space-6); }
+    #process .section-side { min-height: 0; }
+    .spot-kite { width: 7rem; margin-block: calc(-1 * var(--space-6)) calc(-1 * var(--space-5)); }
   }
   .site-footer { background: var(--inverse-bg); color: var(--inverse-text); }
   .site-footer .wrap { padding-block: var(--space-8) var(--space-5); }
@@ -1232,6 +1244,15 @@
     .landing .reveal:not(.shown), .landing h2.reveal:not(.shown)::before { animation-play-state: paused; }
     /* ภาพสถานที่สำคัญใน Hero ค่อย ๆ สว่างขึ้นจากพื้นกรมท่าครั้งเดียวตอนเปิดหน้า (KBS-112) */
     .scene-hero { animation: scene-in 1.6s var(--ease-emphasis) 200ms backwards; }
+    /* ของชิ้นเล็กไหวตามธรรมชาติแล้วหยุดนิ่ง ครั้งเดียวเมื่อเลื่อนถึง · วางเมาส์แล้วไหวอีกครั้ง (KBS-119) */
+    .spot.shown img { animation: sway 2.4s ease-in-out var(--dur-base) backwards; }
+    .spot.shown:hover img { animation: sway-again 2s ease-in-out; }
+    .spot-kite { --sway: -9deg; }
+    /* ฆ้องตั้งบนขา จึงไม่แกว่ง แต่มีวงเสียงแผ่ออกหนึ่งครั้ง */
+    .spot-gong { --sway: 0deg; }
+    .spot-gong::after { content: ""; position: absolute; left: 17%; top: 24%; width: 66%; aspect-ratio: 1; border: 2px solid var(--c-gold); border-radius: var(--radius-circle); opacity: 0; pointer-events: none; }
+    .spot-gong.shown::after { animation: ring 1.8s var(--ease-out) var(--dur-focal); }
+    .spot-gong.shown:hover::after { animation: ring-again 1.8s var(--ease-out); }
     /* ชิ้นที่อยู่แถวเดียวกันตามกันจากซ้ายไปขวา · จอเล็กเรียงแนวตั้งอยู่แล้ว จึงไม่ต้องหน่วง */
     @media (min-width: 768px) {
       :is(.award-grid, .prep, .cta-band .wrap) > :nth-child(even), .process-list > :is(:nth-child(2), :nth-child(5)) { --i: 1; }
@@ -1303,6 +1324,10 @@
   @keyframes medal-load { to { --glint-load: 0%; } }
   @keyframes mark-in { from { transform: scaleY(0); } }
   @keyframes reveal { from { opacity: 0; translate: 0 var(--space-8); } }
+  @keyframes ring { from { opacity: .9; scale: .7; } to { opacity: 0; scale: 1.7; } }
+  @keyframes ring-again { from { opacity: .9; scale: .7; } to { opacity: 0; scale: 1.7; } }
+  @keyframes sway { from { rotate: var(--sway, 7deg); } 35% { rotate: calc(var(--sway, 7deg) * -.6); } 65% { rotate: calc(var(--sway, 7deg) * .3); } 85% { rotate: calc(var(--sway, 7deg) * -.1); } }
+  @keyframes sway-again { 25% { rotate: var(--sway, 7deg); } 55% { rotate: calc(var(--sway, 7deg) * -.5); } 80% { rotate: calc(var(--sway, 7deg) * .2); } }
   @keyframes scene-in { from { opacity: 0; translate: 0 var(--space-4); } }
   @keyframes rule-draw { from { transform: scaleX(0); } }
   @keyframes medal-arrive { from { opacity: 0; scale: .84; transform: translateY(var(--space-6)); } } /* transform: medal-drift คุม translate */
@@ -1448,7 +1473,7 @@
     .landing, .landing * { animation: none !important; }
     .landing .reveal::before { animation: none !important; }
     /* เครื่องพิมพ์ไม่พิมพ์พื้นหลัง: ซ่อนภาพประดับ และหัวส่วนใช้ตัวอักษรเข้ม (KBS-112) */
-    .landing .scene { display: none; }
+    .landing :is(.scene, .spot) { display: none; }
     .section-banner { min-height: 0; background: none; }
     .section .banner-copy { width: 100%; padding: 0; }
     .section .banner-copy :is(h2, p) { color: var(--body-text); }
