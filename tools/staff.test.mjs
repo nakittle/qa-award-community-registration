@@ -438,7 +438,7 @@ test('Dashboard: ระบบ — วันปิดรับ/วันคงเ
   const g = await staffGas({ mailQuota: 1234 });
   const t = login(g, 'admin@example.com');
   let sys = g.call('apiIntakeDashboard', t).system;
-  assert.deepEqual(sys, { open: true, reason: '', closeDate: SEED.closeDate, closeDateInvalid: false, daysLeft: 12, mailQuota: 1234 });
+  assert.deepEqual(sys, { open: true, staffOnly: false, reason: '', closeDate: SEED.closeDate, closeDateInvalid: false, daysLeft: 12, mailQuota: 1234 });
   g.setSetting('isOpen', 'FALSE');
   g.clock.advance(3 * MIN); // พ้นแคช 2 นาที
   sys = g.call('apiIntakeDashboard', t).system;
