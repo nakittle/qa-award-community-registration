@@ -137,3 +137,28 @@ test('KBS-52 รางวัลประจำปี ข้อ 2.1–2.5 ต้�
     assert.ok(QA_AWARDS[k].sections.every((s) => s.items.every((it) => !it.requireNote)), k);
   }
 });
+
+test('KBS-125 เกณฑ์ 22.12.69: Best ข้อ 7 ได้รางวัลไม่ถึง 3 ปี = ตัดสิทธิ์ และต้องตอบก่อนส่ง', () => {
+  const B = QA_AWARDS.best;
+  const it = B.sections.flatMap((s) => s.items).find((i) => i.id === '7');
+  const ctx = { productType: 'food', applicant: {}, refMs: REF };
+  const at = (choice) => qaItemResult(it, { choice }, ctx, QA_LEVEL_PCT);
+  assert.equal(at('y3').lo, 15);
+  assert.equal(at('y3').disqualify, false);
+  assert.equal(at('lt3').disqualify, true);
+  const sum = (answers) => qaSummary(B, { applicant: { productType: 'food' }, answers }, REF, QA_LEVEL_PCT);
+  assert.ok(sum({}).unansweredRequired.includes('7'));
+  assert.deepEqual([...sum({ 7: { choice: 'lt3' } }).disqualify], ['7']);
+});
+
+test('KBS-125 เกณฑ์ 22.12.69: ถ้อยคำของ A และ B', () => {
+  const all = (a) => a.sections.flatMap((s) => s.items);
+  const A = Object.fromEntries(all(QA_AWARDS.annual).map((i) => [i.id, i]));
+  const B = Object.fromEntries(all(QA_AWARDS.best).map((i) => [i.id, i]));
+  for (const it of [A['1.4'], B['3']]) assert.match(it.desc, /ผลิตมากที่สุดและกระจายในวงกว้าง/);
+  assert.match(A['1.6'].title, /\(คดีสิ้นสุด\)/);
+  assert.match(A['1.6'].options[0].label, /\(คดีสิ้นสุด\)/);
+  assert.match(B['5'].options.find((o) => o.id === 'lt2').label, /ตัดสิทธิ์การรับการคัดเลือก/);
+  for (const it of [A['4.7'], B['9']]) assert.match(it.options[0].label, /นับถึงวันที่เปิดรับสมัคร/);
+  assert.equal(A['4.8'].options.reduce((n, o) => n + o.points, 0), A['4.8'].max, 'ข้อ 4.8 รวมแล้วเท่าคะแนนเต็ม');
+});

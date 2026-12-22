@@ -174,11 +174,12 @@ test('#22 Dashboard นับ "พร้อมส่ง" ตรงกับก�
   const ready = (await compareReady(state)).filter((r) => r.stage === 3);
   assert.ok(ready.length >= 2, 'ข้อมูลปลอมมีร่างพร้อมส่งอย่างน้อย 2 รายการ');
   // ร่างพร้อมส่ง 1: ใส่ตัวเลขติดลบในช่องตัวเลขของข้อคำนวณ · ร่าง 2: จังหวัดที่ไม่อยู่ในรายการ
-  const [r1, r2] = ready;
   const row = (id) => apps.rows.find((r) => String(r[0]) === id);
+  const numCalc = (id) => C0.QA_AWARDS[String(row(id)[at('award')])].sections.flatMap((s) => s.items).find((it) => it.type === 'calc' && (it.calc.inputs || []).some((x) => x.type !== 'date'));
+  const r1 = ready.find((r) => numCalc(r.id)); // Best of the best ไม่มีข้อคำนวณจากตัวเลข
+  const r2 = ready.find((r) => r !== r1);
   const d1 = JSON.parse(row(r1.id)[at('json')]);
-  const award1 = C0.QA_AWARDS[String(row(r1.id)[at('award')])];
-  const calc = award1.sections.flatMap((s) => s.items).find((it) => it.type === 'calc' && (it.calc.inputs || []).some((x) => x.type !== 'date'));
+  const calc = numCalc(r1.id);
   const key = calc.calc.inputs.find((x) => x.type !== 'date').key;
   d1.answers = d1.answers || {};
   d1.answers[calc.id] = { ...(d1.answers[calc.id] || {}), [key]: '-5' };
