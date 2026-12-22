@@ -14,7 +14,7 @@ function setup(opts) {
   const g = makeGas(opts);
   g.asOwner(() => g.ctx.setup());
   const C = g.ctx, tok = C.createSession_('review@example.com', true).token;
-  const { id } = C.apiCreateApp(tok, 'annual');
+  const { id } = C.apiCreateApp(tok, 'annual', C.TERMS_VERSION);
   const save = (applicant) => C.apiSaveApp(tok, id, { applicant, answers: {} }, C.apiGetApp(tok, id).updatedAt);
   save(PLACE);
   return { g, C, tok, id, save };

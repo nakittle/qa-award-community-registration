@@ -940,7 +940,8 @@ var Form = (function () {
     if (unanswered.length) html += '<div class="notice amber">ข้อที่ยังไม่ได้ประเมิน (จะได้ 0 คะแนน): ข้อ ' + esc(unanswered.join(', ')) + '</div>';
     html += recap() + '<section class="item confirmation"><h3>รับรองข้อมูลและส่งใบสมัคร</h3>' +
       '<label class="consent" for="consent"><input type="checkbox" id="consent"' + (submitting === A ? ' disabled' : '') + (A.data.consent ? ' checked' : '') + '>' +
-      '<span>ข้าพเจ้ารับรองว่าข้อมูลและเอกสารที่แนบเป็นความจริง และยินยอมให้สำนักงานคณะกรรมการอาหารและยาและสำนักงานสาธารณสุขจังหวัดเก็บและใช้ข้อมูลส่วนบุคคลนี้เพื่อการพิจารณารางวัล อย. ควอลิตี้ อวอร์ด เท่านั้น</span></label>' +
+      '<span>ข้าพเจ้ารับรองว่าข้อมูลและเอกสารที่แนบเป็นความจริง และยินยอมให้สำนักงานคณะกรรมการอาหารและยาและสำนักงานสาธารณสุขจังหวัดเก็บและใช้ข้อมูลส่วนบุคคลนี้ตามข้อกำหนดและเงื่อนไขการยื่นใบสมัคร</span></label>' +
+      '<div class="disclosures terms-again"><details><summary>อ่านข้อกำหนดและเงื่อนไขอีกครั้ง' + App.icon('chevron-down') + '</summary>' + Terms.list() + '</details></div>' +
       sampleShip() +
       (B.window && !B.window.open ? '<div class="notice red">' + esc(B.window.reason || 'ปิดรับสมัคร') + '</div>' : '') +
       '<button class="btn btn-forest btn-lg" id="submit"' + (submitting === A ? ' disabled aria-busy="true"' : (submitDisabled(probs) ? ' disabled' : '')) +

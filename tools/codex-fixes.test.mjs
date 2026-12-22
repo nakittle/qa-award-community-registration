@@ -13,7 +13,7 @@ function setup(award = 'annual') {
   g.asOwner(() => g.ctx.setup());
   const C = g.ctx;
   const tok = C.createSession_('a@example.com', true).token;
-  const { id } = C.apiCreateApp(tok, award);
+  const { id } = C.apiCreateApp(tok, award, C.TERMS_VERSION);
   C.apiSaveApp(tok, id, { applicant: PLACE, answers: {} }, C.apiGetApp(tok, id).updatedAt);
   const logs = [];
   C.console.error = (s) => logs.push(String(s));

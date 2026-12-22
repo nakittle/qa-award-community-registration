@@ -27,7 +27,7 @@ function setup() {
 function withApp() {
   const s = setup(), { C } = s;
   const tok = C.createSession_('a@example.com', true).token;
-  const { id } = C.apiCreateApp(tok, 'annual');
+  const { id } = C.apiCreateApp(tok, 'annual', C.TERMS_VERSION);
   const save = (data, base) => C.apiSaveApp(tok, id, data, base === undefined ? C.apiGetApp(tok, id).updatedAt : base);
   save({ applicant: PLACE, answers: {} });
   return { ...s, tok, id, save };
@@ -102,7 +102,7 @@ test('เริ่มเขียนไปแล้วค่อยล้ม → 
   const apps = g.sheets.get('ใบสมัคร'), files = g.sheets.get('ไฟล์แนบ');
   const add = apps.appendRow;
   apps.appendRow = function (r) { add.call(this, r); throw googleError(BUSY_TH); };
-  throws(() => C.apiCreateApp(tok, 'annual'), /^ระบบขัดข้องชั่วคราว/);
+  throws(() => C.apiCreateApp(tok, 'annual', C.TERMS_VERSION), /^ระบบขัดข้องชั่วคราว/);
   apps.appendRow = add;
   const addFile = files.appendRow;
   files.appendRow = () => { throw googleError(BUSY_TH); };

@@ -58,7 +58,7 @@ function apiVerifyCode(email, code, remember) { return guard_('verify-code', '',
 function apiLogout(token) { return guard_('logout', '', apiLogout_, arguments); }
 function apiLogoutAll(token) { return guard_('logout-all', '', apiLogoutAll_, arguments); }
 function apiLogin(token, wantBoot) { return guard_('login', '', apiLogin_, arguments); }
-function apiCreateApp(token, awardId) { return guard_('create', '', apiCreateApp_, arguments); }
+function apiCreateApp(token, awardId, terms) { return guard_('create', '', apiCreateApp_, arguments); }
 function apiGetApp(token, id) { return guard_('open', id, apiGetApp_, arguments); }
 function apiSaveApp(token, id, data, baseUpdatedAt) { return guard_('save', id, apiSaveApp_, arguments); }
 function apiSubmit(token, id, data, baseUpdatedAt) { return guard_('submit', id, apiSubmit_, arguments); }

@@ -82,9 +82,16 @@
     await waitFor(function () { return $('.modal [data-ans="1"]'); }, 'กล่องยืนยัน');
     click('.modal [data-ans="1"]');
   }
+  /** หน้าข้อกำหนด: ติ๊กครบ 2 ช่องแล้วกดเริ่มกรอก (KBS-127) */
+  async function acceptTerms() {
+    await waitFor(function () { return $('#terms-accept'); }, 'หน้าข้อกำหนด');
+    click('#terms-1'); click('#terms-2');
+    click('#terms-accept');
+  }
   async function create(award) {
     click('[data-new="' + award + '"]');
-    await okModal();
+    if (App.award(award).notice) await okModal();
+    await acceptTerms();
     await waitFor(function () { return $('.form-band') && $('#step-body'); }, 'เปิดใบสมัคร');
     return $('.form-band .pill').textContent;
   }
@@ -118,7 +125,7 @@
   /** คำขอใหม่ที่กรอกครบพร้อมส่ง (คัดลอกคำตอบจาก srcId) — เรียกเซิร์ฟเวอร์ตรง ๆ เหมือนทำจากอีกหน้าจอ */
   async function readyCopy(srcId) {
     var t = tok(EMAIL), src = await server('apiGetApp', t, srcId), slots = [];
-    var id = (await server('apiCreateApp', t, src.award)).id;
+    var id = (await server('apiCreateApp', t, src.award, Terms.VERSION)).id;
     await server('apiSaveApp', t, id, src.data, (await server('apiGetApp', t, id)).updatedAt);
     App.award(src.award).sections.forEach(function (s) {
       s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.required) slots.push(f.key); }); });
@@ -199,6 +206,28 @@
     assert(!$('.choose.hl'), 'เข้าจากปุ่ม "ใบสมัครของฉัน" ต้องไม่เน้นกรอบใด');
   });
 
+  test('ข้อกำหนดก่อนกรอกใบสมัคร: 6 ข้อ ต้องติ๊กครบ 2 ช่อง ยังไม่สร้างใบสมัครจนกดยอมรับ (KBS-127)', async function () {
+    click('[data-new="annual"]');
+    await waitFor(function () { return $('#terms-accept'); }, 'หน้าข้อกำหนด');
+    assert(!$('.modal'), 'ประเภทที่ไม่มีเงื่อนไขพิเศษไม่ต้องยืนยันซ้ำ');
+    assert($$('.terms-list > li').length === 6, 'ต้องมี 6 ข้อ');
+    assert(text('.terms-award').indexOf(App.award('annual').title) >= 0, 'บอกประเภทที่เลือก');
+    assert(document.activeElement === $('#qa-title'), 'โปรแกรมอ่านหน้าจอเริ่มที่หัวเรื่อง');
+    assert(document.documentElement.scrollWidth <= window.innerWidth, 'ต้องไม่ล้นจอด้านข้าง');
+    var ok = $('#terms-accept');
+    assert(ok.disabled && !$('#terms-1').checked && !$('#terms-2').checked, 'เริ่มต้นยังไม่ติ๊กและกดไม่ได้');
+    click('#terms-1'); assert(ok.disabled, 'ติ๊กช่องเดียวยังกดไม่ได้');
+    click('#terms-2'); assert(!ok.disabled, 'ติ๊กครบแล้วกดได้');
+    click('#terms-1'); assert(ok.disabled, 'เอาติ๊กออกแล้วกดไม่ได้');
+    var made = null;
+    try { made = await server('apiCreateApp', tok(EMAIL), 'annual'); } catch (e) { assert(/ยอมรับข้อกำหนด/.test(e.message), e.message); }
+    assert(!made, 'ข้ามหน้านี้แล้วเรียกเซิร์ฟเวอร์ตรงต้องสร้างไม่ได้');
+    click('.terms-actions [data-go="portal"]');
+    await waitFor(function () { return $('.choose-grid'); }, 'กลับไปเลือกประเภท');
+    assert((await server('apiLogin', tok(EMAIL))).apps.length === 0, 'ยังไม่ยอมรับต้องไม่มีใบสมัคร');
+    await sleep(50);
+  });
+
   test('KBS-97 Best of the best: เงื่อนไขเคยได้รางวัล 3 ปี เด่นในการ์ด · popup แจ้งก่อนสร้างคำขอ · ยกเลิกแล้วไม่มีคำขอ', async function () {
     var notice = App.award('best').notice;
     assert(/อย่างน้อย 3 ปี/.test(notice), 'ประเภท B ต้องมีเงื่อนไข: ' + notice);
@@ -209,15 +238,16 @@
     await waitFor(function () { return $('.modal .modal-notice'); }, 'popup เงื่อนไข');
     assert(text('.modal .modal-notice') === notice, 'popup ต้องแจ้งเงื่อนไข: ' + text('.modal .modal-notice'));
     assert($('.modal').getAttribute('aria-describedby') === 'modal-notice', 'โปรแกรมอ่านหน้าจออ่านเงื่อนไขด้วย');
-    assert(text('.modal [data-ans="1"]') === 'มีคุณสมบัติครบ สร้างใบสมัคร', 'ปุ่มยืนยันต้องย้ำว่ามีคุณสมบัติ');
+    assert(text('.modal [data-ans="1"]') === 'มีคุณสมบัติครบ ดำเนินการต่อ', 'ปุ่มยืนยันต้องย้ำว่ามีคุณสมบัติ');
     click('.modal [data-ans="0"]');
     await waitFor(function () { return !$('.modal'); }, 'ปิด popup');
     assert(!$('.app-list') && $('.choose-grid'), 'ยกเลิกแล้วต้องไม่สร้างคำขอ');
-    click('[data-new="annual"]');
-    await waitFor(function () { return $('.modal [data-ans="1"]'); }, 'popup ประเภท A');
-    assert(!$('.modal .modal-notice') && text('.modal [data-ans="1"]') === 'สร้างใบสมัคร', 'ประเภทอื่นถามแบบเดิม');
-    click('.modal [data-ans="0"]');
-    await waitFor(function () { return !$('.modal'); }, 'ปิด popup ประเภท A');
+    click('[data-new="best"]');
+    await okModal();
+    await waitFor(function () { return $('#terms-accept'); }, 'ยืนยันแล้วไปหน้าข้อกำหนด');
+    assert(text('.terms-award').indexOf(App.award('best').title) >= 0, 'หน้าข้อกำหนดบอกประเภทที่เลือก');
+    click('.terms-actions [data-go="portal"]');
+    await waitFor(function () { return $('.choose-grid'); }, 'กลับไปเลือกประเภท');
     App.go('home');
     await waitFor(function () { return $('.award-card .award-notice'); }, 'การ์ดหน้าแรก');
     assert($$('.award-card .award-notice').length === 1 && text('.award-card .award-notice') === notice, 'หน้าแรกแสดงเงื่อนไขในการ์ด B');
@@ -300,6 +330,8 @@
   test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {
     annualId = await create('annual');
     assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);
+    var made = (await server('apiGetApp', tok(EMAIL), annualId)).data.terms;
+    assert(made && made.v === Terms.VERSION && made.at, 'เก็บเวลาและฉบับที่ยอมรับไว้กับใบสมัคร (KBS-127)');
     assert($$('.step').length === 6, 'ต้องมี 6 ขั้นตอน (ข้อมูลผู้สมัคร + 4 หมวด + ตรวจทาน — ภาพประกอบอยู่ในขั้นแรก KBS-107)');
     assert(!$$('.step').some(function (b) { return /ภาพประกอบ/.test(b.textContent); }), 'ต้องไม่มีขั้นภาพประกอบแยก');
     // KBS-107: ขั้นแรกมีแบบฟอร์มประวัติ + ภาพ 3 ภาพ · ดาวน์โหลดแบบฟอร์มและดูตัวอย่างได้ (KBS-114)
