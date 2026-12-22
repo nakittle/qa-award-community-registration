@@ -65,17 +65,15 @@ function staffTabActive_(email) {
   return false;
 }
 
-/** ข้อมูลหน้าเว็บขณะเปิดเฉพาะเจ้าหน้าที่: ชื่อระบบ ช่องทางติดต่อ วันเปิดรับ · ชุดเต็มได้จาก apiLogin หลังเข้าระบบ */
+/** ข้อมูลหน้าเว็บขณะเปิดเฉพาะเจ้าหน้าที่: ชื่อระบบ ช่องทางติดต่อ (ไม่บอกวันเปิดรับ — KBS-115) · ชุดเต็มได้จาก apiLogin หลังเข้าระบบ */
 function closedBoot_(page, all) {
   var settings = {};
   ['siteTitle', 'siteSubtitle', 'orgName', 'awardYear', 'logoUrl', 'heroTitle', 'heroTagline',
     'contactAddress', 'contactPhone', 'contactEmail', 'contactLine', 'footerNote'].forEach(function (k) { settings[k] = all[k] || ''; });
-  var open = openDateMs_();
   return {
     closed: true,
     page: page === 'apply' ? 'apply' : 'home',
     settings: settings,
-    opens: open && open > Date.now() ? Utilities.formatDate(new Date(open), 'Asia/Bangkok', 'yyyy-MM-dd') : '', // วันผ่านไปแล้วไม่แสดง
     content: {},
     window: { open: false, reason: 'ยังไม่เปิดรับสมัคร' },
     awards: []
