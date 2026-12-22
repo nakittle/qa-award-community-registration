@@ -162,3 +162,53 @@ test('KBS-125 เกณฑ์ 22.12.69: ถ้อยคำของ A และ 
   for (const it of [A['4.7'], B['9']]) assert.match(it.options[0].label, /นับถึงวันที่เปิดรับสมัคร/);
   assert.equal(A['4.8'].options.reduce((n, o) => n + o.points, 0), A['4.8'].max, 'ข้อ 4.8 รวมแล้วเท่าคะแนนเต็ม');
 });
+
+// ---------- คำขอของผู้ใช้ 22 ธ.ค. 2569 (KBS-125) ----------
+
+const itemsOf = (a) => a.sections.flatMap((s) => s.items);
+
+test('KBS-125 ลำดับข้อในใบสมัครตรงกับเอกสารเกณฑ์ทั้ง 4 ประเภท', () => {
+  const docs = { annual: '1-establishment-health-products.md', best: '2-establishment-best.md', product: '3-product-promotion.md', export: '4-product-export.md' };
+  for (const [k, f] of Object.entries(docs)) {
+    const md = readFileSync(join(src, '..', 'docs', 'criteria', f), 'utf8');
+    const want = [...md.matchAll(/^#{3,4} \*\*(\d+(?:\.\d+)?)\.? /gm)].map((m) => m[1]);
+    assert.ok(want.length >= 12, k + ' อ่านหัวข้อจากเอกสารได้');
+    assert.deepEqual([...itemsOf(QA_AWARDS[k])].map((i) => i.id), want, k);
+  }
+});
+
+test('KBS-125 ประวัติการดำเนินคดี: A ข้อ 1.6 และ B ข้อ 6 เลือก 1 จาก 2 ช่อง ไม่ต้องแนบไฟล์ · มีคดี = ตัดสิทธิ์', () => {
+  const a = itemsOf(QA_AWARDS.annual).find((i) => i.id === '1.6'), b = itemsOf(QA_AWARDS.best).find((i) => i.id === '6');
+  for (const it of [a, b]) {
+    assert.equal((it.files || []).length, 0, it.id + ' ไม่มีช่องแนบไฟล์');
+    assert.equal(it.certify, undefined, it.id + ' ไม่ใช่ช่องติ๊กเดียวแล้ว');
+    assert.equal(it.options.length, 2);
+    assert.ok(!it.options[0].disqualify && it.options[1].disqualify);
+    assert.match(it.options[1].label, /ตัดสิทธิ์การรับการคัดเลือก/);
+    assert.match(it.desc, /ไม่ต้องแนบเอกสาร/);
+  }
+  assert.deepEqual([...a.options].map((o) => o.label), [...b.options].map((o) => o.label), 'ข้อความ 2 ช่องเหมือนกัน');
+  assert.deepEqual([...b.options].map((o) => o.points), [10, 0]);
+  const sum = (aw, answers) => qaSummary(QA_AWARDS[aw], { applicant: { productType: 'food' }, answers, files: {} }, REF, QA_LEVEL_PCT);
+  // ใบสมัครเดิมที่กดรับรองไว้แล้ว (certify) ยังผ่าน
+  assert.ok(!sum('annual', { '1.6': { choice: 'certify' } }).gates.issues.some((g) => g.id === '1.6'));
+  assert.ok(sum('annual', {}).gates.issues.some((g) => g.id === '1.6' && g.reason === 'ยังไม่ได้เลือกตัวเลือก'));
+  assert.ok([...sum('annual', { '1.6': { choice: 'case' } }).disqualify].includes('1.6'));
+  assert.ok(![...sum('annual', { '1.6': { choice: 'certify' } }).disqualify].includes('1.6'));
+  assert.ok([...sum('best', { '6': { choice: 'case' } }).disqualify].includes('6'));
+  assert.ok(![...sum('best', { '6': { choice: 'clean' } }).disqualify].includes('6'));
+});
+
+test('KBS-125 ช่องภาพ: ขออย่างน้อย 3 ภาพ ความละเอียดสูง · รางวัลสถานประกอบการขอภาพรวมผลิตภัณฑ์ทั้งหมด', () => {
+  const all = /ภาพรวมผลิตภัณฑ์ทั้งหมดที่ได้รับอนุญาตและมีการผลิตอยู่/;
+  for (const k of QA_AWARD_ORDER) {
+    const ph = [...QA_AWARDS[k].photos];
+    assert.deepEqual(ph.map((p) => p.key), ['ph-product', 'ph-sign', 'ph-wide'], k);
+    for (const p of ph) assert.match(p.hint, /ขอภาพอย่างน้อย 3 ภาพ ความละเอียดสูง/, k + ' ' + p.key);
+    if (k === 'annual' || k === 'best') assert.match(ph[0].hint, all, k);
+    else {
+      assert.doesNotMatch(ph[0].hint, all, k);
+      assert.match(ph[0].hint, /ผลิตภัณฑ์ที่สมัคร/, k);
+    }
+  }
+});
