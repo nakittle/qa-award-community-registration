@@ -40,7 +40,6 @@
     --control-border: var(--c-text-2);
     --focus-ring: var(--c-sapphire);
     --overlay-bg: rgba(7, 26, 57, .56);
-    --hero-bg: radial-gradient(ellipse at 82% 44%, var(--c-royal), var(--c-midnight) 68%);
     --medal-glint: linear-gradient(115deg, transparent 42%, rgba(255, 255, 255, .36) 50%, transparent 58%);
 
     --font-ui: 'Manrope', 'Anuphan', 'Kanit', sans-serif;
@@ -270,7 +269,7 @@
   .landing :is(h1, h2, h3, p), .site-footer p { margin: 0; }
   .landing :is(h1, h2, h3) { text-wrap: balance; }
   .landing :is(button, a, summary), .login-card :is(input, button) { scroll-margin-top: 7rem; }
-  .hero { overflow: hidden; background: var(--hero-bg); color: var(--inverse-text); }
+  .hero { position: relative; overflow: hidden; background: var(--inverse-bg); color: var(--inverse-text); }
   .hero .wrap {
     display: grid; grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr); align-items: center;
     gap: var(--space-5); padding-block: var(--space-9) var(--space-10); isolation: isolate;
@@ -309,12 +308,10 @@
   .medal-art::after { inset: -16%; transform: rotate(48deg); opacity: .2; }
   .medal-face { position: relative; display: block; filter: var(--shadow-medal); }
   .medal { display: block; width: 100%; height: auto; }
-  .hero .medal-face::before, .hero .medal-face::after {
+  /* Hero มีภาพสถานที่สำคัญแล้ว จึงไม่วาดเส้นวงโคจรรอบเหรียญ (KBS-112) */
+  .hero .medal-art::before, .hero .medal-art::after { content: none; }
+  .hero .medal-face::after {
     content: ""; position: absolute; pointer-events: none;
-  }
-  .hero .medal-face::before {
-    inset: 24% -85%; z-index: -1; border: 1px solid var(--c-gold-light); border-radius: var(--radius-circle);
-    border-inline-color: transparent; transform: rotate(-23deg); opacity: .18;
   }
   .hero .medal-face::after {
     inset: 0; border-radius: var(--radius-circle); background: var(--medal-glint) 100% 50% / 260% 100% no-repeat;
@@ -461,23 +458,53 @@
   .cta-band .wrap { padding-block: var(--space-7); }
   .cta-band p { color: var(--divider); margin-top: var(--space-1); }
 
-  /* ---------- ภาพประกอบลายเส้นของหน้าแรก (KBS-108) · SVG วาดเอง ประดับเท่านั้น ---------- */
-  .landing-art { flex: none; color: var(--c-royal); pointer-events: none; }
-  .landing-art svg { display: block; width: 100%; height: auto; }
-  .landing-art .art-gold { stroke: var(--c-gold); }
-  .landing-art .art-soft { opacity: .45; }
-  .hero { position: relative; }
-  .hero > .art-village { position: absolute; inset: auto 0 0; color: var(--c-gold); opacity: .3; }
-  .hero > .art-village svg { height: clamp(5rem, 13vw, 10rem); }
-  .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-5); }
-  .section-head > .landing-art { width: clamp(10rem, 18vw, 15rem); margin-bottom: calc(-1 * var(--space-3)); }
-  .cta-copy { display: flex; align-items: center; gap: var(--space-5); }
-  .cta-band .art-ceremony { width: 9rem; color: var(--c-gold-light); }
-  .cta-band .art-ceremony .art-gold { stroke: var(--c-gold); }
+  /* ---------- ภาพสถานที่สำคัญของหน้าแรก (KBS-112) · ภาพประดับ ข้อความอยู่บนพื้นกรมท่าเสมอ ---------- */
+  .scene { position: absolute; inset: 0; pointer-events: none; }
+  .scene img { position: absolute; display: block; right: 0; bottom: 0; width: 100%; height: auto; }
+  /* ขอบบนของภาพกลืนกับพื้นกรมท่า ไม่เห็นรอยต่อทุกความสูง · จบก่อนถึงยอดอาคารเสมอ */
+  .scene img { mask-image: linear-gradient(transparent, #000 var(--scene-fade, 14%)); -webkit-mask-image: linear-gradient(transparent, #000 var(--scene-fade, 14%)); }
+  .scene-hero { --scene-fade: 38%; }
+  /* เว้นที่ใต้ปุ่มตามความสูงของสถานที่ในภาพ ซึ่งโตตามความกว้างจอ */
+  .hero .wrap { padding-bottom: clamp(var(--space-9), 11vw, 14rem); }
+  .section-banner {
+    position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: center;
+    min-height: clamp(11rem, 19vw, 14.5rem); border-radius: var(--radius-panel); background: var(--inverse-bg);
+  }
+  .section-banner .scene, .landing .cta-band .scene { z-index: -1; }
+  .section-banner .scene img, .landing .cta-band .scene img { height: 100%; object-fit: cover; object-position: 100% 100%; }
+  .banner-copy { width: 52%; padding: var(--space-5) 0 var(--space-5) var(--space-7); }
+  .section .banner-copy h2 { color: var(--inverse-text); }
+  .section .banner-copy p { margin-top: var(--space-2); color: var(--divider); text-wrap: balance; }
+  .landing .cta-band { position: relative; overflow: hidden; isolation: isolate; background: var(--inverse-bg); }
+  .landing .cta-band .wrap { min-height: clamp(11rem, 19vw, 18rem); }
+  .landing .cta-band .scene img { object-position: 50% 100%; }
+  /* จอกว้างมาก: คงขนาดภาพไว้กลางจอเพื่อไม่ให้ยอดเจดีย์ถูกตัดหรือชนเหรียญ แล้วจางขอบซ้ายขวา */
+  @media (min-width: 1500px) {
+    .landing .cta-band .scene img { width: auto; right: auto; left: 50%; translate: -50%; }
+  }
+  @media (min-width: 2001px) {
+    .scene-hero img { width: 2000px; right: auto; left: 50%; translate: -50%; }
+  }
+  @media (min-width: 1500px) {
+    .landing .cta-band .scene img, .scene-hero img {
+      mask-image: linear-gradient(transparent, #000 var(--scene-fade, 14%)), linear-gradient(90deg, transparent, #000 var(--scene-side, 18%), #000 calc(100% - var(--scene-side, 18%)), transparent);
+      mask-composite: intersect; -webkit-mask-composite: source-in;
+    }
+    .scene-hero { --scene-side: max(0px, min(12%, 100vw - 2000px)); }
+  }
+  /* จอไม่กว้างพอ: ข้อความกับปุ่มอยู่เหนือภาพ ไม่ทับตัวอาคาร */
+  @media (max-width: 1199px) {
+    .landing .cta-band .wrap { align-content: flex-start; padding-bottom: 24vw; }
+    .landing .cta-band .scene img { height: auto; width: 130%; max-width: none; right: -15%; }
+  }
   @media (max-width: 767px) {
-    .section-head { flex-direction: column; align-items: flex-start; gap: var(--space-3); }
-    .section-head > .landing-art { width: 8rem; margin-bottom: 0; }
-    .cta-band .art-ceremony { display: none; }
+    .hero .wrap { padding-bottom: 46vw; }
+    .scene-hero { --scene-fade: 25%; }
+    .section-banner { align-items: flex-start; }
+    .banner-copy { width: 100%; padding: var(--space-5) var(--space-5) 34vw; }
+    .section-banner .scene img { height: auto; width: 185%; max-width: none; }
+    .landing .cta-band .wrap { padding-bottom: 42vw; }
+    .landing .cta-band .scene img { height: auto; width: 230%; max-width: none; right: -65%; }
   }
   .site-footer { background: var(--inverse-bg); color: var(--inverse-text); }
   .site-footer .wrap { padding-block: var(--space-8) var(--space-5); }
@@ -1160,19 +1187,14 @@
     .hero-copy > :nth-child(6) { --i: 5; }
     .hero-title span::after { transform-origin: 0 50%; animation: rule-draw var(--dur-ceremony) var(--ease-out) 700ms backwards; }
     .hero .medal-art { animation: medal-arrive 1.2s var(--ease-emphasis) 150ms backwards; }
-    .hero .medal-art::before { animation: orbit-in 1.6s var(--ease-emphasis) 300ms backwards; }
-    .hero .medal-art::after { animation: orbit-in 1.9s var(--ease-emphasis) 300ms backwards; --orbit-from: 150deg; }
 
     /* แต่ละส่วนของหน้าแรกลอยขึ้นและชัดขึ้นครั้งเดียวเมื่อเลื่อนถึง (KBS-92) · Landing.mount() ใส่ .reveal ให้ชิ้นที่รอ และ .shown เมื่อถึงจอ
        ชิ้นที่รอคือ animation ที่หยุดไว้ที่ from จึงไม่มีสถานะซ่อนนอก keyframe · ไม่มี JS พิมพ์ หรือลดการเคลื่อนไหว = เห็นครบ */
     .landing .reveal { animation: reveal var(--dur-focal) var(--ease-emphasis) calc(var(--i, 0) * 90ms) backwards; }
     .landing h2.reveal::before { transform-origin: 50% 100%; animation: mark-in var(--dur-focal) var(--ease-out) 240ms backwards; }
     .landing .reveal:not(.shown), .landing h2.reveal:not(.shown)::before { animation-play-state: paused; }
-    /* ภาพประกอบ (KBS-108): เส้นหลักลากครั้งเดียวตามหลังชิ้นที่ปรากฏ · ทิวเขาใน Hero ลากตอนเปิดหน้า */
-    :is(.hero > .art-village, .landing .reveal.shown) .art-trace {
-      stroke-dasharray: 1; animation: art-draw 1.4s var(--ease-out) calc(var(--dur-focal) * .5) backwards;
-    }
-    .hero > .art-village .art-trace { animation-duration: 2.4s; animation-delay: 400ms; }
+    /* ภาพสถานที่สำคัญใน Hero ค่อย ๆ สว่างขึ้นจากพื้นกรมท่าครั้งเดียวตอนเปิดหน้า (KBS-112) */
+    .scene-hero { animation: scene-in 1.6s var(--ease-emphasis) 200ms backwards; }
     /* ชิ้นที่อยู่แถวเดียวกันตามกันจากซ้ายไปขวา · จอเล็กเรียงแนวตั้งอยู่แล้ว จึงไม่ต้องหน่วง */
     @media (min-width: 768px) {
       :is(.award-grid, .prep, .cta-band .wrap) > :nth-child(even), .process-list > :is(:nth-child(2), :nth-child(5)) { --i: 1; }
@@ -1244,11 +1266,10 @@
   @keyframes medal-load { to { --glint-load: 0%; } }
   @keyframes mark-in { from { transform: scaleY(0); } }
   @keyframes reveal { from { opacity: 0; translate: 0 var(--space-8); } }
-  @keyframes art-draw { from { stroke-dashoffset: 1; } }
+  @keyframes scene-in { from { opacity: 0; translate: 0 var(--space-4); } }
   @keyframes rule-draw { from { transform: scaleX(0); } }
   @keyframes medal-arrive { from { opacity: 0; scale: .84; transform: translateY(var(--space-6)); } } /* transform: medal-drift คุม translate */
   @keyframes medal-drift { to { translate: 0 var(--space-9); } }
-  @keyframes orbit-in { from { opacity: 0; rotate: var(--orbit-from, -150deg); } }
 
   /* ===== หน้ารู้จักรางวัล + หลักเกณฑ์การใช้ตรา (KBS-102 · ออกแบบโดย Codex) ===== */
   /* เมนูสาธารณะ */
@@ -1389,6 +1410,11 @@
     /* พิมพ์: เนื้อหาที่รอเลื่อนเข้าจอต้องเห็นครบ */
     .landing, .landing * { animation: none !important; }
     .landing .reveal::before { animation: none !important; }
+    /* เครื่องพิมพ์ไม่พิมพ์พื้นหลัง: ซ่อนภาพประดับ และหัวส่วนใช้ตัวอักษรเข้ม (KBS-112) */
+    .landing .scene { display: none; }
+    .section-banner { min-height: 0; background: none; }
+    .section .banner-copy { width: 100%; padding: 0; }
+    .section .banner-copy :is(h2, p) { color: var(--body-text); }
     /* หน้ารู้จักรางวัล/หลักเกณฑ์การใช้ตรา (KBS-102): ซ่อนปุ่มและภาพประดับ คงเนื้อหาและตัวอย่างฉลาก */
     .qa-info, .qa-info * { animation: none !important; }
     .qa-info :is(button,.cta-band,.qa-scene,.qa-diagram) { display: none; }
