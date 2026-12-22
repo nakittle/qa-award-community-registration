@@ -101,7 +101,7 @@ var Portal = (function () {
     return '<div class="login-card">' + loginArt() + '<div class="login-work"><div class="login-inner">' +
       '<div class="login-step">' + App.icon('clock') + 'ระบบรับสมัครออนไลน์</div><h1>ยังไม่เปิดรับสมัคร</h1>' +
       '<p class="login-intro">' + esc(B.settings.siteTitle) + ' อยู่ระหว่างเตรียมเปิดรับสมัคร กรุณากลับมาที่ลิงก์เดิมนี้เมื่อเปิดรับ</p>' +
-      (B.opens ? '<p class="notice blue">กำหนดเปิดรับสมัคร <strong>' + esc(App.thDate(B.opens)) + '</strong></p>' : '') +
+      '<p class="notice blue"><strong>พบกันเร็ว ๆ นี้</strong></p>' +
       '<button class="btn btn-secondary" data-go="portal">เข้าสู่ระบบสำหรับเจ้าหน้าที่</button></div></div></div>';
   }
 

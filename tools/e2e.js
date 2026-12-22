@@ -1197,7 +1197,7 @@
       await waitFor(function () { return /ยังไม่เปิดรับสมัคร/.test(body()) && q('[data-go="portal"]'); }, 'หน้ายังไม่เปิดรับ (session เดิมถูกปฏิเสธ)', 15000);
       assert(!localStorage.getItem('qa_session'), 'session ที่ใช้ไม่ได้ต้องถูกลบ');
       assert(!q('.nav') && !q('.landing') && !q('.choose-grid'), 'ต้องไม่มีเมนูและเนื้อหา');
-      assert(/15 ม\.ค\. 2590/.test(body()), 'วันเปิดรับ');
+      assert(/พบกันเร็ว ๆ นี้/.test(body()) && !/ม\.ค\. 25/.test(body()), 'ข้อความพบกันเร็ว ๆ นี้ ไม่บอกวันเปิดรับ');
       assert(!frame.contentWindow.BOOT.awards.length, 'ห้ามส่งเกณฑ์');
       q('[data-go="portal"]').click();
       var no = await ask(stranger);

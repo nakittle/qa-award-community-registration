@@ -49,14 +49,12 @@ test('หน้าเว็บตอนปิด: ส่งเฉพาะชื
   s.set('openDate', '15/01/2570');
   const b = s.boot(), json = JSON.stringify(b);
   assert.equal(b.closed, true);
-  assert.equal(b.opens, '2027-01-15');
+  assert.doesNotMatch(json, /2027-01-15|2570-01-15|15\/01/, 'ไม่บอกวันเปิดรับ (openDate)');
   assert.equal(b.settings.contactPhone, '0 2590 7000');
   assert.deepEqual(b.awards, []);
   assert.deepEqual(b.content, {});
   for (const k of ['criteriaPdf', 'historyForm', 'productTypes', 'levelPct']) assert.equal(b[k], undefined, k);
   assert.doesNotMatch(json, /example\.com|Best of|sampleShipTo|testEmails|staffOnly/i);
-  s.set('openDate', '');
-  assert.equal(s.boot().opens, '');
 });
 
 test('เจ้าหน้าที่และอีเมลทดสอบเข้าได้ และทำงานได้ครบ · คนอื่นและเจ้าหน้าที่ที่ปิดการใช้งานไม่ได้รับรหัส', () => {
