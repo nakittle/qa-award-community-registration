@@ -7,6 +7,9 @@
 - `QA_IMG.fda` โลโก้ อย. · `QA_IMG.award` ตราเหรียญ อย. ควอลิตี้ อวอร์ด — เป็น data URI สร้างจาก `assets/` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**)
 - ฝังแทนการลิงก์ เพราะเว็บ อย. ไม่ให้เว็บอื่นโหลดรูป (`Cross-Origin-Resource-Policy: same-origin`)
 
+## landing_img.html — `QA_SCENES` (ภาพสถานที่สำคัญของหน้าแรก)
+- `hero` `heroSmall` `north` `south` `close` สร้างจาก `assets/landing/*.webp` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**) ใช้เฉพาะแอปผู้สมัคร (KBS-112)
+
 ## js_core.html — `App` (ส่วนกลาง)
 - `api(name, …args)` เรียกฟังก์ชันเซิร์ฟเวอร์ คืน Promise
 - `ask(ข้อความ, ปุ่ม)` กล่องยืนยันในหน้าเว็บ (**ใช้แทน confirm()** ซึ่งอาจถูกบล็อกใน iframe ของ Apps Script)

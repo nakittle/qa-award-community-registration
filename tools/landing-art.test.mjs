@@ -1,8 +1,9 @@
-// ภาพประกอบลายเส้นของหน้าแรก (KBS-108): SVG วาดเอง ประดับเท่านั้น ลากเส้นครั้งเดียว และไม่ขยับเมื่อลดการเคลื่อนไหว
+// ภาพสถานที่สำคัญของหน้าแรก (KBS-112): ฝังในหน้า ประดับเท่านั้น โหลดเฉพาะแอปผู้สมัคร และไม่ขยับเมื่อลดการเคลื่อนไหว
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { SHARED } from './staff-files.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const css = read('src/css.html').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -15,52 +16,64 @@ const block = (source, at) => { // เนื้อในวงเล็บปี
   throw new Error('วงเล็บปีกกาไม่ครบ');
 };
 
-function renderLanding(open = true) {
+const QA_SCENES = runInNewContext(read('src/landing_img.html').replace(/<!--[^]*?-->|<\/?script>/g, '') + '\n;QA_SCENES');
+
+function renderLanding(open = true, scenes = QA_SCENES) {
   const App = {
     esc: v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     icon: () => '', medal: () => '<span class="medal-art"></span>', S: {},
     B: { settings: { heroTitle: 'อย. ควอลิตี้ อวอร์ด' }, window: { open }, awards: [], content: {}, criteriaPdf: {}, maxFileMb: 10, maxFiles: 100 }
   };
-  const context = { App, window: {}, document: {} };
+  const context = { App, window: { QA_SCENES: scenes }, document: {} };
   runInNewContext(read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
   return context.Landing.render();
 }
 
-test('KBS-108 หน้าแรกมีภาพประกอบ 4 ภาพร้อยเรียงตามเนื้อหา: ชุมชน → ผลิตภัณฑ์ → โรงผลิต → พิธีมอบรางวัล', () => {
+test('KBS-112 ภาพสถานที่สำคัญอยู่ใน Hero หัวส่วน และแถบเชิญชวน · ไม่เหลือลายเส้นเดิม', () => {
   const html = renderLanding();
-  const order = Array.from(html.matchAll(/class="landing-art art-(\w+)"/g), m => m[1]);
-  assert.deepEqual(order, ['village', 'products', 'workshop', 'ceremony']);
-  assert.match(html, /<section class="hero"><div class="landing-art art-village">/, 'ทิวเขาอยู่ใน Hero');
-  assert.match(html, /id="awards"[^]*?<div class="section-head">[^]*?<h2>ประเภทรางวัล<\/h2>[^]*?art-products/);
-  assert.match(html, /id="prepare"[^]*?<div class="section-head"><h2>เอกสารที่ควรเตรียม<\/h2><div class="landing-art art-workshop">/);
-  assert.match(html, /<div class="cta-copy"><div class="landing-art art-ceremony">/);
-  // ปิดรับสมัครแล้วก็ยังคงภาพเดิม ข้อความแถบท้ายเปลี่ยนตามสถานะ
-  assert.match(renderLanding(false), /art-ceremony[^]*ติดตามคำขอของคุณ/);
+  assert.deepEqual(Array.from(html.matchAll(/class="scene scene-(\w+)"/g), m => m[1]), ['hero', 'north', 'south', 'close']);
+  assert.match(html, /<section class="hero"><picture class="scene scene-hero" aria-hidden="true"><source media="\(max-width: 767px\)" srcset="data:image\/webp/);
+  assert.match(html, /id="awards"[^]*?scene-north[^]*?<h2>ประเภทรางวัล<\/h2>/);
+  assert.match(html, /id="prepare"[^]*?scene-south[^]*?<h2>เอกสารที่ควรเตรียม<\/h2>/);
+  assert.match(html, /<section class="cta-band"><picture class="scene scene-close"[^]*เริ่มสมัครรางวัล/);
+  assert.match(renderLanding(false), /scene-close[^]*ติดตามคำขอของคุณ/);
+  assert.doesNotMatch(read('src/js_landing.html') + css, /landing-art|art-trace|art-draw/);
+  // โหลดไฟล์ภาพไม่ได้: หน้ายังครบ ไม่มีรูปแตก
+  const bare = renderLanding(true, {});
+  assert.doesNotMatch(bare, /<picture|<img/);
+  assert.match(bare, /<h2>ประเภทรางวัล<\/h2>/);
 });
 
-test('KBS-108 ภาพประกอบเป็นของประดับ: ซ่อนจากโปรแกรมอ่านจอ ไม่มีภาพภายนอก และไม่หนักหน้า', () => {
+test('KBS-112 ภาพเป็นของประดับ ฝังในหน้า ตรงกับต้นฉบับ ไม่เกิน 220 KB และระบบเจ้าหน้าที่ไม่ต้องโหลด', () => {
   const html = renderLanding();
-  const arts = Array.from(html.matchAll(/<div class="landing-art[^]*?<\/svg><\/div>/g), m => m[0]);
-  assert.equal(arts.length, 4);
-  for (const art of arts) {
-    assert.match(art, /<svg viewBox="[\d ]+"[^>]* aria-hidden="true" focusable="false">/);
-    assert.doesNotMatch(art, /<(img|image|use|foreignObject|text)\b|href=|url\(|https?:|data:/i, 'วาดด้วยเส้นเท่านั้น ไม่ดึงไฟล์หรือข้อความ');
-    assert.match(art, /class="art-trace" pathLength="1"/, 'มีเส้นหลักที่ลากตามเมื่อปรากฏ');
+  const scenes = Array.from(html.matchAll(/<picture[^]*?<\/picture>/g), m => m[0]);
+  assert.equal(scenes.length, 4);
+  for (const s of scenes) {
+    assert.match(s, /^<picture class="scene [\w-]+" aria-hidden="true">/);
+    assert.match(s, /<img src="data:image\/webp;base64,[^"]+" alt=""/);
+    assert.doesNotMatch(s, /https?:/);
   }
-  const bytes = Buffer.byteLength(arts.join(''));
-  assert.ok(bytes < 10 * 1024, 'ภาพรวมกันไม่เกิน 10 KB (ตอนนี้ ' + bytes + ' ไบต์)');
-  // ภาพในโรงผลิตและข้างหัวข้อปรากฏพร้อมเนื้อหาเมื่อเลื่อนถึง (KBS-92)
-  assert.match(read('src/js_landing.html'), /'\.section-head > \.landing-art'\]/);
+  const files = { hero: 'hero', heroSmall: 'hero-small', north: 'north', south: 'south', close: 'close' };
+  assert.deepEqual(Object.keys(QA_SCENES), Object.keys(files));
+  for (const [key, file] of Object.entries(files)) {
+    assert.equal(QA_SCENES[key], 'data:image/webp;base64,' + readFileSync(new URL('../assets/landing/' + file + '.webp', import.meta.url)).toString('base64'), file + ': รัน npm run assets');
+  }
+  const bytes = Buffer.byteLength(read('src/landing_img.html'));
+  assert.ok(bytes < 220 * 1024, 'ภาพรวมกันไม่เกิน 220 KB (ตอนนี้ ' + bytes + ' ไบต์)');
+  const index = read('src/index.html');
+  assert.ok(index.indexOf("include('landing_img')") > 0 && index.indexOf("include('landing_img')") < index.indexOf("include('js_landing')"));
+  assert.ok(!SHARED.includes('landing_img.html'));
 });
 
-test('KBS-108 เส้นลากเฉพาะเมื่อไม่ได้ลดการเคลื่อนไหว · ค่าเริ่มต้นเห็นภาพครบ', () => {
-  const at = css.indexOf(':is(.hero > .art-village, .landing .reveal.shown) .art-trace');
-  assert.ok(at > 0, 'ต้องมีกฎลากเส้น');
-  const calm = Array.from(css.matchAll(/@media \(prefers-reduced-motion: no-preference\)/g), m => [m.index, block(css, m.index)]);
-  assert.ok(calm.some(([start, body]) => at > start && body.includes('.art-trace')), 'กฎลากเส้นอยู่ใน prefers-reduced-motion: no-preference');
-  assert.match(css, /@keyframes art-draw \{ from \{ stroke-dashoffset: 1; \} \}/, 'สถานะยังไม่ลากอยู่ใน keyframe from เท่านั้น');
-  const outside = css.replace(/@keyframes [\w-]+ \{[^\n]*\n/g, '');
-  const dash = Array.from(outside.matchAll(/stroke-dash(array|offset)/g), m => m.index);
-  assert.ok(dash.every(i => calm.some(([start, body]) => i > start && i < start + body.length + 40)), 'stroke-dash* ใช้ได้เฉพาะในกฎลากเส้น');
-  assert.match(css, /\.art-trace \{\s*stroke-dasharray: 1; animation: art-draw [^;]*backwards;/, 'ไม่วนซ้ำ และเล่นครั้งเดียว');
+test('KBS-112 ภาพใน Hero ปรากฏครั้งเดียวเมื่อไม่ได้ลดการเคลื่อนไหว · พิมพ์แล้วหัวส่วนอ่านได้', () => {
+  const calm = Array.from(css.matchAll(/@media \(prefers-reduced-motion: no-preference\)/g), m => block(css, m.index)).join('');
+  const uses = source => (source.match(/animation: scene-in/g) || []).length;
+  assert.equal(uses(css), 1);
+  assert.equal(uses(calm), 1);
+  assert.match(css, /@keyframes scene-in \{ from \{ opacity: 0;/);
+  const print = block(css, css.indexOf('@media print'));
+  assert.match(print, /\.landing \.scene \{ display: none; \}/);
+  assert.match(print, /\.banner-copy :is\(h2, p\) \{ color: var\(--body-text\); \}/);
+  // แถบเชิญชวนของหน้ารู้จักรางวัลไม่มีภาพ จึงต้องไม่ได้ความสูงและพื้นของหน้าแรก
+  assert.doesNotMatch(css, /(?<!\.landing )\.cta-band (\.wrap \{ min-height|\.scene)/);
 });

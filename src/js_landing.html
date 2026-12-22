@@ -3,66 +3,22 @@
 var Landing = (function () {
   var esc = App.esc, icon = App.icon, B = App.B;
 
-  // ภาพประกอบลายเส้นที่วาดเอง (KBS-108): SVG ในหน้า ไม่มีไฟล์ภาพ ไม่มีภาพบุคคลหรือสถานที่จริง
-  // เส้นที่มี .art-trace ลากตามเมื่อชิ้นนั้นปรากฏ ส่วน .art-gold คือเส้นเน้นสีทอง
-  function svg(box, body, fit) {
-    return '<svg viewBox="' + box + '"' + (fit ? ' preserveAspectRatio="' + fit + '"' : '') +
-      ' fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + body + '</svg>';
+  // ภาพสถานที่สำคัญ 4 ภาค (KBS-112 · ภาพโดย Codex) ฝังใน src/landing_img.html · ประดับเท่านั้น โปรแกรมอ่านจอข้าม
+  function scene(name, small) {
+    var img = window.QA_SCENES || {};
+    if (!img[name]) return '';
+    return '<picture class="scene scene-' + name + '" aria-hidden="true">' +
+      (small && img[small] ? '<source media="(max-width: 767px)" srcset="' + esc(img[small]) + '">' : '') +
+      '<img src="' + esc(img[name]) + '" alt="" draggable="false"></picture>';
   }
-  function trace(d) { return '<path class="art-trace" pathLength="1" d="' + d + '"/>'; }
-  function house(x, y, s) {
-    return '<path transform="translate(' + x + ' ' + y + ') scale(' + s + ')" d="M0 20 14 6l14 14M4 17v17h20V17m-13 17v-8h6v8"/>';
+  // หัวส่วนแบบแบนเนอร์: ข้อความซ้าย สถานที่สำคัญขวา
+  function banner(name, title, lead) {
+    return '<div class="section-banner">' + scene(name) + '<div class="banner-copy"><h2>' + title + '</h2><p>' + lead + '</p></div></div>';
   }
-  var ART = {
-    // ทิวเขา นาขั้นบันได และหลังคาบ้านในชุมชน พาดขอบล่างของ Hero
-    village: function () {
-      var fields = '', i;
-      for (i = 0; i < 5; i++) fields += '<path transform="translate(0 ' + (i * 9) + ')" d="M430 172q170-26 340-4t430-12"/>';
-      return svg('0 0 1200 200',
-        '<path class="art-soft" d="M0 132q110-56 230-22t230-18q90-44 190 4t220-10q110-50 210 6t120 6"/>' +
-        trace('M0 170q160-58 330-24t310-6q160-40 320-6t240 8') +
-        '<g class="art-soft">' + fields + '</g>' +
-        house(150, 128, 1.1) + house(186, 138, .8) + house(890, 112, 1.2) + house(930, 124, .85) + house(1060, 128, .9) +
-        '<path d="M96 170v-30m0 6q-12-4-16-14 12 0 16 8m0 0q4-14 16-16-2 12-16 16M1130 160v-26m0 6q-10-4-13-12 10 0 13 7m0 0q3-12 13-13-1 10-13 13"/>',
-        'xMidYMax slice');
-    },
-    // ตะกร้าสาน โหลอาหาร ขวดปั๊ม ครกสมุนไพร: ผลิตภัณฑ์สุขภาพชุมชน
-    products: function () {
-      return svg('0 0 248 140',
-        '<path class="art-gold" d="M8 128h232"/>' +
-        '<path d="M18 86q4 38 42 40 38-2 42-40M22 100q38 10 76 0M27 113q33 8 66 0M40 94l4 30m16-28v30m20-32-4 30"/>' +
-        trace('M18 86q0-10 42-10t42 10-42 10-42-10M30 84q30-44 60 0') +
-        '<path class="art-gold" d="M48 80q-4-18 8-24 4 14-8 24m18 0q10-20 22-18-6 14-22 18"/>' +
-        '<path d="M122 70h28v8h-28zm2 8q-8 6-8 18v26q0 6 6 6h28q6 0 6-6V96q0-12-8-18"/><path class="art-gold" d="M122 98h28v16h-28z"/>' +
-        '<path d="M170 87q0-5 5-5h16q5 0 5 5v36q0 5-5 5h-16q-5 0-5-5zm8-13h10v8h-10zm5 0V62h13m-18 4h10"/>' +
-        '<path d="M204 108q2 20 16 20t16-20zm22 0 12-22"/>');
-    },
-    // โรงผลิตขนาดเล็ก โต๊ะทำงาน ขวด และแฟ้มเอกสาร
-    workshop: function () {
-      return svg('0 0 248 140',
-        '<path class="art-gold" d="M8 128h232"/>' +
-        trace('M20 60 80 24l60 36') +
-        '<path d="M30 56v72h100V56M68 128V92h24v36M40 70h18v14H40zm62 0h18v14h-18z"/><circle class="art-gold" cx="80" cy="44" r="6"/>' +
-        '<path d="M146 100h80m-74 0v28m68-28v28m-68-12h68M158 82h10v18h-10zm3-6h4v6h-4m11 6h14v14h-14z"/>' +
-        '<path class="art-gold" d="M196 76h24v24h-24zm4 7h16m-16 6h16m-16 6h10"/>' +
-        '<path d="M14 128v-24m0 0q-9-4-10-14 9 2 10 10 2-12 12-14-1 12-12 18"/>');
-    },
-    // ซุ้มม่านเวที และผู้มอบ-ผู้รับรางวัลแบบไม่ระบุตัวตน
-    ceremony: function () {
-      return svg('0 0 248 140',
-        trace('M24 130V42q0-26 26-26h148q26 0 26 26v88') +
-        '<path class="art-soft" d="M50 16q74 34 148 0M24 34q30 12 50-14m150 14q-30 12-50-14"/>' +
-        '<path d="M14 130h220M64 122h120"/>' +
-        '<circle cx="100" cy="66" r="8"/><path d="M86 122V92q0-14 14-14t14 14v30m-2-28 10 4"/>' +
-        '<circle cx="148" cy="66" r="8"/><path d="M134 122V92q0-14 14-14t14 14v30m-26-28-10 4"/>' +
-        '<path class="art-gold" d="M118 88h12v14h-12zm6-30v-12m-14 16-8-8m30 8 8-8"/>');
-    }
-  };
-  function art(name) { return '<div class="landing-art art-' + name + '">' + ART[name]() + '</div>'; }
 
   function hero() {
     var st = B.settings, win = B.window || {};
-    return '<section class="hero">' + art('village') + '<div class="wrap">' +
+    return '<section class="hero">' + scene('hero', 'heroSmall') + '<div class="wrap">' +
       '<div class="hero-copy"><div class="hero-meta">' +
       (st.awardYear ? '<span>ประจำปี พ.ศ. ' + esc(st.awardYear) + '</span>' : '') +
       '<span class="hero-status">' + icon(win.open ? 'check-circle' : 'clock', 16) +
@@ -133,8 +89,7 @@ var Landing = (function () {
 
   function awards() {
     return '<section class="section" id="awards" tabindex="-1"><div class="wrap">' +
-      '<div class="section-head"><div><h2>ประเภทรางวัล</h2><p class="lead">เลือกประเภทที่ตรงกับสถานประกอบการหรือผลิตภัณฑ์ของคุณ อีเมลเดียวยื่นได้หลายคำขอ</p></div>' +
-      art('products') + '</div>' +
+      banner('north', 'ประเภทรางวัล', 'เลือกประเภทที่ตรงกับสถานประกอบการหรือผลิตภัณฑ์ของคุณ อีเมลเดียวยื่นได้หลายคำขอ') +
       '<div class="award-grid">' + B.awards.map(awardCard).join('') + '</div></div></section>';
   }
 
@@ -173,7 +128,7 @@ var Landing = (function () {
   function prepare() {
     var dl = B.content.downloads || [], crit = criteriaFiles();
     return '<section class="section" id="prepare" tabindex="-1"><div class="wrap">' +
-      '<div class="section-head"><h2>เอกสารที่ควรเตรียม</h2>' + art('workshop') + '</div><div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
+      banner('south', 'เอกสารที่ควรเตรียม', 'ดูเอกสารตามประเภทรางวัลและข้อกำหนดไฟล์ก่อนเริ่มสมัคร') + '<div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
       '<div class="disclosures">' + B.awards.map(documents).join('') + '</div>' +
       '<div class="notice blue"><h3>' + icon('paperclip') + ' ข้อกำหนดไฟล์</h3>' +
       '<p>PDF, JPG, PNG, Word, Excel หรือ PowerPoint ไม่เกิน ' + esc(B.maxFileMb) + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ รวมไม่เกิน ' +
@@ -232,8 +187,8 @@ var Landing = (function () {
 
   function cta() {
     var open = B.window && B.window.open;
-    return '<section class="cta-band"><div class="wrap"><div class="cta-copy">' + art('ceremony') + '<div><h2>' + (open ? 'เริ่มสมัครรางวัล' : 'ติดตามคำขอของคุณ') + '</h2>' +
-      '<p>ใช้อีเมลเดิมเพื่อดูคำขอและติดตามสถานะ</p></div></div>' +
+    return '<section class="cta-band">' + scene('close') + '<div class="wrap"><div><h2>' + (open ? 'เริ่มสมัครรางวัล' : 'ติดตามคำขอของคุณ') + '</h2>' +
+      '<p>ใช้อีเมลเดิมเพื่อดูคำขอและติดตามสถานะ</p></div>' +
       '<button class="btn btn-gold btn-lg" data-go="portal">' + (App.S.email ? 'คำขอของฉัน' : open ? 'สมัครรางวัลออนไลน์' : 'เข้าสู่ระบบ') +
       icon('arrow-right') + '</button></div></section>';
   }
@@ -243,7 +198,7 @@ var Landing = (function () {
   }
 
   // ชิ้นที่ลอยขึ้นครั้งเดียวเมื่อเลื่อนถึง (KBS-92) · ลำดับตามหน้า
-  var REVEAL = ['.section h2', '.section .lead', '.process-list > li', '.award-card', '.timeline > .tl', '.prep > *', '.news-item', '.faq', '.carousel', '.cta-band .wrap > *', '.section-head > .landing-art']
+  var REVEAL = ['.section .wrap > h2', '.section-banner', '.process-list > li', '.award-card', '.timeline > .tl', '.prep > *', '.news-item', '.faq', '.carousel', '.cta-band .wrap > *']
     .map(function (s) { return '.landing ' + s; }).join(', ');
 
   var observer, stepObserver, revealObserver, carTimer, motion, onMotionChange, onSpy;
