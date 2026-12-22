@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { gunzipSync } from 'node:zlib';
 import { makeStaffGas } from './staff-files.mjs';
 import { seedState } from './seed.mjs';
 
@@ -103,6 +104,14 @@ test('รายละเอียดสถานประกอบการ: ค
   const gate = items.find((x) => x.type === 'gate');
   assert.equal(gate.pass, true);
   assert.ok(items.some((x) => x.files.length > 0), 'มีไฟล์หลักฐานต่อข้อ');
+  // KBS-120: ครบทุกข้อตามลำดับเกณฑ์ · แบบฟอร์มประวัติแยกมาอยู่ต้นลำดับ ไม่ซ้ำในข้อ 4.1
+  assert.deepEqual(items.map((x) => x.id), plain(g.ctx.QA_AWARDS.annual.sections).flatMap((s) => s.items.map((x) => x.id)), 'ทุกข้อตามลำดับเกณฑ์');
+  const hist = filesOf(g, A[0].id).filter((f) => f.slot === '4.1a').map((f) => f.fileId);
+  assert.ok(hist.length, 'seed มีแบบฟอร์มประวัติ');
+  assert.deepEqual(d.history.map((f) => f.id), hist);
+  assert.equal(items.find((x) => x.id === '4.1').history, true);
+  assert.ok(!items.some((x) => x.files.some((f) => hist.includes(f.id))), 'ประวัติไม่ขึ้นซ้ำในข้อ');
+  assert.ok(items.every((x) => x.files.every((f) => f.slot)), 'ไฟล์บอกชื่อช่องแนบ');
   for (const s of d.sections.filter((x) => x.max > 0)) assert.equal(s.score, s.items.reduce((n, x) => n + (x.rv || 0), 0), s.title);
   const json = JSON.stringify(d);
   assert.equal(/0800\d{6}|test-\d{4}@|ทดสอบ ผู้ประสาน|ทดสอบ \d+ หมู่/.test(json), false, 'ไม่มีข้อมูลติดต่อหรือที่อยู่');
@@ -123,6 +132,28 @@ test('ไฟล์ในโหมดนำเสนอ: เปิดได้เ
   throws(() => g.call('apiPresentFile', admin, A[0].id, other.fileId), /ไม่พบไฟล์นี้ในคำขอ/);
   throws(() => g.call('apiPresentFile', admin, A[2].id, filesOf(g, A[2].id)[0].fileId), /ยังไม่ส่งผล/);
   throws(() => g.call('apiPresentFile', rev, A[0].id, ph.fileId), /สิทธิ์/);
+});
+
+test('คะแนนบนสไลด์ (KBS-120): ผู้ดูแลแก้หลังกรรมการส่งผล → รายชื่อและรายละเอียดเป็นค่าที่แก้ล่าสุด', async () => {
+  const { g, admin, viewer, A } = await setup();
+  const open = g.call('apiReviewOpen', admin, A[0].id);
+  const it = g.ctx.QA_AWARDS.annual.sections.flatMap((s) => s.items).find((x) => x.id === '2.1'), low = it.levels[it.levels.length - 1];
+  g.call('apiReviewSave', admin, A[0].id, { items: { 2.1: { level: low.id, score: low.lo, note: 'แก้ตามมติที่ประชุม' } }, reason: 'มติที่ประชุม', reasons: { 2.1: 'มติที่ประชุม' } }, open.review.updatedAt);
+  const d = plain(g.call('apiPresentApp', viewer, A[0].id)), x = d.sections.flatMap((s) => s.items).find((i) => i.id === '2.1');
+  assert.equal(x.rv, low.lo);
+  assert.equal(x.note, 'แก้ตามมติที่ประชุม');
+  assert.equal(d.total, 100 - it.max + low.lo);
+  assert.equal(plain(g.call('apiPresentList', viewer, 'A', { refresh: true })).apps.find((a) => a.id === A[0].id).total, d.total, 'รายชื่อตรงกับสไลด์');
+});
+
+test('ตัวอ่าน PDF (KBS-120): เฉพาะผู้ดูแลและผู้บริหาร · ถอดแล้วได้ PDF.js ที่ครบไฟล์', async () => {
+  const { g, rev, viewer } = await setup();
+  throws(() => g.call('apiPresentPdfLib', rev), /สิทธิ์/);
+  throws(() => g.call('apiPresentPdfLib', 'bad'), /หมดเวลาเข้าระบบ/);
+  const r = plain(g.call('apiPresentPdfLib', viewer));
+  for (const k of ['lib', 'worker']) assert.match(gunzipSync(Buffer.from(r[k], 'base64')).toString('utf8'), /Copyright \d+ Mozilla Foundation[\s\S]*export\{/, k);
+  for (const f of ['s_pdflib', 's_pdfworker']) assert.match(readFileSync(new URL('../staff/' + f + '.html', import.meta.url), 'utf8').slice(0, 300), /PDF\.js [\d.]+ .*Apache License 2\.0/, 'มีข้อความลิขสิทธิ์');
+  assert.doesNotMatch(readFileSync(new URL('../staff/s_index.html', import.meta.url), 'utf8'), /s_pdf/, 'ไม่โหลดพร้อมหน้าเว็บ');
 });
 
 test('หน้าเว็บ: เมนูนำเสนอสำหรับผู้ดูแลและผู้บริหาร · ปุ่มลูกศรเปลี่ยนสไลด์ · Esc ออก · เลือกได้ 20 รายการแรกเป็นค่าเริ่มต้น', () => {
@@ -148,6 +179,7 @@ function makeDom() {
   const sel1 = (piece) => {
     const p = piece.trim(), not = [], has = [];
     if (p[0] === '#') return (el) => el.attrs.id === p.slice(1);
+    if (p[0] === '.') return (el) => el.classList.contains(p.slice(1));
     const tag = (/^\w+/.exec(p) || [''])[0].toUpperCase();
     for (const m of p.matchAll(/:not\(\[([\w-]+)\]\)/g)) not.push(m[1]);
     for (const m of p.replace(/:not\(\[[\w-]+\]\)/g, '').matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)) has.push([m[1], m[2]]);
@@ -158,7 +190,7 @@ function makeDom() {
   class El {
     constructor(tag, attrs = {}, parent = null) {
       this.tagName = tag.toUpperCase(); this.attrs = { ...attrs }; this.parent = parent; this.kids = []; this.html = '';
-      this.inert = false; this.style = {}; this.on = {}; this.connected = true; this.scrollTop = 0;
+      this.inert = false; this.style = {}; this.on = {}; this.connected = true; this.scrollTop = 0; this.scrollHeight = 0; this.clientHeight = 0; this.clientWidth = 0;
       const cls = new Set(String(attrs.class || '').split(/\s+/).filter(Boolean));
       this.classList = { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c),
         toggle: (c, on) => ((on === undefined ? !cls.has(c) : on) ? cls.add(c) : cls.delete(c)) };
@@ -243,10 +275,12 @@ function presentUi(g, token, routes = {}) {
     orNone: (v) => (v ? escH(v) : '<span class="r-muted">ไม่ระบุ</span>'), productLabel: {}, restoreFilter() {}
   };
   const ctx = {
-    Staff, Review, document: doc, window: { scrollY: 0, scrollTo() {}, QA_IMG: {} }, QA_IMG: {},
+    Staff, Review, document: doc, window: { scrollY: 0, scrollTo() {}, QA_IMG: {}, addEventListener() {}, removeEventListener() {} }, QA_IMG: {},
     URL: { createObjectURL: () => 'blob:pr-' + (++blobN), revokeObjectURL: (u) => revoked.push(u) },
     Blob: class { constructor(p, o) { this.type = o && o.type; } },
-    atob: (s) => Buffer.from(s, 'base64').toString('binary'), console
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'), console: { ...console, warn() {} }, setTimeout, clearTimeout,
+    // รูปแนวตั้ง/แนวนอน และ PDF จำลอง: กำหนดจากเทสต์ (ค่าเริ่มต้นแนวนอน · ไม่มีตัวอ่าน PDF)
+    Image: class { set src(u) { this.naturalWidth = 3; this.naturalHeight = 2; setImmediate(() => this.onload()); } }
   };
   const src = readFileSync(new URL('../staff/s_present.html', import.meta.url), 'utf8').replace(/<\/?script>/g, '');
   runInNewContext(src + '\n;globalThis.Present = Present;', ctx);
@@ -265,21 +299,37 @@ function presentUi(g, token, routes = {}) {
       Staff.views.present.show(); await flush();
       if (ids) ui.P.pick.A = Object.fromEntries(ids.map((id) => [id, true]));
       const start = byId.get('pr-start'); start.focus(); ui.click(start);
-      await flush();
+      await flush(30);
     },
-    async go(i) { ui.key('Home'); for (let n = 0; n < i; n++) ui.key('ArrowRight'); await flush(); }
+    pos: () => byId.get('pr-pos').textContent,
+    steps: (n) => ui.P.det[ui.P.deck.apps[n].id].steps,
+    /** ไปรายที่ n (เริ่ม 0) ลำดับ kind หรือเลขข้อ ผ่านช่องเลือกบนแถบควบคุม */
+    async to(n, want) {
+      const pick = async (id, v) => { const el = byId.get(id); el.value = String(v); el.on.change.forEach((f) => f({ target: el })); await flush(30); };
+      await pick('pr-jump', n + 1);
+      if (want) await pick('pr-step', ui.steps(n).findIndex((s) => s.kind === want || (s.x && s.x.id === want)));
+    }
   };
   return ui;
 }
-const fileBtns = (ui) => ui.el('pr-slide').querySelectorAll('button[data-file]');
+const zoomBtns = (ui) => ui.el('pr-slide').querySelectorAll('button[data-zoom]');
+const officeFile = (id) => ({ id, name: id + '.docx', sizeKb: 1, slot: 'เอกสาร', extra: false });
+/** คำตอบ apiPresentApp ที่แทนไฟล์ของข้อ (files = {เลขข้อ: [ไฟล์]}) · ข้ออื่นไม่มีไฟล์ */
+const withFiles = (g, token, files, history = []) => (a, res) => {
+  const d = plain(g.call('apiPresentApp', token, ...a));
+  d.history = history;
+  d.sections.forEach((s) => s.items.forEach((x) => { x.files = files[x.id] || []; }));
+  res(d);
+};
 
 test('สไลด์ (12): รายละเอียดรายแรกโหลดเสร็จขณะอยู่หน้าแรก ไม่กลายเป็นข้อผิดพลาด และภาพประกอบโหลดได้', async () => {
   const { g, admin, A } = await setup();
   const ui = presentUi(g, admin);
   await ui.open();
-  assert.equal(ui.P.deck.i, 0, 'ยังอยู่หน้าแรก');
+  assert.equal(ui.P.deck.n, -1, 'ยังอยู่หน้าแรก');
   const x = ui.P.det[A[0].id];
   assert.equal(x && x.state, 'ok', 'โหลดสำเร็จต้องเป็น ok ไม่ใช่ err (' + (x && x.msg) + ')');
+  assert.ok(ui.count('apiPresentPdfLib') <= 2, 'ตัวอ่าน PDF ที่โหลดไม่สำเร็จไม่ถูกขอซ้ำทุกไฟล์');
   const photos = x.d.photos.map((p) => p.files[0].id);
   assert.ok(photos.length && photos.every((f) => ui.P.F[f] && ui.P.F[f].state === 'ok'), 'ภาพประกอบโหลดสำเร็จ');
 });
@@ -288,8 +338,7 @@ test('สไลด์ (19): เซิร์ฟเวอร์ปฏิเสธ�
   const { g, admin, A } = await setup();
   const ui = presentUi(g, admin, { apiPresentApp: (a, res, rej) => rej(new Error('คำขอนี้ถูกปลดล็อกแล้ว')) });
   await ui.open();
-  await ui.go(1);
-  await flush(12);
+  await ui.to(0);
   assert.equal(ui.count('apiPresentApp', A[0].id), 1, 'ไม่วนเรียกซ้ำเอง');
   assert.match(ui.slide(), /คำขอนี้ถูกปลดล็อกแล้ว/);
   const again = ui.el('pr-slide').querySelector('button[data-again]');
@@ -308,9 +357,9 @@ test('สไลด์ (15): อันดับมาจากรายชื่�
     apiPresentApp: (a, res, rej, hold) => hold({})
   });
   await ui.open([apps[2].id, apps[4].id]);
-  await ui.go(1);
+  await ui.to(0);
   assert.match(ui.slide(), /อันดับ <b class="tnum">3<\/b> จาก 5/);
-  await ui.go(4);
+  await ui.to(1);
   assert.match(ui.slide(), /อันดับ <b class="tnum">5<\/b> จาก 5/);
 });
 
@@ -327,16 +376,18 @@ test('สไลด์ (16): คุณสมบัติ 3 สถานะ (ผ�
 
   const ui = presentUi(g, admin);
   await ui.open([A[2].id]);
-  await ui.go(1);
+  await ui.to(0);
   assert.match(ui.slide(), /ไม่ได้ประเมิน 4 ข้อ/, 'ภาพรวมบอกจำนวนข้อที่ไม่ได้ประเมิน');
-  await ui.go(2);
+  await ui.to(0, 'items');
   const html = ui.slide();
   assert.match(html, new RegExp('<span class="ok">' + gates[0] + ' ผ่าน</span>'));
   assert.match(html, new RegExp('<span class="no">' + gates[1] + ' ไม่ผ่าน</span>'));
   assert.match(html, new RegExp('<span class="na">' + gates[2] + ' ไม่ได้ประเมิน</span>'));
-  await ui.go(3);
-  assert.match(ui.slide(), /ใบอนุญาตครบ ยังไม่หมดอายุ/, 'ความเห็นข้อคุณสมบัติที่ผ่าน');
+  await ui.to(0, gates[0]);
+  assert.match(ui.slide(), /ใบอนุญาตครบ ยังไม่หมดอายุ/, 'ความเห็นข้อคุณสมบัติที่ผ่านอยู่ในสไลด์ของข้อ');
+  await ui.to(0, 'talk');
   assert.match(ui.slide(), /ไม่พบหลักฐานคุณภาพการผลิต/);
+  assert.doesNotMatch(ui.slide(), /ใบอนุญาตครบ ยังไม่หมดอายุ/, 'ประเด็นพิจารณามีเฉพาะข้อที่มีปัญหา');
   const css = readFileSync(new URL('../staff/s_css.html', import.meta.url), 'utf8');
   assert.match(css, /\.pr-gate \.na \{ color: var\(--muted-text\)/);
 });
@@ -358,7 +409,7 @@ test('สไลด์ (13): โหลดรายชื่อใหม่แล�
   });
   await ui.open();
   assert.equal(ui.P.det[A[0].id].state, 'ok');
-  await ui.go(4); // รายที่สองโหลดแล้วด้วย
+  await ui.to(1); // รายที่สองโหลดแล้วด้วย
   assert.equal(ui.P.det[A[1].id].state, 'ok');
   const oldUrls = Object.values(ui.P.F).filter((f) => f.app === A[0].id).map((f) => f.url);
   assert.ok(oldUrls.length, 'ไฟล์รู้ว่าเป็นของคำขอใด');
@@ -368,8 +419,8 @@ test('สไลด์ (13): โหลดรายชื่อใหม่แล�
   assert.equal(ui.P.det[A[0].id], undefined, 'คะแนนเปลี่ยน → ทิ้งรายละเอียดเดิม');
   assert.equal(ui.P.det[A[1].id].state, 'ok', 'รายที่ไม่เปลี่ยนเก็บไว้');
   for (const u of oldUrls) assert.ok(ui.revoked.includes(u), 'คืน blob เก่า');
-  const start = ui.el('pr-start'); start.focus(); ui.click(start); await flush();
-  await ui.go(1);
+  const start = ui.el('pr-start'); start.focus(); ui.click(start); await flush(30);
+  await ui.to(0);
   assert.equal(ui.P.det[A[0].id].d.total, 90);
   assert.match(ui.slide(), /<span class="tnum">90\.0<\/span>/, 'สไลด์แสดงคะแนนใหม่');
   ui.key('Escape');
@@ -390,38 +441,43 @@ test('สไลด์ (13): โหลดรายชื่อใหม่แล�
 });
 
 test('สไลด์ (14): เปิดไฟล์แล้วเปลี่ยนสไลด์ก่อนโหลดเสร็จ → ไม่แสดงไฟล์ของรายเดิมทับสไลด์ใหม่', async () => {
-  const { g, admin } = await setup();
-  let holding = false;
-  const get = (a) => plain(g.call('apiPresentFile', admin, ...a));
-  const ui = presentUi(g, admin, { apiPresentFile: (a, res, rej, hold) => (holding ? hold({ go: () => res(get(a)) }) : res(get(a))) });
+  const { g, admin, A } = await setup();
+  const real = filesOf(g, A[0].id).find((f) => f.slot === 'ph-product').fileId, get = () => plain(g.call('apiPresentFile', admin, A[0].id, real));
+  const ui = presentUi(g, admin, {
+    apiPresentApp: withFiles(g, admin, { '1.2': [officeFile('W')] }),
+    apiPresentFile: (a, res, rej, hold) => (a[1] === 'W' ? hold({ go: () => res({ ...get(), id: 'W', name: 'W.docx', mime: 'application/msword' }) }) : res(get()))
+  });
   await ui.open();
-  await ui.go(6); // ความเห็นกรรมการของรายที่สอง (คะแนนต่ำ มีประเด็นพร้อมไฟล์)
-  await flush();
-  const b = fileBtns(ui)[0];
-  assert.ok(b, 'มีปุ่มไฟล์หลักฐาน');
-  holding = true;
+  await ui.to(0, '1.2');
+  assert.equal(ui.count('apiPresentFile'), new Set(ui.calls.filter((c) => c[0] === 'apiPresentFile').map((c) => c[2])).size, 'แต่ละไฟล์โหลดครั้งเดียว');
+  assert.equal(ui.held.length, 0, 'ไฟล์ Word ไม่โหลดจนกว่าจะกดเปิด');
+  const b = ui.el('pr-slide').querySelector('button[data-file]');
+  assert.ok(b, 'ไฟล์ Word มีปุ่มเปิดไฟล์');
   ui.click(b);
   await flush();
-  holding = false;
   assert.equal(ui.held.length, 1, 'ไฟล์กำลังโหลด');
-  ui.key('ArrowLeft');
+  ui.key('ArrowDown');
   ui.held[0].go();
-  await flush();
-  assert.equal(ui.P.deck.i, 5);
+  await flush(30);
+  assert.match(ui.pos(), /^ข้อ 1\.3 /);
   assert.equal(ui.el('pr-view').hidden, true, 'ไม่เปิดกรอบไฟล์บนสไลด์ใหม่');
+  ui.key('ArrowUp');
+  ui.click(ui.el('pr-slide').querySelector('button[data-file]'));
+  await flush(30);
+  assert.equal(ui.el('pr-view').hidden, false, 'กดอีกครั้งเปิดได้ทันที');
+  assert.match(ui.el('pr-view').innerHTML, /target="_blank"/);
 });
 
-test('สไลด์ (18): กรอบหลักฐานเป็น dialog มีวง Tab ของตัวเอง พื้นหลัง inert และปิดแล้วโฟกัสกลับปุ่มที่เปิด', async () => {
+test('สไลด์ (18): กรอบขยายเป็น dialog มีวง Tab ของตัวเอง พื้นหลัง inert และปิดแล้วโฟกัสกลับปุ่มที่เปิด', async () => {
   const { g, admin } = await setup();
   const ui = presentUi(g, admin);
   await ui.open();
-  await ui.go(6);
-  await flush();
-  const b = fileBtns(ui)[0], fid = b.getAttribute('data-file');
+  await ui.to(0);
+  assert.equal(zoomBtns(ui).length, 3, 'ภาพประกอบ 3 ภาพกดขยายได้');
+  const b = zoomBtns(ui)[1];
   b.focus(); ui.click(b);
-  await flush();
   const v = ui.el('pr-view');
-  assert.equal(v.hidden, false, 'เปิดกรอบไฟล์');
+  assert.equal(v.hidden, false, 'เปิดกรอบขยาย');
   assert.equal(v.getAttribute('role'), 'dialog');
   assert.equal(v.getAttribute('aria-modal'), 'true');
   assert.ok(ui.el(v.getAttribute('aria-labelledby')), 'มีชื่อ dialog');
@@ -433,11 +489,94 @@ test('สไลด์ (18): กรอบหลักฐานเป็น dialog
   assert.ok(ev.defaultPrevented && ui.doc.activeElement === link, 'Tab จากปุ่มสุดท้ายวนกลับปุ่มแรกในกรอบ');
   ev = ui.key('Tab', { shift: true });
   assert.ok(ev.defaultPrevented && ui.doc.activeElement === x, 'Shift+Tab จากปุ่มแรกวนไปปุ่มสุดท้ายในกรอบ');
+  ui.key('ArrowDown');
+  assert.equal(v.hidden, false, 'ลูกศรลงในกรอบขยาย = เลื่อนอ่าน ไม่เปลี่ยนสไลด์');
   ui.key('Escape');
   assert.equal(v.hidden, true);
   assert.equal(ui.el('pr-slide').inert, false);
   assert.equal(ui.el('pr-ctrl').inert, false);
-  const f = ui.doc.activeElement;
-  assert.ok(f && f.isConnected && f.getAttribute('data-file') === fid, 'โฟกัสกลับปุ่มที่เปิดไฟล์');
+  assert.equal(ui.doc.activeElement, b, 'โฟกัสกลับปุ่มที่เปิด');
   assert.ok(ui.P.deck, 'Esc ครั้งแรกปิดเฉพาะกรอบ');
+});
+
+test('ลำดับสไลด์ (KBS-120): ภาพรวม → ประวัติ → ทุกข้อเริ่มที่ 1.1 → สรุป → ความเห็น · ข้อไม่มีไฟล์ก็ยังมีสไลด์', async () => {
+  const { g, admin } = await setup();
+  const ui = presentUi(g, admin, { apiPresentApp: withFiles(g, admin, {}, [officeFile('H')]) });
+  await ui.open();
+  const ids = g.ctx.QA_AWARDS.annual.sections.flatMap((s) => s.items.map((x) => x.id)), seen = [];
+  ui.key('ArrowRight');
+  for (let i = 0; i < ids.length + 4; i++) { await flush(12); seen.push([ui.P.deck.n, ui.P.deck.k, ui.pos()]); if (i < ids.length + 3) ui.key('ArrowRight'); }
+  assert.deepEqual(seen.map((x) => x[2]), ['ภาพรวม', 'ประวัติ', ...ids.map((id, i) => 'ข้อ ' + id + ' (' + (i + 1) + '/' + ids.length + ')'), 'สรุป', 'สรุป']);
+  ui.key('ArrowRight'); await flush(12);
+  assert.deepEqual([ui.P.deck.n, ui.pos()], [1, 'ภาพรวม'], 'หมดรายแรกแล้วต่อรายที่สอง');
+  await ui.to(0, '4.1');
+  assert.match(ui.slide(), /แสดงไว้ต้นลำดับของรายนี้/, 'ข้อประวัติชี้กลับไปต้นลำดับ');
+  ui.key('End'); await flush();
+  assert.equal(ui.el('pr-next').disabled, true);
+});
+
+test('หน้าของข้อ (KBS-120): PDF หลายหน้าและรูปแนวตั้งวางคู่ · → ทีละหน้า · ↓ ข้ามข้อ · ← กลับมาหน้าสุดท้าย · ไฟล์ยังไม่มาถึงไม่ข้ามเอง', async () => {
+  const { g, admin } = await setup();
+  const f = (id, name) => ({ id, name, sizeKb: 1, slot: 'หลักฐาน', extra: false }), waiting = {};
+  const ui = presentUi(g, admin, {
+    apiPresentApp: withFiles(g, admin, { '2.1': [f('P5', 'ก.pdf'), f('J1', 'ข.jpg')], '2.2': [f('X', 'ค.pdf')] }),
+    apiPresentFile: (a, res, rej) => {
+      const go = () => (a[1] === 'X' ? rej(new Error('เปิดไฟล์ไม่ได้')) : res({ id: a[1], name: a[1], mime: a[1] === 'P5' ? 'application/pdf' : 'image/jpeg', size: 10, preview: true, b64: 'AAAA' }));
+      if (a[1] === 'P5') waiting.go = go; else go();
+    }
+  });
+  let destroyed = 0;
+  ui.P.pdf = Promise.resolve({ open: async () => ({ numPages: 5, destroy() { destroyed++; }, getPage: async () => ({ getViewport: () => ({ width: 2, height: 3 }) }) }) });
+  await ui.open();
+  await ui.to(0, '2.1');
+  assert.match(ui.slide(), /aria-busy="true"/);
+  ui.key('ArrowRight');
+  assert.match(ui.pos(), /^ข้อ 2\.1 /, 'กำลังโหลด → ไม่ข้ามไฟล์');
+  assert.match(ui.toasts.join(), /กำลังโหลดไฟล์/);
+  waiting.go(); await flush(30);
+  const canv = () => ui.el('pr-slide').querySelectorAll('canvas[data-pdf]').map((c) => c.getAttribute('data-pdf'));
+  assert.match(ui.pos(), /หน้า 1\/4$/, '5 หน้าแนวตั้ง = 3 หน้าจอ + รูป 1');
+  assert.deepEqual(canv(), ['P5:0', 'P5:1']);
+  ui.key('ArrowRight'); ui.key('ArrowRight');
+  assert.deepEqual(canv(), ['P5:4']);
+  ui.key('ArrowRight');
+  assert.match(ui.pos(), /หน้า 4\/4$/);
+  assert.match(ui.slide(), /<img /);
+  ui.key('ArrowRight'); await flush(30);
+  assert.match(ui.pos(), /^ข้อ 2\.2 /);
+  assert.match(ui.slide(), /เปิดไฟล์ไม่ได้/);
+  const n = ui.count('apiPresentFile');
+  await flush(30);
+  assert.equal(ui.count('apiPresentFile'), n, 'ไฟล์ที่โหลดไม่สำเร็จไม่วนโหลดเอง');
+  ui.key('ArrowLeft');
+  assert.match(ui.pos(), /^ข้อ 2\.1 .*หน้า 4\/4$/, 'ย้อนกลับมาหน้าสุดท้ายของข้อก่อน');
+  ui.key('ArrowDown'); ui.key('ArrowUp');
+  assert.match(ui.pos(), /^ข้อ 2\.1 .*หน้า 1\/4$/, '↑ ไปต้นข้อก่อน');
+  ui.view.leave(); ui.P.award = 'A';
+  ui.key('Escape'); ui.view.show(); await flush(12); ui.click(ui.el('pr-reload')); await flush(12);
+  assert.equal(destroyed, 1, 'โหลดใหม่แล้วคืนหน่วยความจำของ PDF');
+});
+
+test('เริ่มนำเสนอ (KBS-120): อ่านรายชื่อและคะแนนใหม่ทุกครั้ง · รายที่ถูกปลดล็อกตัดออก · โหลดไม่สำเร็จกดลองอีกครั้งได้', async () => {
+  const { g, admin, A } = await setup();
+  let mode = 'ok';
+  const ui = presentUi(g, admin, {
+    apiPresentList: (a, res, rej) => {
+      if (mode === 'err') return rej(new Error('เครือข่ายขัดข้อง'));
+      const L = plain(g.call('apiPresentList', admin, ...a));
+      if (mode === 'less') L.apps = L.apps.filter((x) => x.id !== A[1].id);
+      res(L);
+    }
+  });
+  ui.view.show(); await flush();
+  mode = 'err';
+  const start = ui.el('pr-start'); start.focus(); ui.click(start); await flush();
+  assert.match(ui.slide(), /เครือข่ายขัดข้อง/);
+  ui.key('ArrowRight');
+  assert.equal(ui.P.deck.n, -1, 'ยังไม่มีคะแนนล่าสุด → ไม่เริ่มสไลด์');
+  mode = 'less';
+  ui.click(ui.el('pr-slide').querySelector('button[data-relist]')); await flush(30);
+  assert.deepEqual(ui.P.deck.apps.map((a) => a.id), [A[0].id]);
+  assert.match(ui.toasts.join(), /ตัดออก 1 ราย/);
+  assert.deepEqual(plain(ui.calls.filter((c) => c[0] === 'apiPresentList').pop().slice(1)), ['A', { refresh: true }]);
 });

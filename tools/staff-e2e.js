@@ -1689,23 +1689,50 @@
     click('#pr-start');
     await waitFor(function () { return $('#pr-deck'); }, 'เปิดโหมดนำเสนอ');
     assert($('#pr-deck').getAttribute('role') === 'dialog' && $('#app').inert, 'สไลด์เป็น dialog และหน้าข้างหลังกดไม่ได้');
-    assert(text('#pr-pos') === '1 / ' + (1 + n * 3), 'หน้าแรก + 3 สไลด์ต่อราย: ' + text('#pr-pos'));
     var key = function (k) { document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
+    var ready = function () { return !Present.P.deck.loading && !$('#pr-slide [aria-busy]'); };
+    var toStep = async function (i) { var s = $('#pr-step'); s.value = String(i); s.dispatchEvent(new Event('change')); await waitFor(ready, 'ไฟล์ของลำดับที่ ' + i, 20000); };
+    await waitFor(function () { return $$('.pr-toc [data-jump]').length === n; }, 'อ่านคะแนนล่าสุดแล้วขึ้นรายชื่อ', 15000);
     key('ArrowRight');
     await waitFor(function () { return $('.pr-sum .pr-total') && $$('.pr-fig img').length === 3; }, 'สไลด์ภาพรวมพร้อมภาพประกอบ 3 ภาพ', 20000);
     assert(text('.pr-name') === (apps[0].name || 'ไม่ระบุ') && text('.pr-total').indexOf(Staff.fmt.d1(apps[0].total)) === 0, 'ชื่อและคะแนนรวมของอันดับ 1');
     assert(/เส้นรางวัล/.test(text('.pr-line')) && $$('.pr-score .s-bar').length > 0, 'เส้นได้รางวัลและคะแนนรายด้าน');
+    // KBS-120: ประวัติก่อน แล้วทุกข้อตามลำดับเกณฑ์
+    var steps = Present.P.det[Present.P.deck.apps[0].id].steps, first = steps.findIndex(function (s) { return s.kind === 'item'; });
+    assert(steps[1].kind === 'hist' && first === 2 && steps[2].x.id === steps[2].sec.items[0].id, 'ประวัติมาก่อนข้อแรก');
     key('ArrowRight');
-    await waitFor(function () { return $('.pr-items tbody tr'); }, 'สไลด์คะแนนรายข้อ');
-    assert(/ประเมินตนเอง/.test(text('.pr-items thead')) && /กรรมการ/.test(text('.pr-items thead')), 'หัวตารางประเมินตนเอง/กรรมการ');
+    await waitFor(function () { return ready() && $('.pr-k-hist .pr-doc'); }, 'สไลด์ประวัติความเป็นมา', 20000);
+    key('ArrowDown');
+    await waitFor(function () { return ready() && $('.pr-panel'); }, 'สไลด์ข้อแรก', 20000);
+    assert(text('.pr-no') === steps[2].x.id, 'ข้อแรก: ' + text('.pr-no'));
+    // PDF ต้องวาดเองในกรอบของ Google (KBS-62) — หา PDF ในรายแรกแล้วตรวจว่ามีตัวหนังสือบน canvas
+    var pdfAt = steps.findIndex(function (s) { return s.kind === 'item' && s.files.some(function (f) { return /\.pdf$/.test(f.name); }); });
+    assert(pdfAt > 0, 'ข้อมูลจำลองต้องมี PDF ในรายแรก');
+    await toStep(pdfAt);
+    for (var h = 0; h < 12 && !$('#pr-slide canvas'); h++) { key('ArrowRight'); await waitFor(ready, 'หน้าถัดไป', 20000); }
+    await waitFor(function () {
+      var cv = $('#pr-slide canvas');
+      if (!cv || !cv.width) return false;
+      var px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      for (var i = 0; i < px.length; i += 4) if (px[i + 3] === 255 && px[i] < 80) return true;
+      return false;
+    }, 'หน้า PDF แสดงบนสไลด์', 20000);
+    click('#pr-slide [data-zoom]');
+    await waitFor(function () { return !$('#pr-view').hidden && $('#pr-view-b canvas') && $('#pr-view-b canvas').width > 0; }, 'ขยายหน้า PDF', 10000);
+    key('Escape');
+    assert($('#pr-view').hidden && $('#pr-deck'), 'Esc ปิดเฉพาะกรอบขยาย');
+    await toStep(steps.length - 2);
+    assert(/ประเมินตนเอง/.test(text('.pr-items thead')) && /คะแนน/.test(text('.pr-items thead')) && $('.pr-items tbody tr'), 'สรุปคะแนนทุกข้อ');
     key('ArrowRight');
     await waitFor(function () { return $('.pr-talk'); }, 'สไลด์ความเห็นกรรมการ');
     assert(/ความเห็นของกรรมการ/.test(text('.pr-talk')) && /ประเด็นพิจารณา/.test(text('.pr-talk')), 'หัวข้อความเห็นและประเด็น');
     key('ArrowLeft');
     await waitFor(function () { return $('.pr-items'); }, 'ย้อนกลับด้วยลูกศรซ้าย');
     key('End');
-    await waitFor(function () { return text('#pr-pos') === (1 + n * 3) + ' / ' + (1 + n * 3); }, 'ไปสไลด์สุดท้าย');
-    assert($('#pr-next').disabled && !$('#pr-prev').disabled, 'สไลด์สุดท้ายปุ่มถัดไปกดไม่ได้');
+    var lastId = Present.P.deck.apps[n - 1].id;
+    await waitFor(function () { return Present.P.deck.n === n - 1 && Present.P.det[lastId] && Present.P.det[lastId].state === 'ok'; }, 'รายสุดท้ายโหลดเสร็จ', 15000);
+    key('End');
+    await waitFor(function () { return $('.pr-talk') && $('#pr-next').disabled && !$('#pr-prev').disabled; }, 'สไลด์สุดท้ายปุ่มถัดไปกดไม่ได้');
     key('Home');
     await waitFor(function () { return $('.pr-cover') && $$('.pr-toc [data-jump]').length === n; }, 'หน้าแรกมีรายชื่อครบ');
     noContact();

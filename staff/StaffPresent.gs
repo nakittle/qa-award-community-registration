@@ -1,6 +1,6 @@
 /**
  * โหมดนำเสนอต่อคณะกรรมการใหญ่ (KBS-105): ทีละสถานประกอบการ แทน PowerPoint ที่ผู้สมัครเคยทำเอง
- * ภาพประกอบ 3 ภาพ (KBS-104) · คะแนนรวมเทียบเส้นรางวัล · คะแนนรายข้อ (ประเมินตนเอง / กรรมการ) · ความเห็นกรรมการ · ไฟล์หลักฐาน
+ * ภาพประกอบ 3 ภาพ (KBS-104) และแบบฟอร์มประวัติความเป็นมา → ทุกข้อเรียงตามเกณฑ์ พร้อมไฟล์แนบ คะแนนล่าสุด และความเห็น (KBS-120) → สรุป
  *
  * สิทธิ์ (ตรวจฝั่งเซิร์ฟเวอร์ทุกครั้ง): ผู้ดูแลและผู้บริหาร · เฉพาะคำขอที่กรรมการส่งผลแล้ว (D9 — ผู้บริหารเห็นชื่อเฉพาะคำขอที่เสร็จสิ้น)
  * ไม่ส่งข้อมูลติดต่อหรือที่อยู่ของผู้สมัคร และไม่ส่งอีเมลกรรมการ · ไฟล์ส่งผ่านเว็บแอป (base64) ไม่เปิดแชร์ใน Drive
@@ -49,14 +49,21 @@ function presentLabel_(it, v) {
   return (reviewOption_(it, v.choice) || {}).label || '';
 }
 
-function presentFiles_(list) {
-  return (list || []).map(function (f) { return { id: f.id, name: f.name, sizeKb: f.sizeKb }; });
+/** ที่ผู้สมัครเลือกในใบสมัคร (r = ผลประเมินตนเองจาก reviewSelf_) · ข้อเลือกได้หลายรายการ: เฉพาะรายการที่กรรมการไม่ได้เลือกตาม (รายการที่ตรงกันอยู่ใน label แล้ว) */
+function presentSelfLabel_(it, a, r, v) {
+  if (it.type === 'checks') return ((a && a.checks) || []).filter(function (c) { return ((v && v.checks) || []).indexOf(c) < 0; }).map(function (c) { return (reviewOption_(it, c) || {}).label || ''; }).filter(String).join(' · ');
+  if (it.type === 'level') return ((it.levels || []).filter(function (l) { return l.id === r.choice; })[0] || {}).label || '';
+  return (reviewOption_(it, it.type === 'gate' ? a && a.choice : r.choice) || {}).label || '';
 }
 
-/** ภาพของช่อง: ภาพที่ส่งเพิ่มล่าสุดมาก่อน (สไลด์ใช้ไฟล์แรก) ภาพเดิมลบไม่ได้จึงยังอยู่ต่อท้าย (KBS-111) */
-function presentPhotos_(list) {
+function presentFiles_(list, slot) {
+  return (list || []).map(function (f) { return { id: f.id, name: f.name, sizeKb: f.sizeKb, slot: slot || '', extra: !!f.extra }; });
+}
+
+/** ไฟล์ของช่องที่ขอใหม่ได้: ไฟล์ที่ส่งเพิ่มล่าสุดมาก่อน (สไลด์ภาพรวมใช้ไฟล์แรก) ไฟล์เดิมลบไม่ได้จึงยังอยู่ต่อท้าย (KBS-111) */
+function presentNewest_(list, slot) {
   list = list || [];
-  return presentFiles_(list.filter(function (f) { return f.extra; }).reverse().concat(list.filter(function (f) { return !f.extra; })));
+  return presentFiles_(list.filter(function (f) { return f.extra; }).reverse().concat(list.filter(function (f) { return !f.extra; })), slot);
 }
 
 /** รายละเอียด 1 สถานประกอบการสำหรับสไลด์ */
@@ -68,6 +75,7 @@ function apiPresentApp(token, appId) {
   var self = reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt);
   var sum = reviewSummary_(ax.award, items, ax.productType);
   var ap = ax.applicant, prov = staffProvinceOf_(ap.province || ax.app.province) || '';
+  var answers = ax.data.answers || {}, history = [];
   var sections = ax.award.sections.map(function (sec, si) {
     var sr = sum.sections[si];
     return {
@@ -75,8 +83,16 @@ function apiPresentApp(token, appId) {
       items: sec.items.map(function (it) {
         var v = items[it.id], s = self[it.id] || {};
         var out = { id: it.id, title: it.title, type: it.type, max: it.max || 0, label: presentLabel_(it, v), note: v && v.note ? String(v.note) : '',
-          files: [] };
-        (it.files || []).forEach(function (fd) { out.files = out.files.concat(presentFiles_(files[fd.key])); });
+          selfLabel: presentSelfLabel_(it, answers[it.id], s, v), info: [], files: [], slots: 0 };
+        (it.fields || []).forEach(function (f) {
+          var t = String((answers[it.id] || {})[f.key] || '').trim();
+          if (t) out.info.push({ label: f.label, text: t.slice(0, 300) });
+        });
+        (it.files || []).forEach(function (fd) {
+          // แบบฟอร์มประวัติเป็นไฟล์ของข้อเกณฑ์ (A 4.1 · B 1 · P 3.5 · E 3.10) แต่นำเสนอเป็นลำดับแรกของราย ไม่ขึ้นซ้ำในข้อนั้น (KBS-120)
+          if (fd.profile) { out.history = true; history = history.concat(presentNewest_(files[fd.key], fd.label)); }
+          else { out.slots++; out.files = out.files.concat(presentFiles_(files[fd.key], fd.label)); }
+        });
         if (it.type === 'gate') { out.pass = v ? !!v.pass : null; out.selfOk = !!s.ok; }
         else {
           var r = v ? reviewItemScore_(it, v, ax.productType) : null;
@@ -95,12 +111,19 @@ function apiPresentApp(token, appId) {
     total: sum.total, max: sum.max, result: sum.result, threshold: reviewThreshold_(ax.award.code),
     gates: { total: sum.gates.total, pass: sum.gates.pass }, disqualify: sum.disqualify,
     comment: String(ax.rec.obj.comment || ''),
-    photos: (ax.award.photos || []).map(function (p) { return { key: p.key, label: p.label, files: presentPhotos_(files[p.key]) }; }),
-    sections: sections
+    photos: (ax.award.photos || []).map(function (p) { return { key: p.key, label: p.label, files: presentNewest_(files[p.key], p.label) }; }),
+    history: history, sections: sections
   };
 }
 
 /** ไฟล์ของคำขอที่ส่งผลแล้ว (ภาพประกอบ / หลักฐาน) */
 function apiPresentFile(token, appId, fileId) {
   return reviewFileOut_(presentAccess_(token, appId), fileId);
+}
+
+/** ตัวอ่าน PDF (PDF.js บีบด้วย gzip เป็น base64 — tools/pdfjs.mjs): Chrome/Edge ไม่แสดง PDF ในกรอบของ Apps Script (KBS-62) หน้าเว็บจึงวาดเอง */
+function apiPresentPdfLib(token) {
+  requireStaff_(token, PRESENT_ROLES);
+  var read = function (name) { return include(name).replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ''); };
+  return { lib: read('s_pdflib'), worker: read('s_pdfworker') };
 }

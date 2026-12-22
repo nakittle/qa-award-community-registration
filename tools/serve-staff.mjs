@@ -45,12 +45,16 @@ async function gas() {
   return g;
 }
 /* ---- เนื้อไฟล์ปลอมให้ดูตัวอย่างในหน้าให้คะแนนได้ (KBS-49) — สถานะที่เก็บไว้ไม่มีเนื้อไฟล์ ---- */
-function fakePdf(label) {
-  const text = String(label).replace(/[^\x20-\x7e]/g, '?').replace(/[()\\]/g, '');
-  const stream = `BT /F1 20 Tf 60 760 Td (Fake evidence file - preview only) Tj 0 -32 Td /F1 14 Tf (${text}) Tj ET`;
-  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+/** เลขจาก id ไฟล์: ใช้เลือกจำนวนหน้าและแนวของไฟล์ปลอม (โหมดนำเสนอวางหน้าแนวตั้งคู่กัน — KBS-120) */
+const fileNo = (id) => Number(String(id).replace(/\D/g, '').slice(-9)) || 0;
+function fakePdf(id) {
+  const label = String(id).replace(/[^\x20-\x7e]/g, '?').replace(/[()\\]/g, ''), n = fileNo(id) % 3 + 1, objs = ['<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${Array.from({ length: n }, (_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${n} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  for (let i = 0; i < n; i++) {
+    const stream = `BT /F1 20 Tf 60 760 Td (Fake evidence file - preview only) Tj 0 -32 Td /F1 14 Tf (${label}  page ${i + 1} of ${n}) Tj ET`;
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  }
   let out = '%PDF-1.4\n';
   const offs = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
   const xref = out.length;
@@ -64,7 +68,7 @@ function crc32(buf) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 function fakePng(seed) {
-  const w = 320, h = 200, raw = Buffer.alloc((w * 3 + 1) * h);
+  const [w, h] = seed % 4 === 1 ? [240, 320] : [320, 200], raw = Buffer.alloc((w * 3 + 1) * h);
   const hue = [[4, 120, 87], [44, 71, 112], [168, 116, 28]][seed % 3];
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -83,7 +87,7 @@ function fakePng(seed) {
 function fakeFileBytes(file) {
   const mime = file.blob.mime || '';
   if (/pdf/.test(mime)) return fakePdf(file.id);
-  if (/^image\//.test(mime)) return fakePng(Number(String(file.id).replace(/\D/g, '')) || 0);
+  if (/^image\//.test(mime)) return fakePng(fileNo(file.id));
   return Array.from(Buffer.from('fake office file ' + file.id));
 }
 
