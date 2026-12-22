@@ -21,9 +21,10 @@ const out = '<!-- ไฟล์นี้สร้างโดย tools/assets.mjs
 writeFileSync(join(ROOT, 'src', 'assets.html'), out);
 console.log('src/assets.html', out.length, 'bytes');
 
-// ภาพสถานที่สำคัญของหน้าแรก (KBS-112) แยกไฟล์เพราะใช้เฉพาะแอปผู้สมัคร ระบบเจ้าหน้าที่จึงไม่ต้องโหลด
+// ภาพเอกลักษณ์ไทยของหน้าแรก (KBS-112, KBS-119) แยกไฟล์เพราะใช้เฉพาะแอปผู้สมัคร ระบบเจ้าหน้าที่จึงไม่ต้องโหลด
 // สร้างด้วยเครื่องมือสร้างภาพของ Codex ไม่ได้มาจากเว็บ · ต้นฉบับย่อและบีบอัดเป็น WebP แล้ว
-const SCENES = { hero: 'hero.webp', heroSmall: 'hero-small.webp', north: 'north.webp', south: 'south.webp', close: 'close.webp' };
+const SCENES = { hero: 'hero.webp', heroSmall: 'hero-small.webp', isan: 'isan.webp', ayutthaya: 'ayutthaya.webp', sukhothai: 'sukhothai.webp',
+  kite: 'kite.webp', lantern: 'lantern.webp', gong: 'gong.webp', fish: 'fish.webp' };
 const scenes = {};
 for (const [key, file] of Object.entries(SCENES)) {
   scenes[key] = 'data:image/webp;base64,' + readFileSync(join(ROOT, 'assets', 'landing', file)).toString('base64');

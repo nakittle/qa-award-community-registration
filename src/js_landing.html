@@ -3,7 +3,8 @@
 var Landing = (function () {
   var esc = App.esc, icon = App.icon, B = App.B;
 
-  // ภาพสถานที่สำคัญ 4 ภาค (KBS-112 · ภาพโดย Codex) ฝังใน src/landing_img.html · ประดับเท่านั้น โปรแกรมอ่านจอข้าม
+  // ภาพเอกลักษณ์ไทย (KBS-112, KBS-119 · ภาพโดย Codex) ฝังใน src/landing_img.html · ประดับเท่านั้น โปรแกรมอ่านจอข้าม
+  // ทุกฉากรวมสถานที่ ผู้คน กิจกรรม และประเพณี ไม่ใช้สถานที่ซ้ำ · ไม่ใช้อาหารสดหรืองานหัตถกรรม เพราะไม่ใช่ผลิตภัณฑ์ที่ อย. รับสมัคร
   function scene(name, small) {
     var img = window.QA_SCENES || {};
     if (!img[name]) return '';
@@ -11,7 +12,13 @@ var Landing = (function () {
       (small && img[small] ? '<source media="(max-width: 767px)" srcset="' + esc(img[small]) + '">' : '') +
       '<img src="' + esc(img[name]) + '" alt="" draggable="false"></picture>';
   }
-  // หัวส่วนแบบแบนเนอร์: ข้อความซ้าย สถานที่สำคัญขวา
+  // ของชิ้นเล็กข้างหัวข้อ (KBS-119): ว่าว โคม ฆ้อง ปลาตะเพียนสาน · ไหวเบา ๆ ครั้งเดียวเมื่อเลื่อนถึง และเมื่อวางเมาส์
+  function spot(name) {
+    var src = (window.QA_SCENES || {})[name];
+    return src ? '<span class="spot spot-' + name + '" aria-hidden="true"><img src="' + esc(src) + '" alt="" width="320" height="320" draggable="false"></span>' : '';
+  }
+  function side(title, name) { return '<div class="section-side"><h2>' + title + '</h2>' + spot(name) + '</div>'; }
+  // หัวส่วนแบบแบนเนอร์: ข้อความซ้าย ภาพขวา
   function banner(name, title, lead) {
     return '<div class="section-banner">' + scene(name) + '<div class="banner-copy"><h2>' + title + '</h2><p>' + lead + '</p></div></div>';
   }
@@ -42,7 +49,7 @@ var Landing = (function () {
       ['ติดตามสถานะ', 'ดูที่ “ใบสมัครของฉัน” และส่งเอกสารเพิ่มเติมเมื่อคณะทำงานขอ']
     ];
     return '<section id="process" class="section paper" tabindex="-1"><div class="wrap">' +
-      '<h2>ขั้นตอนการสมัคร</h2><ol class="process-list">' + steps.map(function (step, i) {
+      side('ขั้นตอนการสมัคร', 'kite') + '<ol class="process-list">' + steps.map(function (step, i) {
         return '<li><span class="tnum" aria-hidden="true">0' + (i + 1) + '</span><h3>' + step[0] + '</h3><p>' + step[1] + '</p></li>';
       }).join('') + '</ol></div></section>';
   }
@@ -89,7 +96,7 @@ var Landing = (function () {
 
   function awards() {
     return '<section class="section" id="awards" tabindex="-1"><div class="wrap">' +
-      banner('north', 'ประเภทรางวัล', 'เลือกประเภทที่ตรงกับสถานประกอบการหรือผลิตภัณฑ์ของคุณ อีเมลเดียวยื่นได้หลายใบสมัคร') +
+      banner('isan', 'ประเภทรางวัล', 'เลือกประเภทที่ตรงกับสถานประกอบการหรือผลิตภัณฑ์ของคุณ อีเมลเดียวยื่นได้หลายใบสมัคร') +
       '<div class="award-grid">' + B.awards.map(awardCard).join('') + '</div></div></section>';
   }
 
@@ -97,7 +104,7 @@ var Landing = (function () {
     var list = B.content.schedule || [];
     if (!list.length) return '';
     return '<section class="section paper" id="schedule" tabindex="-1"><div class="wrap section-columns">' +
-      '<h2>กำหนดการ</h2><ol class="timeline">' + list.map(function (s) {
+      side('กำหนดการ', 'lantern') + '<ol class="timeline">' + list.map(function (s) {
         return '<li class="tl"><span class="when tnum">' + icon('calendar', 16) + esc(s.date || '—') + '</span>' +
           '<div><h3>' + esc(s.title) + '</h3>' + (s.detail ? '<p>' + esc(s.detail) + '</p>' : '') + '</div></li>';
       }).join('') + '</ol></div></section>';
@@ -132,7 +139,7 @@ var Landing = (function () {
       return !(hist && !webLink(d.link) && /^แบบฟอร์มประวัติ/.test(String(d.title || '').trim()));
     });
     return '<section class="section" id="prepare" tabindex="-1"><div class="wrap">' +
-      banner('south', 'เอกสารที่ควรเตรียม', 'ดูเอกสารตามประเภทรางวัลและข้อกำหนดไฟล์ก่อนเริ่มสมัคร') + hist + '<div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
+      banner('ayutthaya', 'เอกสารที่ควรเตรียม', 'ดูเอกสารตามประเภทรางวัลและข้อกำหนดไฟล์ก่อนเริ่มสมัคร') + hist + '<div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
       '<div class="disclosures">' + B.awards.map(documents).join('') + '</div>' +
       '<div class="notice blue"><h3>' + icon('paperclip') + ' ข้อกำหนดไฟล์</h3>' +
       '<p>PDF, JPG, PNG, Word, Excel หรือ PowerPoint ไม่เกิน ' + esc(B.maxFileMb) + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ รวมไม่เกิน ' +
@@ -171,7 +178,7 @@ var Landing = (function () {
   function news() {
     var list = B.content.news || [];
     if (!list.length) return '';
-    return '<section class="section paper" id="news" tabindex="-1"><div class="wrap section-columns"><h2>ข่าวและประกาศ</h2><div>' +
+    return '<section class="section paper" id="news" tabindex="-1"><div class="wrap section-columns">' + side('ข่าวและประกาศ', 'gong') + '<div>' +
       list.map(function (n) {
         var url = webLink(n.link);
         return '<article class="news-item">' + (n.date ? '<div class="date">' + esc(n.date) + '</div>' : '') +
@@ -183,7 +190,7 @@ var Landing = (function () {
   function faq() {
     var list = B.content.faq || [];
     if (!list.length) return '';
-    return '<section class="section" id="faq" tabindex="-1"><div class="wrap section-columns"><h2>คำถามที่พบบ่อย</h2><div class="faq disclosures">' +
+    return '<section class="section" id="faq" tabindex="-1"><div class="wrap section-columns">' + side('คำถามที่พบบ่อย', 'fish') + '<div class="faq disclosures">' +
       list.map(function (f) {
         return '<details><summary>' + esc(f.title) + icon('chevron-down') + '</summary><p>' + esc(f.detail) + '</p></details>';
       }).join('') + '</div></div></section>';
@@ -191,7 +198,7 @@ var Landing = (function () {
 
   function cta() {
     var open = B.window && B.window.open;
-    return '<section class="cta-band">' + scene('close') + '<div class="wrap"><div><h2>' + (open ? 'เริ่มสมัครรางวัล' : 'ติดตามใบสมัครของคุณ') + '</h2>' +
+    return '<section class="cta-band">' + scene('sukhothai') + '<div class="wrap"><div><h2>' + (open ? 'เริ่มสมัครรางวัล' : 'ติดตามใบสมัครของคุณ') + '</h2>' +
       '<p>ใช้อีเมลเดิมเพื่อดูใบสมัครและติดตามสถานะ</p></div>' +
       '<button class="btn btn-gold btn-lg" data-go="portal">' + (App.S.email ? 'ใบสมัครของฉัน' : open ? 'สมัครรางวัลออนไลน์' : 'เข้าสู่ระบบ') +
       icon('arrow-right') + '</button></div></section>';
@@ -202,7 +209,7 @@ var Landing = (function () {
   }
 
   // ชิ้นที่ลอยขึ้นครั้งเดียวเมื่อเลื่อนถึง (KBS-92) · ลำดับตามหน้า
-  var REVEAL = ['.section .wrap > h2', '.section-banner', '.process-list > li', '.award-card', '.timeline > .tl', '.hist-forms', '.prep > *', '.news-item', '.faq', '.carousel', '.cta-band .wrap > *']
+  var REVEAL = ['.section-side > h2', '.section-side > .spot', '.section-banner', '.process-list > li', '.award-card', '.timeline > .tl', '.hist-forms', '.prep > *', '.news-item', '.faq', '.carousel', '.cta-band .wrap > *']
     .map(function (s) { return '.landing ' + s; }).join(', ');
 
   var observer, stepObserver, revealObserver, carTimer, motion, onMotionChange, onSpy;

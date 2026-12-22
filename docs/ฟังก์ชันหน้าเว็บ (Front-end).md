@@ -7,8 +7,8 @@
 - `QA_IMG.fda` โลโก้ อย. · `QA_IMG.award` ตราเหรียญ อย. ควอลิตี้ อวอร์ด — เป็น data URI สร้างจาก `assets/` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**)
 - ฝังแทนการลิงก์ เพราะเว็บ อย. ไม่ให้เว็บอื่นโหลดรูป (`Cross-Origin-Resource-Policy: same-origin`)
 
-## landing_img.html — `QA_SCENES` (ภาพสถานที่สำคัญของหน้าแรก)
-- `hero` `heroSmall` `north` `south` `close` สร้างจาก `assets/landing/*.webp` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**) ใช้เฉพาะแอปผู้สมัคร (KBS-112)
+## landing_img.html — `QA_SCENES` (ภาพเอกลักษณ์ไทยของหน้าแรก)
+- ฉากใหญ่ `hero` `heroSmall` `isan` `ayutthaya` `sukhothai` · ของชิ้นเล็ก `kite` `lantern` `gong` `fish` สร้างจาก `assets/landing/*.webp` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**) ใช้เฉพาะแอปผู้สมัคร (KBS-112, KBS-119)
 
 ## js_history.html — `HistoryForm` · forms.html — `QA_FORMS` (KBS-114)
 - `kindOf(award)` A, B = `place` (รางวัลสถานประกอบการ) · P, E = `product` (รางวัลผลิตภัณฑ์) · `landing(awards)` ส่วนในหน้าแรก · `slot(award)` กล่องในช่องแนบ · `close()` ปิดตัวอย่างเมื่อเปลี่ยนหน้า
