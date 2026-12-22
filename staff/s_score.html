@@ -13,7 +13,7 @@ var Score = (function () {
   function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   function blank() {
     return { id: '', from: 'mywork', data: null, error: '', req: 0, idx: 0, pend: {}, pendComment: undefined, local: {}, reasons: {},
-      timer: null, saving: false, sending: null, flight: null, save: { st: 'idle', at: 0, msg: '' }, conflict: '', files: {}, shown: {}, busy: false, localComment: undefined };
+      timer: null, saving: false, sending: null, flight: null, save: { st: 'idle', at: 0, msg: '' }, conflict: '', files: {}, shown: {}, pdfBox: null, pdfOff: null, busy: false, localComment: undefined };
   }
   /* ข้อมูลบน Sheet เปลี่ยนไปแล้ว (เซิร์ฟเวอร์ไม่บันทึก): หน้าล็อกจนกว่าจะโหลดใหม่ · P.conflict = สาเหตุ 'docs' | 'edit' (KBS-79) */
   function isConflict(e) {
@@ -31,7 +31,15 @@ var Score = (function () {
     var b = document.getElementById('sc-reload');
     if (b) b.focus();
   }
-  function revokeAll() { Object.keys(P.files).forEach(function (k) { if (P.files[k].url) URL.revokeObjectURL(P.files[k].url); }); }
+  /** คืนหน่วยความจำของไฟล์ที่เปิดดู (blob และเอกสาร PDF) */
+  function revokeAll() {
+    if (P.pdfOff) P.pdfOff.disconnect();
+    Object.keys(P.files).forEach(function (k) {
+      var f = P.files[k];
+      if (f.url) URL.revokeObjectURL(f.url);
+      if (f.doc) f.doc.destroy();
+    });
+  }
   Staff.onReset(function () { clearTimeout(P.timer); revokeAll(); P = blank(); });
 
   var productLabel = {};
@@ -270,33 +278,57 @@ var Score = (function () {
     return (ext || 'ไฟล์').toUpperCase().slice(0, 4);
   };
   function sizeTxt(kb) { return kb >= 1024 ? fmt.d1(kb / 1024) + ' MB' : fmt.n(Math.max(1, Math.round(kb))) + ' KB'; }
+  /** ไฟล์จากเซิร์ฟเวอร์เป็น blob ในหน้า (กดดูและดาวน์โหลดพร้อมกันใช้คำตอบเดียวกัน) */
   function loadFile(fid) {
-    var f = P.files[fid];
-    if (f && (f.state === 'ok' || f.state === 'loading')) return Promise.resolve(f);
-    P.files[fid] = { state: 'loading' };
-    var my = P.req;
-    return Staff.call('apiReviewFile', P.id, fid).then(function (r) {
+    var f = P.files[fid], my = P.req;
+    if (f && f.state !== 'err') return f.wait;
+    var x = P.files[fid] = { state: 'loading' };
+    x.wait = Staff.call('apiReviewFile', P.id, fid).then(function (r) {
       if (my !== P.req) return null;
-      var bin = atob(r.b64), bytes = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      P.files[fid] = { state: 'ok', url: URL.createObjectURL(new Blob([bytes], { type: r.mime })), mime: r.mime, name: r.name, preview: r.preview, size: r.size };
-      return P.files[fid];
+      x.blob = new Blob([PdfView.bytesOf(r.b64)], { type: r.mime });
+      x.url = URL.createObjectURL(x.blob); x.mime = r.mime; x.name = r.name; x.preview = r.preview; x.size = r.size;
+      x.state = 'ok';
+      return x;
     }).catch(function (e) {
       if (e.stale || my !== P.req) return null;
-      P.files[fid] = { state: 'err', msg: e.message || 'เปิดไฟล์ไม่ได้' };
-      return P.files[fid];
+      x.state = 'err'; x.msg = e.message || 'เปิดไฟล์ไม่ได้';
+      return x;
     });
+    return x.wait;
+  }
+  function isPdf(f) { return f.state === 'ok' && f.mime === 'application/pdf'; }
+  /** อ่าน PDF ก่อนแสดงในหน้า (KBS-124) · ตัวอ่านเคยโหลดไม่สำเร็จ → กดดูอีกครั้งคือลองใหม่ */
+  function openPdf(f) {
+    if (f.pages || f.no && !f.noLib) return Promise.resolve();
+    if (f.reading) return f.reading;
+    if (f.noLib) { PdfView.retry(); f.no = ''; f.noLib = false; }
+    var my = P.req, end = function () { f.reading = null; };
+    f.reading = f.blob.arrayBuffer().then(function (buf) { return PdfView.read(f, new Uint8Array(buf), 'ในหน้านี้'); }).then(function () {
+      if (my !== P.req && f.doc) f.doc.destroy(); // ออกจากคำขอนี้ไประหว่างอ่าน
+    });
+    f.reading.then(end, end);
+    return f.reading;
   }
   function showFile(itemId, fid) {
+    var my = P.req, on = function () { return my === P.req && P.shown[itemId] === fid; };
     P.shown[itemId] = fid;
     drawEvidence();
-    loadFile(fid).then(function () {
-      if (P.shown[itemId] !== fid) return;
+    loadFile(fid).then(function (f) {
+      if (!f || !on() || !isPdf(f)) return;
+      var wait = openPdf(f);
       drawEvidence();
-      // ปุ่มที่กดถูกวาดใหม่ระหว่างโหลด โฟกัสจึงหลุด → ไปที่ปุ่มเปิดไฟล์ (ถ้าผู้ใช้ไปพิมพ์ช่องอื่นแล้วไม่แย่งโฟกัส)
-      var a = document.querySelector('#sc-pv a');
-      if (a && document.activeElement === document.body) a.focus();
-    });
+      return wait;
+    }).then(function () {
+      if (!on()) return;
+      drawEvidence();
+      var pv = document.getElementById('sc-pv');
+      if (!pv) return; // อยู่ข้ออื่นแล้ว
+      // ปุ่มที่กดถูกวาดใหม่ระหว่างโหลด โฟกัสจึงหลุด → ไปที่กรอบ PDF (เลื่อนอ่านด้วยแป้นพิมพ์ได้เลย) หรือปุ่มเปิดไฟล์ (ถ้าผู้ใช้ไปพิมพ์ช่องอื่นแล้วไม่แย่งโฟกัส)
+      var a = document.getElementById('sc-pdf') || pv.querySelector('a');
+      if (!a || document.activeElement !== document.body) return;
+      a.focus({ preventScroll: true });
+      pv.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }).catch(function () { /* หมดเวลาเข้าระบบ: Staff.call พาไปหน้าเข้าระบบแล้ว */ });
   }
   function downloadFile(fid) {
     loadFile(fid).then(function (f) {
@@ -312,19 +344,28 @@ var Score = (function () {
     if (!fid) return '';
     var f = P.files[fid] || { state: 'loading' };
     var meta = fileMeta(fid);
-    var pdf = f.state === 'ok' && f.mime === 'application/pdf';
-    var head = '<div class="sc-pv-h"><b>' + esc(meta ? meta.name : '') + '</b>' +
-      (f.state === 'ok' ? '<a class="btn btn-sm ' + (pdf ? 'btn-primary' : 'btn-ghost') + '" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิด' + (pdf ? ' PDF ' : '') + 'ในแท็บใหม่' + Staff.icon('external-link', 16) + '</a>' : '') +
+    var pdf = isPdf(f);
+    var head = '<div class="sc-pv-h"><b>' + esc(meta ? meta.name : '') + (pdf && f.pages ? ' <small class="tnum">' + fmt.n(f.pages.length) + ' หน้า</small>' : '') + '</b>' +
+      (f.state === 'ok' ? '<a class="btn btn-sm ' + (pdf && f.no ? 'btn-primary' : 'btn-ghost') + '" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิด' + (pdf ? ' PDF ' : '') + 'ในแท็บใหม่' + Staff.icon('external-link', 16) + '</a>' : '') +
       '<button class="btn btn-sm btn-ghost" type="button" data-pv-close="1">' + Staff.icon('x', 16) + ' ปิดตัวอย่าง</button></div>';
     var body;
     if (f.state === 'loading') body = '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดไฟล์…</div>';
     else if (f.state === 'err') body = '<div class="sc-file-msg err" role="alert"><b>เปิดไฟล์ไม่ได้</b><br>' + esc(f.msg) + '</div>';
     else if (!f.preview) body = '<div class="sc-file-msg">ไม่สามารถแสดงตัวอย่างไฟล์ชนิดนี้ในหน้านี้ — กด "ดาวน์โหลด" เพื่อเปิดในเครื่อง</div>';
     else if (/^image\//.test(f.mime)) body = '<img class="sc-pv-img" src="' + esc(f.url) + '" alt="ตัวอย่าง ' + esc(meta ? meta.name : '') + '">';
-    // กรอบของ Apps Script ไม่ให้เบราว์เซอร์แสดง PDF ในหน้า (Chrome/Edge — KBS-62) → <object> จะแสดงข้อความข้างในแทน
-    else body = '<object class="sc-pv-pdf" type="application/pdf" data="' + esc(f.url) + '" aria-label="ตัวอย่าง ' + esc(meta ? meta.name : '') + '">' +
-      '<p class="sc-pv-no">เบราว์เซอร์ไม่แสดง PDF ในหน้านี้ — กด "เปิด PDF ในแท็บใหม่" แล้วอ่านคู่กับหน้านี้ได้</p></object>';
+    // กรอบของ Apps Script ไม่ให้เบราว์เซอร์แสดง PDF ในหน้า (KBS-62) → วาดเองด้วย PdfView (bind เรียก mountPdf)
+    else if (f.no) body = '<p class="sc-pv-no" role="alert">' + esc(f.no) + ' — กด "เปิด PDF ในแท็บใหม่" แล้วอ่านคู่กับหน้านี้ได้</p>';
+    else if (!f.pages) body = '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังเปิดไฟล์ PDF…</div>';
+    else body = '<div class="sc-pdf" id="sc-pdf" tabindex="0" role="region" aria-label="ตัวอย่าง ' + esc(meta ? meta.name : '') + '" data-fid="' + esc(fid) + '">' + PdfView.pagesHtml(f) + '</div>';
     return '<div class="sc-pv" id="sc-pv">' + head + body + '</div>';
+  }
+  /** กรอบ PDF ที่เพิ่งวาดใหม่: เริ่มวาดหน้าที่อยู่ใกล้จอ */
+  function mountPdf() {
+    var box = document.getElementById('sc-pdf');
+    if (P.pdfBox === box) return;
+    if (P.pdfOff) P.pdfOff.disconnect();
+    P.pdfBox = box;
+    P.pdfOff = box ? PdfView.mount(box, P.files[box.getAttribute('data-fid')]) : null;
   }
   function fileMeta(fid) {
     var hit = null;
@@ -767,6 +808,7 @@ var Score = (function () {
   /* ---------------- ผูกเหตุการณ์ ---------------- */
   function on(sel, ev, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) { if (el['_b' + ev]) return; el['_b' + ev] = 1; el.addEventListener(ev, function (e) { fn(el, e); }); }); }
   function bind() {
+    mountPdf();
     on('#sc-back', 'click', back);
     on('[data-retry]', 'click', load);
     on('#sc-retry', 'click', function () { P.save = { st: 'idle' }; schedule(0); });

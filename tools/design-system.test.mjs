@@ -193,7 +193,7 @@ function staffPages(boot) {
     document: { getElementById() { return null; }, querySelectorAll() { return []; } }
   };
   runInNewContext(SHARED_JS, context);
-  for (const page of ['s_core', 's_review', 's_manage', 's_score', 's_progress', 's_stats']) {
+  for (const page of ['s_core', 's_review', 's_manage', 's_pdf', 's_score', 's_progress', 's_stats']) {
     runInNewContext(read('staff/' + page + '.html').replace(/<\/?script>/g, ''), context);
   }
   context.Staff.shell = markup => { html = markup; };
