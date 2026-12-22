@@ -381,7 +381,7 @@ function slotInfo_(award, slotKey) {
     }
   }
   var ph = award.photos || []; // ภาพประกอบการนำเสนอ: ไม่อยู่ในหมวดใด (KBS-104)
-  for (var p = 0; p < ph.length; p++) if (ph[p].key === slotKey) return { key: slotKey, item: 'photos', label: ph[p].label, section: -1, image: true };
+  for (var p = 0; p < ph.length; p++) if (ph[p].key === slotKey) return { key: slotKey, item: DOC_REQ_PHOTOS, label: ph[p].label, section: -1, image: true };
   return null;
 }
 

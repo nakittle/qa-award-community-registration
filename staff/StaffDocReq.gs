@@ -49,17 +49,24 @@ function docReqPublic_(rows, me) {
   });
 }
 
+/** เวลาที่ขอเอกสารครั้งแรก — ไฟล์ที่อัปโหลดหลังจากนี้ = "ส่งเพิ่ม" · ไม่เคยขอ = '' */
+function docReqFirstAt_(rows) {
+  return rows.map(function (r) { return String(r.obj.at || ''); }).filter(String).sort()[0] || '';
+}
+
 /** ตรวจคำขอเอกสาร → {items, message, due} หรือโยนข้อความภาษาไทย */
 function docReqClean_(award, req) {
   if (!req || typeof req !== 'object' || Array.isArray(req)) throw new Error('ข้อมูลไม่ถูกต้อง');
   var map = reviewItemMap_(award);
   var order = [];
   award.sections.forEach(function (s) { s.items.forEach(function (it) { order.push(it.id); }); });
+  if ((award.photos || []).length) order.push(DOC_REQ_PHOTOS); // ภาพประกอบอยู่นอกข้อเกณฑ์ แสดงท้ายรายการ (KBS-111)
   if (!Array.isArray(req.items) || !req.items.length) throw new Error('กรุณาเลือกข้อที่ต้องการเอกสารเพิ่มอย่างน้อย 1 ข้อ');
   if (req.items.length > order.length) throw new Error('ข้อมูลไม่ถูกต้อง');
   var picked = {};
   req.items.forEach(function (id) {
     id = String(id == null ? '' : id);
+    if (id === DOC_REQ_PHOTOS && order.indexOf(id) >= 0) { picked[id] = true; return; }
     if (!map[id]) throw new Error('ไม่มีข้อ ' + id.slice(0, 20) + ' ในเกณฑ์ประเภทนี้');
     // ผู้สมัครส่งกลับได้เมื่อแนบไฟล์ใหม่ในข้อที่ขอ — ข้อที่ไม่มีช่องแนบจะค้างจนต้องยกเลิก (KBS-110 #11)
     if (!(map[id].files || []).length) throw new Error('ข้อ ' + id + ' ไม่มีช่องแนบไฟล์ ผู้สมัครส่งเอกสารเพิ่มในข้อนี้ไม่ได้ กรุณาเลือกข้ออื่น หรือแจ้งในข้อความถึงผู้สมัคร');
@@ -95,7 +102,11 @@ function docReqMail_(ax, clean) {
     'คณะกรรมการขอเอกสารเพิ่มเติมสำหรับคำขอเลขที่ ' + ax.id + ' (' + ax.award.title + ') ในข้อต่อไปนี้',
     ''
   ];
-  clean.items.forEach(function (id) { lines.push('- ข้อ ' + id + ' ' + map[id].title); });
+  clean.items.forEach(function (id) {
+    lines.push('- ' + docReqLabel_(id) + (id === DOC_REQ_PHOTOS ?
+      ' ที่ขั้น "ข้อมูลผู้สมัคร" (' + ax.award.photos.map(function (p) { return p.label; }).join(' / ') + ') แนบเฉพาะภาพที่ต้องเปลี่ยน เป็นไฟล์ JPG หรือ PNG' :
+      ' ' + map[id].title));
+  });
   lines.push('', 'ข้อความจากคณะกรรมการ:', clean.message, '',
     'กรุณาส่งเอกสารภายในวันที่ ' + docReqThaiDate_(clean.due),
     '',
@@ -143,7 +154,7 @@ function apiDocRequest(token, appId, req, base, preview) {
     if (!o.startedAt) o.startedAt = now;
     o.updatedAt = now;
     var s = reviewWrite_(ax, rec, o, reviewItemsOf_(o));
-    reviewLog_(ax.tabs.log, ax.me, ax.id, 'ขอเอกสารเพิ่ม', prev, REVIEW_STATUS.waiting, 'ข้อ ' + clean.items.join(', ') + ' · กำหนดส่ง ' + clean.due);
+    reviewLog_(ax.tabs.log, ax.me, ax.id, 'ขอเอกสารเพิ่ม', prev, REVIEW_STATUS.waiting, docReqLabels_(clean.items) + ' · กำหนดส่ง ' + clean.due);
     return reviewState_(ax, o, s);
   });
   var mailError = '';

@@ -53,12 +53,18 @@ function presentFiles_(list) {
   return (list || []).map(function (f) { return { id: f.id, name: f.name, sizeKb: f.sizeKb }; });
 }
 
+/** ภาพของช่อง: ภาพที่ส่งเพิ่มล่าสุดมาก่อน (สไลด์ใช้ไฟล์แรก) ภาพเดิมลบไม่ได้จึงยังอยู่ต่อท้าย (KBS-111) */
+function presentPhotos_(list) {
+  list = list || [];
+  return presentFiles_(list.filter(function (f) { return f.extra; }).reverse().concat(list.filter(function (f) { return !f.extra; })));
+}
+
 /** รายละเอียด 1 สถานประกอบการสำหรับสไลด์ */
 function apiPresentApp(token, appId) {
   var ax = presentAccess_(token, appId);
   var items = readJson_(ax.rec.obj.items);
   if (!items || typeof items !== 'object' || Array.isArray(items)) throw new Error('อ่านคะแนนของคำขอ ' + ax.id + ' ไม่ได้ กรุณาแจ้งผู้ดูแลระบบ');
-  var files = reviewFilesMap_(ax.id, '');
+  var files = reviewFilesMap_(ax.id, docReqFirstAt_(docReqRows_(ax.tabs.docs, ax.id)));
   var self = reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt);
   var sum = reviewSummary_(ax.award, items, ax.productType);
   var ap = ax.applicant, prov = staffProvinceOf_(ap.province || ax.app.province) || '';
@@ -89,7 +95,7 @@ function apiPresentApp(token, appId) {
     total: sum.total, max: sum.max, result: sum.result, threshold: reviewThreshold_(ax.award.code),
     gates: { total: sum.gates.total, pass: sum.gates.pass }, disqualify: sum.disqualify,
     comment: String(ax.rec.obj.comment || ''),
-    photos: (ax.award.photos || []).map(function (p) { return { key: p.key, label: p.label, files: presentFiles_(files[p.key]) }; }),
+    photos: (ax.award.photos || []).map(function (p) { return { key: p.key, label: p.label, files: presentPhotos_(files[p.key]) }; }),
     sections: sections
   };
 }

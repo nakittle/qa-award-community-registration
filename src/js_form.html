@@ -74,7 +74,7 @@ var Form = (function () {
     var n = (A.review.newFiles || []).length;
     return '<div class="notice amber doc-req" id="doc-req" role="region" aria-label="ขอเอกสารเพิ่มเติม"><b class="doc-req-h">คณะทำงานขอเอกสารเพิ่มเติม</b>' +
       '<p class="doc-req-msg">' + esc(r.message) + '</p>' +
-      '<p>ข้อที่ขอ: ' + r.items.map(function (id) { return '<a href="#" data-ask-item="' + esc(id) + '">ข้อ ' + esc(id) + '</a>'; }).join(', ') +
+      '<p>ข้อที่ขอ: ' + r.items.map(function (id) { return '<a href="#" data-ask-item="' + esc(id) + '">' + esc(id === PHOTO_ITEM.id ? PHOTO_ITEM.title : 'ข้อ ' + id) + '</a>'; }).join(', ') +
       (r.due ? ' · กำหนดส่ง <b>' + esc(App.thDate(r.due)) + '</b>' : '') + (r.overdue ? ' <span class="pill pill-red">เลยกำหนดแล้ว — ยังส่งได้</span>' : '') + '</p>' +
       '<p class="muted">แนบไฟล์ได้เฉพาะข้อที่ขอ (แก้คำตอบหรือลบไฟล์เดิมไม่ได้) แล้วกด "ส่งเอกสารเพิ่มเติม" · แนบเพิ่มแล้ว <b id="doc-req-n" aria-live="polite">' + esc(n) + '</b> ไฟล์</p>' +
       '<button class="btn btn-forest" id="doc-return" type="button"' + (n ? '' : ' disabled') + '>ส่งเอกสารเพิ่มเติม</button></div>';
@@ -794,7 +794,7 @@ var Form = (function () {
 
   /* ---------- เอกสารและภาพประกอบในขั้นข้อมูลผู้สมัคร (KBS-104, KBS-107) ---------- */
 
-  var PHOTO_ITEM = { id: 'photos' };
+  var PHOTO_ITEM = { id: 'photos', title: 'ภาพประกอบการนำเสนอ' };
   function isPhotoSlot(key) { return (AW.photos || []).some(function (p) { return p.key === key; }); }
   /** ข้อที่ช่องแนบไฟล์นี้อยู่ · ภาพประกอบไม่อยู่ในข้อใด */
   function itemOfSlot(key) {
@@ -808,10 +808,12 @@ var Form = (function () {
     var slots = qaProfileSlots(AW);
     if (!slots.length) return '';
     var slotId = uniqueDomId(), hasHistory = slots.some(function (s) { return !s.image; });
+    var askNote = slots.some(function (s) { return asked(itemOfSlot(s.key).id); }) ? '<div class="notice amber asked">คณะทำงานขอเอกสารเพิ่มในส่วนนี้ — แนบไฟล์ในช่องที่มีปุ่ม "แนบไฟล์เพิ่ม" ด้านล่าง' +
+      (asked(PHOTO_ITEM.id) ? ' แนบเฉพาะภาพที่ต้องเปลี่ยน ระบบจะใช้ภาพใหม่แทนภาพเดิม' : '') + '</div>' : '';
     return '<section class="profile-files" aria-labelledby="profile-h"><h3 id="profile-h">' + App.icon('paperclip') +
       (hasHistory ? 'ประวัติความเป็นมาและภาพประกอบ' : 'ภาพประกอบการนำเสนอ') + requiredMark() + '</h3>' +
       '<p class="desc">ใช้นำเสนอสถานประกอบการต่อคณะกรรมการ <b>ต้องแนบครบก่อนส่ง</b> · ภาพรับ JPG หรือ PNG ใช้ภาพที่คมชัด แนวนอนจะดูดีที่สุด</p>' +
-      (locked() ? '' : '<p class="hint" id="profile-gate"' + (placeMissing() ? '' : ' hidden') + '>กรอกชื่อสถานประกอบการและเลือกจังหวัดด้านบนก่อน จึงจะแนบไฟล์ได้</p>') +
+      (locked() ? '' : '<p class="hint" id="profile-gate"' + (placeMissing() ? '' : ' hidden') + '>กรอกชื่อสถานประกอบการและเลือกจังหวัดด้านบนก่อน จึงจะแนบไฟล์ได้</p>') + askNote +
       slots.map(function (sl) { return slotHtml(sl, sl.image ? PHOTO_ITEM : itemOfSlot(sl.key), slotId(sl.key), true); }).join('') + '</section>';
   }
   /** กรอกชื่อ/เลือกจังหวัดแล้ว เปิดปุ่มแนบไฟล์ในขั้นข้อมูลผู้สมัครทันที (ไม่วาดใหม่ทั้งขั้น) */
@@ -1012,11 +1014,11 @@ var Form = (function () {
   function goItem(id) {
     goStep(stepOfItem(id));
     setTimeout(function () {
-      var title = document.getElementById('title-' + id);
+      var title = document.getElementById(id === PHOTO_ITEM.id ? 'profile-h' : 'title-' + id);
       if (!title) return;
       title.setAttribute('tabindex', '-1');
       title.focus({ preventScroll: true });
-      title.closest('[data-item]').scrollIntoView({ block: 'start' });
+      title.closest('[data-item], .profile-files').scrollIntoView({ block: 'start' });
     }, 0);
   }
 

@@ -370,6 +370,11 @@ var Score = (function () {
   /** กรรมการที่ขอถอนตัวแล้วเปิดไฟล์ไม่ได้ (เซิร์ฟเวอร์ปฏิเสธใน apiReviewFile) — ผู้ดูแลยังเปิดได้ */
   function filesLocked() { return P.data.review.status === 'withdraw' && !isAdmin(); }
 
+  /** ภาพประกอบการนำเสนอ: ไม่อยู่ในข้อเกณฑ์ใด แสดงในหน้าตรวจทาน (รหัสเดียวกับที่ใช้ขอเอกสารเพิ่ม — KBS-111) */
+  var PHOTOS = 'photos', PHOTOS_LABEL = 'ภาพประกอบการนำเสนอ';
+  /** ข้อที่แสดงไฟล์อยู่บนจอ */
+  function evItem() { return P.idx < 0 ? { id: PHOTOS, files: P.data.criteria.photos || [] } : itemAt(P.idx).it; }
+
   function filesHtml(it) {
     var slots = it.files || [], locked = filesLocked();
     if (!slots.length) return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ</h3><p class="sc-file-msg">ข้อนี้ไม่มีช่องแนบไฟล์</p></div>';
@@ -389,7 +394,7 @@ var Score = (function () {
             '<button class="btn btn-sm btn-ghost" type="button" data-dl="' + esc(f.id) + '" aria-label="ดาวน์โหลด ' + esc(f.name) + '">' + Staff.icon('download', 16) + ' ดาวน์โหลด</button></div>') + '</div>';
         }).join('') + '</div>';
     }).join('');
-    return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ ' + fmt.n(n) + ' ไฟล์</h3>' +
+    return '<div class="sc-files"><h3 class="sc-files-h"' + (it.id === PHOTOS ? ' id="sc-photos-h">' + Staff.icon('image') + ' ' + PHOTOS_LABEL : '>' + Staff.icon('paperclip') + ' เอกสารประกอบ') + ' ' + fmt.n(n) + ' ไฟล์</h3>' +
       (locked && n ? '<p class="sc-file-msg">' + Staff.icon('lock', 16) + ' ขอถอนตัวแล้ว จึงเปิดไฟล์ของคำขอนี้ไม่ได้</p>' : '') + html + (locked ? '' : previewBox(it.id)) + '</div>';
   }
 
@@ -533,7 +538,7 @@ var Score = (function () {
   }
   function askBanner(r) {
     return '<div class="sc-ask" role="status"><div class="sc-ask-t"><b>ขอเอกสารเพิ่มเติมแล้ว · รอผู้สมัคร</b>' + (r.overdue ? ' <span class="pill pill-stale">' + Staff.icon('alert-triangle', 16) + ' เลยกำหนด</span>' : '') +
-      '<span>ข้อ ' + r.items.map(goLink).join(', ') + ' · กำหนดส่ง <b>' + esc(fmt.date(r.due)) + '</b> · ขอโดย ' + esc(r.by) + ' เมื่อ ' + esc(fmt.dateShort(r.at.slice(0, 10))) + '</span>' +
+      '<span>' + askedLinks(r.items) + ' · กำหนดส่ง <b>' + esc(fmt.date(r.due)) + '</b> · ขอโดย ' + esc(r.by) + ' เมื่อ ' + esc(fmt.dateShort(r.at.slice(0, 10))) + '</span>' +
       '<details><summary>' + Staff.icon('chevron-right', 16) + ' ข้อความถึงผู้สมัคร</summary><p class="sc-ask-msg">' + esc(r.message) + '</p></details>' +
       (r.overdue ? '<span class="sc-ask-hint">เลยกำหนดแล้ว ระบบไม่ปิดเอง — ' + (isAdmin() ? 'ตัดสินใจรอต่อ หรือยกเลิกการขอแล้วให้คะแนนจากหลักฐานที่มี' : 'แจ้งผู้ดูแลเพื่อตัดสินใจ') + '</span>' : '') + '</div>' +
       (P.data.canEdit && P.data.review.status !== 'withdraw' && !P.conflict ? '<button class="btn btn-sm btn-danger" type="button" id="sc-ask-cancel">ยกเลิกการขอ</button>' : '') + '</div>';
@@ -552,7 +557,7 @@ var Score = (function () {
     return '<div class="sc-grid">' +
       '<section class="s-card sc-ev" aria-labelledby="sc-item-h"><div class="sc-item-h"><span class="sc-no tnum">ข้อ ' + esc(it.id) + '</span>' + badge + '</div>' +
       '<h2 id="sc-item-h">' + esc(it.title) + '</h2>' + (it.desc ? '<p class="sc-desc">' + esc(it.desc) + '</p>' : '') +
-      (openReq() && openReq().items.indexOf(it.id) >= 0 ? '<p class="sc-asked">ขอเอกสารเพิ่มข้อนี้แล้ว · รอผู้สมัคร (กำหนดส่ง ' + esc(fmt.date(openReq().due)) + ')</p>' : '') +
+      askedNote(it.id, 'ขอเอกสารเพิ่มข้อนี้แล้ว') +
       answerHtml(it) + '<div id="sc-evf">' + filesHtml(it) + '</div></section>' +
       '<section class="s-card sc-score" id="sc-score" tabindex="0" aria-label="คะแนนข้อ ' + esc(it.id) + '">' + scorePanel(f) + '</section></div>' +
       (actions ? '<div class="sc-secondary">' + actions + '</div>' : '') +
@@ -560,6 +565,16 @@ var Score = (function () {
       '<button class="btn btn-ghost" type="button" id="sc-prev"' + (P.idx === 0 ? ' disabled' : '') + '>' + Staff.icon('chevron-left', 16) + 'ข้อก่อนหน้า</button>' +
       '<span class="sc-pos tnum">' + (f.ii + 1) + '/' + inSec + '</span>' +
       '<button class="btn btn-primary" type="button" id="sc-next">' + (P.idx === all.length - 1 ? 'ไปตรวจทาน' : 'ข้อถัดไป') + Staff.icon('chevron-right', 16) + '</button></div></div>';
+  }
+
+  function askedNote(id, txt) {
+    var r = openReq();
+    return r && r.items.indexOf(id) >= 0 ? '<p class="sc-asked">' + txt + ' · รอผู้สมัคร (กำหนดส่ง ' + esc(fmt.date(r.due)) + ')</p>' : '';
+  }
+  function photosHtml() {
+    if (!(P.data.criteria.photos || []).length) return '';
+    return '<div class="sc-photos"><div id="sc-evf">' + filesHtml(evItem()) + '</div>' + askedNote(PHOTOS, 'ขอภาพใหม่แล้ว') +
+      '<p class="sc-hint-s">ไม่มีคะแนน ใช้นำเสนอต่อคณะกรรมการ' + (canAsk() ? ' · ภาพไม่ชัดหรือไม่ตรง ขอใหม่ได้ที่ปุ่ม "ขอเอกสารเพิ่มเติม" ก่อนส่งผล' : '') + '</p></div>';
   }
 
   function commentReason() {
@@ -607,12 +622,13 @@ var Score = (function () {
     var hist = (d.docReqs || []).slice().reverse().map(function (r) {
       var st = r.status === 'open' ? (r.overdue ? '<span class="pill pill-stale">เลยกำหนด</span>' : '<span class="pill r-pill st-wait">รอผู้สมัคร</span>') :
         r.status === 'returned' ? '<span class="pill r-pill st-todo">ส่งกลับแล้ว ' + esc(fmt.dateShort(r.returnedAt.slice(0, 10))) + '</span>' : '<span class="pill r-pill st-none">ยกเลิก</span>';
-      return '<li><span class="tnum">' + esc(fmt.dateShort(r.at.slice(0, 10))) + '</span> · ข้อ ' + r.items.map(goLink).join(', ') + ' · กำหนดส่ง ' + esc(fmt.dateShort(r.due)) + ' · ' + esc(r.by) + ' ' + st + '</li>';
+      return '<li><span class="tnum">' + esc(fmt.dateShort(r.at.slice(0, 10))) + '</span> · ' + askedLinks(r.items) + ' · กำหนดส่ง ' + esc(fmt.dateShort(r.due)) + ' · ' + esc(r.by) + ' ' + st + '</li>';
     }).join('');
     return '<section class="s-card sc-review" aria-labelledby="sc-rv-h"><div class="s-card-h"><div class="grow">' + reviewHead(anyFail) + '</div></div>' +
       '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="sc-rv-h"><table class="s-tbl data-table compact score-table sc-rv-tbl"><caption class="sr">คะแนนรายด้าน</caption><thead><tr><th scope="col">ด้าน</th><th scope="col" class="n">คะแนนเต็ม</th><th scope="col" class="n">คะแนนกรรมการ</th><th scope="col">สถานะ</th></tr></thead><tbody>' + rows +
       '</tbody><tfoot><tr><th scope="row">รวม</th><td class="n tnum">' + fmt.n(max) + '</td><td class="n tnum"><b id="sc-total">' + fmt.n(total) + '</b></td><td id="sc-result">' + resultHtml() + '</td></tr></tfoot></table></div>' +
       (dq.length ? '<p class="sc-bad">' + Staff.icon('alert-triangle', 16) + ' ข้อตัดสิทธิ์: ' + dq.map(goLink).join(', ') + ' — ไม่ผ่านคุณสมบัติไม่ว่าคะแนนเท่าไร</p>' : '') +
+      photosHtml() +
       '<label class="sc-note-l" for="sc-comment">ความเห็นรวมของกรรมการ</label><textarea id="sc-comment" class="sc-note input" rows="4" maxlength="5000"' + (d.canEdit && !P.conflict && !P.busy ? '' : ' disabled') + '>' + esc(comment || '') + '</textarea>' +
       '<div class="sc-print-comment">' + esc(comment || '—') + '</div>' +
       commentReason() +
@@ -624,7 +640,9 @@ var Score = (function () {
       (canSubmit ? '<button class="btn btn-gold" type="button" id="sc-submit"' + (P.busy ? ' disabled aria-busy="true"' : oq || P.conflict ? ' disabled' : '') + '>' + (P.busy ? 'กำลังส่ง…' : 'ส่งผลคะแนน') + '</button>' : '') +
       '</div></section>';
   }
-  function goLink(id) { return '<button type="button" class="sc-golink" data-goitem="' + esc(id) + '">' + esc(id) + '</button>'; }
+  function goLink(id) { return '<button type="button" class="sc-golink" data-goitem="' + esc(id) + '">' + esc(id === PHOTOS ? PHOTOS_LABEL : id) + '</button>'; }
+  /** "ข้อ 1.2, 2.1, ภาพประกอบการนำเสนอ" */
+  function askedLinks(items) { return (items[0] === PHOTOS ? '' : 'ข้อ ') + items.map(goLink).join(', '); }
 
   function draw() {
     if (Staff.S.view !== 'score') return;
@@ -716,8 +734,8 @@ var Score = (function () {
   }
   function drawEvidence() {
     var el = document.getElementById('sc-evf');
-    if (!el || P.idx < 0) return;
-    el.innerHTML = filesHtml(itemAt(P.idx).it);
+    if (!el || !P.data) return;
+    el.innerHTML = filesHtml(evItem());
     bind();
   }
 
@@ -733,6 +751,15 @@ var Score = (function () {
       h.focus({ preventScroll: true });
       h.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
+  }
+  /** ไปที่ภาพประกอบในหน้าตรวจทาน */
+  function goPhotos() {
+    goItem(-1);
+    var h = document.getElementById('sc-photos-h');
+    if (!h) return;
+    h.setAttribute('tabindex', '-1');
+    h.focus({ preventScroll: true });
+    h.scrollIntoView({ block: 'center', inline: 'nearest' });
   }
   function indexOfItem(id) { var all = flat(); for (var i = 0; i < all.length; i++) if (all[i].it.id === id) return i; return 0; }
 
@@ -759,12 +786,15 @@ var Score = (function () {
     on('#sc-prev', 'click', function () { if (P.idx > 0) goItem(P.idx - 1); });
     on('#sc-next', 'click', function () { goItem(P.idx >= flat().length - 1 ? -1 : P.idx + 1); });
     on('[data-goreview]', 'click', function () { goItem(-1); });
-    on('[data-goitem]', 'click', function (b) { goItem(indexOfItem(b.getAttribute('data-goitem'))); });
+    on('[data-goitem]', 'click', function (b) {
+      var id = b.getAttribute('data-goitem');
+      if (id === PHOTOS) goPhotos(); else goItem(indexOfItem(id));
+    });
     on('[data-pv]', 'click', function (b) {
-      var it = itemAt(P.idx).it, fid = b.getAttribute('data-pv');
+      var it = evItem(), fid = b.getAttribute('data-pv');
       if (P.shown[it.id] === fid) { delete P.shown[it.id]; drawEvidence(); } else showFile(it.id, fid);
     });
-    on('[data-pv-close]', 'click', function () { delete P.shown[itemAt(P.idx).it.id]; drawEvidence(); });
+    on('[data-pv-close]', 'click', function () { delete P.shown[evItem().id]; drawEvidence(); });
     on('[data-dl]', 'click', function (b) { downloadFile(b.getAttribute('data-dl')); });
 
     if (P.idx >= 0 && P.data) {
@@ -920,6 +950,9 @@ var Score = (function () {
         return '<label class="sc-ask-it"><input type="checkbox" name="sc-ask-item" value="' + esc(it.id) + '"' + (on ? ' checked' : '') + '><span><b class="tnum">' + esc(it.id) + '</b> ' + esc(it.title) + '</span></label>';
       }).join('') + '</fieldset>';
     }).join('');
+    var ph = P.data.criteria.photos || [];
+    if (ph.length) secs += '<fieldset class="sc-ask-sec"><legend>' + PHOTOS_LABEL + '</legend><label class="sc-ask-it"><input type="checkbox" name="sc-ask-item" value="' + PHOTOS + '"' +
+      (v.items.indexOf(PHOTOS) >= 0 ? ' checked' : '') + '><span>ขอภาพใหม่ <small>(' + ph.map(function (p) { return esc(p.label); }).join(' · ') + ') บอกในข้อความว่าต้องการภาพใด</small></span></label></fieldset>';
     var min = fmt.addDays(P.data.today, 1), max = fmt.addDays(P.data.today, 60);
     return '<p>ระบบส่งอีเมลถึงผู้สมัคร (อีเมลที่ใช้เข้าระบบรับสมัคร) ไม่มีคะแนนและไม่มีชื่อกรรมการ · ผู้สมัครแนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ</p>' +
       '<div class="sc-note-l" id="sc-ask-items-l">ข้อที่ต้องการเอกสารเพิ่ม *</div><div class="sc-ask-items" role="group" aria-labelledby="sc-ask-items-l">' + secs + '</div>' +
