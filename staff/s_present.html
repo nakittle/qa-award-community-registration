@@ -11,8 +11,8 @@ var Present = (function () {
 
   // pick[award] = {id: true} ที่เลือกไว้ (จำแยกประเภท) · deck = กำลังนำเสนอ · det/F = รายละเอียดและไฟล์ที่โหลดแล้ว
   // det[id] = {state, award, ver, d, steps|msg} · F[fileId] = {state, app, url, mime, pages, doc (PDF), no (แสดงไม่ได้เพราะ)…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
-  // busy = ไฟล์ที่กำลังโหลด · tick = ลำดับการใช้ไฟล์ล่าสุด · pdf = ตัวอ่าน PDF (ไม่มีข้อมูลผู้สมัคร จึงไม่ล้างเมื่อออกจากระบบ)
-  var P = { req: 0, vq: 0, busy: 0, tick: 0, pdf: null, pdfFails: 0 };
+  // busy = ไฟล์ที่กำลังโหลด · tick = ลำดับการใช้ไฟล์ล่าสุด · ตัวอ่าน PDF อยู่ที่ s_pdf
+  var P = { req: 0, vq: 0, busy: 0, tick: 0 };
   function reset() {
     P.req++; P.vq++;
     closeDeck(true);
@@ -181,45 +181,6 @@ var Present = (function () {
     });
   }
 
-  /** ตัวอ่าน PDF (KBS-120): โหลดครั้งเดียวเมื่อมี PDF ต้องแสดง (ไม่สำเร็จลองใหม่กับไฟล์ถัดไปได้อีก 1 ครั้ง แล้วรอเริ่มนำเสนอรอบใหม่) · แตกไฟล์ gzip แล้วเปิดเป็น module จาก blob ในหน้า ไม่พึ่งเว็บภายนอก */
-  function pdfLib() {
-    if (P.pdf) return P.pdf;
-    var unzip = function (b64) {
-      return new Response(new Blob([bytesOf(b64)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-        .then(function (buf) { return URL.createObjectURL(new Blob([buf], { type: 'text/javascript' })); });
-    };
-    var p = P.pdf = Staff.call('apiPresentPdfLib').then(function (r) {
-      return Promise.all([unzip(r.lib), unzip(r.worker)]);
-    }).then(function (u) {
-      return import(u[0]).then(function (lib) {
-        URL.revokeObjectURL(u[0]);
-        lib.GlobalWorkerOptions.workerSrc = u[1];
-        var worker = new lib.PDFWorker();
-        return { open: function (bytes) { return lib.getDocument({ data: bytes, worker: worker, isEvalSupported: false }).promise; } };
-      });
-    });
-    p.catch(function (e) { if (!e.stale) console.warn('pdf reader', e); if (P.pdf === p && (e.stale || ++P.pdfFails < 2)) P.pdf = null; });
-    return p;
-  }
-  function bytesOf(b64) {
-    var bin = atob(b64), bytes = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return bytes;
-  }
-  /** ขนาดหน้าของ PDF ทุกหน้า → x.pages (tall = แนวตั้ง) · อ่านไม่ได้ → x.no = เหตุผล แล้วใช้ปุ่มเปิดไฟล์แทน */
-  function readPdf(x, bytes) {
-    return pdfLib().then(function (lib) { return lib.open(bytes); }, function (e) { x.noLib = true; throw e; }).then(function (doc) {
-      var all = [];
-      x.doc = doc;
-      for (var i = 1; i <= doc.numPages; i++) all.push(doc.getPage(i));
-      return Promise.all(all);
-    }).then(function (pages) {
-      x.pages = pages.map(function (p) { var v = p.getViewport({ scale: 1 }); return { tall: v.height > v.width }; });
-    }).catch(function (e) {
-      if (e && e.stale) throw e;
-      x.no = e && e.name === 'PasswordException' ? 'ไฟล์ PDF นี้ตั้งรหัสผ่านไว้ แสดงบนสไลด์ไม่ได้' : 'แสดงไฟล์ PDF นี้บนสไลด์ไม่ได้';
-    });
-  }
   function readImage(x) {
     return new Promise(function (done) {
       var im = new Image();
@@ -236,9 +197,9 @@ var Present = (function () {
     var end = function () { P.busy--; preload(); };
     x.wait = Staff.call('apiPresentFile', appId, fid).then(function (r) {
       if (P.F[fid] !== x) return null;
-      var bytes = bytesOf(r.b64);
+      var bytes = PdfView.bytesOf(r.b64);
       x.url = URL.createObjectURL(new Blob([bytes], { type: r.mime })); x.mime = r.mime; x.name = r.name; x.size = r.size || bytes.length;
-      return Promise.resolve(/^image\//.test(r.mime) ? readImage(x) : r.mime === 'application/pdf' ? readPdf(x, bytes) : (x.no = 'ไฟล์ชนิดนี้แสดงบนสไลด์ไม่ได้')).then(function () {
+      return Promise.resolve(/^image\//.test(r.mime) ? readImage(x) : r.mime === 'application/pdf' ? PdfView.read(x, bytes, 'บนสไลด์') : (x.no = 'ไฟล์ชนิดนี้แสดงบนสไลด์ไม่ได้')).then(function () {
         if (P.F[fid] !== x) { drop(x); return null; }
         x.state = 'ok';
         redrawFile(appId, fid);
@@ -495,15 +456,12 @@ var Present = (function () {
     Array.prototype.forEach.call(root.querySelectorAll('canvas[data-pdf]'), function (c) {
       var key = c.getAttribute('data-pdf').split(':'), x = P.F[key[0]];
       if (!x || !x.doc) return;
-      x.doc.getPage(Number(key[1]) + 1).then(function (pg) {
-        if (!c.isConnected) return null;
-        var box = c.parentElement, v = pg.getViewport({ scale: 1 }), pad = parseFloat(getComputedStyle(box).paddingLeft) || 0, w = box.clientWidth - 2 * pad, h = box.clientHeight;
-        var fit = wide ? Math.min(w, 1600) / v.width : Math.min(w / v.width, h / v.height), dpr = Math.min(window.devicePixelRatio || 1, 2);
-        var vp = pg.getViewport({ scale: fit * dpr });
-        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
-        c.style.width = Math.floor(vp.width / dpr) + 'px'; c.style.height = Math.floor(vp.height / dpr) + 'px';
-        return pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-      }).catch(function (e) { console.warn('pdf page', e); });
+      PdfView.paint(c, x.doc, Number(key[1]), function (pw, ph) {
+        var box = c.parentElement, pad = parseFloat(getComputedStyle(box).paddingLeft) || 0, w = box.clientWidth - 2 * pad;
+        var fit = wide ? Math.min(w, 1600) / pw : Math.min(w / pw, box.clientHeight / ph);
+        c.style.width = Math.floor(pw * fit) + 'px'; c.style.height = Math.floor(ph * fit) + 'px';
+        return pw * fit;
+      });
     });
   }
   function drawSlide(force) {
@@ -635,7 +593,7 @@ var Present = (function () {
     var D = P.deck, award = P.award, my = ++P.req;
     D.loading = true; D.error = '';
     // ตัวอ่าน PDF โหลดไม่สำเร็จรอบก่อน → ลองใหม่ทั้งตัวอ่านและไฟล์ที่ค้างเป็นปุ่มเปิดไฟล์
-    if (P.pdfFails) { P.pdf = null; P.pdfFails = 0; dropFiles(function (f) { return f.noLib; }); }
+    if (PdfView.retry()) dropFiles(function (f) { return f.noLib; });
     drawSlide();
     Staff.call('apiPresentList', award, { refresh: true }).then(function (d) {
       if (P.deck !== D || my !== P.req) return;

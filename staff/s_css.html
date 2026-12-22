@@ -481,7 +481,11 @@
   .sc-pv-h .btn { max-width: 100%; }
   .sc-pv-h b { flex: 1 1 8rem; min-width: 0; color: var(--info-text); overflow-wrap: anywhere; }
   .sc-pv-img { display: block; max-width: 100%; max-height: clamp(280px, 60vh, 720px); margin: 0 auto; object-fit: contain; }
-  .sc-pv-pdf { width: 100%; height: clamp(280px, 48vh, 600px); vertical-align: top; background: var(--surface-bg); } /* ไม่ตั้ง display: block — แสดงข้อความแทนแล้วต้องสูงเท่าข้อความ */
+/* ทุกหน้าของ PDF เลื่อนอ่านในกรอบ คู่กับแผงให้คะแนน (KBS-124) */
+  .sc-pdf { height: clamp(320px, 75vh, 960px); overflow: auto; padding: var(--space-2); background: var(--divider); outline-offset: -3px; }
+  .sc-pdf canvas { display: block; width: 100%; height: auto; background: var(--surface-bg); box-shadow: var(--shadow-card); }
+  .sc-pdf canvas + canvas { margin-top: var(--space-2); }
+  .sc-pv-h small { font-weight: 400; color: var(--body-text); white-space: nowrap; }
   .sc-pv-no { margin: var(--space-3); font-size: var(--text-label); color: var(--body-text); }
   .sc-pv .loading, .sc-pv .sc-file-msg { margin: var(--space-3); }
   .sc-score-h { display: flex; align-items: baseline; gap: var(--space-2); }
