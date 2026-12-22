@@ -1,0 +1,97 @@
+<script>
+/* ===== ตัวอ่าน PDF กลาง (KBS-120, KBS-124): สไลด์นำเสนอและหน้าให้คะแนน
+   Chrome/Edge ไม่แสดง PDF ในกรอบของ Apps Script (KBS-62) จึงวาดเองลง canvas ด้วย PDF.js ที่ฝังในโปรเจกต์ (apiPresentPdfLib) ไม่พึ่งเว็บภายนอก
+   ตัวอ่านไม่มีข้อมูลผู้สมัคร จึงไม่ล้างเมื่อออกจากระบบ ===== */
+var PdfView = (function () {
+  var lib = null, fails = 0;
+
+  function bytesOf(b64) {
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+  /** โหลดครั้งเดียวเมื่อมี PDF ต้องแสดง (ไม่สำเร็จลองใหม่กับไฟล์ถัดไปได้อีก 1 ครั้ง แล้วรอ retry) · แตกไฟล์ gzip แล้วเปิดเป็น module จาก blob ในหน้า */
+  function load() {
+    if (lib) return lib;
+    var unzip = function (b64) {
+      return new Response(new Blob([bytesOf(b64)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+        .then(function (buf) { return URL.createObjectURL(new Blob([buf], { type: 'text/javascript' })); });
+    };
+    var p = lib = Staff.call('apiPresentPdfLib').then(function (r) {
+      return Promise.all([unzip(r.lib), unzip(r.worker)]);
+    }).then(function (u) {
+      return import(u[0]).then(function (js) {
+        URL.revokeObjectURL(u[0]);
+        js.GlobalWorkerOptions.workerSrc = u[1];
+        var worker = new js.PDFWorker();
+        return { open: function (bytes) { return js.getDocument({ data: bytes, worker: worker, isEvalSupported: false }).promise; } };
+      });
+    });
+    p.catch(function (e) { if (!e.stale) console.warn('pdf reader', e); if (lib === p && (e.stale || ++fails < 2)) lib = null; });
+    return p;
+  }
+  /** ตัวอ่านโหลดไม่สำเร็จรอบก่อน → ให้ลองใหม่ได้ (คืน true ถ้าเคยไม่สำเร็จ) */
+  function retry() {
+    if (!fails) return false;
+    lib = null; fails = 0;
+    return true;
+  }
+  /** เปิด PDF: x.doc และขนาดหน้าทุกหน้า x.pages (tall = แนวตั้ง) · อ่านไม่ได้ → x.no = เหตุผล (x.noLib = ตัวอ่านโหลดไม่สำเร็จ ลองใหม่ได้)
+      where = คำบอกที่แสดงในข้อความ เช่น "บนสไลด์" */
+  function read(x, bytes, where) {
+    return load().then(function (r) { return r.open(bytes); }, function (e) { x.noLib = true; throw e; }).then(function (doc) {
+      var all = [];
+      x.doc = doc;
+      for (var i = 1; i <= doc.numPages; i++) all.push(doc.getPage(i));
+      return Promise.all(all);
+    }).then(function (pages) {
+      x.pages = pages.map(function (p) { var v = p.getViewport({ scale: 1 }); return { tall: v.height > v.width, w: v.width, h: v.height }; });
+    }).catch(function (e) {
+      if (e && e.stale) throw e;
+      x.no = e && e.name === 'PasswordException' ? 'ไฟล์ PDF นี้ตั้งรหัสผ่านไว้ แสดง' + where + 'ไม่ได้' : 'แสดงไฟล์ PDF นี้' + where + 'ไม่ได้';
+    });
+  }
+  /** วาดหน้า PDF (pg เริ่ม 0) ลง canvas · size(กว้าง, สูง) คืนความกว้างบนจอเป็นพิกเซลจากขนาดหน้าจริง */
+  function paint(canvas, doc, pg, size) {
+    return doc.getPage(pg + 1).then(function (page) {
+      if (!canvas.isConnected) return null;
+      var v = page.getViewport({ scale: 1 }), dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var vp = page.getViewport({ scale: size(v.width, v.height) / v.width * dpr });
+      canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+      return page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+    }).catch(function (e) { console.warn('pdf page', e); });
+  }
+
+  /** ทุกหน้าต่อกันแนวตั้งในกรอบ box ที่เลื่อนอ่านได้ · วาดเฉพาะหน้าที่ใกล้จอ หน้าที่เลื่อนผ่านไปแล้วคืนหน่วยความจำ (PDF สแกนหลายสิบหน้า) */
+  function pagesHtml(x) {
+    return x.pages.map(function (p, i) {
+      return '<canvas width="0" height="0" data-page="' + i + '" role="img" aria-label="หน้า ' + (i + 1) + ' จาก ' + x.pages.length + '" style="aspect-ratio:' + p.w + '/' + p.h + '"></canvas>';
+    }).join('');
+  }
+  function mount(box, x) {
+    var io = new IntersectionObserver(function (list) {
+      list.forEach(function (en) {
+        var c = en.target;
+        if (!en.isIntersecting) { c.width = c.height = 0; c._on = false; return; }
+        if (c._on) return;
+        c._on = true;
+        draw(c);
+      });
+    }, { root: box, rootMargin: '100% 0px' });
+    // วาดทีละครั้งต่อ canvas: เลื่อนกลับมาระหว่างที่รอบก่อนยังวาดอยู่ → รอให้จบแล้ววาดใหม่
+    function draw(c) {
+      if (c._busy) { c._again = true; return; }
+      c._busy = true;
+      paint(c, x.doc, Number(c.getAttribute('data-page')), function () { return c.clientWidth; }).then(function () {
+        c._busy = false;
+        if (!c._on) { c._again = false; c.width = c.height = 0; }
+        else if (c._again) { c._again = false; draw(c); }
+      });
+    }
+    Array.prototype.forEach.call(box.querySelectorAll('canvas[data-page]'), function (c) { io.observe(c); });
+    return io;
+  }
+
+  return { bytesOf: bytesOf, retry: retry, read: read, paint: paint, pagesHtml: pagesHtml, mount: mount };
+})();
+</script>

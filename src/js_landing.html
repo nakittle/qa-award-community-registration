@@ -142,8 +142,8 @@ var Landing = (function () {
       banner('ayutthaya', 'เอกสารที่ควรเตรียม', 'ดูเอกสารตามประเภทรางวัลและข้อกำหนดไฟล์ก่อนเริ่มสมัคร') + hist + '<div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
       '<div class="disclosures">' + B.awards.map(documents).join('') + '</div>' +
       '<div class="notice blue"><h3>' + icon('paperclip') + ' ข้อกำหนดไฟล์</h3>' +
-      '<p>PDF, JPG, PNG, Word, Excel หรือ PowerPoint ไม่เกิน ' + esc(B.maxFileMb) + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ รวมไม่เกิน ' +
-      esc(B.maxFiles) + ' ไฟล์ต่อใบสมัคร</p><p><strong>ปิดเลขบัตรประชาชนในเอกสารก่อนแนบไฟล์</strong></p></div></div>' +
+      '<p>PDF, JPG, PNG หรือ AI ไม่เกิน ' + esc(B.maxFileMb) + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ รวมไม่เกิน ' +
+      esc(B.maxFiles) + ' ไฟล์ต่อใบสมัคร</p><p>แบบฟอร์มประวัติความเป็นมาแนบเป็นไฟล์ Word ได้ด้วย · ภาพประกอบใช้ JPG หรือ PNG</p><p><strong>ปิดเลขบัตรประชาชนในเอกสารก่อนแนบไฟล์</strong></p></div></div>' +
       (dl.length || crit ? '<div class="card">' + crit + (dl.length ? '<h3>ดาวน์โหลด</h3><ul class="dl-list">' + dl.map(function (d) {
         var url = webLink(d.link);
         // ลิงก์โฟลเดอร์ Google Drive (เช่น ตัวอย่างเอกสาร KBS-99) เปิดดูในแท็บใหม่ ไม่ใช่ไฟล์ให้ดาวน์โหลด

@@ -87,9 +87,12 @@ test('ภาพเก็บในโฟลเดอร์ "00 ข้อมูล
 
 test('หน้าเว็บ: ช่องภาพ (ในขั้นข้อมูลผู้สมัคร — KBS-107) รับเฉพาะ .jpg/.jpeg/.png · หน้าแรกบอกว่าต้องเตรียมภาพ', () => {
   const form = readFileSync(new URL('../src/js_form.html', import.meta.url), 'utf8');
-  assert.match(form, /IMAGE_ACCEPT = '\.jpg,\.jpeg,\.png'/);
-  assert.match(form, /slot\.image \? IMAGE_ACCEPT : ACCEPT/);
-  assert.match(form, /ช่องนี้รับเฉพาะรูปภาพ/);
+  // ชนิดไฟล์ของแต่ละช่อง (KBS-126): รันฟังก์ชันจริงของหน้าเว็บ
+  const src = form.slice(form.indexOf('function extsOf'), form.indexOf('function slotOf'));
+  const { acceptOf, typesText } = new Function(src + '; return { acceptOf, typesText };')();
+  assert.deepEqual([acceptOf({ image: true }), typesText({ image: true })], ['.jpg,.jpeg,.png', 'JPG หรือ PNG']);
+  assert.deepEqual([acceptOf({}), typesText({})], ['.pdf,.jpg,.jpeg,.png,.ai', 'PDF, JPG, PNG หรือ AI']);
+  assert.deepEqual([acceptOf({ template: true }), typesText({ template: true })], ['.pdf,.jpg,.jpeg,.png,.ai,.docx,.doc', 'PDF, JPG, PNG, AI หรือ Word']);
   const landing = readFileSync(new URL('../src/js_landing.html', import.meta.url), 'utf8');
   assert.match(landing, /qaProfileSlots\(a\)\.forEach/);
 });

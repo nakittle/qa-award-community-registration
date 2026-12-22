@@ -32,7 +32,6 @@ var Form = (function () {
   var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0, pendingOf = {}, nextSave = null;
   var CONFLICT_RE = /หน้าจออื่น/;
   var SENT_RE = /(ใบสมัคร|คำขอ)นี้ส่งแล้ว/; // คำเดิมไว้รองรับช่วงเพิ่ง deploy ที่เซิร์ฟเวอร์อาจยังเป็นรุ่นก่อน (KBS-121)
-  var FILE_TYPES_TEXT = 'PDF, JPG, PNG, Word, Excel, PowerPoint';
   var retryN = 0; // จำนวนครั้งที่บันทึกล้มเหลวติดกัน (เน็ตหลุด/ระบบหนาแน่น) — ลองใหม่เองแบบเว้นระยะเพิ่มขึ้น
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
   // บันทึกไม่สำเร็จแล้วออกจากฟอร์ม/เปิดคำขออื่น → เก็บข้อมูลที่ยังไม่บันทึกไว้ในหน้าเว็บ เปิดคำขอนั้นอีกครั้งจะกู้คืนและบันทึกต่อ (KBS-55)
@@ -737,10 +736,10 @@ var Form = (function () {
       '" data-slot-box="' + key + '" aria-busy="' + !!uploading[slot.key] + '"><legend>' + esc(slot.label) +
       (slot.required ? ' <span class="req">* จำเป็น</span>' : '') + '</legend>' +
       (slot.template && canUp ? HistoryForm.slot(AW) : '') + // ดาวน์โหลดก่อน แล้วค่อยแนบกลับ (KBS-114)
-      (canUp ? '<div class="info"><div class="slot-hint" id="file-hint-' + uid + '">' + (slot.hint ? esc(slot.hint) + ' · ' : '') + esc(slot.image ? IMAGE_TYPES_TEXT : FILE_TYPES_TEXT) + ' · ไม่เกิน ' +
+      (canUp ? '<div class="info"><div class="slot-hint" id="file-hint-' + uid + '">' + (slot.hint ? esc(slot.hint) + ' · ' : '') + esc(typesText(slot)) + ' · ไม่เกิน ' +
         esc(B.maxFileMb) + ' MB ต่อไฟล์</div><label for="up-' + uid + '" class="btn btn-outline"' + (gated ? ' data-gated' : '') + (off ? ' aria-disabled="true"' : '') + '>' + App.icon('upload') +
         (locked() ? 'แนบไฟล์เพิ่ม' : 'แนบไฟล์') + '<input id="up-' + uid + '" type="file" class="sr" multiple accept="' +
-        esc(slot.image ? IMAGE_ACCEPT : ACCEPT) + '" aria-describedby="file-hint-' + uid + (gated ? ' profile-gate' : '') + '" data-up="' + key + '"' + (off ? ' disabled' : '') + '></label></div>' : '') +
+        esc(acceptOf(slot)) + '" aria-describedby="file-hint-' + uid + (gated ? ' profile-gate' : '') + '" data-up="' + key + '"' + (off ? ' disabled' : '') + '></label></div>' : '') +
       '<ul class="files file-list" aria-live="polite">' + files + '</ul></fieldset>';
   }
 
@@ -1072,16 +1071,24 @@ var Form = (function () {
     });
   }
 
-  // ต้องตรงกับ ALLOWED_MIME ใน Api.gs (เซิร์ฟเวอร์ตรวจเนื้อไฟล์ซ้ำอีกชั้น) · ไม่รับไฟล์ที่มีมาโคร (.docm/.xlsm/.pptm)
+  // ต้องตรงกับ ALLOWED_MIME และ apiUpload_ ใน Api.gs (เซิร์ฟเวอร์ตรวจเนื้อไฟล์ซ้ำอีกชั้น) — KBS-126
+  // ทุกช่องรับ PDF JPG PNG AI · แบบฟอร์มประวัติ (template) รับ Word ด้วย · ช่องภาพประกอบ (image) รับเฉพาะ JPG PNG
   var MIME_BY_EXT = {
     pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint'
+    ai: 'application/illustrator',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword'
   };
-  var ACCEPT = Object.keys(MIME_BY_EXT).map(function (e) { return '.' + e; }).join(',');
-  var IMAGE_ACCEPT = '.jpg,.jpeg,.png', IMAGE_TYPES_TEXT = 'JPG หรือ PNG'; // ช่องภาพประกอบ (KBS-104) — ตรงกับ apiUpload_
+  function extsOf(slot) {
+    var image = ['jpg', 'jpeg', 'png'];
+    return slot.image ? image : ['pdf'].concat(image, ['ai'], slot.template ? ['docx', 'doc'] : []);
+  }
+  function typesText(slot) { return slot.image ? 'JPG หรือ PNG' : slot.template ? 'PDF, JPG, PNG, AI หรือ Word' : 'PDF, JPG, PNG หรือ AI'; }
+  function acceptOf(slot) { return extsOf(slot).map(function (e) { return '.' + e; }).join(','); }
+  function slotOf(key) {
+    var all = qaProfileSlots(AW);
+    AW.sections.forEach(function (s) { s.items.forEach(function (it) { all = all.concat(it.files || []); }); });
+    return all.filter(function (f) { return f.key === key; })[0] || { key: key };
+  }
 
   /** ไฟล์ทั้งหมดของคำขอ รวมที่กำลังอัปโหลด (เทียบกับเพดาน B.maxFiles — เซิร์ฟเวอร์ตรวจซ้ำอีกชั้น) */
   function fileTotal(app) {
@@ -1098,7 +1105,7 @@ var Form = (function () {
   }
 
   function uploadFiles(slotKey, fileList) {
-    var app = A, em = S.token, item = itemOfSlot(slotKey), photo = isPhotoSlot(slotKey);
+    var app = A, em = S.token, item = itemOfSlot(slotKey), slot = slotOf(slotKey);
     // ช่องในขั้นข้อมูลผู้สมัคร (KBS-107): โฟลเดอร์ใช้ชื่อสถานประกอบการ + จังหวัด → ต้องกรอกก่อน และบันทึกก่อนอัปโหลด (คิวเดียวกัน)
     var noPlace = !locked() && (!String(ap().name || '').trim() || PROVINCES.indexOf(ap().province) < 0);
     if (!locked()) flush();
@@ -1113,10 +1120,14 @@ var Form = (function () {
         rerenderItem(item.id, slotKey);
       }
       var ext = String(file.name.split('.').pop() || '').toLowerCase();
-      var mime = MIME_BY_EXT[ext]; // ตัดสินจากนามสกุล — file.type ของมือถือบางรุ่นว่างหรือผิด
-      if (!mime) { rejectFile(file.name + ': รับเฉพาะ ' + FILE_TYPES_TEXT); return; }
+      // ตัดสินจากนามสกุล — file.type ของมือถือบางรุ่นว่างหรือผิด
+      var mime = extsOf(slot).indexOf(ext) >= 0 ? MIME_BY_EXT[ext] : null;
+      if (!mime) {
+        rejectFile(file.name + ': ช่องนี้รับเฉพาะ' + (slot.image ? 'รูปภาพ ' : 'ไฟล์ ') + typesText(slot) +
+          (!slot.image && /^(docx?|xlsx?|pptx?)$/.test(ext) ? ' กรุณาบันทึกเป็น PDF ก่อนแนบ' : ''));
+        return;
+      }
       if (noPlace) { rejectFile(file.name + ': กรอกชื่อสถานประกอบการและเลือกจังหวัดในขั้นข้อมูลผู้สมัครก่อนแนบไฟล์'); return; }
-      if (photo && !/^image\//.test(mime)) { rejectFile(file.name + ': ช่องนี้รับเฉพาะรูปภาพ ' + IMAGE_TYPES_TEXT); return; }
       if (file.size > B.maxFileMb * 1024 * 1024) { rejectFile(file.name + ': ไฟล์ใหญ่เกิน ' + B.maxFileMb + ' MB'); return; }
       if (app.review && app.review.stage === 'docs') { // เอกสารที่เจ้าหน้าที่ขอเพิ่ม มีเพดานของรอบนั้นเอง
         if (B.maxReqFiles && reqTotal(app) >= B.maxReqFiles) { rejectFile('รอบนี้แนบไฟล์เพิ่มครบ ' + B.maxReqFiles + ' ไฟล์แล้ว กรุณาลบไฟล์ที่เพิ่งแนบ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว'); return; }

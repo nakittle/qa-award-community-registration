@@ -25,7 +25,7 @@ function setup() {
   const id = mk(owner), otherId = mk(other);
   const pdf = g.call('apiUpload', owner, id, '1.1a', 'ใบอนุญาต.pdf', 'application/pdf', PDF).file;
   const jpg = g.call('apiUpload', owner, id, '1.2a', 'รูปสถานที่.jpg', 'image/jpeg', JPG).file;
-  const doc = g.call('apiUpload', owner, id, '1.3a', 'แผนงาน.docx', DOCX, OOXML).file;
+  const doc = g.call('apiUpload', owner, id, '4.1a', 'แบบฟอร์มประวัติ.docx', DOCX, OOXML).file;
   const foreign = g.call('apiUpload', other, otherId, '1.1a', 'ของคนอื่น.pdf', 'application/pdf', PDF).file;
   return { g, owner, other, id, otherId, pdf, jpg, doc, foreign };
 }
@@ -42,8 +42,16 @@ test('เจ้าของคำขอเปิดไฟล์ที่แน�
   assert.equal(img.preview, true);
   const d = g.call('apiGetFile', owner, id, doc.id);
   assert.equal(d.preview, false, 'Word แสดงในหน้าไม่ได้ → ดาวน์โหลด');
-  assert.equal(d.name, 'แผนงาน.docx');
+  assert.equal(d.name, 'แบบฟอร์มประวัติ.docx');
   assert.ok(!('url' in r) && !('fileId' in r), 'ไม่ส่งลิงก์ Drive');
+});
+
+test('ไฟล์ AI: แบบที่ฝัง PDF ดูได้ในหน้าเหมือน PDF และดาวน์โหลดได้ชื่อ .ai · แบบ PostScript ดาวน์โหลด (KBS-126)', () => {
+  const { g, owner, id } = setup();
+  const up = (name, text) => g.call('apiUpload', owner, id, '1.3a', name, 'application/illustrator', Buffer.from(text).toString('base64')).file;
+  const pick = (f) => { const r = g.call('apiGetFile', owner, id, f.id); return [r.name, r.mime, r.preview]; };
+  assert.deepEqual(pick(up('ฉลาก.ai', '%PDF-1.6 illustrator')), ['ฉลาก.ai', 'application/pdf', true]);
+  assert.deepEqual(pick(up('ฉลากเก่า.ai', '%!PS-Adobe-3.0')), ['ฉลากเก่า.ai', 'application/illustrator', false]);
 });
 
 test('เปิดไฟล์ได้เฉพาะเจ้าของ และเฉพาะไฟล์ของคำขอนั้น', () => {

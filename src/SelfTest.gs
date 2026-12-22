@@ -140,13 +140,17 @@ function selfTestRun_() {
       expectError(function () { apiUpload(tok, id, '1.1a', 'form.pdf', 'application/pdf', docx); }, /ไม่ใช่ไฟล์ PDF/);
       ids.forEach(function (f) { apiDeleteFile(tok, id, f); });
     });
-    check('แนบไฟล์ Word/Excel (.docx และ .xls แบบเก่า) ได้', function () {
+    check('แนบ Word ได้เฉพาะแบบฟอร์มประวัติ · แนบ AI ได้ · ไม่รับ Excel', function () {
       var ooxml = Utilities.base64Encode(Utilities.newBlob('PK\u0003\u0004selftest[Content_Types].xml').getBytes());
-      var ole = Utilities.base64Encode([-48, -49, 17, -32, -95, -79, 26, -31, 0, 0]);
+      var ai = Utilities.base64Encode(Utilities.newBlob('%PDF-1.6 selftest', 'application/pdf').getBytes());
       var docxMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      var a = apiUpload(tok, id, '1.1a', 'selftest.docx', docxMime, ooxml).file.id;
-      var b = apiUpload(tok, id, '1.1a', 'selftest.xls', 'application/vnd.ms-excel', ole).file.id;
+      var a = apiUpload(tok, id, '4.1a', 'selftest.docx', docxMime, ooxml).file.id;
+      var b = apiUpload(tok, id, '1.1a', 'selftest.ai', AI_MIME, ai).file.id;
+      expectError(function () { apiUpload(tok, id, '1.1a', 'selftest.docx', docxMime, ooxml); }, /แบบฟอร์มประวัติ/);
+      expectError(function () { apiUpload(tok, id, '1.1a', 'selftest.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ooxml); }, /รับเฉพาะไฟล์/);
       if (DriveApp.getFileById(a).getMimeType() !== docxMime) throw new Error('.docx ไม่ถูกเก็บเป็นชนิด Word');
+      var got = apiGetFile(tok, id, b);
+      if (!got.preview || got.name !== 'selftest.ai') throw new Error('เปิดไฟล์ AI ไม่ได้: ' + got.name + ' ' + got.mime);
       [a, b].forEach(function (f) { apiDeleteFile(tok, id, f); });
     });
     check('ลบไฟล์', function () {

@@ -12,8 +12,8 @@ const read = (f) => readFileSync(join(root, f), 'utf8');
 
 const AP = { productType: 'food', name: 'วิสาหกิจชุมชนทดสอบ', chairman: 'นายก', address: '1 ม.1', province: 'นนทบุรี', siteLicense: '12-1-1',
   establishedDate: '2010-01-01', productName: 'น้ำพริก', productRegNo: '12-1-1-1', coordinator: 'นางข', phone: '0811111111' };
-// ข้อประวัติการดำเนินคดีที่เปลี่ยนเป็นกดรับรอง (ประเภท B ข้อ 6 เป็นข้อให้คะแนน ไม่อยู่ในรอบนี้)
-const CERTIFY = [['annual', '1.6'], ['product', '1.4'], ['export', '1.4']];
+// ข้อประวัติการดำเนินคดีที่กดรับรองช่องเดียว (A ข้อ 1.6 และ B ข้อ 6 เลือกจาก 2 ช่อง — KBS-125 ตรวจใน criteria.test.mjs)
+const CERTIFY = [['product', '1.4'], ['export', '1.4']];
 
 function setup() {
   const g = makeGas();
