@@ -191,11 +191,11 @@
     assert($$('.choose.hl').length === 1 && $('.choose.hl').getAttribute('data-new') === 'export', 'ต้องเน้นเฉพาะประเภทส่งออก');
     assert(/ประเภทที่คุณเลือกไว้/.test(text('.choose.hl')), 'ต้องมีป้ายบอกว่าเป็นประเภทที่เลือกไว้');
     App.go('home');
-    await waitFor(function () { return $('.cta[data-go="portal"]'); }, 'ปุ่มคำขอของฉัน');
+    await waitFor(function () { return $('.cta[data-go="portal"]'); }, 'ปุ่มใบสมัครของฉัน');
     click('.cta[data-go="portal"]');
     await waitFor(function () { return $('.choose-grid'); }, 'รายการประเภท');
-    await sleep(50); // หน้า "คำขอของฉัน" ผูกปุ่มหลังวาดเสร็จ 1 tick (setTimeout(bind, 0))
-    assert(!$('.choose.hl'), 'เข้าจากปุ่ม "คำขอของฉัน" ต้องไม่เน้นกรอบใด');
+    await sleep(50); // หน้า "ใบสมัครของฉัน" ผูกปุ่มหลังวาดเสร็จ 1 tick (setTimeout(bind, 0))
+    assert(!$('.choose.hl'), 'เข้าจากปุ่ม "ใบสมัครของฉัน" ต้องไม่เน้นกรอบใด');
   });
 
   test('KBS-97 Best of the best: เงื่อนไขเคยได้รางวัล 3 ปี เด่นในการ์ด · popup แจ้งก่อนสร้างคำขอ · ยกเลิกแล้วไม่มีคำขอ', async function () {
@@ -221,7 +221,7 @@
     await waitFor(function () { return $('.award-card .award-notice'); }, 'การ์ดหน้าแรก');
     assert($$('.award-card .award-notice').length === 1 && text('.award-card .award-notice') === notice, 'หน้าแรกแสดงเงื่อนไขในการ์ด B');
     App.go('portal');
-    await waitFor(function () { return $('.choose-grid'); }, 'กลับหน้าคำขอของฉัน');
+    await waitFor(function () { return $('.choose-grid'); }, 'กลับหน้าใบสมัครของฉัน');
     await sleep(50);
   });
 
@@ -262,7 +262,7 @@
     await waitFor(function () { return $('#awards') && !$('main.qa-info'); }, 'กลับหน้าแรกส่วนประเภทรางวัล');
     assert(document.activeElement === $('#awards'), 'โฟกัสส่วนประเภทรางวัล');
     App.go('portal');
-    await waitFor(function () { return $('[data-new="annual"]'); }, 'กลับหน้าคำขอของฉัน');
+    await waitFor(function () { return $('[data-new="annual"]'); }, 'กลับหน้าใบสมัครของฉัน');
   });
 
   /** กดปุ่มจริง: ดาวน์โหลดได้ไฟล์ Word/PDF ที่เปิดได้ · ตัวอย่างเปิดในกล่อง ปิดด้วย Esc แล้วโฟกัสกลับปุ่มเดิม (KBS-114) */
@@ -293,7 +293,7 @@
     await checkHistoryForm($$('.hf-card')[0], 'place');
     await checkHistoryForm($$('.hf-card')[1], 'product');
     App.go('portal');
-    await waitFor(function () { return $('[data-new="annual"]'); }, 'กลับหน้าคำขอของฉัน');
+    await waitFor(function () { return $('[data-new="annual"]'); }, 'กลับหน้าใบสมัครของฉัน');
   });
 
   test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {

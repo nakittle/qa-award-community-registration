@@ -304,7 +304,7 @@ var App = (function () {
       (content.news && content.news.length ? '<button data-scroll="news">ข่าว</button>' : '') +
       (content.faq && content.faq.length ? '<button data-scroll="faq">FAQ</button>' : '') +
       '<button data-scroll="contact">ติดต่อเรา</button></nav>' +
-      '<button class="btn btn-gold cta" data-go="portal">' + (S.email ? 'คำขอของฉัน' : '<span>สมัคร / </span>เข้าสู่ระบบ') + '</button>' +
+      '<button class="btn btn-gold cta" data-go="portal">' + (S.email ? 'ใบสมัครของฉัน' : '<span>สมัคร / </span>เข้าสู่ระบบ') + '</button>' +
       '</div></header>';
   }
 
@@ -402,7 +402,7 @@ var App = (function () {
     ev.preventDefault();
     if (t.hasAttribute('data-scroll')) { scrollToId(t.getAttribute('data-scroll')); return; }
     var v = t.getAttribute('data-go');
-    // เน้นประเภทที่เลือกเฉพาะตอนมาจากปุ่ม "สมัครประเภทนี้" — เข้า "คำขอของฉัน" ทางอื่นต้องไม่ค้างไฮไลต์เก่า
+    // เน้นประเภทที่เลือกเฉพาะตอนมาจากปุ่ม "สมัครประเภทนี้" — เข้า "ใบสมัครของฉัน" ทางอื่นต้องไม่ค้างไฮไลต์เก่า
     if (v === 'portal') S.preAward = t.getAttribute('data-award') || null;
     if (S.view === 'form' && v !== 'form') Form.leave();
     go(v);

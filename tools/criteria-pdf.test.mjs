@@ -87,6 +87,6 @@ test('ยื่นคำขอ Best of the best: popup แจ้งเงื่�
   assert.match(portal, /App\.ask\([^;]*aw\.notice/, 'ส่งเงื่อนไขของประเภทเข้า popup');
   assert.match(core, /function ask\(msg, okLabel, notice\)/, 'popup รับข้อความเงื่อนไข');
   assert.match(core, /notice \? '<div class="notice amber modal-notice" role="note"[^']*' \+ (App\.)?icon\('alert-triangle'\)/);
-  // การ์ดเลือกประเภทในหน้า "คำขอของฉัน" ก็แสดงเงื่อนไข
+  // การ์ดเลือกประเภทในหน้า "ใบสมัครของฉัน" ก็แสดงเงื่อนไข
   assert.match(portal, /a\.notice \? '<strong class="choose-notice">/);
 });

@@ -21,11 +21,11 @@ function boot() {
   return JSON.parse(JSON.stringify(g.ctx.bootData_('home')));
 }
 
-test('หน้าคำขอของฉันใช้คำว่า "ยื่นสมัครใหม่" ไม่มี "ยื่นคำขอใหม่" เหลือในหน้าเว็บ', () => {
+test('หน้าใบสมัครของฉันใช้คำว่า "ยื่นสมัครใหม่" ไม่มี "ยื่นคำขอใหม่" เหลือในหน้าเว็บ', () => {
   const portal = read('src/js_portal.html');
   assert.equal(portal.split('ยื่นสมัครใหม่').length - 1, 2, 'หัวข้อเลือกประเภทและปุ่มยื่นใหม่');
   for (const f of readdirSync(new URL('../src/', import.meta.url))) {
-    if (f.endsWith('.html')) assert.doesNotMatch(read('src/' + f), /ยื่นคำขอใหม่/, f);
+    if (f.endsWith('.html')) assert.doesNotMatch(read('src/' + f), /ยื่นคำขอใหม่|คำขอของฉัน/, f); // KBS-116: ใบสมัครของฉัน
   }
 });
 

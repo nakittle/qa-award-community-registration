@@ -1,5 +1,5 @@
 <script>
-/* ===== เข้าสู่ระบบด้วยรหัสทางอีเมล (จำเครื่อง 30 วัน — KBS-32) + รายการคำขอของฉัน ===== */
+/* ===== เข้าสู่ระบบด้วยรหัสทางอีเมล (จำเครื่อง 30 วัน — KBS-32) + รายการใบสมัครของฉัน ===== */
 var Portal = (function () {
   var esc = App.esc, S = App.S, B = App.B;
   var busy = false, bindTimer = null;
@@ -195,7 +195,7 @@ var Portal = (function () {
   function appTable(apps) {
     var headings = ['สถานประกอบการและรางวัล', 'วันที่และเวลา', 'คะแนน', 'สถานะคำขอ', 'ดำเนินการ'];
     return '<section class="app-list" aria-labelledby="list-title"><h2 id="list-title">รายการคำขอ</h2>' +
-      '<div class="table-scroll"><table class="data-table" role="table"><caption class="sr">รายการคำขอของฉัน</caption>' +
+      '<div class="table-scroll"><table class="data-table" role="table"><caption class="sr">รายการใบสมัครของฉัน</caption>' +
       '<thead role="rowgroup"><tr role="row">' + headings.map(function (h) {
         return '<th scope="col" role="columnheader">' + h + '</th>';
       }).join('') + '</tr></thead><tbody role="rowgroup">' + apps.map(appRow).join('') + '</tbody></table></div></section>';
@@ -240,7 +240,7 @@ var Portal = (function () {
     }
     var header = '<header class="app-header"><div class="app-header-main">' +
       '<nav class="breadcrumbs" aria-label="เส้นทางหน้าเว็บ"><ol><li><a href="#" data-go="home">หน้าแรก</a></li>' +
-      '<li aria-current="page">คำขอของฉัน</li></ol></nav><h1>คำขอของฉัน</h1>' +
+      '<li aria-current="page">ใบสมัครของฉัน</li></ol></nav><h1>ใบสมัครของฉัน</h1>' +
       (period && (win.open || apps.length) ? '<p class="application-period">' + App.icon('calendar', 16) + esc(period) + '</p>' : '') +
       '</div><div class="app-header-actions">' + actions + '</div></header>';
     if (!apps.length) {
