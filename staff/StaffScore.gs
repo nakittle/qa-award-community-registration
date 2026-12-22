@@ -414,9 +414,10 @@ function reviewFileOut_(ax, fileId) {
   if (size > REVIEW_FILE_MAX_BYTES) throw new Error('ไฟล์ใหญ่เกินกว่าจะเปิดผ่านหน้านี้ได้ (' + Math.round(size / 1048576) + ' MB) แจ้งผู้ดูแล');
   var blob = file.getBlob();
   var mime = String(file.getMimeType() || blob.getContentType() || 'application/octet-stream');
+  var bytes = blob.getBytes(), shown = webMime_(mime, bytes);
   return {
-    id: fid, name: safeFileName_(rec.name || file.getName(), mime), mime: mime, size: size, // นามสกุลตรงกับชนิดไฟล์เสมอ (KBS-73)
-    preview: REVIEW_FILE_PREVIEW.test(mime), b64: Utilities.base64Encode(blob.getBytes())
+    id: fid, name: safeFileName_(rec.name || file.getName(), mime), mime: shown, size: size, // นามสกุลตรงกับชนิดไฟล์เสมอ (KBS-73)
+    preview: REVIEW_FILE_PREVIEW.test(shown), b64: Utilities.base64Encode(bytes)
   };
 }
 

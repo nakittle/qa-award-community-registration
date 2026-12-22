@@ -263,6 +263,7 @@ var Score = (function () {
   /* ---------------- ไฟล์หลักฐาน ---------------- */
   var KIND = function (name, mime) {
     var ext = String(name || '').split('.').pop().toLowerCase();
+    if (ext === 'ai') return 'AI'; // แบบที่ฝัง PDF ระบบส่งมาเป็นชนิด PDF (KBS-126)
     if (/pdf/.test(mime) || ext === 'pdf') return 'PDF';
     if (/^image\//.test(mime) || /^(jpe?g|png|gif|webp|heic)$/.test(ext)) return ext === 'png' ? 'PNG' : 'รูป';
     if (/^(docx?|xlsx?|pptx?)$/.test(ext)) return ext.toUpperCase();

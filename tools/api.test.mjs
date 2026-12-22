@@ -19,6 +19,7 @@ const M = {
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint'
 };
+const AI = 'application/illustrator'; // .ai — ชนิดที่หน้าเว็บส่งตามนามสกุล (KBS-126)
 
 const LIVE_URL = 'https://script.google.com/macros/s/LIVE/exec';
 function fresh(opts) {
@@ -210,7 +211,7 @@ test('ข้อมูลสูงสุดที่ฟอร์มกรอก�
 test('อัปโหลดไฟล์: ตรวจชนิด ขนาด ช่อง และเก็บในโฟลเดอร์ของคำขอ', () => {
   const g = fresh();
   const { id } = placed(g, EMAIL, 'annual');
-  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'a.exe', 'application/x-msdownload', PDF), /PDF, JPG, PNG, Word, Excel หรือ PowerPoint/);
+  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'a.exe', 'application/x-msdownload', PDF), /รับเฉพาะไฟล์ PDF, JPG, PNG หรือ AI/);
   throws(() => g.call('apiUpload', EMAIL, id, 'zz', 'a.pdf', 'application/pdf', PDF), /ไม่พบช่อง/);
   throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'a.pdf', 'application/pdf', ''), /ว่างเปล่า/);
   const big = Buffer.alloc(10 * 1024 * 1024 + 1).toString('base64');
@@ -728,26 +729,50 @@ test('อัปโหลดไฟล์: จำกัด 100 ไฟล์ต่�
   g.call('apiUpload', EMAIL, other.id, g.ctx.QA_AWARDS.best.sections.flatMap((x) => x.items).flatMap((it) => it.files || [])[0].key, 'x.pdf', 'application/pdf', PDF);
 });
 
-test('อัปโหลดไฟล์: รับ Word / Excel / PowerPoint ทั้งแบบใหม่และแบบเก่า ตรวจเนื้อไฟล์ด้วย', () => {
+test('แนบได้เฉพาะ JPG PNG AI และ PDF ทุกข้อทุกรางวัล · Word เฉพาะช่องแบบฟอร์มประวัติ (KBS-126)', () => {
+  const g = fresh();
+  const no = [['xlsx', OOXML], ['pptx', OOXML], ['xls', OLE], ['ppt', OLE]];
+  for (const award of g.ctx.QA_AWARD_ORDER) {
+    const A = g.ctx.QA_AWARDS[award], { id } = placed(g, EMAIL, award);
+    const up = (slot, ext, mime, body) => g.call('apiUpload', EMAIL, id, slot, 'ไฟล์.' + ext, mime, body);
+    const slots = [...A.sections.flatMap((x) => x.items).flatMap((it) => it.files || []), ...A.photos];
+    assert.equal(slots.filter((f) => f.template).length, 1, award + ': ช่องแบบฟอร์มประวัติมีช่องเดียว');
+    for (const f of slots) {
+      const at = award + ' ' + f.key;
+      for (const [ext, body] of no) throws(() => up(f.key, ext, M[ext], body), f.image ? /รับเฉพาะ/ : /รับเฉพาะไฟล์ PDF, JPG, PNG.*AI.*บันทึกเป็น PDF/);
+      if (f.template) {
+        for (const [ext, body] of [['docx', OOXML], ['doc', OLE]]) assert.equal(g.drive.files.get(up(f.key, ext, M[ext], body).file.id).blob.mime, M[ext], at);
+      } else for (const [ext, body] of [['docx', OOXML], ['doc', OLE]]) throws(() => up(f.key, ext, M[ext], body), f.image ? /รับเฉพาะรูปภาพ/ : /แบบฟอร์มประวัติความเป็นมา/);
+      up(f.key, 'jpg', 'image/jpeg', JPG); up(f.key, 'png', 'image/png', PNG);
+      if (f.image) throws(() => up(f.key, 'ai', AI, PDF), /รับเฉพาะรูปภาพ JPG หรือ PNG/); // ภาพประกอบต้องขึ้นสไลด์เป็นภาพ
+      else {
+        up(f.key, 'pdf', 'application/pdf', PDF);
+        const r = up(f.key, 'ai', AI, PDF).file;
+        assert.deepEqual([r.name, g.drive.files.get(r.id).blob.mime], ['ไฟล์.ai', AI], at);
+      }
+      const got = g.call('apiGetApp', EMAIL, id).files[f.key];
+      assert.equal(got.length, f.image ? 2 : f.template ? 6 : 4, at);
+      for (const x of got) g.call('apiDeleteFile', EMAIL, id, x.id); // ใบสมัครหนึ่งแนบได้ไม่เกิน 100 ไฟล์
+    }
+  }
+});
+
+test('อัปโหลดไฟล์: ตรวจเนื้อไฟล์ AI และ Word ด้วย (KBS-126)', () => {
   const g = fresh();
   const { id } = placed(g, EMAIL, 'annual');
-  for (const ext of ['docx', 'xlsx', 'pptx']) {
-    const r = g.call('apiUpload', EMAIL, id, '1.1a', 'แผน.' + ext, M[ext], OOXML);
-    assert.equal(g.drive.files.get(r.file.id).blob.mime, M[ext], ext + ' ต้องเก็บเป็นชนิดของ Office');
-  }
-  for (const ext of ['doc', 'xls', 'ppt']) {
-    const r = g.call('apiUpload', EMAIL, id, '1.1a', 'เก่า.' + ext, M[ext], OLE);
-    assert.equal(g.drive.files.get(r.file.id).blob.mime, M[ext]);
-  }
-  assert.equal(g.call('apiGetApp', EMAIL, id).files['1.1a'].length, 6);
+  const up = (slot, name, mime, body) => g.call('apiUpload', EMAIL, id, slot, name, mime, body);
+  // .ai รุ่นเก่าหรือบันทึกแบบไม่ฝัง PDF ขึ้นต้นด้วย %!PS-Adobe
+  up('1.3a', 'ฉลาก.ai', AI, Buffer.from('%!PS-Adobe-3.0 \n%%Creator: Adobe Illustrator').toString('base64'));
   const before = g.drive.files.size;
-  // ZIP ทั่วไปที่เปลี่ยนชื่อเป็น .docx → ปฏิเสธ
-  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'x.docx', M.docx, ZIP), /ไม่ใช่ไฟล์ Word จริง/);
-  // PDF ที่ตั้งชื่อเป็น .xlsx / ไฟล์แบบเก่าที่ตั้งชื่อเป็น .pptx → ปฏิเสธ
-  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'x.xlsx', M.xlsx, PDF), /ไม่ใช่ไฟล์ Excel จริง/);
-  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'x.pptx', M.pptx, OLE), /ไม่ใช่ไฟล์ PowerPoint จริง/);
-  // ไฟล์ที่มีมาโคร (.docm/.xlsm) ยังไม่รับ
-  throws(() => g.call('apiUpload', EMAIL, id, '1.1a', 'x.xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12', OOXML), /รับเฉพาะไฟล์/);
+  throws(() => up('1.3a', 'ฉลาก.ai', AI, OOXML), /ไม่ใช่ไฟล์ AI จริง/);
+  throws(() => up('1.3a', 'ฉลาก.ai', AI, Buffer.from('MZ %!PS-Adobe-3.0').toString('base64')), /ไม่ใช่ไฟล์ AI จริง/);
+  throws(() => up('1.3a', 'ฉลาก.pdf', 'application/pdf', Buffer.from('%!PS-Adobe-3.0').toString('base64')), /ไม่ใช่ไฟล์ PDF จริง/);
+  // ZIP ทั่วไปหรือ PDF ที่เปลี่ยนชื่อเป็น .docx → ปฏิเสธ
+  throws(() => up('4.1a', 'x.docx', M.docx, ZIP), /ไม่ใช่ไฟล์ Word จริง/);
+  throws(() => up('4.1a', 'x.docx', M.docx, PDF), /ไม่ใช่ไฟล์ Word จริง/);
+  throws(() => up('4.1a', 'x.doc', M.doc, OOXML), /ไม่ใช่ไฟล์ Word จริง/);
+  // ไฟล์ที่มีมาโคร (.docm) ไม่รับ
+  throws(() => up('4.1a', 'x.docm', 'application/vnd.ms-word.document.macroEnabled.12', OOXML), /รับเฉพาะไฟล์/);
   assert.equal(g.drive.files.size, before, 'ไฟล์ที่ถูกปฏิเสธต้องไม่ลง Drive');
 });
 

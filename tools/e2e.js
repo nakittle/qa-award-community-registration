@@ -394,28 +394,44 @@
     assert(/ยังไม่มีไฟล์/.test(text('[data-slot-box="1.1a"]')), 'ไม่ควรมีไฟล์ถูกแนบ');
   });
 
-  test('แนบไฟล์ Word / Excel / PowerPoint ได้ และจุดแนบไฟล์บอกชนิดกับเพดาน 10 MB', async function () {
-    var box = '[data-slot-box="1.1a"]';
-    assert(/Word, Excel, PowerPoint · ไม่เกิน 10 MB ต่อไฟล์/.test(text(box + ' .slot-hint')), 'จุดแนบไฟล์ต้องบอกชนิดและเพดาน 10 MB: ' + text(box + ' .slot-hint'));
+  test('แนบได้เฉพาะ JPG PNG AI PDF · Word เฉพาะแบบฟอร์มประวัติ และจุดแนบไฟล์บอกชนิดกับเพดาน 10 MB (KBS-126)', async function () {
+    var box = '[data-slot-box="1.1a"]', hist = '[data-slot-box="4.1a"]';
+    assert(/PDF, JPG, PNG หรือ AI · ไม่เกิน 10 MB ต่อไฟล์/.test(text(box + ' .slot-hint')), 'จุดแนบไฟล์ต้องบอกชนิดและเพดาน 10 MB: ' + text(box + ' .slot-hint'));
     var accept = $('input[data-up="1.1a"]').getAttribute('accept');
-    ['.docx', '.xlsx', '.pptx', '.doc', '.xls', '.ppt'].forEach(function (e) { assert(accept.split(',').indexOf(e) >= 0, 'ช่องเลือกไฟล์ต้องรับ ' + e); });
-    // .docx จริง = ZIP ที่มี [Content_Types].xml · .xls แบบเก่า = OLE
+    assert(accept === '.pdf,.jpg,.jpeg,.png,.ai', 'ช่องเลือกไฟล์: ' + accept);
+    // .docx จริง = ZIP ที่มี [Content_Types].xml
     var zipHead = [0x50, 0x4b, 0x03, 0x04, 0x14, 0, 6, 0].concat(new Array(22).fill(0));
     var ct = Array.prototype.map.call('[Content_Types].xml', function (c) { return c.charCodeAt(0); });
-    attach('1.1a', [
-      new File([new Uint8Array(zipHead.concat(ct))], 'แผนธุรกิจ.docx', { type: '' }),
-      new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0])], 'ยอดขาย.xls', { type: '' })
-    ]);
-    await waitFor(function () { return $$(box + ' .file').length === 2 && !$(box + ' .uploading'); }, 'แนบไฟล์ Office ครบ 2 ไฟล์', 15000);
-    assert(!/ไม่ใช่ไฟล์|รับเฉพาะ/.test(toastText()), 'ไม่ควรถูกปฏิเสธ: ' + toastText());
-    var r = await server('apiGetApp', tok(EMAIL), annualId);
-    assert(r.files['1.1a'].map(function (f) { return f.name; }).join() === 'แผนธุรกิจ.docx,ยอดขาย.xls', 'เซิร์ฟเวอร์ต้องมีไฟล์ Office 2 ไฟล์: ' + JSON.stringify(r.files['1.1a']));
-    // ลบออก ให้กรณีถัดไปเริ่มจากช่องว่าง
+    var office = function (name) { return new File([new Uint8Array(zipHead.concat(ct))], name, { type: '' }); };
     for (var i = 0; i < 2; i++) {
-      click(box + ' [data-del]');
-      await okModal();
-      await waitFor(function () { return $$(box + ' .file').length === 1 - i; }, 'ลบไฟล์ Office');
+      attach('1.1a', [office(['แผนธุรกิจ.docx', 'ยอดขาย.xlsx'][i])]);
+      await waitFor(function () { return /รับเฉพาะไฟล์ PDF, JPG, PNG หรือ AI กรุณาบันทึกเป็น PDF/.test(toastText()); }, 'แจ้งให้บันทึกเป็น PDF');
+      clearToast();
     }
+    attach('1.1a', [new File(['%PDF-1.6 illustrator'], 'ฉลาก.ai', { type: 'application/postscript' })]);
+    await waitFor(function () { return $$(box + ' .file').length === 1 && !$(box + ' .uploading'); }, 'แนบไฟล์ AI', 15000);
+    assert(!/ไม่ใช่ไฟล์|รับเฉพาะ/.test(toastText()), 'ไม่ควรถูกปฏิเสธ: ' + toastText());
+    click(box + ' [data-view]');
+    await waitFor(function () { return $('.file-view .fv-pdf') && $('.file-view a[download]'); }, 'ไฟล์ AI ที่ฝัง PDF แสดงเหมือน PDF', 15000);
+    assert($('.file-view a[download]').getAttribute('download') === 'ฉลาก.ai', 'ดาวน์โหลดได้ชื่อ .ai');
+    click('.file-view [data-fv-close]');
+    // แบบฟอร์มประวัติในขั้นข้อมูลผู้สมัคร: แนบ Word ได้
+    click('[data-nav="-1"]');
+    await waitFor(function () { return $(hist); }, 'ช่องแบบฟอร์มประวัติ');
+    assert(/PDF, JPG, PNG, AI หรือ Word/.test(text(hist + ' .info .slot-hint')), 'ช่องประวัติบอกว่ารับ Word: ' + text(hist + ' .info .slot-hint'));
+    attach('4.1a', [office('ประวัติ.docx')]);
+    await waitFor(function () { return $$(hist + ' .file').length === 1 && !$(hist + ' .uploading'); }, 'แนบ Word ในแบบฟอร์มประวัติ', 15000);
+    var r = await server('apiGetApp', tok(EMAIL), annualId);
+    assert(r.files['1.1a'][0].name === 'ฉลาก.ai' && r.files['4.1a'][0].name === 'ประวัติ.docx', 'ไฟล์บนเซิร์ฟเวอร์: ' + JSON.stringify([r.files['1.1a'], r.files['4.1a']]));
+    // ลบออก ให้กรณีถัดไปเริ่มจากช่องว่าง
+    click(hist + ' [data-del]');
+    await okModal();
+    await waitFor(function () { return !$(hist + ' .file'); }, 'ลบไฟล์ Word');
+    click('[data-nav="1"]');
+    await waitFor(function () { return $(box + ' [data-del]'); }, 'กลับขั้นคุณสมบัติ');
+    click(box + ' [data-del]');
+    await okModal();
+    await waitFor(function () { return !$(box + ' .file'); }, 'ลบไฟล์ AI');
   });
 
   test('คุณสมบัติ: แนบครบ + เลือกประเภทผู้ประกอบการ + กดรับรองข้อ 1.6 → ผ่านทุกข้อ, ลบไฟล์/ยกเลิกรับรอง → ไม่ผ่าน', async function () {

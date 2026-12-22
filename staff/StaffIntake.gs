@@ -88,7 +88,7 @@ function intakeFiles_() {
     var f = rowToObj_(FILE_COLS, r);
     if (!f.appId || f.state === 'ลบแล้ว') return;
     var ext = String(f.name || '').split('.').pop().toLowerCase();
-    var kind = ext === 'pdf' ? 'pdf' : /^(jpe?g|png)$/.test(ext) ? 'image' : /^(docx?|xlsx?|pptx?)$/.test(ext) ? 'office' : 'other';
+    var kind = ext === 'pdf' ? 'pdf' : /^(jpe?g|png|ai)$/.test(ext) ? 'image' : /^(docx?|xlsx?|pptx?)$/.test(ext) ? 'office' : 'other';
     (out[String(f.appId)] = out[String(f.appId)] || []).push({ slot: String(f.slot), kb: finiteIn_(f.sizeKb, 0, Infinity) || 0, kind: kind });
   });
   return out;
