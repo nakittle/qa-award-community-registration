@@ -356,7 +356,7 @@ var Score = (function () {
     // กรอบของ Apps Script ไม่ให้เบราว์เซอร์แสดง PDF ในหน้า (KBS-62) → วาดเองด้วย PdfView (bind เรียก mountPdf)
     else if (f.no) body = '<p class="sc-pv-no" role="alert">' + esc(f.no) + ' — กด "เปิด PDF ในแท็บใหม่" แล้วอ่านคู่กับหน้านี้ได้</p>';
     else if (!f.pages) body = '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังเปิดไฟล์ PDF…</div>';
-    else body = '<div class="sc-pdf" id="sc-pdf" tabindex="0" role="region" aria-label="ตัวอย่าง ' + esc(meta ? meta.name : '') + '" data-fid="' + esc(fid) + '">' + PdfView.pagesHtml(f) + '</div>';
+    else body = '<div class="sc-pdf pdf-pages" id="sc-pdf" tabindex="0" role="region" aria-label="ตัวอย่าง ' + esc(meta ? meta.name : '') + '" data-fid="' + esc(fid) + '">' + PdfView.pagesHtml(f) + '</div>';
     return '<div class="sc-pv" id="sc-pv">' + head + body + '</div>';
   }
   /** กรอบ PDF ที่เพิ่งวาดใหม่: เริ่มวาดหน้าที่อยู่ใกล้จอ */

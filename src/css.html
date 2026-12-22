@@ -1146,15 +1146,20 @@
   .file-uploader:disabled, .file-uploader :disabled::file-selector-button { color: var(--muted-text); background: var(--page-bg); cursor: not-allowed; }
   .file-uploader.is-error { border-color: var(--c-error); color: var(--error-text); background: var(--error-bg); }
   .file-uploader .file-list { padding: 0; margin: 0; list-style: none; }
+  /* ทุกหน้าของ PDF ต่อกัน เลื่อนอ่านในกรอบ (PdfView — ใช้ร่วมกับหน้าให้คะแนนของเจ้าหน้าที่) */
+  .pdf-pages { overflow: auto; padding: var(--space-2); background: var(--divider); outline-offset: -3px; }
+  .pdf-pages canvas { display: block; width: 100%; height: auto; background: var(--surface-bg); box-shadow: var(--shadow-card); }
+  .pdf-pages canvas + canvas { margin-top: var(--space-2); }
   /* ดูไฟล์ที่แนบ (KBS-101) */
   .modal.file-view { max-width: min(960px, 100%); display: flex; flex-direction: column; gap: var(--space-3); }
   .fv-h { display: flex; align-items: flex-start; gap: var(--space-3); }
   .fv-h h2 { flex: 1; min-width: 0; margin: 0; display: flex; gap: var(--space-2); align-items: flex-start; font-size: var(--text-card); color: var(--info-text); overflow-wrap: anywhere; }
   .fv-h h2 .icon { flex: none; margin-top: 2px; }
+  .fv-h small { white-space: nowrap; } /* จำนวนหน้าของ PDF */
   .fv-body { border: 1px solid var(--divider); border-radius: var(--radius-card); background: var(--page-bg); overflow: auto; }
   .fv-body .loading, .fv-body .notice, .fv-msg { margin: var(--space-4); }
   .fv-img { display: block; max-width: 100%; max-height: min(70vh, 720px); margin: 0 auto; object-fit: contain; }
-  .fv-pdf { width: 100%; height: min(70vh, 720px); vertical-align: top; background: var(--surface-bg); } /* ไม่ใช้ display: block — แสดงข้อความแทนแล้วต้องสูงเท่าข้อความ */
+  .fv-pdf { max-height: min(70vh, 720px); }
   .fv-actions { display: flex; justify-content: flex-end; gap: var(--space-3); flex-wrap: wrap; }
   .fv-actions:empty { display: none; }
   /* ตัวอย่างแบบฟอร์มที่กรอกแล้ว: หน้ากระดาษอ่านได้บนมือถือโดยไม่ต้องซูม (KBS-114) */

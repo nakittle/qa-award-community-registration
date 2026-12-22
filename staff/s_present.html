@@ -11,7 +11,7 @@ var Present = (function () {
 
   // pick[award] = {id: true} ที่เลือกไว้ (จำแยกประเภท) · deck = กำลังนำเสนอ · det/F = รายละเอียดและไฟล์ที่โหลดแล้ว
   // det[id] = {state, award, ver, d, steps|msg} · F[fileId] = {state, app, url, mime, pages, doc (PDF), no (แสดงไม่ได้เพราะ)…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
-  // busy = ไฟล์ที่กำลังโหลด · tick = ลำดับการใช้ไฟล์ล่าสุด · ตัวอ่าน PDF อยู่ที่ s_pdf
+  // busy = ไฟล์ที่กำลังโหลด · tick = ลำดับการใช้ไฟล์ล่าสุด · ตัวอ่าน PDF อยู่ที่ src/pdf.html
   var P = { req: 0, vq: 0, busy: 0, tick: 0 };
   function reset() {
     P.req++; P.vq++;

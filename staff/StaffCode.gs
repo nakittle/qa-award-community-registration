@@ -23,7 +23,7 @@ function doGet() {
 
 /** ใช้ใน template เท่านั้น — อนุญาตเฉพาะไฟล์หน้าเว็บของระบบเจ้าหน้าที่ */
 function include(name) {
-  if (!/^(s_[a-z]+|css|assets|bedate)$/.test(String(name))) throw new Error('ไม่พบไฟล์');
+  if (!/^(s_[a-z]+|css|assets|bedate|pdf|pdflib|pdfworker)$/.test(String(name))) throw new Error('ไม่พบไฟล์');
   return HtmlService.createHtmlOutputFromFile(name).getContent();
 }
 

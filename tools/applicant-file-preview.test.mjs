@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { makeGas } from './gas-fake.mjs';
+import { SHARED } from './staff-files.mjs';
 
 const OWNER = 'owner@example.com', OTHER = 'other@example.com';
 const PDF = Buffer.from('%PDF-1.4 ทดสอบ').toString('base64');
@@ -85,12 +87,24 @@ test('ชื่อไฟล์ที่ส่งกลับมีนามส�
   assert.equal(g.call('apiGetFile', owner, id, pdf.id).name, 'ใบอนุญาต.hta.pdf');
 });
 
+test('ตัวอ่าน PDF ในหน้าเว็บ (KBS-128): ต้องเข้าระบบ · ถอดแล้วได้ PDF.js ครบไฟล์ · ไฟล์เดียวกับระบบเจ้าหน้าที่ และไม่โหลดพร้อมหน้าแรก', () => {
+  const { g, owner } = setup();
+  throws(() => g.call('apiPdfLib', 'nope'), /เข้าสู่ระบบ|หมดเวลา/);
+  const r = g.call('apiPdfLib', owner);
+  for (const k of ['lib', 'worker']) assert.match(gunzipSync(Buffer.from(r[k], 'base64')).toString('utf8'), /Copyright \d+ Mozilla Foundation[\s\S]*export\{/, k);
+  for (const f of ['PdfLib.gs', 'pdf.html', 'pdflib.html', 'pdfworker.html']) assert.ok(SHARED.includes(f), f + ' เป็นไฟล์ร่วม');
+  const index = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  assert.match(index, /include\('pdf'\)/);
+  assert.doesNotMatch(index, /pdf(lib|worker)/, 'ตัวอ่าน 0.7 MB โหลดเมื่อกดดู PDF เท่านั้น');
+});
+
 test('หน้าเว็บ: รายการไฟล์มีปุ่ม "ดู" ที่ชี้ไฟล์ และเปิดตัวอย่างในกล่องที่ปิดได้', () => {
   const js = readFileSync(new URL('../src/js_form.html', import.meta.url), 'utf8');
   assert.match(js, /data-view="' \+\s*esc\(f\.id\)/, 'ปุ่มดูไฟล์ใน fileRow');
   assert.match(js, /App\.api\('apiGetFile'/, 'เรียก apiGetFile');
   assert.match(js, /URL\.revokeObjectURL/, 'คืนหน่วยความจำ blob เมื่อปิด');
   assert.match(js, /role="dialog"[^]*aria-modal="true"/, 'กล่องตัวอย่างเป็น dialog');
+  assert.doesNotMatch(js, /<(object|iframe|embed)\b/, 'กรอบของ Apps Script ไม่ให้เบราว์เซอร์แสดง PDF (KBS-62) → วาดด้วย PdfView');
   const guard = readFileSync(new URL('../src/Guard.gs', import.meta.url), 'utf8');
   assert.match(guard, /function apiGetFile\(token, id, fileId\) \{ return guard_\('get-file', id, apiGetFile_, arguments\); \}/);
 });

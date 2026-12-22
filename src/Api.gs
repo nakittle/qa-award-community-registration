@@ -672,6 +672,12 @@ function apiGetFile_(token, id, fileId) {
   };
 }
 
+/** ตัวอ่าน PDF ของหน้าดูไฟล์ (KBS-128): เฉพาะผู้ที่เข้าระบบแล้ว · ไม่มีข้อมูลผู้สมัคร */
+function apiPdfLib_(token) {
+  sessionEmail_(token);
+  return pdfLib_();
+}
+
 function apiDeleteFile_(token, id, fileId) {
   var email = sessionEmail_(token);
   return withLock_(function () {

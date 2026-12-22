@@ -92,7 +92,7 @@ test('ไม่มีช่อง type="date" เหลือ · ทั้งส
   assert.ok(SHARED.includes('bedate.html'), 'เป็นไฟล์ร่วม');
   assert.match(readFileSync(join(SRC, 'index.html'), 'utf8'), /include\('bedate'\)/);
   assert.match(readFileSync(join(STAFF, 's_index.html'), 'utf8'), /include\('bedate'\)/);
-  assert.match(readFileSync(join(STAFF, 'StaffCode.gs'), 'utf8'), /\|bedate\)\$/, 'ระบบเจ้าหน้าที่อนุญาตให้ include ไฟล์นี้');
+  assert.match(readFileSync(join(STAFF, 'StaffCode.gs'), 'utf8'), /\|bedate\|/, 'ระบบเจ้าหน้าที่อนุญาตให้ include ไฟล์นี้');
   assert.match(readFileSync(join(SRC, 'js_form.html'), 'utf8'), /QaDate\.html\(/);
   assert.match(readFileSync(join(STAFF, 's_score.html'), 'utf8'), /QaDate\.html\(/);
 });

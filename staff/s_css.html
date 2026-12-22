@@ -482,9 +482,7 @@
   .sc-pv-h b { flex: 1 1 8rem; min-width: 0; color: var(--info-text); overflow-wrap: anywhere; }
   .sc-pv-img { display: block; max-width: 100%; max-height: clamp(280px, 60vh, 720px); margin: 0 auto; object-fit: contain; }
 /* ทุกหน้าของ PDF เลื่อนอ่านในกรอบ คู่กับแผงให้คะแนน (KBS-124) */
-  .sc-pdf { height: clamp(320px, 75vh, 960px); overflow: auto; padding: var(--space-2); background: var(--divider); outline-offset: -3px; }
-  .sc-pdf canvas { display: block; width: 100%; height: auto; background: var(--surface-bg); box-shadow: var(--shadow-card); }
-  .sc-pdf canvas + canvas { margin-top: var(--space-2); }
+  .sc-pdf { height: clamp(320px, 75vh, 960px); }
   .sc-pv-h small { font-weight: 400; color: var(--body-text); white-space: nowrap; }
   .sc-pv-no { margin: var(--space-3); font-size: var(--text-label); color: var(--body-text); }
   .sc-pv .loading, .sc-pv .sc-file-msg { margin: var(--space-3); }
