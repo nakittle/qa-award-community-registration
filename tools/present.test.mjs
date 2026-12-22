@@ -537,6 +537,12 @@ test('หน้าของข้อ (KBS-120): PDF หลายหน้าแ�
   const canv = () => ui.el('pr-slide').querySelectorAll('canvas[data-pdf]').map((c) => c.getAttribute('data-pdf'));
   assert.match(ui.pos(), /หน้า 1\/4$/, '5 หน้าแนวตั้ง = 3 หน้าจอ + รูป 1');
   assert.deepEqual(canv(), ['P5:0', 'P5:1']);
+  // KBS-123: กรอบหน้า PDF ใช้ PageDown เลื่อนอ่าน ไม่เปลี่ยนสไลด์
+  ui.click(zoomBtns(ui)[0]);
+  assert.ok(ui.el('pr-view-b'), 'เปิดกรอบหน้า PDF');
+  assert.equal(ui.key('PageDown').defaultPrevented, false);
+  assert.equal(ui.el('pr-view').hidden, false);
+  ui.key('Escape');
   ui.key('ArrowRight'); ui.key('ArrowRight');
   assert.deepEqual(canv(), ['P5:4']);
   ui.key('ArrowRight');
@@ -621,6 +627,31 @@ test('ภาพประกอบหลายภาพ (KBS-122): บอกจ�
   for (let i = 0; i < 3; i++) { ui.key('ArrowRight'); await flush(30); }
   assert.equal(v.hidden, true);
   assert.equal(ui.P.deck.k, 1, 'หมดภาพแล้วไปสไลด์ถัดไป');
+});
+
+test('รีโมตพรีเซนต์ในกรอบขยายภาพ (KBS-123): หมดภาพแล้ว PageDown/PageUp เปลี่ยนสไลด์เหมือนลูกศร', async () => {
+  const { g, admin } = await setup();
+  const ui = presentUi(g, admin, { ...manyPhotos(g, admin, [photoFile('ph1'), photoFile('ph2')]), apiPresentFile: (a, res) => res(imgOut(a[1])) });
+  await ui.open(); await ui.to(0);
+  const v = ui.el('pr-view'), more = () => ui.el('pr-slide').querySelector('button[data-photos]');
+  ui.click(more()); await flush(30);
+  ui.key('PageDown'); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 2\/2/);
+  assert.ok(ui.key('PageDown').defaultPrevented); await flush(30);
+  assert.equal(v.hidden, true, 'ภาพสุดท้าย → ปิดกรอบ');
+  assert.equal(ui.P.deck.k, 1, 'และไปสไลด์ถัดไป');
+  await ui.to(0);
+  ui.click(more()); await flush(30);
+  ui.key('PageUp'); await flush(30);
+  assert.equal(v.hidden, true);
+  assert.equal(ui.P.deck.n, -1, 'ภาพแรกย้อน = สไลด์ก่อนหน้า');
+  // ช่องที่มีภาพเดียวก็ไม่ค้าง
+  await ui.to(0);
+  ui.click(zoomBtns(ui)[0]); await flush(30);
+  assert.equal(v.hidden, false);
+  ui.key('PageDown'); await flush(30);
+  assert.equal(v.hidden, true);
+  assert.equal(ui.P.deck.k, 1);
 });
 
 test('ภาพประกอบหลายภาพ (KBS-122): ภาพที่โหลดช้าไม่ขึ้นทับหลังปิดกรอบหรือเปลี่ยนภาพ · โหลดไม่สำเร็จลองใหม่ได้', async () => {
