@@ -9,7 +9,8 @@ var App = (function () {
     apps: null,
     app: null,
     step: 0,
-    preAward: null
+    preAward: null,
+    termsAward: null // ประเภทที่กำลังอ่านข้อกำหนดก่อนสร้างใบสมัคร (KBS-127)
   };
 
   function esc(v) {
@@ -287,10 +288,10 @@ var App = (function () {
     var brand = '<button class="brand" data-go="home">' + logo() +
       '<span><b>' + keepWords(st.siteTitle) + '</b><small>' + esc(st.orgName) + '</small></span></button>';
     if (B.closed) return '<header class="site-header"><div class="wrap">' + brand + '</div></header>'; // เนื้อหาที่เมนูชี้ไปยังไม่มี (KBS-113)
-    if (S.view === 'portal' && S.token) {
+    if ((S.view === 'portal' || S.view === 'terms') && S.token) {
       return '<header class="site-header account-header"><div class="wrap">' + brand +
         '<div class="account"><span class="account-email">' + icon('user', 16) + esc(S.email) + '</span>' +
-        (S.apps ? '<div class="logout-btns"><button class="btn btn-ghost btn-sm" id="logout">' + icon('log-out', 16) + 'ออกจากระบบ</button>' +
+        (S.apps && S.view === 'portal' ? '<div class="logout-btns"><button class="btn btn-ghost btn-sm" id="logout">' + icon('log-out', 16) + 'ออกจากระบบ</button>' +
           '<button class="link-btn" id="logout-all">ออกจากระบบทุกเครื่อง</button></div>' : '') + '</div></div></header>';
     }
     return '<header class="site-header"><div class="wrap">' + brand +
@@ -329,11 +330,13 @@ var App = (function () {
     var changingEmail = document.getElementById('code-form') && S.auth && S.auth.step === 'email';
     Landing.unmount();
     HistoryForm.close();
+    if (S.view === 'terms' && !(S.token && award(S.termsAward))) S.view = 'portal';
     var html;
     if (B.closed) html = header() + Portal.render() + (S.view === 'home' && !S.token ? footer() : ''); // เปิดเฉพาะเจ้าหน้าที่ (KBS-113)
     else if (S.view === 'home') html = header() + Landing.render() + footer();
     else if (S.view === 'about' || S.view === 'emblem') html = header() + About.render(S.view) + footer(); // KBS-102
     else if (S.view === 'portal') html = header() + Portal.render();
+    else if (S.view === 'terms') html = header() + Terms.render(S.termsAward); // KBS-127
     else html = Form.render();
     // เปลี่ยนหน้า (หรือเพิ่งเข้าระบบ) เนื้อหาเลื่อนขึ้นครั้งเดียว · วาดซ้ำในหน้าเดิมไม่เล่นซ้ำ
     var viewKey = S.view + (S.token ? ':in' : '');
@@ -348,6 +351,7 @@ var App = (function () {
     if (feedback && (loginError || changingEmail)) root.querySelector('.login-card .input').focus();
     loginError = '';
     if (S.view === 'home' && !B.closed) Landing.mount();
+    if (S.view === 'terms') Terms.mount(S.termsAward);
     if (S.view === 'form') Form.mount();
   }
 
@@ -355,7 +359,7 @@ var App = (function () {
     S.view = view;
     render();
     if (!opts || !opts.keepScroll) window.scrollTo(0, 0);
-    if ((!opts || !opts.keepScroll) && (view === 'about' || view === 'emblem')) {
+    if ((!opts || !opts.keepScroll) && (view === 'about' || view === 'emblem' || view === 'terms')) {
       var heading = document.getElementById('qa-title'); // เปลี่ยนหน้าแล้วโปรแกรมอ่านจอเริ่มที่หัวเรื่อง
       if (heading) heading.focus({ preventScroll: true });
     }

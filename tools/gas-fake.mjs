@@ -354,6 +354,8 @@ export function makeGas(opts = {}) {
     },
     /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ — เคลียร์แคชตั้งค่าเหมือนเริ่ม execution ใหม่ของ Apps Script */
     call(name, ...args) {
+      // เทสต์ที่ไม่ได้ทดสอบหน้าข้อกำหนดถือว่ายอมรับแล้ว · preview ตั้ง strictTerms ให้หน้าเว็บต้องส่งเอง (KBS-127)
+      if (name === 'apiCreateApp' && args.length === 2 && !opts.strictTerms) args.push(ctx.TERMS_VERSION);
       ctx.settingsCache_ = null;
       ctx.tabChecked_ = {};
       lockState.busy = false; // แต่ละ execution เริ่มใหม่ (ล็อกค้างจากครั้งก่อนไม่มีใน Apps Script จริง)

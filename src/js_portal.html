@@ -209,7 +209,7 @@ var Portal = (function () {
   function chooser() {
     var win = B.window || {}, open = win.open;
     return '<section class="award-chooser" aria-labelledby="choose-title"><h2 id="choose-title" tabindex="-1">ยื่นสมัครใหม่</h2>' +
-      (open ? '<p class="muted">เลือกประเภทรางวัล แล้วยืนยันเพื่อสร้างเลขคำขอ</p>' :
+      (open ? '<p class="muted">เลือกประเภทรางวัล อ่านและยอมรับข้อกำหนด แล้วระบบจะสร้างเลขคำขอให้</p>' :
         win.reason ? '<div class="notice red">' + esc(win.reason) + '</div>' : '') +
       '<div class="choose-grid">' + B.awards.map(function (a) {
         var hl = S.preAward === a.id;
@@ -291,17 +291,22 @@ var Portal = (function () {
   }
 
   function createApp(awardId) {
-    var aw = App.award(awardId);
-    // ประเภทที่มีเงื่อนไขผู้สมัคร (Best of the best) แจ้งเด่นใน popup ก่อนสร้างคำขอ (KBS-97)
-    App.ask('สร้างใบสมัครใหม่ ประเภท "' + aw.title + '" ?', aw.notice ? 'มีคุณสมบัติครบ สร้างใบสมัคร' : 'สร้างใบสมัคร', aw.notice).then(function (ok) {
-      if (ok) doCreate(awardId);
+    var aw = App.award(awardId), token = S.token;
+    // ทุกประเภทอ่านและยอมรับข้อกำหนดก่อน (KBS-127) การกดยอมรับในหน้านั้นคือการยืนยันสร้างใบสมัคร
+    function terms() { S.termsAward = awardId; App.go('terms'); }
+    if (!aw.notice) { terms(); return; }
+    // ประเภทที่มีเงื่อนไขผู้สมัคร (Best of the best) แจ้งเด่นใน popup ก่อน (KBS-97)
+    App.ask('สมัครประเภท "' + aw.title + '" ?', 'มีคุณสมบัติครบ ดำเนินการต่อ', aw.notice).then(function (ok) {
+      if (ok && S.token === token && S.view === 'portal') terms();
     });
   }
 
-  function doCreate(awardId) {
+  /** กดยอมรับข้อกำหนดแล้ว → สร้างใบสมัครและเปิดฟอร์ม · terms = ฉบับที่ยอมรับ */
+  function create(awardId, terms) {
+    S.view = 'portal'; S.termsAward = null;
     document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังสร้างใบสมัคร…</div>';
     var token = S.token;
-    App.api('apiCreateApp', token, awardId).then(function (r) {
+    App.api('apiCreateApp', token, awardId, terms).then(function (r) {
       if (S.token !== token) return;
       S.preAward = null;
       S.apps = null;
@@ -361,6 +366,6 @@ var Portal = (function () {
     });
   }
 
-  return { render: render, load: load, logout: logout, statusPill: statusPill };
+  return { render: render, load: load, logout: logout, create: create, statusPill: statusPill };
 })();
 </script>

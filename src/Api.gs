@@ -8,6 +8,7 @@
 
 var MAX_FILE_BYTES = 10 * 1024 * 1024;
 var MAX_APPS_PER_EMAIL = 20;
+var TERMS_VERSION = '2570-1'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
 var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 29 ช่อง/ประเภท
 var MAX_FILES_PER_REQUEST = 30; // ไฟล์ที่แนบเพิ่มได้ต่อการขอเอกสาร 1 รอบ แยกจาก 100 ไฟล์แรก: ส่งแล้วลบไฟล์เดิมไม่ได้ ถ้านับรวมจะส่งเอกสารที่ขอไม่ได้เลย (KBS-94)
 var STORAGE_WARN_RATIO = 0.9; // ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือนผู้ดูแล 1 ครั้ง (KBS-36)
@@ -107,18 +108,20 @@ function apiLogin_(token, wantBoot) {
   return out;
 }
 
-function apiCreateApp_(token, awardId) {
+/** terms = ฉบับข้อกำหนดที่กดยอมรับ (KBS-127) เก็บพร้อมเวลาไว้กับใบสมัคร */
+function apiCreateApp_(token, awardId, terms) {
   var e = sessionEmail_(token);
   var award = award_(awardId);
   var w = applyWindow_();
   if (!w.open) throw new Error(w.reason);
+  if (terms !== TERMS_VERSION) throw new Error('กรุณาอ่านและยอมรับข้อกำหนดและเงื่อนไขก่อนเริ่มกรอกใบสมัคร หากเปิดหน้าเว็บค้างไว้ กรุณาโหลดหน้าใหม่');
   return withLock_(function () {
     if (appsByEmail_(e).length >= MAX_APPS_PER_EMAIL) throw new Error('อีเมลนี้มีใบสมัครครบ ' + MAX_APPS_PER_EMAIL + ' รายการแล้ว กรุณาติดต่อผู้ดูแล');
     var id = nextAppId_(award);
     var now = nowIso_();
     appendApp_({
       id: id, award: award.id, status: STATUS_DRAFT, email: e, createdAt: now, updatedAt: now,
-      gates: '0/0', scoreLo: 0, scoreHi: 0, fileCount: 0, json: JSON.stringify({ applicant: {}, answers: {}, consent: false })
+      gates: '0/0', scoreLo: 0, scoreHi: 0, fileCount: 0, json: JSON.stringify({ applicant: {}, answers: {}, consent: false, terms: { at: now, v: TERMS_VERSION } })
     });
     return { id: id };
   });
@@ -196,6 +199,14 @@ function cleanData_(award, data) {
   return { applicant: cleanAp, answers: answers, consent: d.consent === true, sampleAck: d.sampleAck === true };
 }
 
+/** การยอมรับข้อกำหนดบันทึกครั้งเดียวตอนสร้างใบสมัคร จึงใช้ค่าที่เก็บไว้เสมอ ไม่ใช้ค่าที่หน้าเว็บส่งมา (KBS-127) */
+function keepTerms_(clean, obj) {
+  var old = null;
+  try { old = JSON.parse(obj.json).terms; } catch (err) { /* ข้อมูลเดิมอ่านไม่ออก: ไม่มีค่าให้เก็บต่อ */ }
+  if (old) clean.terms = old;
+  return clean;
+}
+
 function inList_(list, id) {
   return list.some(function (t) { return t.id === id; });
 }
@@ -264,7 +275,7 @@ function apiSaveApp_(token, id, data, baseUpdatedAt) {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('ใบสมัครนี้ส่งแล้ว แก้ไขไม่ได้');
     var award = award_(hit.obj.award);
-    var clean = cleanData_(award, data);
+    var clean = keepTerms_(cleanData_(award, data), hit.obj);
     // ครั้งก่อนบันทึกสำเร็จแต่คำตอบมาไม่ถึงหน้าเว็บ แล้วส่งชุดเดิมซ้ำ → ไม่ใช่การแก้จากหน้าจออื่น (KBS-94)
     if (baseUpdatedAt && String(baseUpdatedAt) < String(hit.obj.updatedAt) && JSON.stringify(clean) === hit.obj.json) return { obj: hit.obj, moved: false };
     checkBase_(hit.obj, baseUpdatedAt);
@@ -306,7 +317,7 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
     if (!w.open) throw new Error(w.reason);
     checkBase_(hit.obj, baseUpdatedAt);
     var award = award_(hit.obj.award);
-    var clean = cleanData_(award, data);
+    var clean = keepTerms_(cleanData_(award, data), hit.obj);
     var obj = hit.obj;
     var sum = applySummary_(obj, award, clean, filesMap_(id));
     var problems = submitProblems_(award, clean, sum);

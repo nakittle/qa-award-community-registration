@@ -12,7 +12,7 @@ function setup() {
   g.asOwner(() => g.ctx.setup());
   const C = g.ctx;
   const tok = C.createSession_('files@example.com', true).token;
-  const { id } = C.apiCreateApp(tok, 'annual');
+  const { id } = C.apiCreateApp(tok, 'annual', C.TERMS_VERSION);
   const v = C.apiSaveApp(tok, id, { applicant: PLACE, answers: {} }, C.apiGetApp(tok, id).updatedAt).updatedAt;
   const upload = (name = 'a.pdf') => C.apiUpload(tok, id, '1.1a', name, 'application/pdf', PDF);
   const fileRows = () => g.sheets.get('ไฟล์แนบ').rows.slice(1);

@@ -27,6 +27,7 @@ function gas() {
   loadedAt = srcMtime();
   g = makeGas({
     quiet: false,
+    strictTerms: true,
     fileUrl: (id) => '/files/' + id,
     folderUrl: (id) => '/admin#/folders/' + id, // มี /folders/<id> แบบลิงก์ Drive จริง ระบบจึงใช้โฟลเดอร์เดิมของคำขอซ้ำได้
     onFile: (id, blob) => writeFileSync(join(FILES, id), Buffer.from(blob.bytes))

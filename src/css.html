@@ -943,6 +943,24 @@
   .dashboard .btn-gold { flex-wrap: wrap; }
   .breadcrumbs a { display: inline-flex; align-items: center; }
   .application-period { margin: var(--space-1) 0 0; color: var(--muted-text); }
+
+  /* ข้อกำหนดก่อนกรอกใบสมัคร (KBS-127) */
+  .terms .wrap { max-width: 64rem; }
+  .terms-award { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-2) 0 0; color: var(--muted-text); }
+  .terms-award b { color: var(--c-midnight); }
+  .terms-award .icon { flex: none; margin-top: var(--space-1); color: var(--gold-text); }
+  .terms-intro { margin: 0; }
+  .terms-list { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+  .terms-list > li { margin: 0; }
+  .terms-list :is(h2, h4), .terms-accept h2 { margin: 0 0 var(--space-2); color: var(--c-midnight); font-size: var(--text-card); }
+  .terms-list p { margin: 0; }
+  .terms-list p + p { margin-top: var(--space-2); }
+  .terms-accept { border-color: var(--c-sapphire); }
+  .terms-accept .consent { margin-block: var(--space-3); }
+  .terms-accept .hint { margin: 0; }
+  .terms-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-3); }
+  .terms-again .terms-list { padding-bottom: var(--space-4); }
+  .terms-again .card { box-shadow: none; padding: var(--space-4); }
   .dashboard h2 { margin: 0; color: var(--c-midnight); }
   .dashboard .empty-state { color: var(--info-text); }
 
@@ -1032,6 +1050,7 @@
     .dashboard { padding-block: var(--space-2) var(--space-7); }
     .dashboard .wrap { gap: var(--space-5); padding-inline: var(--space-4); }
     .dashboard .app-header-actions { width: 100%; }
+    .terms-actions .btn { flex: 1 1 100%; }
     .dashboard .app-header-actions:empty { display: none; }
     .dashboard .app-header-actions .btn { flex: 1 1 auto; }
     .request-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }

@@ -15,7 +15,7 @@ function setup() {
   const C = g.ctx;
   const session = (email) => C.createSession_(email, true).token;
   const newApp = (tok) => {
-    const { id } = C.apiCreateApp(tok, 'annual');
+    const { id } = C.apiCreateApp(tok, 'annual', C.TERMS_VERSION);
     C.apiSaveApp(tok, id, { applicant: PLACE, answers: {} }, C.apiGetApp(tok, id).updatedAt);
     return id;
   };

@@ -95,7 +95,8 @@ function selfTestRun_() {
       if (apiLogin(tok).email !== email) throw new Error('session ได้อีเมลไม่ตรง');
     });
     check('สร้างคำขอทั้ง ' + QA_AWARD_ORDER.length + ' ประเภท', function () {
-      QA_AWARD_ORDER.forEach(function (k) { created.push(apiCreateApp(tok, k).id); });
+      expectError(function () { apiCreateApp(tok, QA_AWARD_ORDER[0]); }, /ยอมรับข้อกำหนด/); // KBS-127
+      QA_AWARD_ORDER.forEach(function (k) { created.push(apiCreateApp(tok, k, TERMS_VERSION).id); });
       return created.join(', ');
     });
     var id = created[0];
