@@ -171,7 +171,7 @@ test('ข้อมูลคำขอในเซลล์ JSON ถูกแก�
   const sh = g.sheets.get('ใบสมัคร'), c = sh.rows[0].indexOf('ข้อมูลทั้งหมด (JSON)'), good = sh.rows[1][c];
   for (const bad of ['', '{"applicant":{"name":"ก', 'ลองพิมพ์', '5', 'null', '[]']) {
     sh.rows[1][c] = bad;
-    throws(() => open(), new RegExp('เปิดคำขอ ' + id + ' ไม่ได้.*แจ้งผู้ดูแลระบบ'));
+    throws(() => open(), new RegExp('เปิดใบสมัคร ' + id + ' ไม่ได้.*แจ้งผู้ดูแลระบบ'));
     assert.equal(sh.rows[1][c], bad, 'ไม่เขียนทับ');
   }
   sh.rows[1][c] = good;
@@ -434,7 +434,7 @@ test('ระบบหยุดเพราะ Sheet/Drive ถูกแก้ →
   assert.match(sent()[2].body, /ถังขยะ[\s\S]*กู้คืน[\s\S]*30 วัน/);
   root().setTrashed(false);
   sh.rows[1][sh.rows[0].indexOf('ข้อมูลทั้งหมด (JSON)')] = 'พัง';
-  throws(() => open(), /เปิดคำขอ/);
+  throws(() => open(), /เปิดใบสมัคร/);
   assert.equal(sent().length, 4);
   assert.match(sent()[3].body, new RegExp(id + '[\\s\\S]*ประวัติเวอร์ชัน'));
   for (const m of sent()) assert.doesNotMatch(m.subject + m.body, /real@example\.com|วิสาหกิจชุมชนทดสอบ|0811111111/);
@@ -450,7 +450,7 @@ test('ยังไม่ใส่ adminEmails หรือส่งอีเม�
   }
   const { g, tok } = setup();
   g.setSetting('adminEmails', 'admin@example.com');
-  throws(() => g.call('apiGetApp', tok, 'QA70-A-9999'), /ไม่พบคำขอ/);
+  throws(() => g.call('apiGetApp', tok, 'QA70-A-9999'), /ไม่พบใบสมัคร/);
   assert.equal(g.mails.length, 0);
 });
 

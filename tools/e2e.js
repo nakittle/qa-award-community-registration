@@ -916,7 +916,7 @@
     assert(!$('.app-list'), 'อีเมลอื่นต้องไม่มีรายการ');
     var err = '';
     try { await server('apiGetApp', tok('other-' + RUN + '@example.com'), annualId); } catch (e) { err = e.message; }
-    assert(/ไม่พบคำขอ/.test(err), 'เปิดคำขอของคนอื่นต้องไม่ได้');
+    assert(/ไม่พบใบสมัคร/.test(err), 'เปิดคำขอของคนอื่นต้องไม่ได้');
     err = '';
     try { await server('apiGetApp', EMAIL, annualId); } catch (e) { err = e.message; }
     assert(/หมดเวลาเข้าระบบ/.test(err), 'รู้แค่อีเมล (ไม่มีรหัส) ต้องเปิดคำขอไม่ได้');
