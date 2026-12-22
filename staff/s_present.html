@@ -1,18 +1,18 @@
 <script>
 /* ===== โหมดนำเสนอต่อคณะกรรมการใหญ่ (KBS-105) — ผู้ดูแลและผู้บริหาร
    เลือกประเภทรางวัลและสถานประกอบการ (ค่าเริ่มต้น 20 อันดับแรกที่ส่งผลแล้ว) แล้วเปิดสไลด์เต็มจอ
-   ต่อ 1 ราย 3 สไลด์: ภาพรวม (ภาพประกอบ 3 ภาพ คะแนนรวม รายด้าน) · คะแนนรายข้อ · ความเห็นและประเด็นพิจารณา
+   ต่อ 1 ราย: ภาพรวม (ภาพประกอบ 3 ภาพ คะแนนรวม) → แบบฟอร์มประวัติ → ทุกข้อตามเกณฑ์พร้อมไฟล์แนบ (1 ข้อมีได้หลายหน้า) → สรุปคะแนน → ความเห็น (KBS-120)
    ไฟล์ทุกไฟล์โหลดผ่านเว็บแอป (apiPresentFile) เป็น blob ในหน้า ไม่มีลิงก์ Drive ===== */
 var Present = (function () {
   var esc = Staff.esc, fmt = Staff.fmt, icon = Staff.icon, R = Review;
   var DEFAULT_PICK = 20;
-  var KINDS = ['sum', 'items', 'talk'];
-  var KIND_LABEL = { sum: 'ภาพรวม', items: 'คะแนนรายข้อ', talk: 'ความเห็นกรรมการ' };
+  var MAX_BUSY = 3, KEEP_BYTES = 150 * 1048576; // ไฟล์ที่โหลดพร้อมกัน · ไฟล์ที่เก็บไว้ในหน่วยความจำ
   var RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
 
   // pick[award] = {id: true} ที่เลือกไว้ (จำแยกประเภท) · deck = กำลังนำเสนอ · det/F = รายละเอียดและไฟล์ที่โหลดแล้ว
-  // det[id] = {state, award, ver, d|msg} · F[fileId] = {state, app, url…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
-  var P = { req: 0, vq: 0 };
+  // det[id] = {state, award, ver, d, steps|msg} · F[fileId] = {state, app, url, mime, pages, doc (PDF), no (แสดงไม่ได้เพราะ)…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
+  // busy = ไฟล์ที่กำลังโหลด · tick = ลำดับการใช้ไฟล์ล่าสุด · pdf = ตัวอ่าน PDF (ไม่มีข้อมูลผู้สมัคร จึงไม่ล้างเมื่อออกจากระบบ)
+  var P = { req: 0, vq: 0, busy: 0, tick: 0, pdf: null, pdfFails: 0 };
   function reset() {
     P.req++; P.vq++;
     closeDeck(true);
@@ -23,12 +23,17 @@ var Present = (function () {
   reset();
   Staff.onReset(reset);
 
-  /** ทิ้งไฟล์ที่โหลดไว้ตามเงื่อนไข และคืนหน่วยความจำของ blob */
+  /** คืนหน่วยความจำของไฟล์ (blob และเอกสาร PDF) */
+  function drop(f) {
+    if (f.url) URL.revokeObjectURL(f.url);
+    if (f.doc) f.doc.destroy();
+  }
+  /** ทิ้งไฟล์ที่โหลดไว้ตามเงื่อนไข */
   function dropFiles(test) {
     Object.keys(P.F || {}).forEach(function (k) {
       var f = P.F[k];
       if (!test(f)) return;
-      if (f.url) URL.revokeObjectURL(f.url);
+      drop(f);
       delete P.F[k];
     });
   }
@@ -52,7 +57,7 @@ var Present = (function () {
 
   /* ---------------- หน้าเลือก ---------------- */
   function head() {
-    return R.pageHead('นำเสนอคณะกรรมการ', 'นำเสนอผลการให้คะแนนทีละสถานประกอบการแบบเต็มจอ: ภาพประกอบ คะแนนรวม คะแนนรายข้อ และความเห็นกรรมการ · เฉพาะคำขอที่กรรมการส่งผลแล้ว', 'pr-reload', P.loading);
+    return R.pageHead('นำเสนอคณะกรรมการ', 'นำเสนอผลการให้คะแนนทีละสถานประกอบการแบบเต็มจอ: ประวัติและภาพประกอบ ทุกข้อพร้อมไฟล์แนบ คะแนนล่าสุด และความเห็นกรรมการ · เฉพาะคำขอที่กรรมการส่งผลแล้ว', 'pr-reload', P.loading);
   }
   function listCard() {
     var d = P.data, sel = P.pick[P.award], n = picked().length;
@@ -75,7 +80,7 @@ var Present = (function () {
       '<thead><tr><th scope="col"><span class="sr">เลือก</span></th><th scope="col" class="n">อันดับ</th><th scope="col">สถานประกอบการ</th><th scope="col">จังหวัด</th><th scope="col" class="n">คะแนน</th><th scope="col">ผล</th></tr></thead>' +
       '<tbody>' + rows + '</tbody></table></div>' +
       '<div class="pr-go"><button class="btn btn-gold" type="button" id="pr-start"' + (n ? '' : ' disabled') + '>' + icon('presentation') + ' เริ่มนำเสนอ ' + fmt.n(n) + ' ราย</button>' +
-      '<p class="muted">กด → หรือ Space ไปสไลด์ถัดไป · ← ย้อนกลับ · Esc ออก · สไลด์ละ 3 หน้าต่อ 1 ราย</p></div></section>';
+      '<p class="muted">กด → หรือ Space ไปหน้าถัดไป · ← ย้อนกลับ · ↓ ข้ามไปข้อถัดไป · Esc ออก</p></div></section>';
   }
   function page() {
     var out = head() + '<section class="s-card r-filters">' + R.awardChips(P.award, true) + '</section>';
@@ -123,6 +128,20 @@ var Present = (function () {
       start.innerHTML = icon('presentation') + ' เริ่มนำเสนอ ' + fmt.n(n) + ' ราย';
     });
   }
+  /** รับรายชื่อชุดใหม่ (โหลดหน้า หรือเริ่มนำเสนอ) */
+  function accept(d, again) {
+    var award = P.award, ver = {};
+    P.data = d;
+    // อันดับจริงจากรายชื่อทั้งหมด (ลำดับในชุดที่เลือกนำเสนอเป็นอีกเรื่อง)
+    d.apps.forEach(function (a, i) { a.rank = i + 1; ver[a.id] = verOf(a); });
+    // รายละเอียดที่โหลดไว้ของประเภทนี้: กดโหลดใหม่ = ทิ้งทั้งหมด · ไม่เช่นนั้นทิ้งเฉพาะรายที่คะแนนเปลี่ยนหรือไม่อยู่ในรายชื่อแล้ว
+    Object.keys(P.det).forEach(function (id) {
+      var x = P.det[id];
+      if (x.award === award && (again || x.ver !== ver[id])) dropApp(id);
+    });
+    if (!P.pick[award]) { P.pick[award] = {}; d.apps.slice(0, DEFAULT_PICK).forEach(function (a) { P.pick[award][a.id] = true; }); }
+    else Object.keys(P.pick[award]).forEach(function (id) { if (!d.apps.some(function (a) { return a.id === id; })) delete P.pick[award][id]; });
+  }
   function load(again) {
     var my = ++P.req;
     if (!P.award) P.award = Staff.B.awards[0].code;
@@ -131,17 +150,8 @@ var Present = (function () {
     draw();
     Staff.call('apiPresentList', award, { refresh: !!again }).then(function (d) {
       if (my !== P.req) return;
-      P.loading = false; P.data = d;
-      // อันดับจริงจากรายชื่อทั้งหมด (ลำดับในชุดที่เลือกนำเสนอเป็นอีกเรื่อง)
-      var ver = {};
-      d.apps.forEach(function (a, i) { a.rank = i + 1; ver[a.id] = verOf(a); });
-      // รายละเอียดที่โหลดไว้ของประเภทนี้: กดโหลดใหม่ = ทิ้งทั้งหมด · ไม่เช่นนั้นทิ้งเฉพาะรายที่คะแนนเปลี่ยนหรือไม่อยู่ในรายชื่อแล้ว
-      Object.keys(P.det).forEach(function (id) {
-        var x = P.det[id];
-        if (x.award === award && (again || x.ver !== ver[id])) dropApp(id);
-      });
-      if (!P.pick[P.award]) { P.pick[P.award] = {}; d.apps.slice(0, DEFAULT_PICK).forEach(function (a) { P.pick[P.award][a.id] = true; }); }
-      else Object.keys(P.pick[P.award]).forEach(function (id) { if (!d.apps.some(function (a) { return a.id === id; })) delete P.pick[P.award][id]; });
+      P.loading = false;
+      accept(d, again);
       draw(again ? '#pr-reload' : '');
       if (again) Staff.announce('อัปเดตรายชื่อแล้ว');
     }).catch(function (e) {
@@ -161,62 +171,208 @@ var Present = (function () {
     var x = P.det[id] = { state: 'loading', award: P.award, ver: verOf(a) };
     Staff.call('apiPresentApp', id).then(function (r) {
       if (P.det[id] !== x) return;
-      x.state = 'ok'; x.d = r;
-      r.photos.forEach(function (p) { if (p.files[0]) file(id, p.files[0].id); });
-      redrawIf(id);
+      x.state = 'ok'; x.d = r; x.steps = stepsOf(r);
+      if (isCur(id)) drawSlide(); else preload();
     }, function (e) {
       if (P.det[id] !== x) return;
       if (e.stale) { delete P.det[id]; return; }
       x.state = 'err'; x.msg = e.message;
-      redrawIf(id);
+      if (isCur(id)) drawSlide();
+    });
+  }
+
+  /** ตัวอ่าน PDF (KBS-120): โหลดครั้งเดียวเมื่อมี PDF ต้องแสดง (ไม่สำเร็จลองใหม่กับไฟล์ถัดไปได้อีก 1 ครั้ง แล้วรอเริ่มนำเสนอรอบใหม่) · แตกไฟล์ gzip แล้วเปิดเป็น module จาก blob ในหน้า ไม่พึ่งเว็บภายนอก */
+  function pdfLib() {
+    if (P.pdf) return P.pdf;
+    var unzip = function (b64) {
+      return new Response(new Blob([bytesOf(b64)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+        .then(function (buf) { return URL.createObjectURL(new Blob([buf], { type: 'text/javascript' })); });
+    };
+    var p = P.pdf = Staff.call('apiPresentPdfLib').then(function (r) {
+      return Promise.all([unzip(r.lib), unzip(r.worker)]);
+    }).then(function (u) {
+      return import(u[0]).then(function (lib) {
+        URL.revokeObjectURL(u[0]);
+        lib.GlobalWorkerOptions.workerSrc = u[1];
+        var worker = new lib.PDFWorker();
+        return { open: function (bytes) { return lib.getDocument({ data: bytes, worker: worker, isEvalSupported: false }).promise; } };
+      });
+    });
+    p.catch(function (e) { if (!e.stale) console.warn('pdf reader', e); if (P.pdf === p && (e.stale || ++P.pdfFails < 2)) P.pdf = null; });
+    return p;
+  }
+  function bytesOf(b64) {
+    var bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+  /** ขนาดหน้าของ PDF ทุกหน้า → x.pages (tall = แนวตั้ง) · อ่านไม่ได้ → x.no = เหตุผล แล้วใช้ปุ่มเปิดไฟล์แทน */
+  function readPdf(x, bytes) {
+    return pdfLib().then(function (lib) { return lib.open(bytes); }, function (e) { x.noLib = true; throw e; }).then(function (doc) {
+      var all = [];
+      x.doc = doc;
+      for (var i = 1; i <= doc.numPages; i++) all.push(doc.getPage(i));
+      return Promise.all(all);
+    }).then(function (pages) {
+      x.pages = pages.map(function (p) { var v = p.getViewport({ scale: 1 }); return { tall: v.height > v.width }; });
+    }).catch(function (e) {
+      if (e && e.stale) throw e;
+      x.no = e && e.name === 'PasswordException' ? 'ไฟล์ PDF นี้ตั้งรหัสผ่านไว้ แสดงบนสไลด์ไม่ได้' : 'แสดงไฟล์ PDF นี้บนสไลด์ไม่ได้';
+    });
+  }
+  function readImage(x) {
+    return new Promise(function (done) {
+      var im = new Image();
+      im.onload = function () { x.pages = [{ tall: im.naturalHeight > im.naturalWidth }]; done(); };
+      im.onerror = function () { x.no = 'เปิดรูปนี้ไม่ได้ ไฟล์อาจเสียหาย'; done(); };
+      im.src = x.url;
     });
   }
   function file(appId, fid) {
     var f = P.F[fid];
     if (f && f.state !== 'err') return f.wait;
-    var x = P.F[fid] = { state: 'loading', app: appId };
+    var x = P.F[fid] = { state: 'loading', app: appId, used: ++P.tick };
+    P.busy++;
+    var end = function () { P.busy--; preload(); };
     x.wait = Staff.call('apiPresentFile', appId, fid).then(function (r) {
       if (P.F[fid] !== x) return null;
-      var bin = atob(r.b64), bytes = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      x.state = 'ok'; x.url = URL.createObjectURL(new Blob([bytes], { type: r.mime })); x.mime = r.mime; x.name = r.name; x.preview = r.preview;
-      redrawIf(appId);
-      return x;
-    }, function (e) {
+      var bytes = bytesOf(r.b64);
+      x.url = URL.createObjectURL(new Blob([bytes], { type: r.mime })); x.mime = r.mime; x.name = r.name; x.size = r.size || bytes.length;
+      return Promise.resolve(/^image\//.test(r.mime) ? readImage(x) : r.mime === 'application/pdf' ? readPdf(x, bytes) : (x.no = 'ไฟล์ชนิดนี้แสดงบนสไลด์ไม่ได้')).then(function () {
+        if (P.F[fid] !== x) { drop(x); return null; }
+        x.state = 'ok';
+        redrawFile(appId, fid);
+        return x;
+      });
+    }).catch(function (e) {
       if (P.F[fid] !== x) return null;
-      if (e.stale) { delete P.F[fid]; return null; }
+      if (e.stale) { drop(x); delete P.F[fid]; return null; }
       x.state = 'err'; x.msg = e.message;
-      redrawIf(appId);
+      redrawFile(appId, fid);
       return x;
     });
+    x.wait.then(end, end);
     return x.wait;
   }
-  /** วาดสไลด์ใหม่เมื่อข้อมูลที่มาถึงเป็นของสไลด์ที่เปิดอยู่ (หน้าแรกไม่มี app) */
-  function redrawIf(id) {
-    var s = P.deck && cur();
-    if (s && s.app && s.app.id === id) drawSlide();
+  /** โหลดล่วงหน้าตามลำดับที่จะใช้: ไฟล์ของสไลด์นี้ → อีก 2 ลำดับถัดไป → รายถัดไป · พร้อมกันไม่เกิน MAX_BUSY ไฟล์ (Apps Script จำกัดจำนวนคำสั่งพร้อมกัน) */
+  function preload() {
+    var D = P.deck;
+    if (!D || D.loading) return;
+    var n = Math.max(0, D.n), a = D.apps[n], want = [];
+    var take = function (app, from, count) {
+      var x = P.det[app.id];
+      if (!x) { detail(app); return false; }
+      if (x.state !== 'ok') return x.state === 'err';
+      x.steps.slice(from, from + count).forEach(function (s) {
+        s.files.forEach(function (f) { if (!isOffice(f.name)) want.push([app.id, f.id]); });
+      });
+      return from + count >= x.steps.length;
+    };
+    var at = D.at.split(':')[0];
+    if (take(a, D.n < 0 ? 0 : D.k, 3) && D.apps[n + 1]) take(D.apps[n + 1], 0, 2);
+    else if (P.det[a.id] && P.det[a.id].state !== 'loading' && D.apps[n + 1]) detail(D.apps[n + 1]);
+    // ไฟล์ที่กำลังดูอยู่มาก่อน
+    want.sort(function (p, q) { return (q[1] === at ? 1 : 0) - (p[1] === at ? 1 : 0); });
+    want.forEach(function (w) {
+      if (P.F[w[1]]) P.F[w[1]].used = ++P.tick;
+      else if (P.busy < MAX_BUSY) file(w[0], w[1]);
+    });
+    evict(want);
+  }
+  /** คืนหน่วยความจำของไฟล์ที่ไม่ได้ดูนานที่สุดเมื่อรวมเกิน KEEP_BYTES (ไม่แตะไฟล์ที่กำลังจะใช้) */
+  function evict(want) {
+    var keep = {}, sum = 0;
+    want.forEach(function (w) { keep[w[1]] = true; });
+    var ids = Object.keys(P.F).filter(function (k) { return P.F[k].state === 'ok'; }).sort(function (p, q) { return P.F[p].used - P.F[q].used; });
+    ids.forEach(function (k) { sum += P.F[k].size; });
+    ids.forEach(function (k) {
+      if (sum <= KEEP_BYTES || keep[k]) return;
+      sum -= P.F[k].size;
+      drop(P.F[k]); delete P.F[k];
+    });
+  }
+  function isCur(id) { return !!P.deck && !P.deck.loading && (P.deck.n < 0 ? 0 : P.deck.n) === P.deck.apps.map(function (a) { return a.id; }).indexOf(id); }
+  /** วาดใหม่เฉพาะเมื่อไฟล์ที่มาถึงอยู่ในลำดับที่เปิดอยู่ */
+  function redrawFile(appId, fid) {
+    var s = isCur(appId) && P.deck.n >= 0 && step();
+    if (s && s.files.some(function (f) { return f.id === fid; })) drawSlide();
   }
   function appOf(id) { return (P.deck ? P.deck.apps : []).filter(function (a) { return a.id === id; })[0] || null; }
 
-  /* ---------------- สไลด์ ---------------- */
-  function slides() {
-    var list = [{ kind: 'cover' }];
-    P.deck.apps.forEach(function (a, i) { KINDS.forEach(function (k) { list.push({ kind: k, app: a, n: i }); }); });
-    return list;
+  /* ---------------- ลำดับสไลด์ ----------------
+     1 ราย = ภาพรวม (ภาพประกอบ) → แบบฟอร์มประวัติ → ทุกข้อตามเกณฑ์ → สรุปคะแนน → ความเห็น
+     ตำแหน่ง: P.deck.n = ราย (-1 = หน้าแรก) · k = ลำดับในราย · at = ไฟล์:หน้า ที่ดูอยู่ ('' = แรกสุด, LAST = ท้ายสุด)
+     ใช้ชื่อไฟล์:หน้าแทนเลขหน้า เพราะจำนวนหน้ารู้หลังโหลดไฟล์เสร็จ ไฟล์อื่นมาถึงทีหลังแล้วหน้าที่ดูอยู่ต้องไม่เลื่อน */
+  var LAST = 'last', BARE = [{ kind: 'sum', files: [], label: 'ภาพรวม' }];
+  function stepsOf(d) {
+    var out = [{ kind: 'sum', label: 'ภาพประกอบและภาพรวม', files: d.photos.map(function (p) { return p.files[0]; }).filter(Boolean) }];
+    if (d.history.length) out.push({ kind: 'hist', label: 'ประวัติความเป็นมา', files: d.history });
+    var items = [];
+    d.sections.forEach(function (sec) { sec.items.forEach(function (x) { items.push({ kind: 'item', label: 'ข้อ ' + x.id + ' ' + x.title, files: x.files, x: x, sec: sec }); }); });
+    items.forEach(function (s, i) { s.no = i + 1; s.of = items.length; });
+    return out.concat(items, [{ kind: 'items', label: 'สรุปคะแนนทุกข้อ', files: [] }, { kind: 'talk', label: 'ความเห็นและประเด็นพิจารณา', files: [] }]);
   }
-  function cur() { return P.deck.list[P.deck.i]; }
+  function stepsAt(n) { var x = P.det[P.deck.apps[n].id]; return x && x.state === 'ok' ? x.steps : BARE; }
+  function step() { return P.deck.n < 0 ? null : stepsAt(P.deck.n)[P.deck.k]; }
+  function isOffice(name) { return /\.(docx?|xlsx?|pptx?)$/i.test(name); }
+  /** หน้าของลำดับนี้: 1 หน้า = [ภาพหรือหน้า PDF 1–2 ชิ้น] · แนวตั้งที่อยู่ติดกันวางคู่ (รูปกับรูป หรือ PDF ไฟล์เดียวกัน) */
+  function pagesOf(s) {
+    if (s.kind !== 'item' && s.kind !== 'hist') return [[{ key: '', type: 'none' }]];
+    var leaves = [];
+    s.files.forEach(function (f) {
+      var x = P.F[f.id], type = !x || x.state === 'loading' ? 'load' : x.state === 'err' ? 'err' : x.no ? 'doc' : /^image\//.test(x.mime) ? 'img' : 'pdf';
+      if (isOffice(f.name) && type !== 'err') type = 'doc';
+      if (type === 'img' || type === 'pdf') x.pages.forEach(function (p, i) { leaves.push({ key: f.id + ':' + i, f: f, type: type, pg: i, of: x.pages.length, tall: p.tall }); });
+      else leaves.push({ key: f.id + ':0', f: f, type: type });
+    });
+    if (!leaves.length) return [[{ key: '', type: 'none' }]];
+    var out = [];
+    leaves.forEach(function (l) {
+      var g = out[out.length - 1], p = g && g.length === 1 && g[0];
+      if (p && p.tall && l.tall && p.type === l.type && (l.type === 'img' || p.f.id === l.f.id)) g.push(l);
+      else out.push([l]);
+    });
+    return out;
+  }
+  function pageIdx(pages) {
+    var at = P.deck.at, fid = at.split(':')[0], same = -1;
+    if (at === LAST) return pages.length - 1;
+    for (var i = 0; i < pages.length; i++) for (var j = 0; j < pages[i].length; j++) {
+      if (pages[i][j].key === at) return i;
+      if (same < 0 && fid && pages[i][j].f && pages[i][j].f.id === fid) same = i;
+    }
+    return Math.max(0, same);
+  }
+
+  /* ---------------- เนื้อสไลด์ ---------------- */
+  function zoomBtn(l, inner) {
+    return '<button type="button" class="pr-zoom" data-zoom="' + esc(l.key) + '" aria-label="ขยาย ' + esc(l.f.slot || l.f.name) + (l.of > 1 ? ' หน้า ' + (l.pg + 1) : '') + '">' + inner + '</button>';
+  }
+  function waitBox(txt) { return '<div class="pr-ph" aria-busy="true"><div class="spinner"></div><span>' + esc(txt || 'กำลังโหลดไฟล์…') + '</span></div>'; }
   function photo(f) {
     if (!f) return '<div class="pr-ph none">' + icon('image', 32) + '<span>ไม่มีภาพ</span></div>';
     var x = P.F[f.id] || { state: 'loading' };
-    if (x.state === 'ok') return '<img src="' + esc(x.url) + '" alt="">';
-    if (x.state === 'err') return '<div class="pr-ph none">' + icon('alert-circle', 32) + '<span>' + esc(x.msg) + '</span></div>';
-    return '<div class="pr-ph" aria-busy="true"><div class="spinner"></div></div>';
+    if (x.state === 'loading') return waitBox('กำลังโหลดภาพ…');
+    if (x.state === 'err' || x.no) return '<div class="pr-ph none">' + icon('alert-circle', 32) + '<span>' + esc(x.msg || x.no) + '</span></div>';
+    return zoomBtn({ key: f.id + ':0', f: f }, '<img src="' + esc(x.url) + '" alt="' + esc(f.slot) + '">');
   }
-  function topLine(s, d) {
-    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span><span>อันดับ <b class="tnum">' + s.app.rank + '</b> จาก ' + fmt.n(P.deck.of) +
-      '</span><span class="pr-kind">' + esc(KIND_LABEL[s.kind]) + '</span></div>' +
-      '<h2 class="pr-name" id="pr-title">' + R.orNone(d ? d.app.name : s.app.name) + '</h2>' +
-      '<p class="pr-sub">' + esc([d && d.app.productName, R.productLabel[s.app.product] || s.app.product, place(s.app)].filter(Boolean).join(' · ')) + '</p>';
+  function leafHtml(l) {
+    var f = l.f, x = P.F[f.id], body;
+    if (l.type === 'load') body = waitBox();
+    else if (l.type === 'err') body = '<div class="pr-ph none" role="alert">' + icon('alert-circle', 32) + '<span>' + esc(x.msg) + '</span><button class="btn btn-sm btn-ghost" type="button" data-refile="' + esc(f.id) + '">ลองอีกครั้ง</button></div>';
+    else if (l.type === 'doc') body = '<div class="pr-ph none">' + icon('file-text', 32) + '<b class="pr-fname">' + esc(f.name) + '</b><span>' + esc(x && x.no || 'ไฟล์ Word, Excel และ PowerPoint แสดงบนสไลด์ไม่ได้') + '</span>' + fileBtn(f) + '</div>';
+    else body = zoomBtn(l, l.type === 'img' ? '<img src="' + esc(x.url) + '" alt="' + esc(f.slot || f.name) + '">' : '<canvas data-pdf="' + esc(l.key) + '" role="img" aria-label="' + esc(f.slot || f.name) + ' หน้า ' + (l.pg + 1) + '"></canvas>');
+    return '<figure class="pr-doc">' + body + '<figcaption>' + esc(f.slot || f.name) + (l.of > 1 ? ' <span class="tnum">· หน้า ' + (l.pg + 1) + '/' + l.of + '</span>' : '') + (f.extra ? ' <span class="pr-extra">ส่งเพิ่ม</span>' : '') + '</figcaption></figure>';
+  }
+  function fileBtn(f) {
+    var st = P.F[f.id], busy = st && st.state === 'loading';
+    return '<button class="btn btn-ghost" type="button" data-file="' + esc(f.id) + '" aria-label="เปิดไฟล์ ' + esc(f.name) + '"' + (busy ? ' aria-busy="true" disabled' : '') + '>' + icon('external-link', 16) + '<span>เปิดไฟล์</span></button>';
+  }
+  function topLine(a, d, kind) {
+    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span><span>อันดับ <b class="tnum">' + a.rank + '</b> จาก ' + fmt.n(P.deck.of) +
+      '</span><span class="pr-kind">' + esc(kind) + '</span></div>' +
+      '<h2 class="pr-name" id="pr-title">' + R.orNone(d ? d.app.name : a.name) + '</h2>' +
+      '<p class="pr-sub">' + esc([d && d.app.productName, R.productLabel[a.product] || a.product, place(a)].filter(Boolean).join(' · ')) + '</p>';
   }
   /** ข้อคุณสมบัติ 3 สถานะ: กรรมการส่งผลได้ทันทีที่ไม่ผ่าน 1 ข้อ ข้อที่เหลือจึงเป็น null (ไม่ได้ประเมิน) ไม่ใช่ไม่ผ่าน */
   var GATE = { ok: 'ผ่าน', no: 'ไม่ผ่าน', na: 'ไม่ได้ประเมิน' };
@@ -227,8 +383,8 @@ var Present = (function () {
     return '<p class="pr-gate">' + icon('list-checks', 16) + ' คุณสมบัติผ่าน ' + fmt.n(n.ok) + '/' + fmt.n(total) + ' ข้อ' +
       (n.no ? ' <span class="no">ไม่ผ่าน ' + fmt.n(n.no) + ' ข้อ</span>' : '') + (n.na ? ' <span class="na">ไม่ได้ประเมิน ' + fmt.n(n.na) + ' ข้อ</span>' : '') + '</p>';
   }
-  function slideSum(s, d) {
-    var a = s.app, th = P.data.threshold;
+  function slideSum(a, d) {
+    var th = P.data.threshold;
     var photos = d.photos.map(function (p) {
       return '<figure class="pr-fig">' + photo(p.files[0]) + '<figcaption>' + esc(p.label) + '</figcaption></figure>';
     }).join('');
@@ -236,7 +392,7 @@ var Present = (function () {
       return '<div class="s-bar"><div class="lb">' + esc(x.title) + '</div><div class="val tnum">' + fmt.d1(x.score) + '<small>/' + fmt.n(x.max) + '</small></div>' +
         '<div class="track full" aria-hidden="true"><i class="seg-sub" style="width:' + Math.min(100, x.score / x.max * 100) + '%"></i></div></div>';
     }).join('');
-    return topLine(s, d) + '<div class="pr-sum"><div class="pr-photos">' + photos + '</div><div class="pr-score">' +
+    return topLine(a, d, 'ภาพรวม') + '<div class="pr-sum"><div class="pr-photos">' + photos + '</div><div class="pr-score">' +
       '<div class="pr-total"><span class="tnum">' + fmt.d1(d.total) + '</span><small>/' + fmt.n(d.max) + '</small></div>' + resultChip(d.result) +
       '<div class="pr-line" role="img" aria-label="คะแนน ' + fmt.d1(d.total) + ' เส้นได้รางวัล ' + th + '"><i style="width:' + Math.min(100, d.total) + '%"></i><b style="left:' + th + '%"></b><span style="left:' + th + '%">เส้นรางวัล ' + th + '</span></div>' +
       gateLine(d) +
@@ -246,115 +402,202 @@ var Present = (function () {
     if (!x.self || !x.self.answered) return '<span class="r-muted">ไม่ได้ตอบ</span>';
     return x.self.lo === x.self.hi ? fmt.d1(x.self.lo) : fmt.d1(x.self.lo) + '–' + fmt.d1(x.self.hi);
   }
-  function slideItems(s, d) {
+  function isCut(x) { return x.rv !== null && x.self && x.self.answered && x.rv < x.self.lo; }
+  /** แผงผลของข้อ: คะแนนล่าสุด (กรรมการส่ง หรือผู้ดูแลแก้) ที่กรรมการเลือก ที่ผู้สมัครประเมิน ความเห็น */
+  function scorePanel(x) {
+    var row = function (k, v) { return v ? '<div class="pr-kv"><dt>' + esc(k) + '</dt><dd>' + v + '</dd></div>' : ''; }, g = gateKey(x), head;
+    if (x.type === 'gate') head = '<p class="pr-k">ผลคุณสมบัติ</p><p class="pr-verdict ' + g + '">' + (g === 'na' ? '' : icon(g === 'ok' ? 'check-circle' : 'alert-circle', 32)) + GATE[g] + '</p>';
+    else head = '<p class="pr-k">คะแนน</p><p class="pr-pt"><span class="tnum">' + (x.rv === null ? '—' : fmt.d1(x.rv)) + '</span><small>/' + fmt.n(x.max) + '</small></p>' +
+      (x.dq ? '<span class="pr-cut">ตัดสิทธิ์</span>' : '') + (isCut(x) ? '<span class="pr-cut">ต่ำกว่าที่ผู้สมัครประเมิน</span>' : '');
+    return '<aside class="pr-panel" aria-label="ผลของข้อ ' + esc(x.id) + '">' + head + '<dl>' +
+      (x.type === 'gate' ? '' : row('ที่กรรมการเลือก', esc(x.label)) + row('ผู้สมัครประเมินตนเอง', selfTxt(x) + (x.self && x.self.answered ? ' คะแนน' : ''))) +
+      (x.selfLabel !== x.label ? row(x.type === 'checks' ? 'ผู้สมัครเลือก แต่กรรมการไม่ได้เลือก' : 'ผู้สมัครเลือก', esc(x.selfLabel)) : '') +
+      x.info.map(function (i) { return row(i.label, esc(i.text)); }).join('') +
+      row('ความเห็นกรรมการ', x.note && '<q>' + esc(x.note) + '</q>') + '</dl></aside>';
+  }
+  function stage(page, x) {
+    if (page[0].type !== 'none') return '<div class="pr-stage' + (page.length > 1 ? ' two' : '') + '">' + page.map(leafHtml).join('') + '</div>';
+    return '<div class="pr-stage"><div class="pr-ph none">' + icon('paperclip', 32) + (x.history ?
+      '<span>แบบฟอร์มประวัติความเป็นมาแสดงไว้ต้นลำดับของรายนี้</span><button class="btn btn-ghost" type="button" data-step="1">ดูประวัติความเป็นมา</button>' :
+      '<span>' + (x.slots ? 'ผู้สมัครไม่ได้แนบไฟล์ในข้อนี้' : 'ข้อนี้ไม่มีช่องแนบไฟล์') + '</span>') + '</div></div>';
+  }
+  function slideItem(a, d, s, page) {
+    var x = s.x;
+    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span><b>' + R.orNone(d.app.name) + '</b><span class="pr-kind">' + esc(s.sec.title) + '</span></div>' +
+      '<div class="pr-ih"><span class="pr-no tnum">' + esc(x.id) + '</span><h2 class="pr-name" id="pr-title">' + esc(x.title) + '</h2></div>' +
+      '<div class="pr-item' + (page[0].type === 'none' ? ' bare' : '') + '">' + stage(page, x) + scorePanel(x) + '</div>';
+  }
+  function slideHist(a, d, page) {
+    return topLine(a, d, 'ประวัติความเป็นมา') + '<div class="pr-item full">' + stage(page, {}) + '</div>';
+  }
+  function slideItems(a, d) {
     var gates = [];
     var body = d.sections.map(function (sec) {
       var rows = sec.items.filter(function (x) {
         if (x.type === 'gate') { gates.push(x); return false; }
         return true;
       }).map(function (x) {
-        var low = x.rv !== null && x.rv < x.max / 2, cut = x.rv !== null && x.self && x.self.answered && x.rv < x.self.lo;
-        return '<tr' + (low ? ' class="low"' : '') + '><th scope="row" class="pr-id tnum">' + esc(x.id) + '</th><td>' + esc(x.title) + (x.label ? '<small>' + esc(x.label) + '</small>' : '') + '</td>' +
-          '<td class="n tnum">' + selfTxt(x) + '</td><td class="n tnum pr-rv"><b>' + (x.rv === null ? '—' : fmt.d1(x.rv)) + '</b><small>/' + fmt.n(x.max) + '</small>' +
-          (cut ? '<span class="pr-cut" title="ต่ำกว่าที่ผู้สมัครประเมิน">ต่ำกว่าประเมิน</span>' : '') + (x.dq ? '<span class="pr-cut">ตัดสิทธิ์</span>' : '') + '</td></tr>';
+        return '<tr' + (x.rv !== null && x.rv < x.max / 2 ? ' class="low"' : '') + '><th scope="row" class="pr-id tnum">' + esc(x.id) + '</th><td class="pr-tt">' + esc(x.title) + '</td>' +
+          '<td class="n tnum">' + selfTxt(x) + '</td><td class="n tnum pr-rv">' + (x.dq ? '<span class="pr-cut">ตัดสิทธิ์</span> ' : '') + '<b>' + (x.rv === null ? '—' : fmt.d1(x.rv)) + '</b><small>/' + fmt.n(x.max) + '</small></td></tr>';
       }).join('');
-      // 1 ด้าน = 1 ตาราง วางสองคอลัมน์ให้ทั้งรายพอดีหนึ่งจอ
       return rows ? '<table class="s-tbl data-table compact"><caption>' + esc(sec.title) + ' <span class="tnum">' + fmt.d1(sec.score) + '/' + fmt.n(sec.max) + '</span></caption>' +
-        '<thead><tr><th scope="col">ข้อ</th><th scope="col">เรื่อง / ที่กรรมการเลือก</th><th scope="col" class="n">ประเมินตนเอง</th><th scope="col" class="n">กรรมการ</th></tr></thead><tbody>' + rows + '</tbody></table>' : '';
+        '<thead><tr><th scope="col">ข้อ</th><th scope="col">เรื่อง</th><th scope="col" class="n">ประเมินตนเอง</th><th scope="col" class="n">คะแนน</th></tr></thead><tbody>' + rows + '</tbody></table>' : '';
     }).join('');
     var g = gates.length ? '<p class="pr-gate">' + icon('list-checks', 16) + ' คุณสมบัติ: ' + gates.map(function (x) {
       var k = gateKey(x);
       return '<span class="' + k + '">' + esc(x.id) + ' ' + GATE[k] + '</span>';
     }).join(' ') + '</p>' : '';
-    return topLine(s, d) + g + '<div class="pr-items">' + body + '</div>';
+    return topLine(a, d, 'สรุปคะแนน ' + fmt.d1(d.total) + '/' + fmt.n(d.max)) + g + '<div class="pr-items">' + body + '</div>';
   }
-  function fileBtns(x) {
-    return x.files.map(function (f) {
-      var st = P.F[f.id], busy = st && st.state === 'loading';
-      return '<button class="btn btn-sm btn-ghost" type="button" data-file="' + esc(f.id) + '" aria-label="เปิดไฟล์ ' + esc(f.name) + '"' + (busy ? ' aria-busy="true" disabled' : '') + '>' +
-        icon(/\.(jpe?g|png|gif|webp)$/i.test(f.name) ? 'image' : 'file-text', 16) + '<span>' + esc(f.name) + '</span></button>';
-    }).join('');
-  }
-  function slideTalk(s, d) {
-    var points = [];
-    d.sections.forEach(function (sec) {
-      sec.items.forEach(function (x) {
-        // ข้อคุณสมบัติ: ไม่ผ่าน = ประเด็น · ผ่านหรือไม่ได้ประเมินแต่มีความเห็น = แสดงความเห็น
-        if (x.type === 'gate') { if (x.pass === false) points.push({ x: x, why: 'ไม่ผ่านคุณสมบัติ' }); else if (x.note) points.push({ x: x, why: '' }); return; }
-        var why = [];
+  function slideTalk(a, d) {
+    var points = [], steps = stepsAt(P.deck.n);
+    steps.forEach(function (s, i) {
+      var x = s.x, why = [];
+      if (!x) return;
+      if (x.type === 'gate') { if (x.pass === false) why.push('ไม่ผ่านคุณสมบัติ'); }
+      else {
         if (x.dq) why.push('ตัดสิทธิ์');
-        if (x.rv !== null && x.self && x.self.answered && x.rv < x.self.lo) why.push('กรรมการให้ ' + fmt.d1(x.rv) + ' ผู้สมัครประเมิน ' + selfTxt(x));
+        if (isCut(x)) why.push('ได้ ' + fmt.d1(x.rv) + ' ผู้สมัครประเมิน ' + selfTxt(x));
         else if (x.rv !== null && x.rv < x.max / 2) why.push('ได้ ' + fmt.d1(x.rv) + ' จาก ' + fmt.n(x.max));
-        if (why.length || x.note) points.push({ x: x, why: why.join(' · ') });
-      });
+      }
+      if (why.length) points.push('<li><button type="button" class="link-btn" data-step="' + i + '">ข้อ ' + esc(x.id) + '</button> ' + esc(x.title) + '<span class="pr-why">' + why.join(' · ') + '</span>' + (x.note ? '<q>' + esc(x.note) + '</q>' : '') + '</li>');
     });
-    // ข้อที่มีปัญหา (ต่ำ ต่ำกว่าประเมินตนเอง ตัดสิทธิ์) ขึ้นก่อน ข้อที่มีเพียงความเห็นตามหลัง
-    points.sort(function (p, q) { return (q.why ? 1 : 0) - (p.why ? 1 : 0); });
-    var list = points.length ? '<ul class="pr-points">' + points.map(function (p) {
-      return '<li><b>ข้อ ' + esc(p.x.id) + '</b> ' + esc(p.x.title) + (p.why ? '<span class="pr-why">' + esc(p.why) + '</span>' : '') +
-        (p.x.note ? '<q>' + esc(p.x.note) + '</q>' : '') + (p.x.files.length ? '<div class="pr-files">' + fileBtns(p.x) + '</div>' : '') + '</li>';
-    }).join('') + '</ul>' : '<p class="s-empty">ไม่มีข้อที่ต่ำกว่าครึ่ง ต่ำกว่าที่ผู้สมัครประเมิน หรือมีความเห็นรายข้อ</p>';
-    return topLine(s, d) + '<div class="pr-talk"><section><h3>ความเห็นของกรรมการ</h3>' +
+    return topLine(a, d, 'ความเห็นและประเด็นพิจารณา') + '<div class="pr-talk"><section><h3>ความเห็นของกรรมการ</h3>' +
       (d.comment ? '<blockquote>' + esc(d.comment) + '</blockquote>' : '<p class="r-muted">กรรมการไม่ได้ใส่ความเห็นภาพรวม</p>') +
-      '</section><section><h3>ประเด็นพิจารณา</h3>' + list + '</section></div>';
+      '</section><section><h3>ประเด็นพิจารณา</h3>' + (points.length ? '<ul class="pr-points">' + points.join('') + '</ul>' :
+        '<p class="r-muted">ไม่มีข้อที่ไม่ผ่าน ได้ต่ำกว่าครึ่ง หรือต่ำกว่าที่ผู้สมัครประเมิน</p>') + '</section></div>';
   }
   function slideCover() {
-    var n = P.deck.apps.length;
+    var D = P.deck, n = D.apps.length;
     return '<div class="pr-cover"><img class="pr-logo" src="' + esc(window.QA_IMG && QA_IMG.award || '') + '" alt="" onerror="this.remove()">' +
       '<p class="pr-aw">' + esc(Staff.B.siteTitle) + '</p><h2 id="pr-title">รางวัล ' + esc(awardName(P.award)) + '</h2>' +
-      '<p>สถานประกอบการที่นำเสนอ ' + fmt.n(n) + ' ราย · เส้นได้รางวัล ' + fmt.n(P.data.threshold) + ' คะแนน</p>' +
-      '<ol class="pr-toc">' + P.deck.apps.map(function (a, i) {
-        return '<li><button type="button" class="link-btn" data-jump="' + (1 + i * KINDS.length) + '">' + R.orNone(a.name) + '</button> <span class="tnum">' + fmt.d1(a.total) + '</span></li>';
-      }).join('') + '</ol></div>';
+      (D.error ? '<div class="s-error" role="alert"><span>' + icon('alert-circle') + ' ' + esc(D.error) + '</span><button class="btn btn-sm btn-ghost" type="button" data-relist>ลองอีกครั้ง</button></div>' :
+        D.loading ? '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดคะแนนล่าสุด…</div>' :
+          '<p>สถานประกอบการที่นำเสนอ ' + fmt.n(n) + ' ราย · เส้นได้รางวัล ' + fmt.n(P.data.threshold) + ' คะแนน</p>' +
+          '<ol class="pr-toc">' + D.apps.map(function (a, i) {
+            return '<li><button type="button" class="link-btn" data-jump="' + (i + 1) + '">' + R.orNone(a.name) + '</button> <span class="tnum">' + fmt.d1(a.total) + '</span></li>';
+          }).join('') + '</ol>') + '</div>';
   }
-  function slideHtml() {
-    var s = cur();
-    if (s.kind === 'cover') return slideCover();
-    var x = P.det[s.app.id] || { state: 'loading' };
-    if (x.state === 'loading') return topLine(s, null) + '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดข้อมูล…</div>';
-    if (x.state === 'err') return topLine(s, null) + '<div class="s-error" role="alert"><span>' + icon('alert-circle') + ' ' + esc(x.msg) + '</span><button class="btn btn-sm btn-ghost" type="button" data-again="' + esc(s.app.id) + '">ลองอีกครั้ง</button></div>';
-    if (s.kind === 'sum') return slideSum(s, x.d);
-    if (s.kind === 'items') return slideItems(s, x.d);
-    return slideTalk(s, x.d);
+  function slideHtml(s, page) {
+    if (!s) return slideCover();
+    var a = P.deck.apps[P.deck.n], x = P.det[a.id] || { state: 'loading' };
+    if (x.state === 'loading') return topLine(a, null, 'ภาพรวม') + '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดข้อมูล…</div>';
+    if (x.state === 'err') return topLine(a, null, 'ภาพรวม') + '<div class="s-error" role="alert"><span>' + icon('alert-circle') + ' ' + esc(x.msg) + '</span><button class="btn btn-sm btn-ghost" type="button" data-again="' + esc(a.id) + '">ลองอีกครั้ง</button></div>';
+    if (s.kind === 'sum') return slideSum(a, x.d);
+    if (s.kind === 'hist') return slideHist(a, x.d, page);
+    if (s.kind === 'item') return slideItem(a, x.d, s, page);
+    return s.kind === 'items' ? slideItems(a, x.d) : slideTalk(a, x.d);
   }
-  function drawSlide() {
-    var deck = document.getElementById('pr-deck');
-    if (!deck) return;
-    var s = cur(), total = P.deck.list.length;
+  /** วาดหน้า PDF ลง canvas ให้พอดีกรอบ (wide = เต็มความกว้าง เลื่อนอ่านได้ ใช้ในกรอบขยาย) */
+  function paint(root, wide) {
+    Array.prototype.forEach.call(root.querySelectorAll('canvas[data-pdf]'), function (c) {
+      var key = c.getAttribute('data-pdf').split(':'), x = P.F[key[0]];
+      if (!x || !x.doc) return;
+      x.doc.getPage(Number(key[1]) + 1).then(function (pg) {
+        if (!c.isConnected) return null;
+        var box = c.parentElement, v = pg.getViewport({ scale: 1 }), pad = parseFloat(getComputedStyle(box).paddingLeft) || 0, w = box.clientWidth - 2 * pad, h = box.clientHeight;
+        var fit = wide ? Math.min(w, 1600) / v.width : Math.min(w / v.width, h / v.height), dpr = Math.min(window.devicePixelRatio || 1, 2);
+        var vp = pg.getViewport({ scale: fit * dpr });
+        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+        c.style.width = Math.floor(vp.width / dpr) + 'px'; c.style.height = Math.floor(vp.height / dpr) + 'px';
+        return pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      }).catch(function (e) { console.warn('pdf page', e); });
+    });
+  }
+  function drawSlide(force) {
     var body = document.getElementById('pr-slide');
-    body.className = 'pr-slide pr-k-' + s.kind;
-    body.innerHTML = slideHtml();
-    body.scrollTop = 0;
-    document.getElementById('pr-pos').textContent = (P.deck.i + 1) + ' / ' + total;
-    document.getElementById('pr-prev').disabled = P.deck.i === 0;
-    document.getElementById('pr-next').disabled = P.deck.i === total - 1;
-    document.getElementById('pr-bar').style.width = ((P.deck.i + 1) / total * 100) + '%';
-    var jump = document.getElementById('pr-jump');
-    jump.value = s.kind === 'cover' ? '0' : String(1 + s.n * KINDS.length);
-    // โหลดล่วงหน้า: รายนี้และรายถัดไป
-    if (s.app) { detail(s.app); if (P.deck.apps[s.n + 1]) detail(P.deck.apps[s.n + 1]); }
-    else if (P.deck.apps[0]) detail(P.deck.apps[0]);
+    if (!body || !P.deck) return;
+    var D = P.deck, s = step(), pages = s ? pagesOf(s) : null, i = pages ? pageIdx(pages) : 0, page = pages && pages[i];
+    if (page && D.at !== LAST) D.at = page[0].key;
+    var html = slideHtml(s, page), where = D.n + ':' + D.k + ':' + i;
+    // ไฟล์ที่โหลดล่วงหน้ามาถึงโดยหน้าที่ดูอยู่ไม่เปลี่ยน → ไม่วาดซ้ำ (PDF จะกะพริบ)
+    if (force || html !== D.html) {
+      D.html = html;
+      body.className = 'pr-slide pr-k-' + (s ? s.kind : 'cover');
+      body.innerHTML = html;
+      paint(body);
+    }
+    if (where !== D.where) { D.where = where; body.scrollTop = 0; }
+    var steps = s ? stepsAt(D.n) : BARE, pos = !s ? 'หน้าแรก' : s.kind === 'item' ? 'ข้อ ' + s.x.id + ' (' + s.no + '/' + s.of + ')' : s.kind === 'hist' ? 'ประวัติ' : s.kind === 'sum' ? 'ภาพรวม' : 'สรุป';
+    document.getElementById('pr-pos').textContent = pos + (pages && pages.length > 1 ? ' · หน้า ' + (i + 1) + '/' + pages.length : '');
+    var end = !!s && D.n === D.apps.length - 1 && D.k === steps.length - 1;
+    document.getElementById('pr-prev').disabled = !s;
+    document.getElementById('pr-next').disabled = end || !!D.loading;
+    document.getElementById('pr-skip').disabled = end || !!D.loading;
+    document.getElementById('pr-bar').style.width = (s ? (D.n + (D.k + (i + 1) / pages.length) / steps.length) / D.apps.length * 100 : 0) + '%';
+    drawJumps(steps);
+    preload();
   }
-  function goSlide(i) {
-    if (!P.deck) return;
-    var n = Math.max(0, Math.min(P.deck.list.length - 1, i));
-    if (n === P.deck.i) return;
-    P.deck.i = n;
+  function drawJumps(steps) {
+    var D = P.deck, app = document.getElementById('pr-jump'), st = document.getElementById('pr-step');
+    if (D.jumpFor !== D.apps) {
+      D.jumpFor = D.apps;
+      app.innerHTML = '<option value="0">หน้าแรก</option>' + D.apps.map(function (a, i) { return '<option value="' + (i + 1) + '">' + (i + 1) + '. ' + esc(a.name || a.id) + '</option>'; }).join('');
+    }
+    if (D.stepFor !== steps) {
+      D.stepFor = steps;
+      st.innerHTML = steps.map(function (s, i) { return '<option value="' + i + '">' + esc(s.label) + '</option>'; }).join('');
+    }
+    app.value = String(D.n + 1);
+    st.value = String(D.k);
+    app.disabled = !!D.loading;
+    st.disabled = D.n < 0;
+  }
+
+  /* ---------------- เปลี่ยนสไลด์ ---------------- */
+  function goTo(n, k, at) {
+    var D = P.deck;
+    if (!D || D.loading) return;
+    D.n = Math.max(-1, Math.min(D.apps.length - 1, n));
+    D.k = D.n < 0 ? 0 : Math.max(0, Math.min(stepsAt(D.n).length - 1, k));
+    D.at = at || '';
     closeView(true);
     drawSlide();
-    var s = cur();
-    Staff.announce('สไลด์ ' + (n + 1) + ' จาก ' + P.deck.list.length + (s.app ? ' · ' + (s.app.name || '') + ' · ' + KIND_LABEL[s.kind] : ''));
+    var s = step();
+    Staff.announce(s ? (D.apps[D.n].name || '') + ' · ' + s.label + ' · ' + document.getElementById('pr-pos').textContent : 'หน้าแรก');
+  }
+  /** → หน้าถัดไปของข้อ หมดแล้วไปข้อถัดไป · ไฟล์ยังโหลดไม่เสร็จให้รอ จะได้ไม่ข้ามหน้าของไฟล์นั้นโดยไม่รู้ตัว (↓ ข้ามได้) */
+  function next() {
+    var D = P.deck, s = !D.loading && step();
+    if (s) {
+      var pages = pagesOf(s), i = pageIdx(pages);
+      if (pages[i][0].type === 'load') return Staff.toast('กำลังโหลดไฟล์ รอสักครู่ หรือกด ↓ เพื่อข้ามไปข้อถัดไป');
+      if (i < pages.length - 1) return goTo(D.n, D.k, pages[i + 1][0].key);
+    }
+    nextStep();
+  }
+  function prev() {
+    var D = P.deck, s = !D.loading && step();
+    if (!s) return;
+    var pages = pagesOf(s), i = pageIdx(pages);
+    if (i > 0) return goTo(D.n, D.k, pages[i - 1][0].key);
+    prevStep(LAST);
+  }
+  function nextStep() {
+    var D = P.deck;
+    if (D.loading || (D.n === D.apps.length - 1 && D.k === stepsAt(D.n).length - 1)) return;
+    if (D.n < 0) return goTo(0, 0);
+    if (P.det[D.apps[D.n].id] && P.det[D.apps[D.n].id].state === 'loading') return Staff.toast('กำลังโหลดข้อมูล รอสักครู่');
+    if (D.k < stepsAt(D.n).length - 1) goTo(D.n, D.k + 1); else goTo(D.n + 1, 0);
+  }
+  function prevStep(at) {
+    var D = P.deck;
+    if (D.loading || D.n < 0) return;
+    if (D.k > 0) goTo(D.n, D.k - 1, at); else if (D.n === 0) goTo(-1, 0); else goTo(D.n - 1, stepsAt(D.n - 1).length - 1, at);
+  }
+  /** ↓ ↑: ข้อความที่ยาวเกินจอ (แผงผลของข้อ หรือสไลด์สรุป) เลื่อนอ่านก่อน สุดแล้วจึงไปข้อถัดไป */
+  function down(dir) {
+    var room = function (el) { return !el ? 0 : dir > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop; };
+    var slide = document.getElementById('pr-slide'), panel = slide.querySelector('.pr-panel'), el = room(panel) > 4 ? panel : slide;
+    if (room(el) > 4) el.scrollTop += dir * el.clientHeight * 0.8;
+    else if (dir > 0) nextStep(); else prevStep();
   }
 
   /* ---------------- เปิด/ปิดโหมดนำเสนอ ---------------- */
   function openDeck() {
     var apps = picked();
     if (!apps.length) return;
-    P.deck = { apps: apps, of: P.data.apps.length, i: 0, back: document.activeElement, view: null };
-    P.deck.list = slides();
-    var opts = '<option value="0">หน้าแรก</option>' + apps.map(function (a, i) {
-      return '<option value="' + (1 + i * KINDS.length) + '">' + (i + 1) + '. ' + esc(a.name || a.id) + '</option>';
-    }).join('');
+    P.deck = { apps: apps, of: P.data.apps.length, n: -1, k: 0, at: '', loading: true, back: document.activeElement, view: null };
     var el = document.createElement('div');
     el.id = 'pr-deck';
     el.className = 'pr-deck';
@@ -363,10 +606,12 @@ var Present = (function () {
     el.setAttribute('aria-labelledby', 'pr-title');
     el.tabIndex = -1;
     el.innerHTML = '<div class="pr-progress" aria-hidden="true"><i id="pr-bar"></i></div><div class="pr-slide" id="pr-slide" tabindex="-1"></div>' +
-      '<div class="pr-ctrl" id="pr-ctrl"><button class="btn btn-sm" type="button" id="pr-prev" aria-label="สไลด์ก่อนหน้า">' + icon('chevron-left') + '<span>ก่อนหน้า</span></button>' +
+      '<div class="pr-ctrl" id="pr-ctrl"><button class="btn btn-sm" type="button" id="pr-prev" aria-label="หน้าก่อน">' + icon('chevron-left') + '<span>ก่อนหน้า</span></button>' +
       '<span class="pr-pos tnum" id="pr-pos" aria-hidden="true"></span>' +
-      '<label class="pr-jumpl"><span class="sr">ไปที่สถานประกอบการ</span><select class="input" id="pr-jump">' + opts + '</select></label>' +
-      '<button class="btn btn-sm" type="button" id="pr-next" aria-label="สไลด์ถัดไป"><span>ถัดไป</span>' + icon('chevron-right') + '</button>' +
+      '<button class="btn btn-sm" type="button" id="pr-next" aria-label="หน้าถัดไป"><span>ถัดไป</span>' + icon('chevron-right') + '</button>' +
+      '<button class="btn btn-sm btn-ghost" type="button" id="pr-skip" aria-label="ข้ามไปข้อถัดไป" title="ข้ามไปข้อถัดไป (↓)"><span>ข้ามข้อ</span>' + icon('chevron-down') + '</button>' +
+      '<label class="pr-jumpl"><span class="sr">ไปที่ข้อ</span><select class="input" id="pr-step"></select></label>' +
+      '<label class="pr-jumpl"><span class="sr">ไปที่สถานประกอบการ</span><select class="input" id="pr-jump"></select></label>' +
       (document.fullscreenEnabled ? '<button class="btn btn-sm btn-ghost" type="button" id="pr-fs" aria-label="เต็มจอ" title="เต็มจอ">' + icon('maximize') + '</button>' : '') +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-exit" aria-label="ออกจากโหมดนำเสนอ" title="ออก (Esc)">' + icon('x') + '<span>ออก</span></button></div>' +
       '<div class="pr-view" id="pr-view" role="dialog" aria-modal="true" aria-labelledby="pr-view-t" hidden></div>';
@@ -374,16 +619,47 @@ var Present = (function () {
     document.getElementById('app').inert = true;
     document.body.classList.add('pr-open');
     el.addEventListener('click', onDeckClick);
-    document.getElementById('pr-jump').addEventListener('change', function (e) { goSlide(Number(e.target.value)); });
+    document.getElementById('pr-jump').addEventListener('change', function (e) { goTo(Number(e.target.value) - 1, 0); });
+    document.getElementById('pr-step').addEventListener('change', function (e) { goTo(P.deck.n, Number(e.target.value)); });
     document.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', onResize);
     drawSlide();
     el.focus();
     if (document.fullscreenEnabled) el.requestFullscreen().catch(function () { /* เบราว์เซอร์ไม่อนุญาต ใช้เต็มหน้าต่างแทน */ });
+    relist();
+  }
+  /** คะแนนล่าสุด ณ ตอนเริ่มนำเสนอ (กรรมการส่ง หรือผู้ดูแลแก้หลังเปิดหน้านี้) — รายที่ถูกปลดล็อกไปแล้วตัดออก */
+  function relist() {
+    var D = P.deck, award = P.award, my = ++P.req;
+    D.loading = true; D.error = '';
+    // ตัวอ่าน PDF โหลดไม่สำเร็จรอบก่อน → ลองใหม่ทั้งตัวอ่านและไฟล์ที่ค้างเป็นปุ่มเปิดไฟล์
+    if (P.pdfFails) { P.pdf = null; P.pdfFails = 0; dropFiles(function (f) { return f.noLib; }); }
+    drawSlide();
+    Staff.call('apiPresentList', award, { refresh: true }).then(function (d) {
+      if (P.deck !== D || my !== P.req) return;
+      var had = D.apps.length;
+      Object.keys(P.det).forEach(function (id) { if (P.det[id].award === award) delete P.det[id]; }); // คะแนนรายข้ออ่านใหม่ทุกราย
+      accept(d);
+      draw();
+      D.apps = picked(); D.of = d.apps.length; D.loading = false;
+      if (!D.apps.length) { closeDeck(); return Staff.toast('รายที่เลือกไว้ถูกปลดล็อกแล้ว กรุณาเลือกใหม่', true); }
+      if (D.apps.length < had) Staff.toast('ตัดออก ' + fmt.n(had - D.apps.length) + ' รายที่ถูกปลดล็อกแล้ว');
+      drawSlide();
+    }, function (e) {
+      if (P.deck !== D || e.stale || my !== P.req) return;
+      D.error = e.message;
+      drawSlide();
+    });
+  }
+  function onResize() {
+    clearTimeout(P.rt);
+    P.rt = setTimeout(function () { if (P.deck) drawSlide(true); }, 150);
   }
   function closeDeck(silent) {
     var el = document.getElementById('pr-deck');
     if (!el) { P.deck = null; return; }
     document.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('resize', onResize);
     if (document.fullscreenElement) document.exitFullscreen().catch(function () { /* ignore */ });
     el.remove();
     document.body.classList.remove('pr-open');
@@ -399,24 +675,29 @@ var Present = (function () {
   }
   function onKey(e) {
     if (!P.deck) return;
-    var tag = (e.target && e.target.tagName) || '';
+    var t = e.target, tag = (t && t.tagName) || '';
     if (e.key === 'Escape') {
       e.preventDefault();
       if (!document.getElementById('pr-view').hidden) return closeView();
       return closeDeck();
     }
     if (tag === 'SELECT' || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && tag !== 'BUTTON')) { e.preventDefault(); goSlide(P.deck.i + 1); }
-    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); goSlide(P.deck.i - 1); }
-    else if (e.key === 'Home') { e.preventDefault(); goSlide(0); }
-    else if (e.key === 'End') { e.preventDefault(); goSlide(P.deck.list.length - 1); }
+    var open = !document.getElementById('pr-view').hidden;
+    // Space บนรูปที่เพิ่งปิดการขยาย = หน้าถัดไป (Enter ยังขยายได้)
+    if (e.key === 'ArrowRight' || (e.key === 'PageDown' && !open) || (e.key === ' ' && (tag !== 'BUTTON' || t.hasAttribute('data-zoom')))) { e.preventDefault(); next(); }
+    else if (e.key === 'ArrowLeft' || (e.key === 'PageUp' && !open)) { e.preventDefault(); prev(); }
+    else if (open && e.key !== 'Tab') return; // กรอบขยาย: ↑ ↓ PageUp PageDown เลื่อนอ่านหน้า PDF
+    else if (e.key === 'ArrowDown') { e.preventDefault(); down(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); down(-1); }
+    else if (e.key === 'Home') { e.preventDefault(); goTo(-1, 0); }
+    else if (e.key === 'End') { e.preventDefault(); goTo(P.deck.apps.length - 1, 1e3); }
     else if (e.key === 'Tab') trap(e);
   }
   /** วน Tab ภายในสไลด์ · ขณะเปิดกรอบหลักฐาน วนเฉพาะในกรอบ (ข้างหลัง inert) */
   function trap(e) {
     var v = document.getElementById('pr-view');
     var root = v && !v.hidden ? v : document.getElementById('pr-deck');
-    var all = Array.prototype.filter.call(root.querySelectorAll('button:not([disabled]), select, a[href]'), function (x) { return x.offsetParent !== null; });
+    var all = Array.prototype.filter.call(root.querySelectorAll('button:not([disabled]), select:not([disabled]), a[href]'), function (x) { return x.offsetParent !== null; });
     if (!all.length) return;
     var first = all[0], last = all[all.length - 1], at = document.activeElement, inside = all.indexOf(at) >= 0;
     if (e.shiftKey && (at === first || !inside)) { e.preventDefault(); last.focus(); }
@@ -425,37 +706,55 @@ var Present = (function () {
   function onDeckClick(e) {
     var b = e.target.closest('button');
     if (!b) return;
-    if (b.id === 'pr-prev') return goSlide(P.deck.i - 1);
-    if (b.id === 'pr-next') return goSlide(P.deck.i + 1);
+    if (b.id === 'pr-prev') return prev();
+    if (b.id === 'pr-next') return next();
+    if (b.id === 'pr-skip') return nextStep();
     if (b.id === 'pr-exit') return closeDeck();
     if (b.id === 'pr-fs') return document.fullscreenElement ? document.exitFullscreen() : document.getElementById('pr-deck').requestFullscreen().catch(function () { /* ignore */ });
     if (b.id === 'pr-view-x') return closeView();
-    if (b.hasAttribute('data-jump')) return goSlide(Number(b.getAttribute('data-jump')));
+    if (b.hasAttribute('data-relist')) return relist();
+    if (b.hasAttribute('data-jump')) return goTo(Number(b.getAttribute('data-jump')) - 1, 0);
+    if (b.hasAttribute('data-step')) return goTo(P.deck.n, Number(b.getAttribute('data-step')));
     if (b.hasAttribute('data-again')) {
       var a = appOf(b.getAttribute('data-again'));
       if (a) { delete P.det[a.id]; detail(a); }
       drawSlide();
       return document.getElementById('pr-slide').focus();
     }
+    if (b.hasAttribute('data-refile')) {
+      file(P.deck.apps[P.deck.n].id, b.getAttribute('data-refile'));
+      drawSlide();
+      return document.getElementById('pr-slide').focus();
+    }
+    if (b.hasAttribute('data-zoom')) { var z = b.getAttribute('data-zoom').split(':'); return showFile(P.F[z[0]], z[0], Number(z[1]), b); }
     if (b.hasAttribute('data-file')) return openFile(b.getAttribute('data-file'), b);
   }
-  /** รูปเปิดในกรอบบนสไลด์ · ไฟล์อื่นได้ลิงก์เปิดในแท็บใหม่
+  /** ไฟล์ที่แสดงบนสไลด์ไม่ได้ (Word ฯลฯ): โหลดเมื่อกด แล้วให้ลิงก์เปิดในแท็บใหม่
       ระหว่างรอ ถ้าเปลี่ยนสไลด์ ปิดสไลด์ หรือเปิดไฟล์อื่น ผลนี้ทิ้งไป (ไม่แสดงไฟล์ของรายเดิมทับสไลด์ใหม่) */
   function openFile(fid, btn) {
-    var s = cur(), deck = P.deck, my = ++P.vq;
-    file(s.app.id, fid).then(function (f) {
-      if (!f || P.deck !== deck || my !== P.vq || cur() !== s) return;
-      var v = document.getElementById('pr-view');
+    var D = P.deck, where = D.where, my = ++P.vq;
+    var wait = file(D.apps[D.n].id, fid);
+    drawSlide(); // ปุ่มขึ้นว่ากำลังโหลด
+    wait.then(function (f) {
+      if (!f || P.deck !== D || my !== P.vq || D.where !== where) return;
       if (f.state !== 'ok') return Staff.toast(f.msg, true);
-      v.innerHTML = '<div class="pr-view-h"><b id="pr-view-t">' + esc(f.name) + '</b><a class="btn btn-sm btn-ghost" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' +
-        '<button class="btn btn-sm" type="button" id="pr-view-x">' + icon('x', 16) + ' ปิด</button></div>' +
-        (/^image\//.test(f.mime) ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '">' : f.mime === 'application/pdf' ? '<object type="application/pdf" data="' + esc(f.url) + '" aria-label="' + esc(f.name) + '"><p class="s-empty">เบราว์เซอร์แสดง PDF บนสไลด์ไม่ได้ กด “เปิดในแท็บใหม่”</p></object>' :
-          '<p class="s-empty">แสดงไฟล์ชนิดนี้บนสไลด์ไม่ได้ กด “เปิดในแท็บใหม่”</p>');
-      v.hidden = false;
-      backdrop(true);
-      deck.view = { fid: fid, back: btn };
-      document.getElementById('pr-view-x').focus();
+      showFile(f, fid, 0, btn);
     });
+  }
+  /** กรอบขยาย: รูปเต็มกรอบ · หน้า PDF เต็มความกว้าง เลื่อนอ่านได้ */
+  function showFile(f, fid, pg, btn) {
+    if (!f || f.state !== 'ok') return;
+    var v = document.getElementById('pr-view');
+    v.innerHTML = '<div class="pr-view-h"><b id="pr-view-t">' + esc(f.name) + (f.pages && f.pages.length > 1 ? ' · หน้า ' + (pg + 1) + '/' + f.pages.length : '') + '</b>' +
+      '<a class="btn btn-sm btn-ghost" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' +
+      '<button class="btn btn-sm" type="button" id="pr-view-x">' + icon('x', 16) + ' ปิด</button></div>' +
+      (f.no ? '<p class="s-empty">' + esc(f.no) + ' กด “เปิดในแท็บใหม่”</p>' : /^image\//.test(f.mime) ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '">' :
+        '<div class="pr-view-b" id="pr-view-b" tabindex="0" role="region" aria-label="หน้า PDF ขยาย"><canvas data-pdf="' + esc(fid) + ':' + pg + '"></canvas></div>');
+    v.hidden = false;
+    paint(v, true);
+    backdrop(true);
+    P.deck.view = { fid: fid, back: btn };
+    (document.getElementById('pr-view-b') || document.getElementById('pr-view-x')).focus();
   }
   /** สไลด์และแถบควบคุมข้างหลังกรอบหลักฐาน: inert ขณะเปิดกรอบ */
   function backdrop(on) {
@@ -470,7 +769,9 @@ var Present = (function () {
     backdrop(false);
     var w = P.deck && P.deck.view, slide = document.getElementById('pr-slide');
     if (P.deck) P.deck.view = null;
-    var back = !toSlide && w ? (w.back && w.back.isConnected ? w.back : Array.prototype.filter.call(slide.querySelectorAll('button'), function (b) { return b.getAttribute('data-file') === w.fid; })[0]) : null;
+    var back = !toSlide && w ? (w.back && w.back.isConnected ? w.back : Array.prototype.filter.call(slide.querySelectorAll('button'), function (b) {
+      return b.getAttribute('data-file') === w.fid || String(b.getAttribute('data-zoom')).split(':')[0] === w.fid;
+    })[0]) : null;
     (back || slide).focus();
   }
 
