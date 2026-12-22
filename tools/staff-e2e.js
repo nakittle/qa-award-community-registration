@@ -839,8 +839,8 @@
     await reopen();
   });
 
-  // หน้า E2E ติดข้อจำกัดเดียวกับหน้า /exec จริง: เบราว์เซอร์ไม่แสดง PDF ในกรอบของ Apps Script → ต้องมีทางเปิดในแท็บใหม่ที่เห็นชัด
-  test('ดูไฟล์หลักฐานผ่านเว็บแอป: รูปแสดงในหน้า · PDF มีปุ่มเปิดในแท็บใหม่แทนช่องที่ถูกบล็อก (KBS-62) · ไม่มีลิงก์ Drive', async function () {
+  // หน้า E2E ติดข้อจำกัดเดียวกับหน้า /exec จริง: เบราว์เซอร์ไม่แสดง PDF ในกรอบของ Apps Script (KBS-62) → หน้าเว็บวาดเอง (KBS-124)
+  test('ดูไฟล์หลักฐานผ่านเว็บแอป: รูปและ PDF ทุกหน้าแสดงในหน้า · เปิดในแท็บใหม่ได้ · ไม่มีลิงก์ Drive', async function () {
     var open = async function (re) {
       var hit = null;
       Score.flat().forEach(function (x, i) {
@@ -861,12 +861,21 @@
     };
     var a = await open(/\.pdf$/);
     assert(a.target === '_blank' && /noopener/.test(a.rel) && /เปิด PDF ในแท็บใหม่/.test(a.innerText), 'ปุ่มเปิด PDF: ' + a.outerHTML);
-    assert(document.activeElement === a, 'โหลดเสร็จแล้วโฟกัสต้องไปที่ปุ่มเปิด PDF (กด Enter ได้เลย)');
+    var inked = function (cv) {
+      if (!cv || !cv.width) return false;
+      var px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      for (var i = 0; i < px.length; i += 4) if (px[i + 3] === 255 && px[i] < 80) return true;
+      return false;
+    };
+    await waitFor(function () { return inked($('#sc-pdf canvas')); }, 'หน้า PDF แสดงในหน้าให้คะแนน', 20000);
+    assert(document.activeElement === $('#sc-pdf'), 'โหลดเสร็จแล้วโฟกัสต้องไปที่กรอบ PDF (เลื่อนอ่านด้วยแป้นพิมพ์ได้เลย)');
+    var box = $('#sc-pdf'), pages = $$('#sc-pdf canvas');
+    assert(text('.sc-pv-h small') === pages.length + ' หน้า' && pages.every(function (c, n) { return c.getAttribute('aria-label') === 'หน้า ' + (n + 1) + ' จาก ' + pages.length; }), 'บอกจำนวนหน้าและเลขหน้า');
+    assert(box.scrollWidth <= box.clientWidth && box.scrollHeight > box.clientHeight, 'หน้า PDF เต็มความกว้าง เลื่อนอ่านในกรอบ');
+    box.scrollTop = box.scrollHeight;
+    await waitFor(function () { return inked(pages[pages.length - 1]); }, 'หน้าสุดท้ายของ PDF', 10000);
     var head = new Uint8Array(await (await fetch(a.href)).arrayBuffer()).slice(0, 5);
     assert(String.fromCharCode.apply(null, head) === '%PDF-', 'ไฟล์ที่เปิดต้องเป็น PDF ตัวจริง');
-    var why = $('#sc-pv .sc-pv-no');
-    assert(why && why.getClientRects().length && /แสดง PDF/.test(why.innerText), 'เบราว์เซอร์ไม่แสดง PDF ในหน้า ต้องมีข้อความบอกทางแทนช่องว่าง');
-    assert($('#sc-pv').getBoundingClientRect().height < 200, 'ไม่มี PDF ให้เห็นแล้วต้องไม่กินที่ว่างเปล่า');
     a = await open(/\.jpg$/);
     await waitFor(function () { var im = $('#sc-pv img.sc-pv-img'); return im && im.complete && im.naturalWidth > 0 && /^blob:/.test(im.src); }, 'รูปแสดงในหน้า', 12000);
     // ช่องที่ไม่มีไฟล์ใช้ข้อความที่แยกกัน
