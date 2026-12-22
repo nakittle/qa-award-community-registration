@@ -108,7 +108,7 @@ function selfTestRun_() {
       if (findApp_(id).obj.scoreLo !== 11) throw new Error('คะแนนไม่ตรง: ' + findApp_(id).obj.scoreLo);
     });
     check('อีเมลอื่นเข้าถึงคำขอไม่ได้', function () {
-      expectError(function () { apiGetApp(otherTok, id); }, /ไม่พบคำขอ/);
+      expectError(function () { apiGetApp(otherTok, id); }, /ไม่พบใบสมัคร/);
     });
     var fileId;
     check('แนบไฟล์ลง Drive', function () {

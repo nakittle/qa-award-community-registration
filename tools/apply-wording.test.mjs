@@ -39,6 +39,28 @@ test('หน้ารายการและหน้าแรกใช้ค�
   assert.doesNotMatch(faq, /คำขอ/);
 });
 
+test('ข้อความแจ้งเตือนของผู้สมัครใช้คำว่า "ใบสมัคร" คงไว้เฉพาะ "เลขคำขอ" (KBS-121)', () => {
+  const OLD = /.{0,20}(?<!เลข)คำขอ.{0,20}/g;
+  const left = [];
+  for (const f of readdirSync(new URL('../src/', import.meta.url))) {
+    const code = read('src/' + f).replace(/\/\*[^]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
+    // ฝั่งเซิร์ฟเวอร์ดูเฉพาะข้อความที่ส่งกลับหน้าเว็บ · อีเมลถึงกรรมการ วิธีแก้ของผู้ดูแล และผลทดสอบระบบใช้คำเดิม
+    const shown = f.endsWith('.html') ? code.replace(/var SENT_RE = .*/, '')
+      : f === 'SelfTest.gs' ? '' : code.split('\n').filter((l) => /throw |_MSG = /.test(l)).join('\n');
+    for (const m of shown.match(OLD) || []) left.push(f + ': ' + m);
+  }
+  assert.deepEqual(left, []);
+});
+
+test('หน้าเว็บรู้จักข้อความ "ส่งแล้ว" ของเซิร์ฟเวอร์ ทั้งคำใหม่และคำเดิม (KBS-121)', () => {
+  const re = runInNewContext(read('src/js_form.html').match(/var SENT_RE = (\/.*\/);/)[1]);
+  const sent = [...(read('src/Api.gs') + read('src/DocReturn.gs')).matchAll(/new Error\('([^']*นี้ส่งแล้ว[^']*)'\)/g)].map((m) => m[1]);
+  assert.equal(sent.length, 5, 'บันทึก ส่ง ลบไฟล์ แนบเพิ่ม ลบไฟล์เดิม');
+  for (const m of sent) { assert.match(m, /^ใบสมัครนี้ส่งแล้ว/); assert.match(m, re); }
+  assert.match('คำขอนี้ส่งแล้ว แก้ไขไม่ได้', re, 'หลัง deploy หน้าเว็บกับเซิร์ฟเวอร์อาจต่างรุ่นกันชั่วครู่');
+  assert.doesNotMatch('ใบสมัครนี้ยังไม่ได้ส่ง', re);
+});
+
 test('ส่วนดาวน์โหลด: ลิงก์โฟลเดอร์ Google Drive ปุ่มเป็น "เปิดดู" · ลิงก์ไฟล์ยังเป็น "ดาวน์โหลด"', () => {
   const B = boot();
   B.content.downloads = [

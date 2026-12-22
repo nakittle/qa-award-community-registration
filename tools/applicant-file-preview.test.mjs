@@ -48,9 +48,9 @@ test('เจ้าของคำขอเปิดไฟล์ที่แน�
 
 test('เปิดไฟล์ได้เฉพาะเจ้าของ และเฉพาะไฟล์ของคำขอนั้น', () => {
   const { g, owner, other, id, otherId, pdf, foreign } = setup();
-  throws(() => g.call('apiGetFile', other, id, pdf.id), /ไม่พบคำขอ|ไม่ใช่ของคุณ|ไม่มีสิทธิ์/);
-  throws(() => g.call('apiGetFile', owner, id, foreign.id), /ไม่พบไฟล์นี้ในคำขอ/);
-  throws(() => g.call('apiGetFile', owner, otherId, foreign.id), /ไม่พบคำขอ|ไม่ใช่ของคุณ|ไม่มีสิทธิ์/);
+  throws(() => g.call('apiGetFile', other, id, pdf.id), /ไม่พบใบสมัคร|ไม่ใช่ของคุณ|ไม่มีสิทธิ์/);
+  throws(() => g.call('apiGetFile', owner, id, foreign.id), /ไม่พบไฟล์นี้ในใบสมัคร/);
+  throws(() => g.call('apiGetFile', owner, otherId, foreign.id), /ไม่พบใบสมัคร|ไม่ใช่ของคุณ|ไม่มีสิทธิ์/);
   for (const bad of ['', null, 'fold1', { x: 1 }]) throws(() => g.call('apiGetFile', owner, id, bad), /ไม่พบไฟล์/);
   throws(() => g.call('apiGetFile', 'nope', id, pdf.id), /เข้าสู่ระบบ|หมดเวลา/);
 });
@@ -58,7 +58,7 @@ test('เปิดไฟล์ได้เฉพาะเจ้าของ แ�
 test('ไฟล์ที่ลบแล้ว / ถังขยะ / หายจาก Drive / ใหญ่เกิน → แจ้งเป็นภาษาไทย', () => {
   const { g, owner, id, pdf, jpg, doc } = setup();
   g.call('apiDeleteFile', owner, id, doc.id);
-  throws(() => g.call('apiGetFile', owner, id, doc.id), /ไม่พบไฟล์นี้ในคำขอ/);
+  throws(() => g.call('apiGetFile', owner, id, doc.id), /ไม่พบไฟล์นี้ในใบสมัคร/);
   g.drive.files.get(jpg.id).setTrashed(true);
   throws(() => g.call('apiGetFile', owner, id, jpg.id), /เปิดไฟล์ไม่ได้/);
   const f = g.drive.files.get(pdf.id);

@@ -116,7 +116,7 @@ function appReview_(o) {
 /** แนบไฟล์หลังส่งใบสมัคร: เฉพาะระหว่างขอเอกสารเพิ่ม และเฉพาะช่องของข้อที่ขอ (เรียกในล็อก) */
 function docReqUploadCheck_(obj, slot) {
   var open = docReqOpen_(docReqRows_(reviewSheetsToWrite_().docs, obj.id));
-  if (!open) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
+  if (!open) throw new Error('ใบสมัครนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
   if (docReqItems_(open.obj.items).indexOf(String(slot.item)) < 0) {
     throw new Error('แนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ (' + docReqLabels_(docReqItems_(open.obj.items)) + ')');
   }
@@ -128,7 +128,7 @@ function docReqUploadCheck_(obj, slot) {
 /** ลบไฟล์หลังส่งใบสมัคร: เฉพาะไฟล์ที่เพิ่งแนบหลังการขอ (ไฟล์เดิมลบไม่ได้) — เรียกในล็อก */
 function docReqDeleteCheck_(obj, rec) {
   var open = docReqOpen_(docReqRows_(reviewSheetsToWrite_().docs, obj.id));
-  if (!open || !docReqNewFiles_(obj.id, open.obj, [rec]).length) throw new Error('คำขอนี้ส่งแล้ว ลบไฟล์เดิมไม่ได้ (ลบได้เฉพาะไฟล์ที่เพิ่งแนบเพิ่ม)');
+  if (!open || !docReqNewFiles_(obj.id, open.obj, [rec]).length) throw new Error('ใบสมัครนี้ส่งแล้ว ลบไฟล์เดิมไม่ได้ (ลบได้เฉพาะไฟล์ที่เพิ่งแนบเพิ่ม)');
 }
 
 /** เขียนเซลล์เดียว (ข้อความ) — ไม่เขียนทั้งแถว เพราะระบบเจ้าหน้าที่อาจเขียนแถวเดียวกันพร้อมกัน */
@@ -142,7 +142,7 @@ function apiDocReturn_(token, id, reqAt) {
   var email = sessionEmail_(token);
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
-    if (hit.obj.status !== STATUS_SUBMITTED) throw new Error('คำขอนี้ยังไม่ได้ส่งใบสมัคร');
+    if (hit.obj.status !== STATUS_SUBMITTED) throw new Error('ใบสมัครนี้ยังไม่ได้ส่ง');
     var t = reviewSheetsToWrite_();
     var open = docReqOpen_(docReqRows_(t.docs, id));
     if (!open) throw new Error(DOC_RETURN_NONE_MSG);
