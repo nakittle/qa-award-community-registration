@@ -66,7 +66,8 @@ function bootContent_() {
   return content;
 }
 
-function bootData_(page) {
+/** full = ผู้เรียกผ่านด่านเข้าระบบแล้ว (apiLogin_) · ไม่ใช่ full และเปิดเฉพาะเจ้าหน้าที่ → closedBoot_ (KBS-113) */
+function bootData_(page, full) {
   var content;
   try {
     content = bootContent_();
@@ -75,6 +76,7 @@ function bootData_(page) {
     content = contentFromRows_(DEFAULT_CONTENT);
   }
   var all = getSettings_();
+  if (!full && siteStaffOnly_()) return closedBoot_(page, all);
   var settings = publicSettings_(all);
   var win;
   try { win = applyWindow_(); } catch (err2) { win = { open: false, settingsError: true, reason: 'ระบบขัดข้องชั่วคราว กรุณาลองใหม่ภายหลัง' }; }

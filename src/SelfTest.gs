@@ -13,6 +13,11 @@ function runSelfTest() {
 }
 
 function selfTest_() {
+  siteSelfTest_ = true; // อีเมลสมมุติของตัวทดสอบต้องเข้าได้แม้เปิดเฉพาะเจ้าหน้าที่ (KBS-113)
+  try { return selfTestRun_(); } finally { siteSelfTest_ = false; }
+}
+
+function selfTestRun_() {
   var out = [];
   function check(label, fn) {
     try {
@@ -50,12 +55,14 @@ function selfTest_() {
       if (d) notes.push(k + ' = ' + Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM-dd'));
     });
     String(s.adminEmails || '').split(',').map(function (x) { return x.trim(); }).filter(String).forEach(function (a) { normEmail_(a); });
+    testEmails_().forEach(function (a) { try { normEmail_(a); } catch (e) { throw new Error('testEmails มีอีเมลผิดรูปแบบ: "' + a + '"'); } });
     if (!s.adminEmails) notes.push('ยังไม่ได้ใส่ adminEmails');
     var used = storageUsedKb_('selftest@invalid'), cap = capKb_('maxTotalGb', 500);
     notes.push('ไฟล์แนบใช้พื้นที่ ' + (used.total / 1024 / 1024).toFixed(2) + ' / ' + (cap / 1024 / 1024) + ' GB'); // KBS-36
     var w = applyWindow_();
     if (w.settingsError) throw new Error(w.reason);
     notes.push(w.open ? 'เปิดรับสมัครอยู่' : 'ปิดรับสมัคร: ' + w.reason);
+    if (siteStaffOnly_()) notes.push('เปิดเฉพาะเจ้าหน้าที่ (staffOnly = ' + s.staffOnly + ' · อีเมลทดสอบเพิ่ม ' + testEmails_().length + ' อีเมล) — วันเปิดรับเปลี่ยนเป็น FALSE');
     return notes.join(', ');
   });
   check('ลิงก์เว็บแอป', applicantUrl_);

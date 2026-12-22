@@ -128,7 +128,7 @@ createServer(async (req, res) => {
       const form = new URLSearchParams(await readBody(req));
       const gg = gas();
       if (url.pathname === '/admin/reset') { rmSync(DATA, { recursive: true, force: true }); mkdirSync(FILES, { recursive: true }); g = null; gas(); }
-      if (url.pathname === '/admin/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('boot:v1'); }
+      if (url.pathname === '/admin/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('boot:v1'); gg.cache.delete('site:open'); }
       if (url.pathname === '/admin/unlock') {
         const sh = gg.sheets.get('ใบสมัคร');
         const i = sh.rows.findIndex((r) => r[0] === form.get('id'));

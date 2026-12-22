@@ -49,9 +49,14 @@ var Intake = (function () {
     return t + stale + '<button class="btn btn-sm btn-ghost" type="button" id="s-refresh"' + (st.loading ? ' disabled aria-busy="true"' : '') + ' aria-label="รีเฟรชข้อมูล">' +
       (st.loading ? 'กำลังอัปเดต…' : Staff.icon('refresh-cw', 16) + ' รีเฟรช') + '</button>';
   }
+  /** สถานะเปิดรับ · staffOnly = เว็บสมัครเข้าได้เฉพาะเจ้าหน้าที่ คนทั่วไปยังสมัครไม่ได้ (KBS-113) */
+  function openPill(sys, closedText) {
+    if (sys.open && !sys.staffOnly) return '<span class="pill pill-st-open">● เปิดรับสมัคร</span>';
+    return '<span class="pill pill-st-closed">■ ' + (sys.open ? 'เปิดเฉพาะเจ้าหน้าที่' : closedText) + '</span>';
+  }
   function head() {
     var sys = st.data && st.data.system;
-    var pill = !sys ? '' : sys.open ? '<span class="pill pill-st-open">● เปิดรับสมัคร</span>' : '<span class="pill pill-st-closed">■ ปิดรับสมัคร</span>';
+    var pill = !sys ? '' : openPill(sys, 'ปิดรับสมัคร');
     return '<div class="s-head"><h1>ภาพรวมการรับสมัคร</h1>' + pill + '<span class="grow"></span><div class="s-upd app-header-actions" id="s-upd" aria-live="polite">' + updHtml() + '</div></div>';
   }
   function filters() {
@@ -265,7 +270,7 @@ var Intake = (function () {
       var quota = sys.mailQuota == null ? '—' : fmt.n(sys.mailQuota) + ' ฉบับ';
       return filesHtml +
         '<h3>ระบบ <span class="pill pill-sys">ทั้งระบบ</span></h3><ul class="s-sys">' +
-        '<li><span>สถานะรับสมัคร</span>' + (sys.open ? '<span class="pill pill-st-open">● เปิดรับสมัคร</span>' : '<span class="pill pill-st-closed">■ ปิดรับ' + (sys.reason ? ' · ' + esc(sys.reason) : '') + '</span>') + '</li>' +
+        '<li><span>สถานะรับสมัคร</span>' + openPill(sys, 'ปิดรับ' + (sys.reason ? ' · ' + esc(sys.reason) : '')) + '</li>' +
         '<li><span>วันปิดรับ</span><b>' + (sys.closeDate ? esc(fmt.date(sys.closeDate)) + ' 23:59 น.' : 'ยังไม่กำหนด') + '</b></li>' +
         '<li><span>โควตาอีเมลคงเหลือวันนี้</span><b class="tnum"' + (sys.mailQuota != null && sys.mailQuota < 50 ? ' style="color:var(--error-text)"' : '') + '>' + quota + '</b></li></ul>';
     });

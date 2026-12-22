@@ -238,6 +238,7 @@ function intakeSystem_(today) {
   try { quota = MailApp.getRemainingDailyQuota(); } catch (err2) { quota = null; }
   return {
     open: !!win.open,
+    staffOnly: siteStaffOnly_(), // เว็บสมัครเข้าได้เฉพาะเจ้าหน้าที่ (KBS-113)
     reason: win.reason || '',
     closeDate: closeKey,
     closeDateInvalid: cd === null,

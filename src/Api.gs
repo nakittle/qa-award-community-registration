@@ -97,11 +97,14 @@ function checkBase_(obj, baseUpdatedAt) {
 
 /* ---------------- เข้าสู่ระบบ / รายการคำขอ ---------------- */
 
-function apiLogin_(token) {
+/** wantBoot = หน้าเว็บเปิดมาตอนเปิดเฉพาะเจ้าหน้าที่ จึงยังไม่มีข้อมูลชุดเต็ม (KBS-113) */
+function apiLogin_(token, wantBoot) {
   var e = sessionEmail_(token);
   var apps = withStages_(appsByEmail_(e).map(appSummary_)); // + stage สถานะพิจารณา (DocReturn.gs — KBS-51)
   apps.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
-  return { email: e, apps: apps, window: applyWindow_() };
+  var out = { email: e, apps: apps, window: applyWindow_() };
+  if (wantBoot === true) out.boot = bootData_('apply', true);
+  return out;
 }
 
 function apiCreateApp_(token, awardId) {

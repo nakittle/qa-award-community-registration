@@ -185,19 +185,7 @@ function apiDocReturn_(token, id, reqAt) {
  */
 function docReturnReviewerActive_(email) {
   try {
-    var sh = ss_().getSheetByName('เจ้าหน้าที่');
-    if (!sh || sh.getLastRow() < 2) return true;
-    var width = sh.getLastColumn();
-    var head = sh.getRange(1, 1, 1, width).getValues()[0].map(function (h) { return String(cellValue_(h)).trim(); });
-    var iEmail = head.indexOf('อีเมล'), iActive = head.indexOf('ใช้งานอยู่');
-    if (iEmail < 0 || iActive < 0) return true;
-    var rows = sh.getRange(2, 1, sh.getLastRow() - 1, width).getValues();
-    for (var i = 0; i < rows.length; i++) {
-      if (String(cellValue_(rows[i][iEmail]) || '').trim().toLowerCase() !== email) continue;
-      var v = rows[i][iActive];
-      return v === true || /^(true|ใช่|y|yes|1|✓)$/i.test(String(cellValue_(v) == null ? '' : cellValue_(v)).trim());
-    }
-    return false;
+    return staffTabActive_(email) !== false; // Access.gs
   } catch (err) {
     console.warn('read staff tab failed: ' + err);
     return true;
@@ -219,7 +207,7 @@ function notifyDocReturn_(id, res) {
     'เลขคำขอ: ' + id,
     'ไฟล์ใหม่: ' + res.items.map(function (it) { return docReqLabel_(it) + ' (' + (per[it] || 0) + ' ไฟล์)'; }).join(', '),
     '',
-    'ไฟล์ใหม่มีป้าย "ส่งเพิ่ม" ในหน้าให้คะแนน · สถานะกลับเป็น "กำลังให้คะแนน" ส่งผลคะแนนได้แล้ว',
+    'ไฟล์ใหม่มีป้าย "ส่งเพิ่ม" ในหน้าให้คะแนน · คำขอนี้ให้คะแนนและส่งผลได้ตามปกติแล้ว',
     /^https:\/\//.test(url) ? 'เข้าระบบเจ้าหน้าที่: ' + url : 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลของคุณเพื่อตรวจหลักฐาน',
     '',
     title

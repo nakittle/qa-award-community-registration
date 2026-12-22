@@ -1173,6 +1173,54 @@
     clearToast();
   });
 
+  test('KBS-113 เปิดเฉพาะเจ้าหน้าที่: คนทั่วไปเห็นหน้า "ยังไม่เปิดรับสมัคร" · อีเมลทดสอบเข้าระบบแล้วใช้ได้ครบ', async function () {
+    var set = function (k, v) { return fetch('/admin/setting', { method: 'POST', body: new URLSearchParams({ key: k, value: v }) }); };
+    var tester = 'tester-' + RUN + '@example.com', stranger = 'stranger-' + RUN + '@example.com', frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:0;top:0;width:1100px;height:800px;z-index:900';
+    var q = function (s) { return frame.contentDocument.querySelector(s); };
+    var body = function () { return frame.contentDocument.body.innerText; };
+    var load = function (url) { return new Promise(function (r) { frame.onload = r; frame.src = url; }); };
+    var ask = async function (email) {
+      await fetch('/admin/clear-otp', { method: 'POST' });
+      await waitFor(function () { return q('#login-form'); }, 'ฟอร์มอีเมล');
+      await sleep(50);
+      q('#email').value = email;
+      q('#login-form button[type="submit"]').click();
+      await waitFor(function () { return q('#code-form'); }, 'ช่องรหัส', 15000);
+      return q('#otp-msg').textContent.split(email).join('X');
+    };
+    await login('old-' + RUN + '@example.com'); // เข้าระบบไว้ก่อนปิด และจำเครื่อง
+    await set('staffOnly', 'TRUE'); await set('testEmails', tester); await set('openDate', '15/01/2590');
+    document.body.appendChild(frame);
+    try {
+      await load('/?page=apply');
+      await waitFor(function () { return /ยังไม่เปิดรับสมัคร/.test(body()) && q('[data-go="portal"]'); }, 'หน้ายังไม่เปิดรับ (session เดิมถูกปฏิเสธ)', 15000);
+      assert(!localStorage.getItem('qa_session'), 'session ที่ใช้ไม่ได้ต้องถูกลบ');
+      assert(!q('.nav') && !q('.landing') && !q('.choose-grid'), 'ต้องไม่มีเมนูและเนื้อหา');
+      assert(/15 ม\.ค\. 2590/.test(body()), 'วันเปิดรับ');
+      assert(!frame.contentWindow.BOOT.awards.length, 'ห้ามส่งเกณฑ์');
+      q('[data-go="portal"]').click();
+      var no = await ask(stranger);
+      assert(!(await lastCode(stranger)), 'ห้ามส่งรหัสให้คนนอกรายชื่อ');
+      q('#change-email').click();
+      var yes = await ask(tester);
+      assert(no === yes, 'ข้อความต้องเหมือนกัน: ' + no + ' / ' + yes);
+      await sleep(50);
+      q('#otp').value = await lastCode(tester);
+      q('#code-form button[type="submit"]').click();
+      await waitFor(function () { return q('.choose-grid'); }, 'รายการคำขอ', 15000);
+      assert(q('.choose-grid').children.length === 4, 'เลือกได้ 4 ประเภท');
+      q('.brand').click();
+      await waitFor(function () { return q('.landing') && q('.nav'); }, 'หน้าแรกชุดเต็ม');
+      await load('/');
+      await waitFor(function () { return q('.landing'); }, 'เปิดใหม่แล้วเข้าหน้าแรกได้จาก session ที่จำไว้', 15000);
+    } finally {
+      await set('staffOnly', 'FALSE'); await set('testEmails', ''); await set('openDate', '');
+      frame.remove();
+      fresh();
+    }
+  });
+
   // ต้องเป็นกรณีสุดท้าย
   test('ตลอดการรัน: ไม่มีข้อความดิบ "Error:" บนหน้าจอ (KBS-73)', async function () {
     assert(!rawErrors.length, 'ข้อความดิบบนหน้าจอ: ' + rawErrors.join(' | '));

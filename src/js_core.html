@@ -18,7 +18,7 @@ var App = (function () {
     });
   }
 
-  var SESSION_RE = /หมดเวลาเข้าระบบ/;
+  var SESSION_RE = /หมดเวลาเข้าระบบ|ยังไม่เปิดให้บุคคลทั่วไปใช้งาน/; // ข้อหลัง = เปิดเฉพาะเจ้าหน้าที่ (Access.gs — KBS-113)
   // "ระบบกำลังทำงานหนัก" จากเซิร์ฟเวอร์ (guard_, withLock_) หรือ Google ไม่รับคำสั่งเพราะมีคำสั่งพร้อมกันมากเกินไป = ยังไม่ได้เขียนอะไร ส่งซ้ำได้
   var BUSY_RE = /ระบบกำลังทำงานหนัก/;
   var GOOGLE_BUSY_RE = /too many scripts|simultaneous|พร้อมกัน.*มากเกินไป|มากเกินไป.*พร้อมกัน/i;
@@ -151,7 +151,7 @@ var App = (function () {
     S.auth = { step: 'email', email: email };
     if (window.Form && Form.reset) Form.reset();
     toast(msg, true);
-    go('portal');
+    go(B.closed ? 'home' : 'portal');
   }
 
   function errMsg(e) {
@@ -286,6 +286,7 @@ var App = (function () {
     var st = B.settings, content = B.content;
     var brand = '<button class="brand" data-go="home">' + logo() +
       '<span><b>' + keepWords(st.siteTitle) + '</b><small>' + esc(st.orgName) + '</small></span></button>';
+    if (B.closed) return '<header class="site-header"><div class="wrap">' + brand + '</div></header>'; // เนื้อหาที่เมนูชี้ไปยังไม่มี (KBS-113)
     if (S.view === 'portal' && S.token) {
       return '<header class="site-header account-header"><div class="wrap">' + brand +
         '<div class="account"><span class="account-email">' + icon('user', 16) + esc(S.email) + '</span>' +
@@ -328,7 +329,8 @@ var App = (function () {
     var changingEmail = document.getElementById('code-form') && S.auth && S.auth.step === 'email';
     Landing.unmount();
     var html;
-    if (S.view === 'home') html = header() + Landing.render() + footer();
+    if (B.closed) html = header() + Portal.render() + (S.view === 'home' && !S.token ? footer() : ''); // เปิดเฉพาะเจ้าหน้าที่ (KBS-113)
+    else if (S.view === 'home') html = header() + Landing.render() + footer();
     else if (S.view === 'about' || S.view === 'emblem') html = header() + About.render(S.view) + footer(); // KBS-102
     else if (S.view === 'portal') html = header() + Portal.render();
     else html = Form.render();
@@ -344,7 +346,7 @@ var App = (function () {
     }
     if (feedback && (loginError || changingEmail)) root.querySelector('.login-card .input').focus();
     loginError = '';
-    if (S.view === 'home') Landing.mount();
+    if (S.view === 'home' && !B.closed) Landing.mount();
     if (S.view === 'form') Form.mount();
   }
 
@@ -405,16 +407,23 @@ var App = (function () {
     go(v);
   });
 
+  /** ได้ข้อมูลชุดเต็มหลังเจ้าหน้าที่เข้าระบบ (KBS-113) — แก้ใน B เดิม เพราะทุกไฟล์ถือ B ตัวเดียวกัน */
+  function openSite(boot) {
+    delete B.closed;
+    Object.keys(boot).forEach(function (k) { if (k !== 'page') B[k] = boot[k]; });
+  }
+
   function start() {
     S.view = B.page === 'apply' ? 'portal' : 'home';
     var s = storedSession();
     if (s) { S.token = s.token; S.email = s.email; }
+    else if (B.closed) S.view = 'home'; // ลิงก์ ?page=apply ก็เห็นหน้า "ยังไม่เปิดรับสมัคร" ก่อน
     render();
   }
 
   return {
     B: B, S: S, esc: esc, api: api, toast: toast, ask: ask, errMsg: errMsg, thDate: thDate, range: range, num: num,
-    saveSession: saveSession, clearSession: clearSession,
+    saveSession: saveSession, clearSession: clearSession, openSite: openSite,
     award: award, logo: logo, medal: medal, icon: icon, go: go, render: render, start: start, scrollToId: scrollToId
   };
 })();

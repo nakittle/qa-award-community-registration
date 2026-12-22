@@ -64,6 +64,24 @@ function newSessionToken_() {
 
 function apiRequestCode_(email) {
   var e = normEmail_(email);
+  if (!siteClosed_()) return requestCodeFor_(e);
+  // เปิดเฉพาะเจ้าหน้าที่ (KBS-113): ตอบเหมือนกันทุกอีเมลและทุกกรณี ไม่ให้ใช้แยกได้ว่าอีเมลใดอยู่ในรายชื่อ
+  var t0 = Date.now();
+  try {
+    if (siteAllows_(e)) requestCodeFor_(e);
+  } catch (err) {
+    console.warn('request code (staffOnly): ' + (err && err.message || err));
+  } finally {
+    var left = SITE_CODE_MIN_MS - (Date.now() - t0);
+    if (left > 0) Utilities.sleep(left);
+  }
+  return {
+    ok: true, email: e,
+    message: 'ถ้าอีเมลนี้อยู่ในรายชื่อผู้ทดสอบ จะได้รับรหัส 6 หลักที่ ' + e + ' ภายใน 1–2 นาที (ตรวจกล่องสแปมด้วย) รหัสใช้ได้ 10 นาที ถ้าไม่ได้รับให้ติดต่อผู้ดูแล'
+  };
+}
+
+function requestCodeFor_(e) {
   var cache = authCache_();
   var code = withLock_(function () {
     var now = Date.now();
@@ -134,16 +152,19 @@ function apiVerifyCode_(email, code, remember) {
   var c = String(code == null ? '' : code).replace(/\s/g, '');
   var cache = authCache_();
   var key = authKey_('otp', e);
+  var closed = siteClosed_();
+  var bad = function (msg) { return new Error(closed ? MSG_SITE_CODE_BAD : msg); }; // ข้อความเดียวทุกกรณี ไม่บอกว่าอีเมลนี้เคยได้รหัส (KBS-113)
+  if (closed && !siteAllows_(e)) throw bad();
   return withLock_(function () {
     var now = Date.now();
     var rec = authJson_(cache.get(key));
-    if (!rec || rec.exp <= now) { cache.remove(key); throw new Error(MSG_AP_CODE_EXPIRED); }
+    if (!rec || rec.exp <= now) { cache.remove(key); throw bad(MSG_AP_CODE_EXPIRED); }
     if (!/^\d{6}$/.test(c) || rec.h !== authSha_(e + ':' + c)) {
       wrote_ = true; // นับแล้ว: ส่งซ้ำเองจะนับรหัสผิดเพิ่ม (KBS-94)
       rec.tries++;
-      if (rec.tries >= AP_OTP_MAX_TRIES) { cache.remove(key); throw new Error(MSG_AP_CODE_LOCKED); }
+      if (rec.tries >= AP_OTP_MAX_TRIES) { cache.remove(key); throw bad(MSG_AP_CODE_LOCKED); }
       cache.put(key, JSON.stringify(rec), Math.max(1, Math.ceil((rec.exp - now) / 1000)));
-      throw new Error('รหัสไม่ถูกต้อง (ใส่ได้อีก ' + (AP_OTP_MAX_TRIES - rec.tries) + ' ครั้ง)');
+      throw bad('รหัสไม่ถูกต้อง (ใส่ได้อีก ' + (AP_OTP_MAX_TRIES - rec.tries) + ' ครั้ง)');
     }
     var s = createSession_(e, remember !== false); // ก่อนลบรหัส: Sheet ไม่ว่างแล้วส่งซ้ำได้ด้วยรหัสเดิม (KBS-94)
     cache.remove(key); // รหัสใช้ได้ครั้งเดียว
@@ -231,8 +252,15 @@ function deleteSessionRows_(sh, keep, n) {
   SpreadsheetApp.flush();
 }
 
-/** token → อีเมลของผู้สมัคร หรือ throw MSG_AP_SESSION */
+/** token → อีเมลของผู้สมัคร หรือ throw MSG_AP_SESSION · เปิดเฉพาะเจ้าหน้าที่ → อีเมลอื่น throw MSG_SITE_CLOSED (KBS-113) */
 function sessionEmail_(token) {
+  var e = sessionOwner_(token);
+  if (siteClosed_() && !siteAllows_(e)) throw new Error(MSG_SITE_CLOSED);
+  return e;
+}
+
+/** เจ้าของ session โดยไม่ดูว่าเว็บเปิดให้ใคร — ใช้ตรงเฉพาะการออกจากระบบ */
+function sessionOwner_(token) {
   var t = String(token || '');
   if (!/^[0-9a-f]{64}$/.test(t)) throw new Error(MSG_AP_SESSION);
   var hash = authSha_(t);
@@ -266,7 +294,7 @@ function apiLogout_(token) {
 
 /** ออกจากระบบทุกเครื่องของอีเมลนี้ (เช่น ลืมออกจากเครื่องที่ใช้ร่วมกัน) */
 function apiLogoutAll_(token) {
-  var e = sessionEmail_(token);
+  var e = sessionOwner_(token);
   var n = withLock_(function () {
     return removeSessionRows_(sessionsSheet_(), function (s) { return s.email === e; }).length;
   });

@@ -10,22 +10,23 @@ var Portal = (function () {
   function load() {
     busy = true;
     var token = S.token;
-    return App.api('apiLogin', token).then(function (r) {
+    return App.api('apiLogin', token, !!B.closed).then(function (r) {
       busy = false;
       if (token !== S.token) return left(); // ออกจากระบบไปแล้วระหว่างรอ
       loadErr = '';
       S.email = r.email;
       S.apps = r.apps;
       B.window = r.window || B.window;
-      if (S.view === 'portal') App.render();
+      if (r.boot) App.openSite(r.boot);
+      if (S.view === 'portal' || r.boot) App.render();
     }).catch(function (e) {
       busy = false;
       if (token !== S.token) return left();
       loadErr = App.errMsg(e);
-      if (S.view === 'portal') App.render();
+      if (S.view === 'portal' || B.closed) App.render();
     });
     // หน้าเข้าสู่ระบบวาดไปแล้วตอน busy ยังค้าง ปุ่มจึงกดไม่ได้ → วาดใหม่ (KBS-94)
-    function left() { if (S.view === 'portal' && !S.token) App.render(); }
+    function left() { if ((S.view === 'portal' || B.closed) && !S.token) App.render(); }
   }
 
   function requestCode(email, isResend) {
@@ -90,6 +91,20 @@ var Portal = (function () {
     });
   }
 
+  function loginArt() {
+    return '<div class="login-art">' + App.medal() +
+      '<div><strong>' + esc(B.settings.heroTitle) + '</strong><p>' + esc(B.settings.heroTagline) + '</p></div></div>';
+  }
+
+  /** หน้าแรกขณะเปิดเฉพาะเจ้าหน้าที่ (KBS-113) */
+  function closedView() {
+    return '<div class="login-card">' + loginArt() + '<div class="login-work"><div class="login-inner">' +
+      '<div class="login-step">' + App.icon('clock') + 'ระบบรับสมัครออนไลน์</div><h1>ยังไม่เปิดรับสมัคร</h1>' +
+      '<p class="login-intro">' + esc(B.settings.siteTitle) + ' อยู่ระหว่างเตรียมเปิดรับสมัคร กรุณากลับมาที่ลิงก์เดิมนี้เมื่อเปิดรับ</p>' +
+      (B.opens ? '<p class="notice blue">กำหนดเปิดรับสมัคร <strong>' + esc(App.thDate(B.opens)) + '</strong></p>' : '') +
+      '<button class="btn btn-secondary" data-go="portal">เข้าสู่ระบบสำหรับเจ้าหน้าที่</button></div></div></div>';
+  }
+
   function loginView() {
     var a = S.auth || { step: 'email', email: '' }, code = a.step === 'code';
     var disabled = busy ? ' disabled' : '';
@@ -108,17 +123,17 @@ var Portal = (function () {
         '<button class="link-btn" id="change-email"' + disabled + '>เปลี่ยนอีเมล</button></div>' +
         '<p class="login-help">หากไม่ได้รับอีเมล ให้ตรวจกล่องจดหมายขยะ (Spam) เจ้าหน้าที่จะไม่ขอรหัสนี้จากคุณ</p>';
     } else {
-      form = '<p class="login-intro" id="email-help">กรอกอีเมลของผู้ประสานงานเพื่อรับรหัสยืนยัน 6 หลัก ใช้อีเมลเดิมเพื่อกลับมาแก้ไขหรือยื่นคำขอเพิ่ม</p>' +
+      form = '<p class="login-intro" id="email-help">' + (B.closed ? 'ช่วงนี้เข้าได้เฉพาะเจ้าหน้าที่และผู้ทดสอบ กรอกอีเมลที่อยู่ในรายชื่อเพื่อรับรหัสยืนยัน 6 หลัก' :
+          'กรอกอีเมลของผู้ประสานงานเพื่อรับรหัสยืนยัน 6 หลัก ใช้อีเมลเดิมเพื่อกลับมาแก้ไขหรือยื่นคำขอเพิ่ม') + '</p>' +
         '<form id="login-form"><div class="field"><label for="email">อีเมล <span class="req">(จำเป็น)</span></label>' +
         '<input class="input" id="email" type="email" required autocomplete="email" maxlength="200" placeholder="name@example.com" aria-describedby="email-help login-feedback" value="' +
         esc(a.email || '') + '"' + disabled + '></div>' + submit + '</form>' +
         '<p class="login-help">' + App.icon('shield-check', 20) + 'ยืนยันด้วยรหัสทางอีเมล ไม่ต้องตั้งรหัสผ่าน เลือกจำเครื่องนี้ได้ 30 วัน</p>';
     }
-    return '<div class="login-card"><div class="login-art">' + App.medal() +
-      '<div><strong>' + esc(B.settings.heroTitle) + '</strong><p>' + esc(B.settings.heroTagline) + '</p></div></div>' +
+    return '<div class="login-card">' + loginArt() +
       '<div class="login-work"><div class="login-inner">' +
-      '<div class="login-step">' + App.icon(code ? 'shield-check' : 'mail') + (code ? 'ยืนยันอีเมล' : 'อีเมลผู้ประสานงาน') + '</div>' +
-      '<h1>' + (code ? 'กรอกรหัสยืนยัน' : 'สมัคร / เข้าสู่ระบบ') + '</h1>' +
+      '<div class="login-step">' + App.icon(code ? 'shield-check' : 'mail') + (code ? 'ยืนยันอีเมล' : B.closed ? 'อีเมลเจ้าหน้าที่' : 'อีเมลผู้ประสานงาน') + '</div>' +
+      '<h1>' + (code ? 'กรอกรหัสยืนยัน' : B.closed ? 'เข้าสู่ระบบสำหรับเจ้าหน้าที่' : 'สมัคร / เข้าสู่ระบบ') + '</h1>' +
       '<div id="login-feedback" aria-live="polite" aria-atomic="true">' + (busy ? '<span class="sr">' + pending + '</span>' : '') + '</div>' +
       form + '</div></div></div>';
   }
@@ -254,6 +269,7 @@ var Portal = (function () {
         '<div aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-block"></span>' +
         '<span class="skeleton skeleton-block"></span></div></div>';
     } else if (S.token && S.apps) body = listView();
+    else if (B.closed && S.view === 'home') body = closedView();
     else body = loginView();
     // วาดซ้ำหลายครั้งใน tick เดียว → ผูกปุ่มครั้งเดียวกับหน้าสุดท้าย (กันกดครั้งเดียวแล้วขึ้นกล่องยืนยันซ้อน 2 กล่อง)
     clearTimeout(bindTimer);
