@@ -118,7 +118,7 @@ function docReqUploadCheck_(obj, slot) {
   var open = docReqOpen_(docReqRows_(reviewSheetsToWrite_().docs, obj.id));
   if (!open) throw new Error('คำขอนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
   if (docReqItems_(open.obj.items).indexOf(String(slot.item)) < 0) {
-    throw new Error('แนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ (ข้อ ' + docReqItems_(open.obj.items).join(', ') + ')');
+    throw new Error('แนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ (' + docReqLabels_(docReqItems_(open.obj.items)) + ')');
   }
   if (docReqNewFiles_(obj.id, open.obj).length >= MAX_FILES_PER_REQUEST) {
     throw new Error('รอบนี้แนบไฟล์เพิ่มครบ ' + MAX_FILES_PER_REQUEST + ' ไฟล์แล้ว กรุณาลบไฟล์ที่เพิ่งแนบ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว');
@@ -170,7 +170,7 @@ function apiDocReturn_(token, id, reqAt) {
     if (t.log) {
       t.log.appendRow(objToRow_(REVIEW_LOG_COLS, {
         at: at.slice(0, 19), by: 'ผู้สมัคร', role: 'ผู้สมัคร', appId: id, item: 'ส่งเอกสารเพิ่มกลับ',
-        from: DOC_REQ_STATUS.open, to: DOC_REQ_STATUS.returned, reason: 'ไฟล์ใหม่ ' + added.length + ' ไฟล์ · ข้อ ' + items.join(', ')
+        from: DOC_REQ_STATUS.open, to: DOC_REQ_STATUS.returned, reason: 'ไฟล์ใหม่ ' + added.length + ' ไฟล์ · ' + docReqLabels_(items)
       }));
     }
     return { reviewer: reviewer, items: items, added: added, returnedAt: at };
@@ -217,7 +217,7 @@ function notifyDocReturn_(id, res) {
     'ผู้สมัครส่งเอกสารเพิ่มเติมแล้ว',
     '',
     'เลขคำขอ: ' + id,
-    'ไฟล์ใหม่: ' + res.items.map(function (it) { return 'ข้อ ' + it + ' (' + (per[it] || 0) + ' ไฟล์)'; }).join(', '),
+    'ไฟล์ใหม่: ' + res.items.map(function (it) { return docReqLabel_(it) + ' (' + (per[it] || 0) + ' ไฟล์)'; }).join(', '),
     '',
     'ไฟล์ใหม่มีป้าย "ส่งเพิ่ม" ในหน้าให้คะแนน · สถานะกลับเป็น "กำลังให้คะแนน" ส่งผลคะแนนได้แล้ว',
     /^https:\/\//.test(url) ? 'เข้าระบบเจ้าหน้าที่: ' + url : 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลของคุณเพื่อตรวจหลักฐาน',

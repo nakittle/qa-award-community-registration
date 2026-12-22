@@ -583,7 +583,8 @@
 
   test('KBS-51 ขอเอกสารเพิ่มเติม: แถบเหลือง · แนบเฉพาะข้อที่ขอ · ลบได้เฉพาะไฟล์ใหม่ · ส่งกลับแล้วเป็นตรวจเอกสาร', async function () {
     // จำลองระบบเจ้าหน้าที่ขอเอกสาร (แท็บ "ขอเอกสารเพิ่ม" ใน Sheet เดียวกัน)
-    await fetch('/admin/docreq', { method: 'POST', body: new URLSearchParams({ id: annualId, items: '1.2, 2.1', message: 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม', due: '2026-12-31' }) });
+    await sleep(1100); // ภาพประกอบเพิ่งแนบก่อนส่งใบสมัคร: ให้เวลาขอเป็นคนละวินาที ภาพเดิมจึงไม่นับเป็นไฟล์ส่งเพิ่ม (KBS-111)
+    await fetch('/admin/docreq', { method: 'POST', body: new URLSearchParams({ id: annualId, items: '1.2, 2.1, photos', message: 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม', due: '2026-12-31' }) });
     await login(EMAIL);
     var row = $('[data-open="' + annualId + '"]').closest('.app-row').innerText;
     assert(/ขอเอกสารเพิ่มเติม/.test(row) && /ส่งเอกสารเพิ่ม/.test(row), 'รายการต้องแสดงขอเอกสารเพิ่มเติม: ' + row);
@@ -606,6 +607,16 @@
     click('[data-ask-item="2.1"]');
     await waitFor(function () { return $('[data-item="2.1"] [data-up]'); }, 'ลิงก์ไปข้อ 2.1');
     assert(/ขอเอกสารเพิ่มเติม/.test(text('#doc-req')), 'ทุกขั้นตอนมีแถบขอเอกสาร');
+    // KBS-111: ขอภาพประกอบใหม่ → เปิดเฉพาะช่องภาพในขั้นข้อมูลผู้สมัคร
+    var phLink = $('[data-ask-item="photos"]');
+    assert(phLink.textContent === 'ภาพประกอบการนำเสนอ', 'ลิงก์ต้องเรียกชื่อภาพประกอบ: ' + phLink.textContent);
+    click(phLink);
+    await waitFor(function () { return $('.profile-files .notice.asked') && document.activeElement.id === 'profile-h'; }, 'ลิงก์ไปภาพประกอบ');
+    var phUps = $$('[data-up]').map(function (i) { return i.getAttribute('data-up'); });
+    assert(phUps.join() === 'ph-product,ph-sign,ph-wide', 'เปิดเฉพาะช่องภาพ 3 ช่อง (แบบฟอร์มประวัติไม่ได้ขอ): ' + phUps);
+    attach('ph-sign', [png('sign-new.png')]);
+    await waitFor(function () { return !$('.uploading') && text('#doc-req-n') === '2'; }, 'แนบภาพใหม่', 20000);
+    assert(/ส่งเพิ่ม/.test(text('[data-slot-box="ph-sign"]')) && $$('[data-slot-box="ph-sign"] [data-del]').length === 1, 'ภาพใหม่มีป้ายส่งเพิ่ม ลบได้เฉพาะภาพใหม่');
     assert(document.documentElement.scrollWidth <= window.innerWidth + 1, 'หน้าไม่ล้นแนวนอน');
     click('#doc-return');
     await okModal();

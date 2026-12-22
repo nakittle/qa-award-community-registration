@@ -138,7 +138,7 @@ createServer(async (req, res) => {
       if (url.pathname === '/admin/docreq') {
         const C = gg.ctx;
         const tab = (name, cols) => gg.sheets.get(name) || (() => { const s = C.ss_().insertSheet(name); s.appendRow(cols.map((c) => c[1])); return s; })();
-        const id = form.get('id'), now = new Date(Date.now() + 7 * 3600e3 - 5000).toISOString().slice(0, 19); // 5 วินาทีก่อน: ไฟล์ที่แนบต่อจากนี้นับเป็น "ส่งเพิ่ม"
+        const id = form.get('id'), now = new Date(Date.now() + 7 * 3600e3 - 1000).toISOString().slice(0, 19); // 1 วินาทีก่อน (เวลาละเอียดระดับวินาที): ไฟล์ที่แนบต่อจากนี้นับเป็น "ส่งเพิ่ม" ไฟล์ที่แนบก่อนส่งใบสมัครไม่นับ
         const rv = tab(C.SHEET_REVIEWS, C.REVIEW_COLS);
         tab(C.SHEET_REVIEW_LOG, C.REVIEW_LOG_COLS);
         if (!rv.rows.some((r) => String(r[0]).replace(/^'/, '') === id)) {

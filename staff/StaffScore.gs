@@ -330,8 +330,7 @@ function apiReviewOpen(token, appId) {
   var ap = {};
   Object.keys(ax.applicant).forEach(function (k) { if (REVIEW_APPLICANT_HIDDEN.indexOf(k) < 0) ap[k] = ax.applicant[k]; });
   var docRows = docReqRows_(ax.tabs.docs, ax.id);
-  var firstAsk = docRows.map(function (r) { return String(r.obj.at || ''); }).filter(String).sort()[0] || '';
-  var files = reviewFilesMap_(ax.id, firstAsk);
+  var files = reviewFilesMap_(ax.id, docReqFirstAt_(docRows));
   var st = reviewState_(ax, ax.rec.obj);
   var thresholds = {};
   QA_AWARD_ORDER.forEach(function (k) { thresholds[QA_AWARDS[k].code] = reviewThreshold_(QA_AWARDS[k].code); });
@@ -355,7 +354,7 @@ function reviewScoreKey_(v) {
 
 /** เกณฑ์ของประเภทรางวัล (ข้อมูลล้วน — ชุดเดียวกับผู้สมัคร) ให้หน้าเว็บวาดช่องคะแนน */
 function reviewCriteria_(award) {
-  return JSON.parse(JSON.stringify({ id: award.id, code: award.code, title: award.title, short: award.short, sections: award.sections }));
+  return JSON.parse(JSON.stringify({ id: award.id, code: award.code, title: award.title, short: award.short, sections: award.sections, photos: award.photos || [] }));
 }
 
 /**

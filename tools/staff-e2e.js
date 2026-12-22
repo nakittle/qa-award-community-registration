@@ -1013,16 +1013,19 @@
     await waitFor(function () { return /ข้อความ/.test(text('#sc-m-err')); }, 'แจ้งให้พิมพ์ข้อความ');
     assert($('.sc-modal #sc-ask-msg'), 'ข้อมูลไม่ครบต้องไม่ปิดกล่อง');
     $('#sc-ask-msg').value = 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม';
+    click('[name="sc-ask-item"][value="photos"]'); // ภาพประกอบอยู่นอกข้อเกณฑ์ ขอพร้อมกันได้ (KBS-111)
     click(modalBtn('1'));
     await waitFor(function () { return $('.sc-modal .sc-mail'); }, 'ตัวอย่างอีเมล', 12000);
     var mail = text('.sc-mail');
     assert(mail.indexOf(askId) >= 0 && mail.indexOf('ข้อ ' + it.id) >= 0 && /ขอภาพถ่ายพื้นที่บรรจุ/.test(mail), 'ตัวอย่างต้องมีเลขคำขอ ข้อ และข้อความ');
+    assert(/- ภาพประกอบการนำเสนอ/.test(mail) && !/photos/.test(mail), 'ตัวอย่างต้องเรียกชื่อภาพประกอบ ไม่ใช่รหัส');
     assert(!/@|คะแนน/.test(mail), 'ตัวอย่างต้องไม่มีอีเมล/คะแนน');
     assert((await server('apiReviewOpen', Staff.S.token, askId)).docReqs.length === 0, 'ดูตัวอย่างต้องยังไม่บันทึก');
     // แก้ไข → กลับไปกล่องเดิมพร้อมค่าที่กรอก
     click(modalBtn('back'));
     await waitFor(function () { return $('.sc-modal #sc-ask-msg'); }, 'กลับไปแก้ไข');
     assert($('#sc-ask-msg').value === 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม', 'ค่าเดิมต้องยังอยู่');
+    assert($('[name="sc-ask-item"][value="photos"]').checked, 'ภาพประกอบที่เลือกไว้ต้องยังเลือกอยู่');
     click(modalBtn('1'));
     await waitFor(function () { return $('.sc-modal .sc-mail'); }, 'ตัวอย่างอีเมล', 12000);
     click(modalBtn('1'));
@@ -1035,6 +1038,18 @@
     click('[data-sec="review"]');
     await waitFor(function () { return $('.sc-ask-list'); }, 'ประวัติการขอในหน้าตรวจทาน');
     assert(!$('#sc-submit') || $('#sc-submit').disabled, 'ระหว่างรอเอกสารส่งผลไม่ได้');
+    // KBS-111: ภาพประกอบดูได้ในหน้าตรวจทาน · ลิงก์ในแถบรอเอกสารพาไปที่ภาพ
+    Score.goItem(0);
+    click('.sc-ask [data-goitem="photos"]');
+    await waitFor(function () { return document.activeElement && document.activeElement.id === 'sc-photos-h'; }, 'ลิงก์ไปที่ภาพประกอบ');
+    assert($$('.sc-photos .sc-slot').length === 3 && /ขอภาพใหม่แล้ว/.test(text('.sc-photos')), 'มีช่องภาพ 3 ช่องและบอกว่าขอแล้ว');
+    assert(!/photos/.test(text('#main')), 'ไม่แสดงรหัส photos บนจอ');
+    var pv = $('.sc-photos [data-pv]');
+    assert(pv, 'คำขอในข้อมูลจำลองต้องมีภาพประกอบให้เปิดดู');
+    click(pv);
+    await waitFor(function () { return $('.sc-photos .sc-pv-img'); }, 'ตัวอย่างภาพ', 12000);
+    click('.sc-photos [data-pv-close]');
+    await waitFor(function () { return !$('.sc-photos .sc-pv'); }, 'ปิดตัวอย่างภาพ');
     noPersonal();
     noOverflow();
     click('#sc-back');

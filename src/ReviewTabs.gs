@@ -80,9 +80,26 @@ function docReqDay_(v) {
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : '';
 }
 
-/** เลขข้อที่ขอ (คอลัมน์ "ข้อที่ขอ" เก็บเป็น "2.1, 1.2") */
+/** ภาพประกอบการนำเสนอไม่อยู่ในข้อเกณฑ์ใด ใช้รหัสนี้แทนเลขข้อ (= item ของไฟล์ภาพในแท็บ "ไฟล์แนบ") (KBS-111) */
+var DOC_REQ_PHOTOS = 'photos';
+var DOC_REQ_PHOTOS_LABEL = 'ภาพประกอบการนำเสนอ';
+
+/** เลขข้อที่ขอ (คอลัมน์ "ข้อที่ขอ" เก็บเป็น "2.1, 1.2" · ภาพประกอบ = "photos") */
 function docReqItems_(v) {
   return String(cellValue_(v) || '').split(/[\s,]+/).filter(String);
+}
+
+/** ชื่อที่คนอ่าน: "ข้อ 2.1" หรือ "ภาพประกอบการนำเสนอ" */
+function docReqLabel_(id) {
+  return id === DOC_REQ_PHOTOS ? DOC_REQ_PHOTOS_LABEL : 'ข้อ ' + id;
+}
+
+/** รวมหลายข้อ: "ข้อ 1.2, 2.1, ภาพประกอบการนำเสนอ" */
+function docReqLabels_(items) {
+  var nums = items.filter(function (id) { return id !== DOC_REQ_PHOTOS; });
+  var out = nums.length ? ['ข้อ ' + nums.join(', ')] : [];
+  if (nums.length < items.length) out.push(DOC_REQ_PHOTOS_LABEL);
+  return out.join(', ');
 }
 
 /** แถวทั้งหมดของคำขอนี้ในแท็บ "ขอเอกสารเพิ่ม" (เรียงตามแถว = ตามเวลาที่ขอ) → [{row, obj}] · ไม่มีแท็บ = [] */
