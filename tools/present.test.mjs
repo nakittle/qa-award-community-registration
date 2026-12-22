@@ -580,3 +580,68 @@ test('เริ่มนำเสนอ (KBS-120): อ่านรายชื�
   assert.match(ui.toasts.join(), /ตัดออก 1 ราย/);
   assert.deepEqual(plain(ui.calls.filter((c) => c[0] === 'apiPresentList').pop().slice(1)), ['A', { refresh: true }]);
 });
+
+/** ช่องภาพช่องที่ 2 (เห็นป้ายชื่อ) มีหลายภาพ · ไฟล์ปลอมตอบเป็นรูป ยกเว้นที่กำหนดให้ค้างหรือล้ม */
+const manyPhotos = (g, token, files) => ({
+  apiPresentApp: (a, res) => { const d = plain(g.call('apiPresentApp', token, ...a)); d.photos[1].files = files; res(d); }
+});
+const photoFile = (id, extra = false) => ({ id, name: id + '.jpg', sizeKb: 1, slot: 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', extra });
+const imgOut = (id) => ({ id, name: id + '.jpg', mime: 'image/jpeg', size: 3, preview: true, b64: 'AAAA' });
+
+test('ภาพประกอบหลายภาพ (KBS-122): บอกจำนวนที่เหลือ กดดูได้ทุกภาพของช่อง ด้วยปุ่ม ลูกศร และรีโมต แล้วโฟกัสกลับที่เดิม', async () => {
+  const { g, admin } = await setup();
+  const ui = presentUi(g, admin, { ...manyPhotos(g, admin, [photoFile('ph1'), photoFile('ph2', true), photoFile('ph3')]), apiPresentFile: (a, res) => res(imgOut(a[1])) });
+  await ui.open(); await ui.to(0);
+  const more = ui.el('pr-slide').querySelectorAll('button[data-photos]');
+  assert.equal(more.length, 1, 'ช่องที่มีภาพเดียวไม่มีปุ่ม');
+  assert.match(ui.slide(), /ดูทั้งหมด 3 ภาพ/);
+  assert.equal(ui.count('apiPresentFile', undefined) > 0 && ui.calls.some((c) => c[0] === 'apiPresentFile' && c[2] === 'ph2'), false, 'ภาพที่เหลือโหลดเมื่อเปิดดู');
+  more[0].focus(); ui.click(more[0]); await flush(30);
+  const v = ui.el('pr-view');
+  assert.equal(v.hidden, false);
+  assert.match(v.innerHTML, /เห็นป้ายชื่อ · ภาพ 1\/3/);
+  assert.equal(ui.el('pr-ph-prev').disabled, true, 'ภาพแรกย้อนไม่ได้');
+  ui.click(ui.el('pr-ph-next')); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 2\/3/);
+  assert.match(v.innerHTML, /ส่งเพิ่ม/);
+  assert.match(v.innerHTML, /<img /);
+  assert.equal(ui.doc.activeElement, ui.el('pr-ph-next'), 'กดต่อได้ทันที');
+  assert.ok(ui.key('PageDown').defaultPrevented); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 3\/3/);
+  assert.equal(ui.el('pr-ph-next').disabled, true);
+  ui.key('ArrowLeft'); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 2\/3/);
+  assert.equal(ui.P.deck.k, 0, 'ยังอยู่สไลด์เดิม');
+  ui.key('Escape');
+  assert.equal(v.hidden, true);
+  assert.equal(ui.doc.activeElement, more[0], 'โฟกัสกลับปุ่มที่เปิด');
+  // กดที่ตัวภาพก็ดูได้ครบ · ภาพสุดท้ายกดถัดไป = สไลด์ถัดไปตามเดิม
+  ui.click(zoomBtns(ui)[1]); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 1\/3/);
+  for (let i = 0; i < 3; i++) { ui.key('ArrowRight'); await flush(30); }
+  assert.equal(v.hidden, true);
+  assert.equal(ui.P.deck.k, 1, 'หมดภาพแล้วไปสไลด์ถัดไป');
+});
+
+test('ภาพประกอบหลายภาพ (KBS-122): ภาพที่โหลดช้าไม่ขึ้นทับหลังปิดกรอบหรือเปลี่ยนภาพ · โหลดไม่สำเร็จลองใหม่ได้', async () => {
+  const { g, admin } = await setup();
+  let bad = true;
+  const ui = presentUi(g, admin, { ...manyPhotos(g, admin, ['ph1', 'ph2', 'ph3'].map((x) => photoFile(x))), apiPresentFile: (a, res, rej, hold) => {
+    if (a[1] === 'ph2') return hold({ go: () => res(imgOut('ph2')) });
+    if (a[1] === 'ph3' && bad) return rej(new Error('Drive ขัดข้อง'));
+    res(imgOut(a[1]));
+  } });
+  await ui.open(); await ui.to(0);
+  const open = () => ui.click(ui.el('pr-slide').querySelector('button[data-photos]')), v = ui.el('pr-view');
+  open(); ui.key('ArrowRight'); await flush(30);
+  assert.match(v.innerHTML, /aria-busy="true"/);
+  ui.key('ArrowRight'); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 3\/3[\s\S]*Drive ขัดข้อง/);
+  bad = false;
+  ui.click(v.querySelector('button[data-photo-again]')); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 3\/3[\s\S]*<img /);
+  ui.held[0].go(); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 3\/3/, 'ภาพที่ 2 มาช้า ไม่ขึ้นทับภาพที่ 3');
+  ui.key('Escape'); await flush(30);
+  assert.equal(v.hidden, true);
+});

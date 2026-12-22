@@ -774,6 +774,8 @@
   .pr-zoom canvas { display: block; background: var(--surface-bg); box-shadow: var(--shadow-card); }
   .pr-ph { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; min-height: 0; width: 100%; gap: var(--space-3); color: var(--muted-text); font-size: var(--pr-text); text-align: center; padding: var(--space-3); }
   :is(.pr-fig, .pr-doc) figcaption { padding: var(--space-2) var(--space-3); font-family: var(--font-ui); font-size: var(--pr-small); font-weight: 600; }
+  .pr-fig figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); }
+  .pr-fig figcaption .btn { white-space: nowrap; }
   /* สไลด์รายข้อ: ไฟล์ทางซ้าย ผลของข้อทางขวา · แบบฟอร์มประวัติใช้เต็มความกว้าง */
   .pr-ih { display: flex; align-items: baseline; gap: var(--space-3); margin: var(--space-1) 0 var(--space-3); }
   .pr-ih .pr-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; }

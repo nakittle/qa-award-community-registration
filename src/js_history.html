@@ -45,7 +45,7 @@ var HistoryForm = (function () {
       }).join('') + '</ul><div class="hf-acts">' + getButton(kind, 'btn-primary') + viewButton(kind, 'btn-outline') + '</div></article>';
     }).join('');
     return cards ? '<section class="card hist-forms" aria-labelledby="hf-h"><h3 id="hf-h">' + icon('file-text') + 'แบบฟอร์มประวัติความเป็นมา</h3>' +
-      '<p>ต้องแนบทุกประเภทรางวัล เลือกชุดที่ตรงกับรางวัลที่จะสมัคร กรอกใน Word แล้วแนบในขั้นตอน “ข้อมูลผู้สมัคร”</p>' +
+      '<p>ต้องแนบทุกประเภทรางวัล เลือกชุดที่ตรงกับรางวัลที่จะสมัคร กรอกใน Word แล้วบันทึกเป็น PDF ก่อนแนบในขั้นตอน “ข้อมูลผู้สมัคร” คณะกรรมการจะได้เห็นหน้าเอกสารตอนนำเสนอ (แนบไฟล์ Word ได้เช่นกัน)</p>' +
       '<div class="hf-grid">' + cards + '</div></section>' : '';
   }
 
@@ -53,7 +53,8 @@ var HistoryForm = (function () {
   function slot(award) {
     var kind = kindOf(award);
     if (!files(kind)) return '';
-    return '<div class="slot-template"><p><b>ชุด' + esc(files(kind).title) + '</b> ดาวน์โหลด กรอกใน Word แล้วแนบกลับในช่องนี้</p>' +
+    return '<div class="slot-template"><p><b>ชุด' + esc(files(kind).title) + '</b> ดาวน์โหลด กรอกใน Word แล้วบันทึกเป็น PDF ก่อนแนบในช่องนี้</p>' +
+      '<p class="slot-hint">ใน Word เลือก ไฟล์ &gt; บันทึกเป็น &gt; PDF คณะกรรมการจะได้เห็นหน้าเอกสารตอนนำเสนอ (แนบไฟล์ Word ได้เช่นกัน)</p>' +
       '<div class="hf-acts">' + getButton(kind, 'btn-primary') + viewButton(kind, 'btn-tertiary') + '</div></div>';
   }
 
