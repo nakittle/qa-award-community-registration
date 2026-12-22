@@ -55,13 +55,13 @@ test('หน้า "หลักเกณฑ์การใช้ตรา": ข
   assert.match(t, /ภาพจำลอง/, 'บอกว่าตัวอย่างฉลากเป็นภาพจำลอง');
 });
 
-test('ปุ่มสมัคร: เปิดรับแล้วยังไม่เข้าระบบ = สมัคร · ปิดรับ = เข้าสู่ระบบ · เข้าระบบแล้ว = คำขอของฉัน', () => {
+test('ปุ่มสมัคร: เปิดรับแล้วยังไม่เข้าระบบ = สมัคร · ปิดรับ = เข้าสู่ระบบ · เข้าระบบแล้ว = ใบสมัครของฉัน', () => {
   const B = bootB();
   B.window = { open: true };
   assert.match(text(about(B).render('about')), /สมัครรางวัลออนไลน์/);
   B.window = { open: false };
   assert.match(text(about(B).render('about')), /เข้าสู่ระบบ/);
-  assert.match(text(about(B, { email: 'a@example.com' }).render('about')), /คำขอของฉัน/);
+  assert.match(text(about(B, { email: 'a@example.com' }).render('about')), /ใบสมัครของฉัน/);
 });
 
 test('ข้อความจากตั้งค่าถูก escape · ไม่มีประเภทรางวัลก็ไม่พัง', () => {

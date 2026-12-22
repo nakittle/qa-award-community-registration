@@ -39,7 +39,7 @@ var Landing = (function () {
       ['เลือกประเภทรางวัล', 'ตรวจเกณฑ์แล้วเลือกประเภทที่ต้องการสมัคร'],
       ['กรอกข้อมูลและแนบหลักฐาน', 'ระบบบันทึกร่างอัตโนมัติ กลับมาทำต่อได้ด้วยอีเมลเดิม'],
       ['ตรวจทานและส่ง', 'ตรวจข้อมูลและไฟล์ให้ครบก่อนยืนยันการส่ง'],
-      ['ติดตามสถานะ', 'ดูที่ “คำขอของฉัน” และส่งเอกสารเพิ่มเติมเมื่อคณะทำงานขอ']
+      ['ติดตามสถานะ', 'ดูที่ “ใบสมัครของฉัน” และส่งเอกสารเพิ่มเติมเมื่อคณะทำงานขอ']
     ];
     return '<section id="process" class="section paper" tabindex="-1"><div class="wrap">' +
       '<h2>ขั้นตอนการสมัคร</h2><ol class="process-list">' + steps.map(function (step, i) {
@@ -193,7 +193,7 @@ var Landing = (function () {
     var open = B.window && B.window.open;
     return '<section class="cta-band">' + scene('close') + '<div class="wrap"><div><h2>' + (open ? 'เริ่มสมัครรางวัล' : 'ติดตามคำขอของคุณ') + '</h2>' +
       '<p>ใช้อีเมลเดิมเพื่อดูคำขอและติดตามสถานะ</p></div>' +
-      '<button class="btn btn-gold btn-lg" data-go="portal">' + (App.S.email ? 'คำขอของฉัน' : open ? 'สมัครรางวัลออนไลน์' : 'เข้าสู่ระบบ') +
+      '<button class="btn btn-gold btn-lg" data-go="portal">' + (App.S.email ? 'ใบสมัครของฉัน' : open ? 'สมัครรางวัลออนไลน์' : 'เข้าสู่ระบบ') +
       icon('arrow-right') + '</button></div></section>';
   }
 
