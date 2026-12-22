@@ -121,9 +121,8 @@ function apiPresentFile(token, appId, fileId) {
   return reviewFileOut_(presentAccess_(token, appId), fileId);
 }
 
-/** ตัวอ่าน PDF (PDF.js บีบด้วย gzip เป็น base64 — tools/pdfjs.mjs): Chrome/Edge ไม่แสดง PDF ในกรอบของ Apps Script (KBS-62) หน้าเว็บจึงวาดเอง */
+/** ตัวอ่าน PDF ของสไลด์และหน้าให้คะแนน (PdfLib.gs) */
 function apiPresentPdfLib(token) {
   requireStaff_(token); // ทุกบทบาท: กรรมการใช้ในหน้าให้คะแนน (KBS-124) · ไม่มีข้อมูลผู้สมัคร
-  var read = function (name) { return include(name).replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ''); };
-  return { lib: read('s_pdflib'), worker: read('s_pdfworker') };
+  return pdfLib_();
 }

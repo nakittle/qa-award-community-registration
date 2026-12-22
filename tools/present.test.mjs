@@ -152,8 +152,8 @@ test('ตัวอ่าน PDF (KBS-120, KBS-124): เจ้าหน้าท�
   const r = plain(g.call('apiPresentPdfLib', viewer));
   assert.deepEqual(plain(g.call('apiPresentPdfLib', rev)), r, 'กรรมการใช้ในหน้าให้คะแนน');
   for (const k of ['lib', 'worker']) assert.match(gunzipSync(Buffer.from(r[k], 'base64')).toString('utf8'), /Copyright \d+ Mozilla Foundation[\s\S]*export\{/, k);
-  for (const f of ['s_pdflib', 's_pdfworker']) assert.match(readFileSync(new URL('../staff/' + f + '.html', import.meta.url), 'utf8').slice(0, 300), /PDF\.js [\d.]+ .*Apache License 2\.0/, 'มีข้อความลิขสิทธิ์');
-  assert.doesNotMatch(readFileSync(new URL('../staff/s_index.html', import.meta.url), 'utf8'), /s_pdf(lib|worker)/, 'ไม่โหลดพร้อมหน้าเว็บ');
+  for (const f of ['pdflib', 'pdfworker']) assert.match(readFileSync(new URL('../src/' + f + '.html', import.meta.url), 'utf8').slice(0, 300), /PDF\.js [\d.]+ .*Apache License 2\.0/, 'มีข้อความลิขสิทธิ์');
+  assert.doesNotMatch(readFileSync(new URL('../staff/s_index.html', import.meta.url), 'utf8'), /pdf(lib|worker)/, 'ไม่โหลดพร้อมหน้าเว็บ');
 });
 
 test('หน้าเว็บ: เมนูนำเสนอสำหรับผู้ดูแลและผู้บริหาร · ปุ่มลูกศรเปลี่ยนสไลด์ · Esc ออก · เลือกได้ 20 รายการแรกเป็นค่าเริ่มต้น', () => {
@@ -282,7 +282,7 @@ function presentUi(g, token, routes = {}) {
     // รูปแนวตั้ง/แนวนอน และ PDF จำลอง: กำหนดจากเทสต์ (ค่าเริ่มต้นแนวนอน · ไม่มีตัวอ่าน PDF)
     Image: class { set src(u) { this.naturalWidth = 3; this.naturalHeight = 2; setImmediate(() => this.onload()); } }
   };
-  const src = ['s_pdf', 's_present'].map((f) => readFileSync(new URL('../staff/' + f + '.html', import.meta.url), 'utf8').replace(/<\/?script>/g, '')).join('\n');
+  const src = ['src/pdf', 'staff/s_present'].map((f) => readFileSync(new URL('../' + f + '.html', import.meta.url), 'utf8').replace(/<\/?script>/g, '')).join('\n');
   runInNewContext(src + '\n;globalThis.Present = Present; globalThis.PdfView = PdfView;', ctx);
   const ui = {
     P: ctx.Present.P, pdf: ctx.PdfView, view: Staff.views.present, doc, calls, held, announced, toasts, revoked,

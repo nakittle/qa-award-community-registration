@@ -1,6 +1,6 @@
 <script>
-/* ===== ตัวอ่าน PDF กลาง (KBS-120, KBS-124): สไลด์นำเสนอและหน้าให้คะแนน
-   Chrome/Edge ไม่แสดง PDF ในกรอบของ Apps Script (KBS-62) จึงวาดเองลง canvas ด้วย PDF.js ที่ฝังในโปรเจกต์ (apiPresentPdfLib) ไม่พึ่งเว็บภายนอก
+/* ===== ตัวอ่าน PDF กลาง ใช้ร่วมกันทั้งสองแอป: สไลด์นำเสนอ (KBS-120) หน้าให้คะแนน (KBS-124) และหน้าดูไฟล์ของผู้สมัคร (KBS-128)
+   Chrome/Edge ไม่แสดง PDF ในกรอบของ Apps Script (KBS-62) จึงวาดเองลง canvas ด้วย PDF.js ที่ฝังในโปรเจกต์ (PdfLib.gs) ไม่พึ่งเว็บภายนอก
    ตัวอ่านไม่มีข้อมูลผู้สมัคร จึงไม่ล้างเมื่อออกจากระบบ ===== */
 var PdfView = (function () {
   var lib = null, fails = 0;
@@ -10,6 +10,8 @@ var PdfView = (function () {
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return bytes;
   }
+  /** ไฟล์นี้อยู่ในทั้งสองแอป: ระบบเจ้าหน้าที่เรียกผ่าน Staff แอปผู้สมัครเรียกผ่าน App */
+  function fetchLib() { return typeof Staff !== 'undefined' ? Staff.call('apiPresentPdfLib') : App.api('apiPdfLib', App.S.token); }
   /** โหลดครั้งเดียวเมื่อมี PDF ต้องแสดง (ไม่สำเร็จลองใหม่กับไฟล์ถัดไปได้อีก 1 ครั้ง แล้วรอ retry) · แตกไฟล์ gzip แล้วเปิดเป็น module จาก blob ในหน้า */
   function load() {
     if (lib) return lib;
@@ -17,7 +19,7 @@ var PdfView = (function () {
       return new Response(new Blob([bytesOf(b64)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
         .then(function (buf) { return URL.createObjectURL(new Blob([buf], { type: 'text/javascript' })); });
     };
-    var p = lib = Staff.call('apiPresentPdfLib').then(function (r) {
+    var p = lib = fetchLib().then(function (r) {
       return Promise.all([unzip(r.lib), unzip(r.worker)]);
     }).then(function (u) {
       return import(u[0]).then(function (js) {

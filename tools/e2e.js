@@ -38,6 +38,22 @@
     inp.files = dt.files;
     inp.dispatchEvent(new Event('change', { bubbles: true }));
   }
+  /** PDF จริง n หน้า มีแถบสีเข้มทุกหน้า (ตัวอ่านในหน้าเว็บต้องวาดได้ — KBS-128) */
+  function pdfDoc(n) {
+    var ink = '0.1 0.1 0.4 rg 40 60 220 280 re f', kids = [], out = '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n' +
+      '3 0 obj\n<< /Length ' + ink.length + ' >>\nstream\n' + ink + '\nendstream\nendobj\n';
+    for (var i = 0; i < n; i++) {
+      kids.push((4 + i) + ' 0 R');
+      out += (4 + i) + ' 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << >> /Contents 3 0 R >>\nendobj\n';
+    }
+    return out + '2 0 obj\n<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + n + ' >>\nendobj\ntrailer\n<< /Size ' + (4 + n) + ' /Root 1 0 R >>\n%%EOF\n';
+  }
+  function inked(cv) {
+    if (!cv || !cv.width) return false;
+    var px = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+    for (var i = 0; i < px.length; i += 4) if (px[i + 3] === 255 && px[i] < 80) return true;
+    return false;
+  }
   function pdf(name) { return new File(['%PDF-1.4\n% e2e ' + name + '\n'], name, { type: 'application/pdf' }); }
   function png(name) { return new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], name, { type: 'image/png' }); }
   function server(name) {
@@ -440,11 +456,11 @@
       await waitFor(function () { return /รับเฉพาะไฟล์ PDF, JPG, PNG หรือ AI กรุณาบันทึกเป็น PDF/.test(toastText()); }, 'แจ้งให้บันทึกเป็น PDF');
       clearToast();
     }
-    attach('1.1a', [new File(['%PDF-1.6 illustrator'], 'ฉลาก.ai', { type: 'application/postscript' })]);
+    attach('1.1a', [new File([pdfDoc(1)], 'ฉลาก.ai', { type: 'application/postscript' })]);
     await waitFor(function () { return $$(box + ' .file').length === 1 && !$(box + ' .uploading'); }, 'แนบไฟล์ AI', 15000);
     assert(!/ไม่ใช่ไฟล์|รับเฉพาะ/.test(toastText()), 'ไม่ควรถูกปฏิเสธ: ' + toastText());
     click(box + ' [data-view]');
-    await waitFor(function () { return $('.file-view .fv-pdf') && $('.file-view a[download]'); }, 'ไฟล์ AI ที่ฝัง PDF แสดงเหมือน PDF', 15000);
+    await waitFor(function () { return inked($('.file-view .fv-pdf canvas')) && $('.file-view a[download]'); }, 'ไฟล์ AI ที่ฝัง PDF แสดงในหน้าเหมือน PDF', 20000);
     assert($('.file-view a[download]').getAttribute('download') === 'ฉลาก.ai', 'ดาวน์โหลดได้ชื่อ .ai');
     click('.file-view [data-fv-close]');
     // แบบฟอร์มประวัติในขั้นข้อมูลผู้สมัคร: แนบ Word ได้
@@ -486,7 +502,7 @@
     click('[data-slot-box="1.5a"] [data-del]');
     await okModal();
     await waitFor(function () { return pill('1.5') === 'ยังไม่ครบ'; }, 'ลบไฟล์แล้วข้อ 1.5 ไม่ผ่าน');
-    attach('1.5a', [pdf('1.5a-new.pdf'), png('ภาพ.png')]);
+    attach('1.5a', [new File([pdfDoc(3)], '1.5a-new.pdf', { type: 'application/pdf' }), png('ภาพ.png')]);
     await waitFor(function () { return pill('1.5') === 'ผ่าน' && $$('[data-slot-box="1.5a"] .file').length === 2; }, 'แนบใหม่ 2 ไฟล์');
     await saved();
     var r = await server('apiGetApp', tok(EMAIL), annualId);
@@ -494,7 +510,7 @@
     assert(r.data.answers['1.6'] && r.data.answers['1.6'].choice === 'certify', 'เซิร์ฟเวอร์ต้องเก็บคำตอบข้อ 1.6: ' + JSON.stringify(r.data.answers['1.6']));
   });
 
-  test('KBS-101 ดูไฟล์ที่แนบ: รูปแสดงในกล่อง · PDF มีปุ่มเปิดในแท็บใหม่และดาวน์โหลด · Esc ปิดแล้วโฟกัสกลับปุ่มเดิม', async function () {
+  test('KBS-101 ดูไฟล์ที่แนบ: รูปและ PDF ทุกหน้าแสดงในกล่อง (KBS-128) · มีปุ่มเปิดในแท็บใหม่และดาวน์โหลด · ไฟล์เสียหายบอกเหตุผล · Esc ปิดแล้วโฟกัสกลับปุ่มเดิม', async function () {
     var box = '[data-slot-box="1.5a"]';
     var btns = $$(box + ' [data-view]');
     assert(btns.length === 2, 'ทุกไฟล์มีปุ่มดู: ' + btns.length);
@@ -513,10 +529,21 @@
     assert(document.activeElement === imgBtn, 'โฟกัสกลับปุ่มดูเดิม');
     var pdfBtn = $$(box + ' [data-view]').filter(function (b) { return /\.pdf/.test(b.getAttribute('aria-label')); })[0];
     click(pdfBtn);
-    await waitFor(function () { return $('.file-view .fv-pdf'); }, 'แสดง PDF');
-    assert($('.fv-actions a[target="_blank"]'), 'PDF มีปุ่มเปิดในแท็บใหม่');
+    await waitFor(function () { return inked($('.file-view .fv-pdf canvas')); }, 'แสดง PDF ในกล่อง', 20000);
+    var view = $('.file-view .fv-pdf'), pages = $$('.file-view .fv-pdf canvas');
+    assert(pages.length === 3 && pages[2].getAttribute('aria-label') === 'หน้า 3 จาก 3', 'ครบทุกหน้า: ' + pages.length);
+    assert(/3 หน้า/.test(text('#fv-title')), 'หัวกล่องบอกจำนวนหน้า: ' + text('#fv-title'));
+    assert(view.scrollWidth <= view.clientWidth && view.scrollHeight > view.clientHeight && view.tabIndex === 0, 'เต็มความกว้าง เลื่อนอ่านในกรอบได้ด้วยแป้นพิมพ์');
+    view.scrollTop = view.scrollHeight;
+    await waitFor(function () { return inked(pages[2]); }, 'หน้าสุดท้ายของ PDF', 10000);
+    assert($('.fv-actions a[target="_blank"]') && $('.fv-actions a[download]'), 'PDF มีปุ่มเปิดในแท็บใหม่และดาวน์โหลด');
     click('[data-fv-close]');
     await waitFor(function () { return !$('.file-view'); }, 'ปุ่มปิดปิดกล่อง');
+    // ไฟล์ที่มีแค่หัว PDF (เสียหาย): บอกเหตุผลและยังดาวน์โหลดได้
+    click('[data-slot-box="1.1a"] [data-view]');
+    await waitFor(function () { return /แสดงไฟล์ PDF นี้ในหน้านี้ไม่ได้/.test(text('.file-view .fv-msg')); }, 'บอกว่าแสดง PDF ที่เสียหายไม่ได้', 20000);
+    assert(!$('.file-view .fv-pdf') && $('.fv-actions a[download]'), 'ไฟล์เสียหายยังดาวน์โหลดได้');
+    click('[data-fv-close]');
   });
 
   test('แนบไฟล์ครบเพดานต่อคำขอ: แจ้งเตือนและไม่อัปโหลดเพิ่ม', async function () {

@@ -49,7 +49,7 @@ test('KBS-55 ข้อผิดพลาดที่ไม่คาดคิด 
 
 test('KBS-55 ทุกฟังก์ชันที่หน้าเว็บเรียกได้ผ่าน guard_ (ตัวจริงชื่อลงท้าย _)', () => {
   const { C } = setup();
-  const pub = ['apiRequestCode', 'apiVerifyCode', 'apiLogout', 'apiLogoutAll', 'apiLogin', 'apiCreateApp', 'apiGetApp', 'apiSaveApp', 'apiSubmit', 'apiUpload', 'apiDeleteFile', 'apiDocReturn', 'apiGetFile'];
+  const pub = ['apiRequestCode', 'apiVerifyCode', 'apiLogout', 'apiLogoutAll', 'apiLogin', 'apiCreateApp', 'apiGetApp', 'apiSaveApp', 'apiSubmit', 'apiUpload', 'apiDeleteFile', 'apiDocReturn', 'apiGetFile', 'apiPdfLib'];
   for (const f of pub) {
     assert.equal(typeof C[f + '_'], 'function', f + '_');
     assert.match(String(C[f]), /guard_\(/, f);

@@ -659,12 +659,15 @@ var Form = (function () {
         esc(f.id) + '" data-slot="' + esc(slotKey) + '">' + App.icon('trash', 16) + 'ลบ</button>' : '') + '</li>';
   }
   /* ---------- ดูไฟล์ที่แนบ (KBS-101): โหลดผ่านเว็บแอปเป็น blob ในหน้า ไม่มีลิงก์ Drive ---------- */
-  var viewer = null; // {wrap, url, prev, onKey}
+  var viewer = null; // {wrap, url, pdf, off, prev, onKey}
+  var pdfLibFailed = false; // ตัวอ่าน PDF โหลดไม่สำเร็จรอบก่อน → กดดูอีกครั้งคือลองใหม่
   function closeViewer() {
     if (!viewer) return;
     var v = viewer; viewer = null;
     document.removeEventListener('keydown', v.onKey, true);
     if (v.url) URL.revokeObjectURL(v.url);
+    if (v.off) v.off.disconnect();
+    if (v.pdf && v.pdf.doc) v.pdf.doc.destroy();
     v.wrap.remove();
     if (v.prev && document.body.contains(v.prev)) try { v.prev.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
   }
@@ -673,9 +676,20 @@ var Form = (function () {
     if (state === 'err') return '<div class="notice red" role="alert"><b>เปิดไฟล์ไม่ได้</b><br>' + esc(r) + '</div>';
     if (!r.preview) return '<p class="fv-msg">ไฟล์ชนิดนี้แสดงตัวอย่างในหน้านี้ไม่ได้ กด "ดาวน์โหลด" เพื่อเปิดในเครื่อง</p>';
     if (/^image\//.test(r.mime)) return '<img class="fv-img" src="' + esc(url) + '" alt="ตัวอย่าง ' + esc(r.name) + '">';
-    // กรอบของ Apps Script ไม่ให้ Chrome/Edge แสดง PDF ในหน้า (KBS-62) → <object> แสดงข้อความข้างในแทน
-    return '<object class="fv-pdf" type="application/pdf" data="' + esc(url) + '" aria-label="ตัวอย่าง ' + esc(r.name) + '">' +
-      '<p class="fv-msg">เบราว์เซอร์ไม่แสดง PDF ในหน้านี้ กด "เปิดในแท็บใหม่" เพื่ออ่าน</p></object>';
+    return '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังเปิดไฟล์ PDF…</div>';
+  }
+  /** กรอบของ Apps Script ไม่ให้ Chrome/Edge แสดง PDF ในหน้า (KBS-62) → วาดเองด้วย PdfView เหมือนหน้าให้คะแนน (KBS-128) */
+  function showPdf(mine, r, bytes) {
+    var x = mine.pdf = {}, body = mine.wrap.querySelector('.fv-body');
+    if (pdfLibFailed) { PdfView.retry(); pdfLibFailed = false; }
+    PdfView.read(x, bytes, 'ในหน้านี้').then(function () {
+      if (x.noLib) pdfLibFailed = true;
+      if (viewer !== mine) { if (x.doc) x.doc.destroy(); return; } // ปิดกล่องไประหว่างอ่าน
+      if (x.no) { body.innerHTML = '<p class="fv-msg" role="alert">' + esc(x.no) + ' กด "เปิดในแท็บใหม่" หรือ "ดาวน์โหลด" เพื่ออ่าน</p>'; return; }
+      mine.wrap.querySelector('#fv-title span').insertAdjacentHTML('beforeend', ' <small class="muted">' + x.pages.length + ' หน้า</small>');
+      body.innerHTML = '<div class="fv-pdf pdf-pages" tabindex="0" role="region" aria-live="off" aria-label="ตัวอย่าง ' + esc(r.name) + '">' + PdfView.pagesHtml(x) + '</div>';
+      mine.off = PdfView.mount(body.firstChild, x);
+    });
   }
   function viewFile(slotKey, fileId) {
     var f = (A.files[slotKey] || []).filter(function (x) { return x.id === fileId; })[0];
@@ -687,7 +701,7 @@ var Form = (function () {
       '<div class="fv-h"><h2 id="fv-title">' + App.icon('file-text') + '<span>' + esc(f.name) + '</span></h2>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-fv-close="1" aria-label="ปิดตัวอย่างไฟล์">' + App.icon('x', 16) + 'ปิด</button></div>' +
       '<div class="fv-body" aria-live="polite">' + viewerBody('loading') + '</div><div class="fv-actions"></div></div>';
-    viewer = { wrap: wrap, url: null, prev: document.activeElement, onKey: function (e) {
+    viewer = { wrap: wrap, url: null, pdf: null, off: null, prev: document.activeElement, onKey: function (e) {
       if (e.key === 'Escape') { e.preventDefault(); closeViewer(); }
       else if (e.key === 'Tab') { // วนโฟกัสอยู่ในกล่อง
         var els = wrap.querySelectorAll('button, a[href]'), first = els[0], last = els[els.length - 1];
@@ -704,13 +718,13 @@ var Form = (function () {
     wrap.querySelector('[data-fv-close]').focus();
     App.api('apiGetFile', S.token, app.id, fileId).then(function (r) {
       if (viewer !== mine) return;
-      var bin = atob(r.b64), bytes = new Uint8Array(bin.length);
-      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var bytes = PdfView.bytesOf(r.b64);
       var url = mine.url = URL.createObjectURL(new Blob([bytes], { type: r.mime }));
       wrap.querySelector('.fv-body').innerHTML = viewerBody('ok', r, url);
       wrap.querySelector('.fv-actions').innerHTML =
         (r.preview ? '<a class="btn btn-outline" href="' + esc(url) + '" target="_blank" rel="noopener">' + App.icon('external-link', 16) + 'เปิดในแท็บใหม่</a>' : '') +
         '<a class="btn btn-primary" href="' + esc(url) + '" download="' + esc(r.name) + '">' + App.icon('download', 16) + 'ดาวน์โหลด</a>';
+      if (r.preview && r.mime === 'application/pdf') showPdf(mine, r, bytes);
     }).catch(function (e) {
       if (viewer !== mine) return;
       wrap.querySelector('.fv-body').innerHTML = viewerBody('err', App.errMsg(e));
