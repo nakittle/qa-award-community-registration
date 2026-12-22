@@ -1,0 +1,114 @@
+<script>
+/* ===== แบบฟอร์มประวัติความเป็นมา 2 ชุด + ตัวอย่างที่กรอกแล้ว (KBS-114) =====
+   ไฟล์อยู่ใน src/forms.html (QA_FORMS สร้างจาก assets/forms ด้วย npm run assets) จึงโหลดได้ก่อนเข้าระบบ ไม่ต้องรอลิงก์ Drive
+   ใช้ที่หน้าแรก (Landing) และขั้นข้อมูลผู้สมัคร (Form) */
+var HistoryForm = (function () {
+  var esc = App.esc, icon = App.icon;
+  var DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  var viewer = null;
+
+  function files(kind) { return (window.QA_FORMS || {})[kind]; }
+  /** ชุดของประเภทรางวัล: A, B = สถานประกอบการ · P, E = ผลิตภัณฑ์ */
+  function kindOf(award) { return /^[AB]$/.test(award.code) ? 'place' : 'product'; }
+
+  function download(kind, what) {
+    var f = files(kind), sample = what === 'sample';
+    if (!f) return;
+    var bin = atob(sample ? f.samplePdf : f.formDocx), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var url = URL.createObjectURL(new Blob([bytes], { type: sample ? 'application/pdf' : DOCX }));
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = (sample ? 'ตัวอย่างการกรอก-' : 'แบบฟอร์มประวัติความเป็นมา-') + f.title + (sample ? '.pdf' : '.docx');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }
+
+  function getButton(kind, cls) {
+    return '<button type="button" class="btn ' + cls + '" data-hf-get="' + kind + '" aria-label="ดาวน์โหลดแบบฟอร์ม Word ' + esc(files(kind).title) + '">' +
+      icon('download', 16) + 'ดาวน์โหลดแบบฟอร์ม (Word)</button>';
+  }
+  function viewButton(kind, cls) {
+    return '<button type="button" class="btn ' + cls + '" data-hf-view="' + kind + '" aria-haspopup="dialog" aria-label="ดูตัวอย่างการกรอก ' + esc(files(kind).title) + '">' +
+      icon('eye', 16) + 'ดูตัวอย่างการกรอก</button>';
+  }
+
+  /** หน้าแรก: สองชุดเทียบกัน บอกว่าใช้กับรางวัลใด */
+  function landing(awards) {
+    var cards = ['place', 'product'].map(function (kind) {
+      var list = awards.filter(function (a) { return kindOf(a) === kind; });
+      if (!files(kind) || !list.length) return '';
+      return '<article class="hf-card"><h4>' + esc(files(kind).title) + '</h4><ul class="hf-for">' + list.map(function (a) {
+        return '<li><b>' + esc(a.code) + '</b><span>' + esc(a.short) + '</span></li>';
+      }).join('') + '</ul><div class="hf-acts">' + getButton(kind, 'btn-primary') + viewButton(kind, 'btn-outline') + '</div></article>';
+    }).join('');
+    return cards ? '<section class="card hist-forms" aria-labelledby="hf-h"><h3 id="hf-h">' + icon('file-text') + 'แบบฟอร์มประวัติความเป็นมา</h3>' +
+      '<p>ต้องแนบทุกประเภทรางวัล เลือกชุดที่ตรงกับรางวัลที่จะสมัคร กรอกใน Word แล้วแนบในขั้นตอน “ข้อมูลผู้สมัคร”</p>' +
+      '<div class="hf-grid">' + cards + '</div></section>' : '';
+  }
+
+  /** ช่องแนบในใบสมัคร: เฉพาะชุดของรางวัลที่กำลังสมัคร */
+  function slot(award) {
+    var kind = kindOf(award);
+    if (!files(kind)) return '';
+    return '<div class="slot-template"><p><b>ชุด' + esc(files(kind).title) + '</b> ดาวน์โหลด กรอกใน Word แล้วแนบกลับในช่องนี้</p>' +
+      '<div class="hf-acts">' + getButton(kind, 'btn-primary') + viewButton(kind, 'btn-tertiary') + '</div></div>';
+  }
+
+  function paper(f) {
+    return '<div class="hf-paper"><p class="hf-prov">' + esc(f.sample.province) + '</p>' + f.sample.parts.map(function (part) {
+      return '<section><h3>' + esc(part.h) + '</h3>' +
+        (part.p || []).map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') +
+        (part.li ? '<ul>' + part.li.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '') +
+        (part.tip ? '<p class="hf-tip">' + icon('info', 16) + '<span>' + esc(part.tip) + '</span></p>' : '') + '</section>';
+    }).join('') + '</div>';
+  }
+
+  function close() {
+    if (!viewer) return;
+    var v = viewer;
+    viewer = null;
+    document.removeEventListener('keydown', v.onKey, true);
+    v.wrap.remove();
+    if (v.prev && v.prev.focus && document.contains(v.prev)) v.prev.focus();
+  }
+  function view(kind) {
+    var f = files(kind);
+    if (!f) return;
+    close();
+    var wrap = document.createElement('div');
+    wrap.className = 'modal-back';
+    wrap.innerHTML = '<div class="modal file-view hf-view" role="dialog" aria-modal="true" aria-labelledby="hf-title">' +
+      '<div class="fv-h"><h2 id="hf-title">' + icon('file-text') + '<span>ตัวอย่างการกรอก · ' + esc(f.title) + '</span></h2>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-hf-close aria-label="ปิดตัวอย่าง">' + icon('x', 16) + 'ปิด</button></div>' +
+      '<div class="fv-body" tabindex="0" role="region" aria-label="ตัวอย่างแบบฟอร์มที่กรอกแล้ว"><p class="hf-note">ข้อมูลในตัวอย่างเป็นข้อมูลสมมติ ข้อความสีน้ำเงินคือคำแนะนำ ไม่ต้องใส่ในแบบฟอร์ม</p>' + paper(f) + '</div>' +
+      '<div class="fv-actions"><button type="button" class="btn btn-outline" data-hf-sample="' + kind + '">' + icon('download', 16) + 'ดาวน์โหลดตัวอย่าง (PDF)</button>' +
+      getButton(kind, 'btn-primary') + '</div></div>';
+    viewer = { wrap: wrap, prev: document.activeElement, onKey: function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      else if (e.key === 'Tab') { // วนโฟกัสอยู่ในกล่อง
+        var els = wrap.querySelectorAll('button, [tabindex="0"]'), first = els[0], last = els[els.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    } };
+    wrap.addEventListener('click', function (e) { if (e.target === wrap || e.target.closest('[data-hf-close]')) close(); });
+    document.addEventListener('keydown', viewer.onKey, true);
+    document.body.appendChild(wrap);
+    wrap.querySelector('[data-hf-close]').focus();
+  }
+
+  // ปุ่มอยู่ในหน้าที่วาดใหม่ได้เรื่อย ๆ จึงฟังที่ document ครั้งเดียว
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-hf-get], [data-hf-view], [data-hf-sample]');
+    if (!b) return;
+    if (b.hasAttribute('data-hf-view')) view(b.getAttribute('data-hf-view'));
+    else if (b.hasAttribute('data-hf-sample')) download(b.getAttribute('data-hf-sample'), 'sample');
+    else download(b.getAttribute('data-hf-get'), 'form');
+  });
+
+  return { landing: landing, slot: slot, kindOf: kindOf, close: close };
+})();
+</script>

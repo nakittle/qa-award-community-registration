@@ -32,3 +32,16 @@ const landing = '<!-- ไฟล์นี้สร้างโดย tools/assets
   '<script>\nvar QA_SCENES = ' + JSON.stringify(scenes, null, 1) + ';\n</script>\n';
 writeFileSync(join(ROOT, 'src', 'landing_img.html'), landing);
 console.log('src/landing_img.html', landing.length, 'bytes');
+
+// แบบฟอร์มประวัติความเป็นมา 2 ชุด + ตัวอย่างที่กรอกแล้ว (KBS-114) · สร้างไฟล์ใหม่ด้วย tools/forms.py แล้วรันสคริปต์นี้
+const samples = JSON.parse(readFileSync(join(ROOT, 'assets', 'forms', 'samples.json'), 'utf8'));
+const forms = {};
+for (const kind of ['place', 'product']) {
+  const b64 = (file) => readFileSync(join(ROOT, 'assets', 'forms', file)).toString('base64');
+  const { title, ...sample } = samples[kind];
+  forms[kind] = { title, sample, formDocx: b64('form-' + kind + '.docx'), samplePdf: b64('sample-' + kind + '.pdf') };
+}
+const formsOut = '<!-- ไฟล์นี้สร้างโดย tools/assets.mjs (npm run assets) ห้ามแก้เอง -->\n' +
+  '<script>\nvar QA_FORMS = ' + JSON.stringify(forms, null, 1).replace(/</g, '\\u003c') + ';\n</script>\n';
+writeFileSync(join(ROOT, 'src', 'forms.html'), formsOut);
+console.log('src/forms.html', formsOut.length, 'bytes');

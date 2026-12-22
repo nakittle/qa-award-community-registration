@@ -420,6 +420,25 @@
   .news-item .date { color: var(--gold-text); font-size: var(--text-label); }
   .prep { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); align-items: start; }
   .prep .card:only-child { grid-column: 1 / -1; }
+  /* แบบฟอร์มประวัติความเป็นมา 2 ชุด (KBS-114) */
+  .hf-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .landing .hist-forms { margin-top: var(--space-5); }
+  .hist-forms > h3 { display: flex; align-items: center; gap: var(--space-2); }
+  .hist-forms > h3 .icon { color: var(--link-text); }
+  .hist-forms > p { margin-top: var(--space-1); color: var(--muted-text); }
+  .hf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); margin-top: var(--space-5); }
+  .hf-card { display: flex; flex-direction: column; gap: var(--space-3); }
+  .hf-card + .hf-card { border-left: 1px solid var(--divider); padding-left: var(--space-6); }
+  .hf-card h4 { margin: 0; color: var(--c-midnight); font-size: var(--text-card); }
+  .hist-forms .hf-for { list-style: none; display: grid; gap: var(--space-2); margin: 0; padding: 0; color: var(--muted-text); }
+  .hf-for li { display: flex; align-items: baseline; gap: var(--space-3); }
+  .hf-for b { flex: none; width: 1.2em; color: var(--gold-text); font: 700 var(--text-card)/1 var(--font-display); }
+  .hf-card .hf-acts { margin-top: auto; padding-top: var(--space-2); }
+  @media (max-width: 767px) {
+    .hf-grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+    .hf-card + .hf-card { border-left: 0; padding-left: 0; border-top: 1px solid var(--divider); padding-top: var(--space-5); }
+    .hf-card .btn { width: 100%; }
+  }
   .prep li { padding-block: var(--space-1); }
   .prep .notice { margin: var(--space-5) 0 0; }
   .prep .notice h3 { color: inherit; font-size: var(--text-body); }
@@ -658,8 +677,9 @@
   /* แบบฟอร์มประวัติ + ภาพประกอบในขั้นข้อมูลผู้สมัคร (KBS-107) */
   .applicant .profile-files { border-top: 1px solid var(--divider); padding-top: var(--space-5); margin-top: var(--space-5); }
   .applicant .profile-files h3 { margin-bottom: var(--space-2); }
-  .slot-template { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-  .slot-template .hint { margin: 0; }
+  /* ดาวน์โหลดแบบฟอร์มและดูตัวอย่าง ก่อนปุ่มแนบ (KBS-114) */
+  .slot-template { display: grid; gap: var(--space-2); padding: var(--space-3); margin-bottom: var(--space-3); border-radius: var(--radius-control); background: var(--info-bg); }
+  .slot-template p { margin: 0; color: var(--body-text); }
   .item .profile-ref { display: flex; align-items: center; gap: var(--space-2); }
   .application legend { max-width: 100%; font: 600 var(--text-label)/var(--leading-body) var(--font-ui); }
   .application .input:not(textarea) { height: var(--control-height); }
@@ -1106,6 +1126,23 @@
   .fv-pdf { width: 100%; height: min(70vh, 720px); vertical-align: top; background: var(--surface-bg); } /* ไม่ใช้ display: block — แสดงข้อความแทนแล้วต้องสูงเท่าข้อความ */
   .fv-actions { display: flex; justify-content: flex-end; gap: var(--space-3); flex-wrap: wrap; }
   .fv-actions:empty { display: none; }
+  /* ตัวอย่างแบบฟอร์มที่กรอกแล้ว: หน้ากระดาษอ่านได้บนมือถือโดยไม่ต้องซูม (KBS-114) */
+  .modal.hf-view { max-width: min(820px, 100%); max-height: calc(100vh - var(--space-6)); max-height: calc(100dvh - var(--space-6)); }
+  .hf-view .fv-body { flex: 1; min-height: 0; padding: var(--space-4); }
+  .hf-view .hf-note { max-width: 42rem; margin: 0 auto var(--space-3); color: var(--muted-text); font-size: var(--text-label); }
+  .hf-paper { max-width: 42rem; margin: 0 auto; padding: var(--space-6) var(--space-7); background: var(--surface-bg); box-shadow: var(--shadow-card); color: var(--body-text); }
+  .hf-view .hf-prov { margin: 0 0 var(--space-4); text-align: center; font: 700 var(--text-card)/var(--leading-heading) var(--font-ui); }
+  .hf-paper section + section { margin-top: var(--space-4); }
+  .hf-paper h3 { margin: 0 0 var(--space-1); font-size: var(--text-body); color: var(--c-midnight); }
+  .hf-paper section > p:not(.hf-tip) { margin: 0; text-indent: 2em; }
+  .hf-paper ul { margin: 0; padding-left: 3em; }
+  .hf-paper .hf-tip { display: flex; gap: var(--space-2); align-items: flex-start; margin: var(--space-2) 0 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--info-bg); color: var(--info-text); font-size: var(--text-label); }
+  .hf-tip .icon { flex: none; margin-top: 2px; }
+  @media (max-width: 540px) {
+    .hf-view .fv-body { padding: var(--space-2); }
+    .hf-paper { padding: var(--space-4); }
+    .hf-view .fv-actions .btn { width: 100%; }
+  }
   .file-uploader .file-list li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
   .file-uploader img { max-width: 100%; max-height: 10rem; object-fit: contain; }
 

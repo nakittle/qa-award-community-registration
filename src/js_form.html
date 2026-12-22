@@ -200,7 +200,7 @@ var Form = (function () {
   }
 
   /** session หมดอายุระหว่างกรอก: หยุดบันทึกอัตโนมัติ (คำสั่งที่ค้างจะถูกเซิร์ฟเวอร์ปฏิเสธอยู่แล้ว) */
-  function reset() { closeViewer(); clearFileUI(); clearTimeout(saveTimer); dirty = false; uploading = {}; A = null; } // ปิดหน้าต่างดูไฟล์ด้วย (KBS-110 #6)
+  function reset() { closeViewer(); HistoryForm.close(); clearFileUI(); clearTimeout(saveTimer); dirty = false; uploading = {}; A = null; } // ปิดหน้าต่างดูไฟล์ด้วย (KBS-110 #6)
   /** ออกจากระบบ: ทิ้งข้อมูลที่ค้าง (เครื่องอาจใช้ร่วมกับผู้อื่น) */
   function forget() { unsaved = {}; reset(); }
 
@@ -736,19 +736,12 @@ var Form = (function () {
     return '<fieldset class="file-uploader slot' + (slot.required ? '' : ' opt-slot') + (canUp ? '' : ' readonly') +
       '" data-slot-box="' + key + '" aria-busy="' + !!uploading[slot.key] + '"><legend>' + esc(slot.label) +
       (slot.required ? ' <span class="req">* จำเป็น</span>' : '') + '</legend>' +
+      (slot.template && canUp ? HistoryForm.slot(AW) : '') + // ดาวน์โหลดก่อน แล้วค่อยแนบกลับ (KBS-114)
       (canUp ? '<div class="info"><div class="slot-hint" id="file-hint-' + uid + '">' + (slot.hint ? esc(slot.hint) + ' · ' : '') + esc(slot.image ? IMAGE_TYPES_TEXT : FILE_TYPES_TEXT) + ' · ไม่เกิน ' +
         esc(B.maxFileMb) + ' MB ต่อไฟล์</div><label for="up-' + uid + '" class="btn btn-outline"' + (gated ? ' data-gated' : '') + (off ? ' aria-disabled="true"' : '') + '>' + App.icon('upload') +
         (locked() ? 'แนบไฟล์เพิ่ม' : 'แนบไฟล์') + '<input id="up-' + uid + '" type="file" class="sr" multiple accept="' +
         esc(slot.image ? IMAGE_ACCEPT : ACCEPT) + '" aria-describedby="file-hint-' + uid + (gated ? ' profile-gate' : '') + '" data-up="' + key + '"' + (off ? ' disabled' : '') + '></label></div>' : '') +
-      (slot.template ? templateHtml() : '') + '<ul class="files file-list" aria-live="polite">' + files + '</ul></fieldset>';
-  }
-  /** ปุ่มดาวน์โหลดแบบฟอร์มตัวอย่าง (KBS-107) · ยังไม่ใส่ลิงก์ historyFormUrl ในแท็บตั้งค่า = ปุ่มกดไม่ได้ */
-  function templateHtml() {
-    var f = B.historyForm;
-    if (f) return '<div class="slot-template"><a class="btn btn-tertiary btn-sm" href="' + esc(f.download) + '" target="_blank" rel="noopener">' +
-      App.icon('download', 16) + 'ดาวน์โหลดแบบฟอร์มตัวอย่าง</a></div>';
-    return '<div class="slot-template"><button type="button" class="btn btn-tertiary btn-sm" disabled aria-disabled="true" aria-describedby="tpl-soon">' +
-      App.icon('download', 16) + 'ดาวน์โหลดแบบฟอร์มตัวอย่าง</button><span class="hint" id="tpl-soon">ไฟล์ตัวอย่างจะเปิดให้ดาวน์โหลดเร็ว ๆ นี้</span></div>';
+      '<ul class="files file-list" aria-live="polite">' + files + '</ul></fieldset>';
   }
 
   function itemHtml(item, uid, slotId) {

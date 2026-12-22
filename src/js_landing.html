@@ -126,9 +126,13 @@ var Landing = (function () {
   }
 
   function prepare() {
-    var dl = B.content.downloads || [], crit = criteriaFiles();
+    var hist = HistoryForm.landing(B.awards), crit = criteriaFiles();
+    // แถวแบบฟอร์มประวัติเดิมในแท็บเนื้อหาเว็บที่ยังไม่ใส่ลิงก์ ไม่ต้องแสดงซ้ำกับชุดที่มีให้ดาวน์โหลดแล้ว (KBS-114)
+    var dl = (B.content.downloads || []).filter(function (d) {
+      return !(hist && !webLink(d.link) && /^แบบฟอร์มประวัติ/.test(String(d.title || '').trim()));
+    });
     return '<section class="section" id="prepare" tabindex="-1"><div class="wrap">' +
-      banner('south', 'เอกสารที่ควรเตรียม', 'ดูเอกสารตามประเภทรางวัลและข้อกำหนดไฟล์ก่อนเริ่มสมัคร') + '<div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
+      banner('south', 'เอกสารที่ควรเตรียม', 'ดูเอกสารตามประเภทรางวัลและข้อกำหนดไฟล์ก่อนเริ่มสมัคร') + hist + '<div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
       '<div class="disclosures">' + B.awards.map(documents).join('') + '</div>' +
       '<div class="notice blue"><h3>' + icon('paperclip') + ' ข้อกำหนดไฟล์</h3>' +
       '<p>PDF, JPG, PNG, Word, Excel หรือ PowerPoint ไม่เกิน ' + esc(B.maxFileMb) + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ รวมไม่เกิน ' +
@@ -198,7 +202,7 @@ var Landing = (function () {
   }
 
   // ชิ้นที่ลอยขึ้นครั้งเดียวเมื่อเลื่อนถึง (KBS-92) · ลำดับตามหน้า
-  var REVEAL = ['.section .wrap > h2', '.section-banner', '.process-list > li', '.award-card', '.timeline > .tl', '.prep > *', '.news-item', '.faq', '.carousel', '.cta-band .wrap > *']
+  var REVEAL = ['.section .wrap > h2', '.section-banner', '.process-list > li', '.award-card', '.timeline > .tl', '.hist-forms', '.prep > *', '.news-item', '.faq', '.carousel', '.cta-band .wrap > *']
     .map(function (s) { return '.landing ' + s; }).join(', ');
 
   var observer, stepObserver, revealObserver, carTimer, motion, onMotionChange, onSpy;

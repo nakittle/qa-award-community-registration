@@ -328,6 +328,7 @@ var App = (function () {
     var root = document.getElementById('app');
     var changingEmail = document.getElementById('code-form') && S.auth && S.auth.step === 'email';
     Landing.unmount();
+    HistoryForm.close();
     var html;
     if (B.closed) html = header() + Portal.render() + (S.view === 'home' && !S.token ? footer() : ''); // เปิดเฉพาะเจ้าหน้าที่ (KBS-113)
     else if (S.view === 'home') html = header() + Landing.render() + footer();

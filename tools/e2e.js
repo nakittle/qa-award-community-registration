@@ -265,16 +265,46 @@
     await waitFor(function () { return $('[data-new="annual"]'); }, 'กลับหน้าคำขอของฉัน');
   });
 
+  /** กดปุ่มจริง: ดาวน์โหลดได้ไฟล์ Word/PDF ที่เปิดได้ · ตัวอย่างเปิดในกล่อง ปิดด้วย Esc แล้วโฟกัสกลับปุ่มเดิม (KBS-114) */
+  async function checkHistoryForm(root, kind) {
+    var got = [], click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () { if (this.download) got.push({ name: this.download, url: this.href }); else click.call(this); };
+    try {
+      root.querySelector('[data-hf-get="' + kind + '"]').click();
+      var viewBtn = root.querySelector('[data-hf-view="' + kind + '"]');
+      viewBtn.focus(); viewBtn.click();
+      assert($('.hf-view[role="dialog"] .hf-paper'), 'เปิดตัวอย่างในกล่อง');
+      assert(/ข้อมูลสมมติ/.test(text('.hf-note')) && $$('.hf-paper section').length >= 8, 'ตัวอย่างครบทุกหัวข้อ');
+      $('[data-hf-sample="' + kind + '"]').click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      assert(!$('.hf-view') && document.activeElement === viewBtn, 'Esc ปิดตัวอย่างและคืนโฟกัส');
+    } finally { HTMLAnchorElement.prototype.click = click; }
+    assert(got.length === 2 && /^แบบฟอร์มประวัติความเป็นมา-.*\.docx$/.test(got[0].name) && /^ตัวอย่างการกรอก-.*\.pdf$/.test(got[1].name), 'ชื่อไฟล์: ' + got.map(function (g) { return g.name; }).join());
+    var heads = await Promise.all(got.map(function (g) { return fetch(g.url).then(function (r) { return r.text(); }).then(function (t) { return t.slice(0, 4); }); }));
+    assert(heads[0].slice(0, 2) === 'PK' && heads[1] === '%PDF', 'เนื้อไฟล์ต้องเป็น Word และ PDF: ' + JSON.stringify(heads));
+  }
+
+  test('KBS-114 หน้าแรก: แบบฟอร์มประวัติ 2 ชุด ดาวน์โหลดและดูตัวอย่างได้', async function () {
+    App.go('home');
+    await waitFor(function () { return $('.hist-forms'); }, 'ส่วนแบบฟอร์มประวัติ');
+    assert($$('.hf-card').length === 2, 'ต้องมี 2 ชุด');
+    assert($$('.hf-card:first-child .hf-for b').map(function (b) { return b.textContent; }).join('') === 'AB' &&
+      $$('.hf-card:last-child .hf-for b').map(function (b) { return b.textContent; }).join('') === 'PE', 'ชุดสถานประกอบการ = A B · ชุดผลิตภัณฑ์ = P E');
+    await checkHistoryForm($$('.hf-card')[0], 'place');
+    await checkHistoryForm($$('.hf-card')[1], 'product');
+    App.go('portal');
+    await waitFor(function () { return $('[data-new="annual"]'); }, 'กลับหน้าคำขอของฉัน');
+  });
+
   test('สร้างคำขอประจำปี: เลขคำขอและขั้นตอนถูกต้อง', async function () {
     annualId = await create('annual');
     assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);
     assert($$('.step').length === 6, 'ต้องมี 6 ขั้นตอน (ข้อมูลผู้สมัคร + 4 หมวด + ตรวจทาน — ภาพประกอบอยู่ในขั้นแรก KBS-107)');
     assert(!$$('.step').some(function (b) { return /ภาพประกอบ/.test(b.textContent); }), 'ต้องไม่มีขั้นภาพประกอบแยก');
-    // KBS-107: ขั้นแรกมีแบบฟอร์มประวัติ + ภาพ 3 ภาพ · ปุ่มแบบฟอร์มตัวอย่างกดไม่ได้ (ยังไม่ใส่ลิงก์)
+    // KBS-107: ขั้นแรกมีแบบฟอร์มประวัติ + ภาพ 3 ภาพ · ดาวน์โหลดแบบฟอร์มและดูตัวอย่างได้ (KBS-114)
     ['4.1a', 'ph-product', 'ph-sign', 'ph-wide'].forEach(function (k) { assert($('.profile-files [data-slot-box="' + k + '"]'), 'ขั้นแรกต้องมีช่อง ' + k); });
-    var tpl = $('[data-slot-box="4.1a"] .slot-template button');
-    assert(tpl && tpl.disabled && /ดาวน์โหลดแบบฟอร์มตัวอย่าง/.test(tpl.textContent), 'ปุ่มแบบฟอร์มตัวอย่างต้องกดไม่ได้');
-    assert(/เร็ว ๆ นี้/.test(text('[data-slot-box="4.1a"] .slot-template')), 'บอกว่าไฟล์ตัวอย่างจะมาเร็ว ๆ นี้');
+    assert(/ชุดรางวัลสถานประกอบการ/.test(text('[data-slot-box="4.1a"] .slot-template')), 'รางวัลประจำปีต้องได้ชุดสถานประกอบการ');
+    await checkHistoryForm($('[data-slot-box="4.1a"]'), 'place');
   });
 
   test('KBS-31 ข้อมูลผู้สมัครยังไม่ครบ: ไปขั้นถัดไป/แนบไฟล์ไม่ได้ · จังหวัดเลือกจากรายการ', async function () {
@@ -685,6 +715,7 @@
 
   test('ผลิตภัณฑ์ดีเด่น: มูลค่าจำหน่าย และฉลากไม่ถูกต้องถูกตัดสิทธิ์', async function () {
     productId = await create('product');
+    assert(/ชุดรางวัลผลิตภัณฑ์/.test(text('[data-slot-box="3.5a"] .slot-template')), 'รางวัลผลิตภัณฑ์ต้องได้ชุดผลิตภัณฑ์ (KBS-114)');
     await fillApplicant('food');
     goStepTitled('เกณฑ์เฉพาะ');
     await waitFor(function () { return $('[data-calc="3.14"]'); }, 'ขั้นเกณฑ์เฉพาะ');

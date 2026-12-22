@@ -11,8 +11,8 @@ const SHARED = (() => { const g0 = makeGas(); g0.asOwner(() => g0.ctx.setup()); 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 function landing(B) {
   const App = { esc, icon: (n) => '<i data-i="' + n + '"></i>', B, S: {}, medal: () => '' };
-  const context = { App, window: {}, document: {} };
-  runInNewContext(SHARED + '\n' + read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
+  const context = { App, window: {}, document: { addEventListener() {} } };
+  runInNewContext(SHARED + '\n' + read('src/js_history.html').replace(/<\/?script>/g, '') + '\n' + read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
   return context.Landing.render();
 }
 function boot() {

@@ -89,7 +89,6 @@ function bootData_(page, full) {
     openMs: openDateMs_(), // null = ไม่ได้ตั้งวันเปิดรับ: ใบที่ส่งแล้วนับปีถึงวันที่ส่ง (KBS-110 #9)
     awards: QA_AWARD_ORDER.map(function (id) { return QA_AWARDS[id]; }),
     criteriaPdf: criteriaPdfs_(all),
-    historyForm: driveLinks_(all.historyFormUrl), // KBS-107
     productTypes: QA_PRODUCT_TYPES,
     herbForms: QA_HERB_FORMS,
     levelPct: QA_LEVEL_PCT,
@@ -113,7 +112,7 @@ function criteriaPdfs_(s) {
   return out;
 }
 
-/** ลิงก์ไฟล์จากแท็บ "ตั้งค่า" → { view, download } · ไม่ใช่ https = null (ใช้กับ PDF เกณฑ์ และแบบฟอร์มประวัติตัวอย่าง KBS-107) */
+/** ลิงก์ไฟล์จากแท็บ "ตั้งค่า" → { view, download } · ไม่ใช่ https = null */
 function driveLinks_(value) {
   var url = String(value || '').trim();
   if (!/^https:\/\/\S+$/i.test(url)) return null;
