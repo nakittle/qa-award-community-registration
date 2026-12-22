@@ -8,8 +8,7 @@ const EMAIL = 'owner@example.com';
 const MIME = {
   pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint'
+  doc: 'application/msword'
 };
 const b64 = (...parts) => Buffer.concat(parts.map((p) => Buffer.from(p))).toString('base64');
 const PDF = b64('%PDF-1.4 test file');
@@ -76,7 +75,8 @@ test('อีเมลแปลกที่ส่งถึงคนอื่น�
 
 test('ชื่อไฟล์: นามสกุลตรงกับเนื้อไฟล์เสมอ ไม่มีอักขระซ่อน/กลับทิศ ชื่อยาวไม่ตัดนามสกุล (KBS-73)', () => {
   const g = fresh(), t = session(g), id = draft(g, t);
-  const up = (name, mime, body) => g.call('apiUpload', t, id, '1.1a', name, mime, body).file;
+  const slotOf = (mime) => (mime === MIME.doc ? '4.1a' : '1.1a'); // Word แนบได้เฉพาะแบบฟอร์มประวัติ (KBS-126)
+  const up = (name, mime, body) => g.call('apiUpload', t, id, slotOf(mime), name, mime, body).file;
   const OLE = b64(OLE_HEAD);
   const cases = [
     ['certificate.hta', MIME.pdf, PDF, 'certificate.hta.pdf'],
@@ -94,7 +94,7 @@ test('ชื่อไฟล์: นามสกุลตรงกับเนื
   for (const [name, mime, body, want] of cases) {
     const f = up(name, mime, body);
     assert.equal(f.name, want);
-    assert.equal(g.drive.files.get(f.id).blob.name, '1.1a_' + want, 'ชื่อใน Drive');
+    assert.equal(g.drive.files.get(f.id).blob.name, (mime === MIME.doc ? id + '_' : '') + slotOf(mime) + '_' + want, 'ชื่อใน Drive');
   }
   const long = up('ก'.repeat(200) + '.pdf', MIME.pdf, PDF).name;
   assert.equal(long.length, 120);
@@ -114,23 +114,23 @@ test('ระบบเจ้าหน้าที่: ไฟล์ที่เก
 
 test('ไฟล์ Office ที่มีมาโครถูกปฏิเสธ แม้เปลี่ยนนามสกุลหรือเป็นแบบเก่า (KBS-73)', () => {
   const g = fresh(), t = session(g), id = draft(g, t);
-  const up = (name, mime, body) => g.call('apiUpload', t, id, '1.1a', name, mime, body).file;
+  const up = (name, mime, body) => g.call('apiUpload', t, id, '4.1a', name, mime, body).file; // ช่องเดียวที่รับ Word (KBS-126)
   const types = '[Content_Types].xml';
   const zip = (...names) => b64(ZIP_HEAD, Buffer.alloc(22), names.join('\0'), [0x50, 0x4b, 0x01, 0x02], names.join('\0'));
   const vba = (hasMacros) => Buffer.from('1f00ff0314000000' + '020000040c000000' + '05000000' + (hasMacros ? '01000000' : '00000000') + '02000000', 'hex');
   const before = g.drive.files.size;
   throws(() => up('แผน.docx', MIME.docx, zip(types, 'word/vbaProject.bin')), /มีมาโคร.*PDF/);
-  throws(() => up('แผน.xlsx', MIME.xlsx, zip(types, 'xl/VBAPROJECT.BIN')), /มีมาโคร/);
+  throws(() => up('แผน.docx', MIME.docx, zip(types, 'xl/VBAPROJECT.BIN')), /มีมาโคร/); // Excel ที่เปลี่ยนชื่อเป็น .docx
   // รายการอยู่ห่างจากท้ายไฟล์เกิน 64 KB ก็ต้องเจอ
   throws(() => up('แผน.docx', MIME.docx, b64(ZIP_HEAD, 'word/vbaProject.bin', Buffer.alloc(70000), types)), /มีมาโคร/);
   throws(() => up('แผน.doc', MIME.doc, b64(OLE_HEAD, oleEntry('Root Entry', 5), oleEntry('Macros', 1), oleEntry('_VBA_PROJECT', 2))), /มีมาโคร/);
-  throws(() => up('แผน.xls', MIME.xls, b64(OLE_HEAD, oleEntry('Workbook', 2), oleEntry('_vba_project', 2))), /มีมาโคร/);
-  throws(() => up('แผน.ppt', MIME.ppt, b64(OLE_HEAD, oleEntry('PowerPoint Document', 2), 'x', vba(true))), /มีมาโคร/);
+  throws(() => up('แผน.doc', MIME.doc, b64(OLE_HEAD, oleEntry('Workbook', 2), oleEntry('_vba_project', 2))), /มีมาโคร/);
+  throws(() => up('แผน.doc', MIME.doc, b64(OLE_HEAD, oleEntry('PowerPoint Document', 2), 'x', vba(true))), /มีมาโคร/);
   assert.equal(g.drive.files.size, before, 'ไฟล์ที่ถูกปฏิเสธต้องไม่ลง Drive');
   // ไม่มีมาโคร → รับ
   up('แผน.docx', MIME.docx, zip(types, 'word/document.xml'));
   up('แผน.doc', MIME.doc, b64(OLE_HEAD, oleEntry('WordDocument', 2), 'x', Buffer.from('พูดถึง _VBA_PROJECT ในเนื้อหา', 'utf16le'), Buffer.alloc(200)));
-  up('แผน.ppt', MIME.ppt, b64(OLE_HEAD, oleEntry('PowerPoint Document', 2), 'x', vba(false)));
+  up('แผน.doc', MIME.doc, b64(OLE_HEAD, oleEntry('PowerPoint Document', 2), 'x', vba(false)));
 });
 
 test('ชื่อพิเศษของ JavaScript (constructor ฯลฯ) ไม่ผ่านเป็นประเภทรางวัล จังหวัด ชนิดไฟล์ หรือข้อคำตอบ (KBS-73)', () => {

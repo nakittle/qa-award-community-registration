@@ -50,6 +50,7 @@ const FILE_KINDS = [
   { kind: 'image', ext: 'jpg', mime: 'image/jpeg', b64: JPG },
   { kind: 'office', ext: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', b64: DOCX }
 ];
+const AI_KIND = { kind: 'image', ext: 'ai', mime: 'application/illustrator', b64: PDF }; // Word แนบได้เฉพาะแบบฟอร์มประวัติ ช่องอื่นใช้ .ai แทน (KBS-126)
 const STAGES = ['applicant', 'gates', 'files', 'ready'];
 
 const bkk = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
@@ -208,7 +209,8 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
     for (const slot of canUpload ? uploads : []) {
       const copies = R.chance(0.15) ? 2 : 1;
       for (let c = 0; c < copies; c++) {
-        const fk = R.weighted([[FILE_KINDS[0], 70], [FILE_KINDS[1], 22], [FILE_KINDS[2], 8]]);
+        let fk = R.weighted([[FILE_KINDS[0], 70], [FILE_KINDS[1], 22], [FILE_KINDS[2], 8]]);
+        if (fk.kind === 'office' && !items.some((it) => (it.files || []).some((f) => f.key === slot && f.template))) fk = AI_KIND;
         const up = g.call('apiUpload', tok(email), id, slot, `ทดสอบ-${slot}-${c + 1}.${fk.ext}`, fk.mime, fk.b64);
         const kb = Math.round(Math.exp(R.next() * Math.log(9000 / 40)) * 40); // 40 KB – 9 MB
         setFileSize(g, up.file.id, kb);

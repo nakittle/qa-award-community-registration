@@ -14,21 +14,21 @@ var STORAGE_WARN_RATIO = 0.9; // ใช้พื้นที่รวมถึ�
 var STORAGE_FULL_MSG = 'พื้นที่เก็บไฟล์ของระบบเต็มแล้ว ขณะนี้แนบไฟล์เพิ่มไม่ได้ กรุณาแจ้งผู้ดูแลระบบ';
 var FILE_LIMIT_MSG = 'ใบสมัครนี้แนบไฟล์ครบ ' + MAX_FILES_PER_APP + ' ไฟล์แล้ว กรุณาลบไฟล์ที่ไม่ใช้ หรือรวมหลายหน้าเป็น PDF ไฟล์เดียว';
 var MAX_JSON_CHARS = 45000; // 1 เซลล์ใน Google Sheets เก็บได้ไม่เกิน 50,000 ตัวอักษร
-// ชนิดไฟล์ที่รับ → ชื่อที่แสดงในข้อความ และรูปแบบเนื้อไฟล์ (pdf/jpg/png ตรวจไบต์ตรง ๆ · Office แบบใหม่ = ZIP, แบบเก่า = OLE)
-// ไม่รับไฟล์ที่มีมาโคร (.docm/.xlsm/.pptm)
+// ชนิดไฟล์ที่รับ → ชื่อที่แสดงในข้อความ และรูปแบบเนื้อไฟล์ (pdf/jpg/png/ai ตรวจไบต์ตรง ๆ · Word แบบใหม่ = ZIP, แบบเก่า = OLE)
+// KBS-126: ทุกช่องรับ PDF JPG PNG AI · word = เฉพาะช่องแบบฟอร์มประวัติความเป็นมา (template) · ช่องภาพประกอบรับเฉพาะ JPG PNG
+// Word/Excel/PowerPoint ที่แนบไว้ก่อนหน้านี้ยังเปิดดูและดาวน์โหลดได้ · ไม่รับไฟล์ที่มีมาโคร (.docm)
 var ALLOWED_MIME = {
   'application/pdf': { label: 'PDF', kind: 'pdf' },
   'image/jpeg': { label: 'JPG', kind: 'image' },
   'image/png': { label: 'PNG', kind: 'image' },
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { label: 'Word', kind: 'ooxml' },
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { label: 'Excel', kind: 'ooxml' },
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': { label: 'PowerPoint', kind: 'ooxml' },
-  'application/msword': { label: 'Word', kind: 'ole' },
-  'application/vnd.ms-excel': { label: 'Excel', kind: 'ole' },
-  'application/vnd.ms-powerpoint': { label: 'PowerPoint', kind: 'ole' }
+  'application/illustrator': { label: 'AI', kind: 'ai' }, // = AI_MIME (Store.gs)
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { label: 'Word', kind: 'ooxml', word: true },
+  'application/msword': { label: 'Word', kind: 'ole', word: true }
 };
-var ALLOWED_TYPES_TEXT = 'PDF, JPG, PNG, Word, Excel หรือ PowerPoint';
-var MACRO_MSG = 'ไฟล์นี้มีมาโคร ระบบไม่รับเพื่อความปลอดภัย กรุณาบันทึกเป็น PDF หรือไฟล์แบบใหม่ที่ไม่มีมาโคร (.docx .xlsx .pptx) แล้วแนบอีกครั้ง';
+var ALLOWED_TYPES_TEXT = 'PDF, JPG, PNG หรือ AI';
+var TYPE_MSG = 'รับเฉพาะไฟล์ ' + ALLOWED_TYPES_TEXT + ' ไฟล์ชนิดอื่นกรุณาบันทึกเป็น PDF ก่อนแนบ';
+var WORD_MSG = 'ช่องนี้รับเฉพาะไฟล์ ' + ALLOWED_TYPES_TEXT + ' (ไฟล์ Word แนบได้เฉพาะแบบฟอร์มประวัติความเป็นมา) กรุณาบันทึกเป็น PDF ก่อนแนบ';
+var MACRO_MSG = 'ไฟล์นี้มีมาโคร ระบบไม่รับเพื่อความปลอดภัย กรุณาบันทึกเป็น PDF หรือ Word แบบใหม่ที่ไม่มีมาโคร (.docx) แล้วแนบอีกครั้ง';
 var APPLICANT_KEYS = ['productType', 'herbForm', 'name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense',
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
 var REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'province', 'siteLicense',
@@ -380,7 +380,7 @@ function slotInfo_(award, slotKey) {
     var items = award.sections[s].items;
     for (var i = 0; i < items.length; i++) {
       var fl = items[i].files || [];
-      for (var f = 0; f < fl.length; f++) if (fl[f].key === slotKey) return { key: slotKey, item: items[i].id, label: fl[f].label, section: s };
+      for (var f = 0; f < fl.length; f++) if (fl[f].key === slotKey) return { key: slotKey, item: items[i].id, label: fl[f].label, section: s, word: !!fl[f].template };
     }
   }
   var ph = award.photos || []; // ภาพประกอบการนำเสนอ: ไม่อยู่ในหมวดใด (KBS-104)
@@ -402,11 +402,10 @@ function sniffMime_(bytes) {
   if (bytes.length >= 3 && b(0) === 0xff && b(1) === 0xd8 && b(2) === 0xff) return 'image/jpeg';
   if (bytes.length >= 8 && b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4e && b(3) === 0x47 &&
     b(4) === 0x0d && b(5) === 0x0a && b(6) === 0x1a && b(7) === 0x0a) return 'image/png';
-  // PDF: "%PDF-" อยู่ภายใน 1024 ไบต์แรก (มาตรฐานยอมให้มีข้อมูลนำหน้า)
-  var n = Math.min(bytes.length - 4, 1024);
-  for (var i = 0; i < n; i++) {
-    if (b(i) === 0x25 && b(i + 1) === 0x50 && b(i + 2) === 0x44 && b(i + 3) === 0x46 && b(i + 4) === 0x2d) return 'application/pdf';
-  }
+  if (hasPdfHead_(bytes)) return 'application/pdf';
+  // .ai รุ่นเก่าหรือบันทึกแบบไม่ฝัง PDF: ขึ้นต้นด้วย "%!PS-Adobe" (KBS-126)
+  var PS = '%!PS-Adobe';
+  if (bytes.length >= PS.length && PS.split('').every(function (c, k) { return b(k) === c.charCodeAt(0); })) return 'application/postscript';
   // Office แบบเก่า (.doc/.xls/.ppt): OLE D0 CF 11 E0 A1 B1 1A E1
   var OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
   if (bytes.length >= 8 && OLE.every(function (v, k) { return b(k) === v; })) return 'ole';
@@ -422,11 +421,12 @@ function sniffMime_(bytes) {
   return null;
 }
 
-/** ชนิดที่จะเก็บใน Drive: รูป/PDF ใช้ชนิดจริงจากเนื้อไฟล์ · Office ต้องเนื้อไฟล์ตรงรูปแบบของนามสกุล — ไม่ตรงคืน null */
+/** ชนิดที่จะเก็บใน Drive: รูป/PDF ใช้ชนิดจริงจากเนื้อไฟล์ · Word และ AI ต้องเนื้อไฟล์ตรงรูปแบบของนามสกุล — ไม่ตรงคืน null */
 function storedMime_(declared, sniffed) {
   var want = own_(ALLOWED_MIME, declared);
   if (!want || !sniffed) return null;
   if (want.kind === 'ooxml' || want.kind === 'ole') return sniffed === want.kind ? declared : null;
+  if (want.kind === 'ai') return sniffed === 'application/pdf' || sniffed === 'application/postscript' ? declared : null;
   if (want.kind === 'pdf') return sniffed === 'application/pdf' ? sniffed : null;
   return sniffed === 'image/jpeg' || sniffed === 'image/png' ? sniffed : null; // รูปที่ตั้งนามสกุลสลับกัน เก็บตามชนิดจริง
 }
@@ -521,7 +521,7 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   var email = sessionEmail_(token);
   mimeType = String(mimeType || '');
   var type = own_(ALLOWED_MIME, mimeType);
-  if (!type) throw new Error('รับเฉพาะไฟล์ ' + ALLOWED_TYPES_TEXT);
+  if (!type) throw new Error(TYPE_MSG);
   var b64 = String(base64 || '');
   if (!b64) throw new Error('ไฟล์ว่างเปล่า');
   if (b64.length * 3 / 4 > MAX_FILE_BYTES + 3) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
@@ -538,6 +538,7 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     var slot = slotInfo_(award, slotKey);
     if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
     if (slot.image && type.kind !== 'image') throw new Error('ช่อง "' + slot.label + '" รับเฉพาะรูปภาพ JPG หรือ PNG'); // KBS-104
+    if (type.word && !slot.word) throw new Error(WORD_MSG); // KBS-126
     if (hit.obj.status === STATUS_SUBMITTED) docReqUploadCheck_(hit.obj, slot); // ส่งแล้ว: เฉพาะข้อที่ขอเอกสารเพิ่ม
     else if (!w.open) throw new Error('แนบไฟล์ไม่ได้: ' + w.reason);
     else if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
@@ -653,9 +654,10 @@ function apiGetFile_(token, id, fileId) {
   if (size > APP_FILE_MAX_BYTES) throw new Error('ไฟล์ใหญ่เกินกว่าจะเปิดในหน้านี้ได้ (' + Math.round(size / 1048576) + ' MB)');
   var blob = file.getBlob();
   var mime = String(file.getMimeType() || blob.getContentType() || 'application/octet-stream');
+  var bytes = blob.getBytes(), shown = webMime_(mime, bytes);
   return {
-    name: safeFileName_(rec.name || file.getName(), mime), mime: mime, size: size, // นามสกุลตรงกับชนิดไฟล์เสมอ
-    preview: APP_FILE_PREVIEW.test(mime), b64: Utilities.base64Encode(blob.getBytes())
+    name: safeFileName_(rec.name || file.getName(), mime), mime: shown, size: size, // นามสกุลตรงกับชนิดไฟล์เสมอ
+    preview: APP_FILE_PREVIEW.test(shown), b64: Utilities.base64Encode(bytes)
   };
 }
 

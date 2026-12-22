@@ -403,6 +403,22 @@ test('ไฟล์หลักฐาน: ชื่อที่ใช้ดาว
   assert.equal(g.call('apiReviewFile', reviewer, app.id, f.id).name, 'certificate.hta.pdf');
 });
 
+test('ไฟล์หลักฐาน AI: แบบที่ฝัง PDF แสดงในหน้าเหมือน PDF ชื่อที่ดาวน์โหลดยังเป็น .ai · แบบ PostScript ให้ดาวน์โหลด (KBS-126)', async () => {
+  const { g, app, reviewer, open } = await setup();
+  const f = Object.values(open.files).flat().find((x) => /\.pdf$/.test(x.name)), file = g.drive.files.get(f.id);
+  const sh = g.sheets.get('ไฟล์แนบ');
+  sh.rows.find((r) => r[7] === f.id)[sh.rows[0].indexOf('ชื่อไฟล์')] = 'ฉลาก.ai';
+  const got = (mime, text) => {
+    file.blob.mime = mime; file.blob.bytes = Array.from(Buffer.from(text));
+    const r = g.call('apiReviewFile', reviewer, app.id, f.id);
+    return [r.name, r.mime, r.preview];
+  };
+  assert.deepEqual(got('application/illustrator', '%PDF-1.6 x'), ['ฉลาก.ai', 'application/pdf', true]);
+  assert.deepEqual(got('application/illustrator', '%!PS-Adobe-3.0'), ['ฉลาก.ai', 'application/illustrator', false]);
+  // Drive อาจบอกชนิดของ .ai เป็น PostScript
+  assert.deepEqual(got('application/postscript', '%PDF-1.6 x'), ['ฉลาก.ai', 'application/pdf', true]);
+});
+
 test('ไฟล์หลักฐาน: ส่งผ่านเว็บแอปเฉพาะไฟล์ของคำขอนั้น · ตรวจสิทธิ์ทุกครั้ง · ไฟล์หาย/ถังขยะแจ้ง "เปิดไฟล์ไม่ได้"', async () => {
   const { g, app, admin, reviewer, open } = await setup();
   const all = Object.values(open.files).flat();

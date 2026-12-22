@@ -237,10 +237,28 @@ var FILE_EXTS = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
   'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['pptx'],
   'application/msword': ['doc'],
+  'application/illustrator': ['ai'], // AI_MIME (KBS-126)
+  'application/postscript': ['ai'], // Drive อาจบอกชนิดของ .ai เป็นตัวนี้
   'application/vnd.ms-excel': ['xls'],
   'application/vnd.ms-powerpoint': ['ppt']
 };
 var FILE_NAME_MAX = 120;
+var AI_MIME = 'application/illustrator'; // ไฟล์ Illustrator (.ai) — KBS-126
+
+/** มี "%PDF-" ภายใน 1024 ไบต์แรกไหม (มาตรฐานยอมให้มีข้อมูลนำหน้า) · ไบต์ของ Apps Script มีเครื่องหมาย จึง & 0xff */
+function hasPdfHead_(bytes) {
+  var n = Math.min(bytes.length - 4, 1024);
+  for (var i = 0; i < n; i++) {
+    if ((bytes[i] & 0xff) === 0x25 && (bytes[i + 1] & 0xff) === 0x50 && (bytes[i + 2] & 0xff) === 0x44 &&
+      (bytes[i + 3] & 0xff) === 0x46 && (bytes[i + 4] & 0xff) === 0x2d) return true;
+  }
+  return false;
+}
+
+/** ชนิดที่ส่งให้หน้าเว็บ: .ai ที่ฝัง PDF ไว้ (ค่าปกติของ Illustrator) แสดงด้วยตัวแสดง PDF ได้เลย (KBS-126) */
+function webMime_(mime, bytes) {
+  return (mime === AI_MIME || mime === 'application/postscript') && hasPdfHead_(bytes) ? 'application/pdf' : mime;
+}
 
 /**
  * ชื่อไฟล์ที่เจ้าหน้าที่ดาวน์โหลดไปเปิดได้ปลอดภัย (KBS-73): นามสกุลตรงกับชนิดไฟล์ที่ตรวจจากเนื้อไฟล์เสมอ
