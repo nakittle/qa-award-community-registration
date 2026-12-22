@@ -181,6 +181,7 @@
     assert(App.S.email === EMAIL, 'อีเมลต้องเป็นตัวพิมพ์เล็ก');
     assert($$('[data-new]').length === 4, 'ต้องมีปุ่มสร้าง 4 ประเภท');
     assert(!$('.app-list'), 'ยังไม่ควรมีรายการ');
+    assert(/ยังไม่มีใบสมัครในอีเมลนี้/.test(text('#app')), 'หน้าว่างใช้คำว่าใบสมัคร (KBS-118)');
   });
 
   test('มาจากปุ่ม "สมัครประเภทนี้": เน้นประเภทนั้นพร้อมป้ายบอก · เข้าทางอื่นไม่ค้างไฮไลต์', async function () {
@@ -208,13 +209,13 @@
     await waitFor(function () { return $('.modal .modal-notice'); }, 'popup เงื่อนไข');
     assert(text('.modal .modal-notice') === notice, 'popup ต้องแจ้งเงื่อนไข: ' + text('.modal .modal-notice'));
     assert($('.modal').getAttribute('aria-describedby') === 'modal-notice', 'โปรแกรมอ่านหน้าจออ่านเงื่อนไขด้วย');
-    assert(text('.modal [data-ans="1"]') === 'มีคุณสมบัติครบ สร้างคำขอ', 'ปุ่มยืนยันต้องย้ำว่ามีคุณสมบัติ');
+    assert(text('.modal [data-ans="1"]') === 'มีคุณสมบัติครบ สร้างใบสมัคร', 'ปุ่มยืนยันต้องย้ำว่ามีคุณสมบัติ');
     click('.modal [data-ans="0"]');
     await waitFor(function () { return !$('.modal'); }, 'ปิด popup');
     assert(!$('.app-list') && $('.choose-grid'), 'ยกเลิกแล้วต้องไม่สร้างคำขอ');
     click('[data-new="annual"]');
     await waitFor(function () { return $('.modal [data-ans="1"]'); }, 'popup ประเภท A');
-    assert(!$('.modal .modal-notice') && text('.modal [data-ans="1"]') === 'สร้างคำขอ', 'ประเภทอื่นถามแบบเดิม');
+    assert(!$('.modal .modal-notice') && text('.modal [data-ans="1"]') === 'สร้างใบสมัคร', 'ประเภทอื่นถามแบบเดิม');
     click('.modal [data-ans="0"]');
     await waitFor(function () { return !$('.modal'); }, 'ปิด popup ประเภท A');
     App.go('home');

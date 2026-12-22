@@ -29,6 +29,16 @@ test('หน้าใบสมัครของฉันใช้คำว่�
   }
 });
 
+test('หน้ารายการและหน้าแรกใช้คำว่า "ใบสมัคร" คงไว้เฉพาะ "เลขคำขอ" (KBS-118)', () => {
+  const visible = (f) => read('src/' + f).replace(/\/\*[^]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  for (const f of ['js_portal.html', 'js_landing.html', 'js_about.html']) assert.deepEqual(visible(f).match(/.{0,20}(?<!เลข)คำขอ.{0,20}/g), null, f);
+  assert.doesNotMatch(visible('js_form.html'), /ติดตามคำขอ/);
+  assert.match(visible('js_portal.html'), /สร้างเลขคำขอ/, 'เลขคำขอยังใช้คำเดิม');
+  const faq = boot().content.faq.map((x) => x.title + ' ' + (x.detail || x.body || '')).join(' ');
+  assert.match(faq, /ยื่นได้กี่ใบสมัคร/);
+  assert.doesNotMatch(faq, /คำขอ/);
+});
+
 test('ส่วนดาวน์โหลด: ลิงก์โฟลเดอร์ Google Drive ปุ่มเป็น "เปิดดู" · ลิงก์ไฟล์ยังเป็น "ดาวน์โหลด"', () => {
   const B = boot();
   B.content.downloads = [

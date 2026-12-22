@@ -36,7 +36,7 @@ test('KBS-112 ภาพสถานที่สำคัญอยู่ใน He
   assert.match(html, /id="awards"[^]*?scene-north[^]*?<h2>ประเภทรางวัล<\/h2>/);
   assert.match(html, /id="prepare"[^]*?scene-south[^]*?<h2>เอกสารที่ควรเตรียม<\/h2>/);
   assert.match(html, /<section class="cta-band"><picture class="scene scene-close"[^]*เริ่มสมัครรางวัล/);
-  assert.match(renderLanding(false), /scene-close[^]*ติดตามคำขอของคุณ/);
+  assert.match(renderLanding(false), /scene-close[^]*ติดตามใบสมัครของคุณ/);
   assert.doesNotMatch(read('src/js_landing.html') + css, /landing-art|art-trace|art-draw/);
   // โหลดไฟล์ภาพไม่ได้: หน้ายังครบ ไม่มีรูปแตก
   const bare = renderLanding(true, {});

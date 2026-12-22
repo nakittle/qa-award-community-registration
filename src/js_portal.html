@@ -124,7 +124,7 @@ var Portal = (function () {
         '<p class="login-help">หากไม่ได้รับอีเมล ให้ตรวจกล่องจดหมายขยะ (Spam) เจ้าหน้าที่จะไม่ขอรหัสนี้จากคุณ</p>';
     } else {
       form = '<p class="login-intro" id="email-help">' + (B.closed ? 'ช่วงนี้เข้าได้เฉพาะเจ้าหน้าที่และผู้ทดสอบ กรอกอีเมลที่อยู่ในรายชื่อเพื่อรับรหัสยืนยัน 6 หลัก' :
-          'กรอกอีเมลของผู้ประสานงานเพื่อรับรหัสยืนยัน 6 หลัก ใช้อีเมลเดิมเพื่อกลับมาแก้ไขหรือยื่นคำขอเพิ่ม') + '</p>' +
+          'กรอกอีเมลของผู้ประสานงานเพื่อรับรหัสยืนยัน 6 หลัก ใช้อีเมลเดิมเพื่อกลับมาแก้ไขหรือยื่นใบสมัครเพิ่ม') + '</p>' +
         '<form id="login-form"><div class="field"><label for="email">อีเมล <span class="req">(จำเป็น)</span></label>' +
         '<input class="input" id="email" type="email" required autocomplete="email" maxlength="200" placeholder="name@example.com" aria-describedby="email-help login-feedback" value="' +
         esc(a.email || '') + '"' + disabled + '></div>' + submit + '</form>' +
@@ -193,8 +193,8 @@ var Portal = (function () {
   }
 
   function appTable(apps) {
-    var headings = ['สถานประกอบการและรางวัล', 'วันที่และเวลา', 'คะแนน', 'สถานะคำขอ', 'ดำเนินการ'];
-    return '<section class="app-list" aria-labelledby="list-title"><h2 id="list-title">รายการคำขอ</h2>' +
+    var headings = ['สถานประกอบการและรางวัล', 'วันที่และเวลา', 'คะแนน', 'สถานะใบสมัคร', 'ดำเนินการ'];
+    return '<section class="app-list" aria-labelledby="list-title"><h2 id="list-title">รายการใบสมัคร</h2>' +
       '<div class="table-scroll"><table class="data-table" role="table"><caption class="sr">รายการใบสมัครของฉัน</caption>' +
       '<thead role="rowgroup"><tr role="row">' + headings.map(function (h) {
         return '<th scope="col" role="columnheader">' + h + '</th>';
@@ -244,11 +244,11 @@ var Portal = (function () {
       (period && (win.open || apps.length) ? '<p class="application-period">' + App.icon('calendar', 16) + esc(period) + '</p>' : '') +
       '</div><div class="app-header-actions">' + actions + '</div></header>';
     if (!apps.length) {
-      return header + '<div class="empty-state">' + App.icon('file-text', 32) + '<h2>ยังไม่มีคำขอในอีเมลนี้</h2>' +
+      return header + '<div class="empty-state">' + App.icon('file-text', 32) + '<h2>ยังไม่มีใบสมัครในอีเมลนี้</h2>' +
         (win.open ? '<p>เลือกประเภทรางวัลด้านล่างเพื่อเริ่มสมัคร</p>' : '') + '</div>' + chooser();
     }
-    var summary = '<dl class="request-summary" aria-label="สรุปคำขอ">' +
-      summaryCard('คำขอทั้งหมด', 'file-text', apps.length) + summaryCard('ร่าง', 'pencil', counts.draft) +
+    var summary = '<dl class="request-summary" aria-label="สรุปใบสมัคร">' +
+      summaryCard('ใบสมัครทั้งหมด', 'file-text', apps.length) + summaryCard('ร่าง', 'pencil', counts.draft) +
       summaryCard('ตรวจเอกสาร', 'search', counts.review) + summaryCard('ต้องดำเนินการ', 'alert-circle', counts.docs, counts.docs > 0) + '</dl>';
     var table = appTable(urgent.concat(rest));
     return header + summary + (S.preAward ? chooser() + table : table + chooser());
@@ -262,10 +262,10 @@ var Portal = (function () {
     }
     if (S.token && S.apps === null && loadErr) {
       body = '<div class="login-card error-state" role="alert">' + App.icon('alert-circle', 32) +
-        '<h1>โหลดรายการคำขอไม่สำเร็จ</h1><p id="load-err">' + esc(loadErr) + '</p>' +
+        '<h1>โหลดรายการใบสมัครไม่สำเร็จ</h1><p id="load-err">' + esc(loadErr) + '</p>' +
         '<button class="btn btn-primary" id="load-retry">ลองใหม่</button></div>';
     } else if (S.token && S.apps === null) {
-      body = '<div class="portal-loading" role="status" aria-live="polite" aria-busy="true">กำลังโหลดคำขอ…' +
+      body = '<div class="portal-loading" role="status" aria-live="polite" aria-busy="true">กำลังโหลดใบสมัคร…' +
         '<div aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-block"></span>' +
         '<span class="skeleton skeleton-block"></span></div></div>';
     } else if (S.token && S.apps) body = listView();
@@ -280,7 +280,7 @@ var Portal = (function () {
   function openApp(id) {
     var token = S.token;
     var gone = function () { return S.token !== token || S.view !== 'portal'; }; // ออกจากระบบหรือไปหน้าอื่นแล้วระหว่างรอ: ไม่แสดงใบสมัคร (KBS-94)
-    document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังเปิดคำขอ ' + esc(id) + '…</div>';
+    document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังเปิดใบสมัคร ' + esc(id) + '…</div>';
     Form.settled(id).then(function () { return gone() ? null : App.api('apiGetApp', token, id); }).then(function (r) {
       if (!gone()) Form.open(r);
     }).catch(function (e) {
@@ -293,13 +293,13 @@ var Portal = (function () {
   function createApp(awardId) {
     var aw = App.award(awardId);
     // ประเภทที่มีเงื่อนไขผู้สมัคร (Best of the best) แจ้งเด่นใน popup ก่อนสร้างคำขอ (KBS-97)
-    App.ask('สร้างคำขอใหม่ ประเภท "' + aw.title + '" ?', aw.notice ? 'มีคุณสมบัติครบ สร้างคำขอ' : 'สร้างคำขอ', aw.notice).then(function (ok) {
+    App.ask('สร้างใบสมัครใหม่ ประเภท "' + aw.title + '" ?', aw.notice ? 'มีคุณสมบัติครบ สร้างใบสมัคร' : 'สร้างใบสมัคร', aw.notice).then(function (ok) {
       if (ok) doCreate(awardId);
     });
   }
 
   function doCreate(awardId) {
-    document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังสร้างคำขอ…</div>';
+    document.getElementById('app').innerHTML = '<div class="loading"><div class="spinner"></div>กำลังสร้างใบสมัคร…</div>';
     var token = S.token;
     App.api('apiCreateApp', token, awardId).then(function (r) {
       if (S.token !== token) return;
