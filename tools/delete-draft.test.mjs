@@ -114,10 +114,10 @@ test('KBS-131 ลบขณะอีกหน้าจอกำลังแนบ
   g.sheets.get('ตั้งค่า').rows.find((r) => r[0] === 'adminEmails')[1] = 'admin@example.com';
   const id = create();
   upload(id);
-  const real = C.slotFolder_;
-  C.slotFolder_ = (...a) => { C.slotFolder_ = real; C.apiDeleteApp(tok, id); return real(...a); };
+  const real = C.slotFolderCached_; // ไฟล์ที่สองใช้โฟลเดอร์ที่จำไว้ (KBS-149): โฟลเดอร์นั้นอยู่ในถังขยะแล้วต้องไม่ถูกใช้
+  C.slotFolderCached_ = (...a) => { C.slotFolderCached_ = real; C.apiDeleteApp(tok, id); return real(...a); };
   throws(() => upload(id), /ใบสมัครนี้ถูกลบแล้ว/);
-  C.slotFolder_ = real;
+  C.slotFolderCached_ = real;
   assert.ok([...g.drive.files.values()].every((f) => f.trashed));
   assert.equal(g.mails.length, 0);
 });

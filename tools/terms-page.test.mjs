@@ -26,7 +26,7 @@ function page(id) {
   const B = JSON.parse(JSON.stringify(g.ctx.bootData_('apply')));
   const App = { esc, B, S: {}, icon: (n) => '<i data-i="' + n + '"></i>', award: (k) => B.awards.find((a) => a.id === k) || null };
   const ctx = { App, window: {}, document: { addEventListener() {}, getElementById() { return null; }, querySelectorAll() { return []; } } };
-  runInNewContext(read('src/js_terms.html').replace(/<\/?script>/g, '') + '\n;globalThis.Terms = Terms;', ctx);
+  runInNewContext(g.ctx.sharedJs_() + '\n' + read('src/js_terms.html').replace(/<\/?script>/g, '') + '\n;globalThis.Terms = Terms;', ctx);
   return { Terms: ctx.Terms, B, g, html: id ? ctx.Terms.render(id) : '' };
 }
 const plain = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -99,6 +99,9 @@ test('ข้อความตรงกับกติกาของระบ�
   assert.ok(t.includes(by('best').notice), 'เงื่อนไข Best of the best ใช้ข้อความเดียวกับการ์ดเลือกประเภท');
   for (const id of ['product', 'export']) assert.ok(html.includes(esc(by(id).title)), id);
   assert.ok(t.includes('จำนวน ' + by('product').samples + ' ชิ้น'));
+  // A, B กรอกได้ถึง 3 ผลิตภัณฑ์ ข้อกำหนดต้องไม่บอกว่าใบละ 1 ผลิตภัณฑ์ (KBS-146)
+  for (const id of ['annual', 'best']) assert.ok(t.includes(by(id).title + ': ต้องส่งผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 1–3 ตามที่กรอกในใบสมัคร อย่างละ 1 ชิ้น'), id);
+  for (const id of ['product', 'export']) assert.ok(t.includes(by(id).title + ': สมัครได้ใบละ 1 ผลิตภัณฑ์'), id);
   assert.match(t, /เมื่อกดส่งใบสมัครแล้ว.*แก้ไขไม่ได้/);
   assert.match(t, /แนบเอกสารเพิ่มเติมได้เฉพาะข้อที่ขอ/);
   assert.doesNotMatch(t, /นวัตกรรม|วัตถุดิบภายในประเทศ|สร้างสรรค์|ไอดีไลน์|ด้านเดียวกัน/, 'ข้อความของโครงการอื่นต้องไม่ติดมา');
@@ -108,7 +111,7 @@ test('ข้อความตรงกับกติกาของระบ�
 test('KBS-140 ข้อกำหนดบอกวันสุดท้ายของตัวอย่างและเอกสารเพิ่ม และให้แจ้ง สสจ.', () => {
   const t = plain(page('product').html);
   assert.match(t, /ภายในวันที่ 12 กุมภาพันธ์ 2570 ยกเว้นผลิตภัณฑ์ที่มีวันหมดอายุสั้น/);
-  assert.match(t, /ไม่เกินวันที่ 21 กุมภาพันธ์ 2570/);
+  assert.match(t, /ไม่เกินวันที่ 19 กุมภาพันธ์ 2570/);
   assert.match(t, /ต้องแจ้งสำนักงานสาธารณสุขจังหวัด \(สสจ\.\) ที่สถานประกอบการตั้งอยู่/);
 });
 
@@ -135,7 +138,7 @@ test('KBS-140 แจ้ง สสจ.: ระบุจังหวัดใน�
 test('KBS-140 เนื้อหาเริ่มต้น: กำหนดการจริง และ FAQ บอกว่าส่งแล้วแก้ไม่ได้', () => {
   const { g } = server();
   const all = JSON.stringify(g.ctx.DEFAULT_CONTENT);
-  for (const d of ['28 ธันวาคม 2569', '12 กุมภาพันธ์ 2570', '21 กุมภาพันธ์ 2570']) assert.ok(all.includes(d), d);
+  for (const d of ['28 ธันวาคม 2569', '12 กุมภาพันธ์ 2570', '19 กุมภาพันธ์ 2570']) assert.ok(all.includes(d), d);
   assert.doesNotMatch(all, /หากต้องการแก้ไขโปรดติดต่อ/);
   assert.match(read('src/js_core.html'), /หรือสำนักงานสาธารณสุขจังหวัดที่สถานประกอบการตั้งอยู่/);
 });

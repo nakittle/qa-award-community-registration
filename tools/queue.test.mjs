@@ -165,7 +165,7 @@ test('ยืนยันรหัส: เริ่มเขียนแล้ว
 test('แนบไฟล์: สร้างไฟล์แล้วล็อกรอบสองหมดเวลา → ส่งซ้ำได้เฉพาะเมื่อย้ายไฟล์ลงถังขยะสำเร็จ', () => {
   const { C, tok, id } = withApp();
   const lock = C.LockService.getScriptLock, trash = C.trashQuietly_;
-  const second = () => { let n = 0; C.LockService.getScriptLock = () => { const l = lock(); if (++n === 2) l.tryLock = () => false; return l; }; };
+  const second = () => { const at = C.folderIdOf_(C.findApp_(id).obj) ? 1 : 2; let n = 0; C.LockService.getScriptLock = () => { const l = lock(); if (++n === at) l.tryLock = () => false; return l; }; };
   const up = () => C.apiUpload(tok, id, '1.1a', 'a.pdf', 'application/pdf', PDF);
   second();
   throws(up, /^ระบบกำลังทำงานหนัก/);

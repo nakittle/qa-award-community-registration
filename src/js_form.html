@@ -51,7 +51,7 @@ var Form = (function () {
   var A = null;       // ใบสมัครที่เปิดอยู่ {id, award, status, data, files}
   var AW = null;      // เกณฑ์ของรางวัล
   var steps = [];     // [{id, title}]
-  var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0, pendingOf = {}, nextSave = null;
+  var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), jobs = [], running = [], pending = 0, pendingOf = {}, nextSave = null;
   var CONFLICT_RE = /หน้าจออื่น/;
   var GONE_RE = /ใบสมัครนี้ถูกลบแล้ว/; // ลบแบบร่างจากอีกหน้าจอ (KBS-131)
   var SENT_RE = /(ใบสมัคร|คำขอ)นี้ส่งแล้ว/; // คำเดิมไว้รองรับช่วงเพิ่ง deploy ที่เซิร์ฟเวอร์อาจยังเป็นรุ่นก่อน (KBS-121)
@@ -152,16 +152,57 @@ var Form = (function () {
   function typeLabel(id) { for (var i = 0; i < B.productTypes.length; i++) if (B.productTypes[i].id === id) return B.productTypes[i].label; return ''; }
 
   /**
-   * คิวเรียกเซิร์ฟเวอร์ทีละคำสั่ง (บันทึก/อัปโหลด/ลบ/ส่ง)
+   * คิวเรียกเซิร์ฟเวอร์: บันทึก/ลบ/ส่ง ทำทีละคำสั่งตามลำดับ · แนบไฟล์ (มี up) ทำพร้อมกันได้ 2 ไฟล์ (KBS-148)
+   * ไฟล์ในช่องเดียวกันแนบทีละไฟล์ (คงลำดับหน้าที่เลือก) · ไฟล์แรกของแต่ละโฟลเดอร์แนบไฟล์เดียวก่อน ไม่ให้เซิร์ฟเวอร์สร้างโฟลเดอร์ซ้ำ
    * ผู้เรียกต้องจับ token ไว้ตอนเข้าคิว (em = S.token — ไม่อ่านตอนรัน เพราะผู้ใช้อาจออกจากระบบ/เปลี่ยนอีเมลไปแล้ว)
    */
-  function enqueue(app, fn) {
+  var UPLOADS_AT_ONCE = 2;
+  function enqueue(app, fn, up) {
+    var job = { up: up };
     pending++;
     pendingOf[app.id] = (pendingOf[app.id] || 0) + 1;
-    var p = queue.then(fn);
-    queue = p.then(done, done);
-    function done() { pending--; pendingOf[app.id]--; }
+    var p = new Promise(function (resolve, reject) {
+      job.start = function () { running.push(job); Promise.resolve().then(fn).then(resolve, reject); };
+    });
+    var ended = p.then(done, done), before = queue;
+    queue = ended.then(function () { return before; });
+    function done() {
+      pending--; pendingOf[app.id]--;
+      running.splice(running.indexOf(job), 1);
+      Promise.resolve().then(pump); // ให้ผู้เรียกรับผลก่อน (เช่น updatedAt ใหม่) แล้วจึงเริ่มคำสั่งถัดไป
+    }
+    jobs.push(job);
+    pump();
     return p;
+  }
+  function canStart(job) {
+    if (!running.length) return true;
+    return !!job.up && running.length < UPLOADS_AT_ONCE && running.every(function (r) {
+      return r.up && r.up.slot !== job.up.slot && (r.up.folder !== job.up.folder || job.up.folderReady());
+    });
+  }
+  function pump() {
+    for (var i = 0; i < jobs.length;) {
+      var job = jobs[i];
+      if (!job.up && i) return; // บันทึก/ลบ/ส่ง ต้องรอคำสั่งก่อนหน้าทั้งหมด และคำสั่งหลังจากนั้นห้ามแซง
+      if (canStart(job)) { jobs.splice(i, 1); job.start(); } else if (!job.up) return; else i++;
+      if (!job.up) return;
+    }
+  }
+  /** โฟลเดอร์ใน Drive ที่ไฟล์ของช่องนี้จะไปอยู่ (ตรงกับ slotFolder_ ใน Folders.gs) */
+  function folderOf(award, slotKey) {
+    if (/^ph-/.test(slotKey) || ((B.profileSlots || {})[award.code] || []).indexOf(slotKey) >= 0) return 'profile';
+    for (var s = 0; s < award.sections.length; s++) {
+      if (award.sections[s].items.some(function (it) { return (it.files || []).some(function (x) { return x.key === slotKey; }); })) return 's' + s;
+    }
+    return 'profile';
+  }
+  function uploadLane(app, slotKey) {
+    var award = App.award(app.award), folder = folderOf(award, slotKey);
+    return {
+      slot: slotKey, folder: folder,
+      folderReady: function () { return Object.keys(app.files).some(function (k) { return app.files[k].length && folderOf(award, k) === folder; }); }
+    };
   }
   /** คำขอนี้ยังมีงานรอคิวอยู่ ต้องรอให้จบก่อนเปิดใหม่ ไม่อย่างนั้นได้ข้อมูลก่อนบันทึก แล้วชนกับการบันทึกที่ตามมา (KBS-94) */
   function settled(id) {
@@ -1032,7 +1073,7 @@ var Form = (function () {
   }
   /**
    * แจ้งให้ส่งผลิตภัณฑ์ พร้อมที่อยู่ และช่องรับทราบก่อนส่ง
-   * P, E = ผลิตภัณฑ์ที่สมัคร 3 ชิ้น (KBS-100) · A = ผลิตภัณฑ์อันดับ 1–3 ที่กรอก อย่างละ 1 ชิ้น (KBS-144)
+   * P, E = ผลิตภัณฑ์ที่สมัคร 3 ชิ้น (KBS-100) · A, B = ผลิตภัณฑ์อันดับ 1–3 ที่กรอก อย่างละ 1 ชิ้น (KBS-144, KBS-146)
    */
   function sampleShip() {
     if (!AW.samples) return '';
@@ -1274,7 +1315,7 @@ var Form = (function () {
       // อ่านไฟล์เมื่อถึงคิวเท่านั้น (ไม่อ่านทุกไฟล์เข้าหน่วยความจำพร้อมกัน — มือถือจะค้าง)
       enqueue(app, function () {
         return readB64(file).then(function (b64) { return App.api('apiUpload', em, app.id, slotKey, file.name, mime, b64); });
-      }).then(function (r) {
+      }, uploadLane(app, slotKey)).then(function (r) {
         (app.files[slotKey] = app.files[slotKey] || []).push(r.file); // ไม่รับเวอร์ชันใหม่จากการแนบไฟล์ (KBS-37)
         if (app.review && app.review.stage === 'docs') { app.review.newFiles = (app.review.newFiles || []).concat([r.file.id]); if (A === app) refreshDocBanner(); }
       }).catch(function (e) {

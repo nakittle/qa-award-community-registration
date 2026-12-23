@@ -1061,7 +1061,13 @@
   #choose-title { scroll-margin-top: var(--space-5); }
   .award-chooser > :is(p, .notice) { margin: var(--space-2) 0 var(--space-4); }
   .choose-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .choose { display: flex; flex-direction: column; text-align: left; gap: var(--space-2); overflow-wrap: anywhere; }
+  /* ปุ่มเลือกกับแถบลิงก์เกณฑ์ต่อกันเป็นการ์ดใบเดียว (KBS-146) — ปุ่มจึงไม่ยกตอนวางเมาส์ */
+  .choose-item { display: flex; flex-direction: column; min-width: 0; }
+  .choose-grid .choose-item .choose:not(:last-child) { border-radius: var(--radius-card) var(--radius-card) 0 0; transform: none; }
+  .choose-pdf { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1) var(--space-3); background: var(--surface-bg);
+    border: 1px solid var(--divider); border-top: 0; border-radius: 0 0 var(--radius-card) var(--radius-card); box-shadow: var(--shadow-card); }
+  .choose.hl + .choose-pdf { border-color: var(--c-sapphire); }
+  .choose { flex: 1; display: flex; flex-direction: column; text-align: left; gap: var(--space-2); overflow-wrap: anywhere; }
   .choose b { font-size: var(--text-card); line-height: var(--leading-heading); }
   .choose span { color: var(--muted-text); font-size: var(--text-label); }
   .choose .choose-notice { display: flex; gap: var(--space-2); align-items: flex-start; padding: var(--space-2) var(--space-3); border-radius: var(--radius-card);

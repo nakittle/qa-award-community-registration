@@ -42,7 +42,7 @@ test('แอปผู้สมัคร: ระหว่างถือล็อ
   const base = g.call('apiGetApp', tok, id).updatedAt;
   each('บันทึก', 1, () => g.call('apiSaveApp', tok, id, { applicant: { name: 'ก', province: 'ตราด' }, answers: {} }, base));
   const f = each('แนบไฟล์แรก', 2, () => g.call('apiUpload', tok, id, '1.1a', 'a.pdf', 'application/pdf', PDF)).file.id;
-  each('แนบไฟล์ที่สอง', 2, () => g.call('apiUpload', tok, id, '1.1a', 'b.pdf', 'application/pdf', PDF));
+  each('แนบไฟล์ที่สอง: ไม่ต้องสร้างโฟลเดอร์ จึงรอคิวครั้งเดียว (KBS-148)', 1, () => g.call('apiUpload', tok, id, '1.1a', 'b.pdf', 'application/pdf', PDF));
   each('ลบไฟล์', 1, () => g.call('apiDeleteFile', tok, id, f));
   assert.ok(rec.waits.every((ms) => ms === 60000), rec.waits.join());
 });
@@ -60,6 +60,34 @@ test('แนบไฟล์: อีกหน้าจอบันทึกระ
   const app = g.call('apiGetApp', tok, id);
   assert.equal(app.data.applicant.phone, '0822222222');
   assert.equal(app.files['1.1a'].length, 1);
+});
+
+test('KBS-148 แนบไฟล์: ตรวจนอกล็อกแล้ว แต่ระหว่างสร้างไฟล์ใบสมัครถูกส่งหรือไฟล์ครบจากอีกหน้าจอ → ไม่บันทึก และไฟล์ไปถังขยะ', () => {
+  for (const [change, want] of [
+    [(C, hit) => { hit.obj.status = C.STATUS_SUBMITTED; }, /ส่งแล้ว/],
+    [(C, hit) => { hit.obj.fileCount = C.MAX_FILES_PER_APP; }, /ครบ 100 ไฟล์/],
+    [(C, hit) => { hit.obj.status = C.STATUS_DELETED; }, /ถูกลบแล้ว/]
+  ]) {
+    const g = makeGas({ fakeClock: true }), C = g.ctx;
+    g.asOwner(() => C.setup());
+    const tok = C.createSession_('a@example.com', true).token;
+    const { id } = g.call('apiCreateApp', tok, 'annual');
+    C.apiSaveApp(tok, id, { applicant: { name: 'ก', province: 'ตราด' }, answers: {} }, C.apiGetApp(tok, id).updatedAt);
+    const up = (n) => C.apiUpload(tok, id, '1.1a', n, 'application/pdf', PDF);
+    up('a.pdf');
+    const slot = C.slotFolderCached_; // ไฟล์ที่สองใช้โฟลเดอร์ที่จำไว้ ไม่ผ่าน slotFolder_ แล้ว (KBS-149)
+    C.slotFolderCached_ = (...a) => { const f = slot(...a), hit = C.findApp_(id); change(C, hit); C.withLock_(() => C.writeApp_(hit.row, hit.obj)); return f; };
+    assert.throws(() => up('b.pdf'), (e) => want.test(e.message));
+    assert.equal([...g.drive.files.values()].filter((f) => f.blob.name.endsWith('b.pdf') && !f.trashed).length, 0);
+    assert.equal(C.filesOf_(id).length, 1);
+  }
+});
+
+test('KBS-148 หน้าเว็บรู้ว่าช่องไหนไปอยู่โฟลเดอร์รวม และทุกช่องในรายการมีจริง', () => {
+  const g = makeGas({ fakeClock: true });
+  g.asOwner(() => g.ctx.setup());
+  const slots = JSON.parse(JSON.stringify(g.ctx.PROFILE_SLOTS));
+  for (const a of Object.values(g.ctx.QA_AWARDS)) for (const k of slots[a.code] || []) assert.ok(g.ctx.slotInfo_(a, k), a.code + ' ' + k);
 });
 
 test('ระบบเจ้าหน้าที่: มอบหมายและบันทึกคะแนน เปิดไฟล์ Sheet ไม่เกินครั้งเดียวต่อการถือล็อก · ขอรหัสรอล็อกแค่ 10 วินาที', async () => {

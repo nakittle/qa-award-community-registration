@@ -57,7 +57,7 @@ const up = (a, token, slot, name, mime = 'image/jpeg', b64 = JPG, app = APP) => 
 
 test('หน้าให้คะแนนได้รายการช่องภาพประกอบ และไฟล์ภาพที่ผู้สมัครแนบ', async () => {
   const { open } = await setup();
-  assert.deepEqual(plain(open.criteria.photos || []).map((p) => p.key).filter((k) => open.slots[k].must && !/\d$/.test(k)), ['ph-product', 'ph-sign', 'ph-wide']);
+  assert.deepEqual(plain(open.criteria.photos || []).map((p) => p.key).filter((k) => open.slots[k].must && !/\d$/.test(k)), ['ph-logo', 'ph-product', 'ph-sign', 'ph-wide']);
   assert.ok(open.files['ph-sign'].length >= 1);
 });
 

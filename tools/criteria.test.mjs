@@ -71,8 +71,13 @@ test('ข้อคำนวณอัตโนมัติ', () => {
   assert.equal(qaCalcValue(r, { total: 4, passed: 2 }, REF).choice, 'less');
   assert.equal(qaCalcValue(r, { total: 4, passed: 3 }, REF).choice, 'half');
   const b5 = QA_AWARDS.best.sections[1].items.find((i) => i.id === '5');
-  const res = qaItemResult(b5, { date: '2025-06-01' }, { applicant: {}, refMs: REF }, QA_LEVEL_PCT);
-  assert.equal(res.disqualify, true);
+  const b5r = (a) => qaItemResult(b5, a, { applicant: {}, refMs: REF }, QA_LEVEL_PCT);
+  assert.equal(b5.type, 'choice', 'B 5 เลือกเอง ไม่กรอกวันที่ (KBS-146)');
+  assert.deepEqual(['gt3', 'y2to3', 'lt2'].map((c) => [b5r({ choice: c }).lo, b5r({ choice: c }).disqualify]), [[10, false], [5, false], [0, true]]);
+  assert.equal(b5r({ date: '2010-01-01' }).answered, false, 'ร่างเดิมที่มีแต่วันที่ ต้องเลือกใหม่');
+  // นับปีจากวันที่ (kind: years) ยังรองรับ แม้ตอนนี้ไม่มีข้อใดใช้
+  const years = { calc: { kind: 'years', rules: [{ op: '>', value: 3, choice: 'gt3' }, { op: '>=', value: 0, choice: 'lt' }] } };
+  assert.deepEqual(['2017-01-15', '2560-01-15', '2025-06-01'].map((date) => qaCalcValue(years, { date }, REF).choice), ['gt3', 'gt3', 'lt']);
 });
 
 test('สรุปคะแนน: ข้อ checks ไม่เกินคะแนนเต็ม และ gate ต้องมีไฟล์', () => {
@@ -88,7 +93,7 @@ test('สรุปคะแนน: ข้อ checks ไม่เกินคะ�
   assert.equal(s1.sections.find((s) => s.id === 'product').lo, 6);
 });
 
-test('ผลิตภัณฑ์ส่งออก: รายได้ สัดส่วน และระยะเวลา เลือกระดับอัตโนมัติ · จำนวนประเทศผู้สมัครเลือกเอง (KBS-139)', () => {
+test('ผลิตภัณฑ์ส่งออก: รายได้และสัดส่วนเลือกระดับอัตโนมัติ · จำนวนประเทศ (KBS-139) และระยะเวลา (KBS-146) ผู้สมัครเลือกเอง', () => {
   const items = Object.fromEntries(QA_AWARDS.export.sections.flatMap((s) => s.items).map((it) => [it.id, it]));
   const ch = (id, ans) => qaCalcValue(items[id], ans, REF).choice;
   // 3.15 จำนวนประเทศ: เลือกเอง
@@ -101,12 +106,13 @@ test('ผลิตภัณฑ์ส่งออก: รายได้ สั�
   assert.deepEqual([r(5, 100), r(4.99, 100), r(4, 100), r(3, 100), r(2, 100), r(1, 100), r(0.99, 100)], ['p5', 'p4', 'p4', 'p3', 'p2', 'p1', 'p0']);
   assert.equal(r('50,000', '1,000,000'), 'p5');
   assert.equal(r(10, 0), null, 'ยอดรวมเป็น 0 คำนวณไม่ได้');
-  // 3.18 ปีที่ส่งออกต่อเนื่อง (REF = วันเปิดรับสมัครในชุดทดสอบ)
-  assert.equal(ch('3.18', { date: '2017-01-15' }), 'y3');
-  assert.equal(ch('3.18', { date: '2560-01-15' }), 'y3', 'กรอกปี พ.ศ. ได้');
+  // 3.18 ปีที่ส่งออกต่อเนื่อง: เลือกเอง
+  assert.equal(items['3.18'].type, 'choice');
+  assert.ok(!items['3.18'].calc, 'ไม่มีช่องวันที่');
+  assert.deepEqual([...items['3.18'].options].map((o) => [o.id, o.points]), [['y3', 6], ['y2', 4], ['y1', 2], ['none', 0]]);
   // คะแนนรวมสูงสุดของ 3.15–3.18
   const s = qaSummary(QA_AWARDS.export, { answers: {
-    '3.15': { choice: 'c3', countries: 'ลาว, กัมพูชา, เวียดนาม' }, '3.16': { value: '600000' }, '3.17': { passed: '1', total: '10' }, '3.18': { date: '2017-01-15' }
+    '3.15': { choice: 'c3', countries: 'ลาว, กัมพูชา, เวียดนาม' }, '3.16': { value: '600000' }, '3.17': { passed: '1', total: '10' }, '3.18': { choice: 'y3' }
   } }, REF, QA_LEVEL_PCT);
   assert.equal(s.sections.find((x) => x.id === 'intl').lo, 24);
 });

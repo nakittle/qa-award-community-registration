@@ -94,6 +94,7 @@ function bootData_(page, full) {
     levelPct: QA_LEVEL_PCT,
     maxFileMb: MAX_FILE_BYTES / 1024 / 1024,
     maxFiles: MAX_FILES_PER_APP,
+    profileSlots: PROFILE_SLOTS, // ช่องที่ไฟล์ไปอยู่โฟลเดอร์รวมของสถานประกอบการ หน้าเว็บใช้จัดคิวแนบไฟล์ (KBS-148)
     maxReqFiles: MAX_FILES_PER_REQUEST
   };
 }
