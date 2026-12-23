@@ -66,10 +66,21 @@ function presentNewest_(list, slot) {
   return presentFiles_(list.filter(function (f) { return f.extra; }).reverse().concat(list.filter(function (f) { return !f.extra; })), slot);
 }
 
-/** รายละเอียด 1 สถานประกอบการสำหรับสไลด์ */
+/** ข้อมูลของฟอร์มปรับคะแนนบนสไลด์ (KBS-134): ค่าดิบที่บันทึกไว้ และตัวเลือกตามเกณฑ์ · ส่งให้ผู้ดูแลเท่านั้น */
+function presentEdit_(it, v, productType) {
+  var out = { v: v || null };
+  if (it.type !== 'gate' && it.options) out.options = it.options.map(function (o) { return { id: o.id, label: o.label, points: o.points || 0, dq: !!o.disqualify }; });
+  if (it.levels) {
+    out.levels = it.levels.map(function (l) { return { id: l.id, label: l.label, lo: l.lo, hi: l.hi }; });
+    out.belowDq = (it.belowDisqualify || []).indexOf(productType) >= 0;
+  }
+  return out;
+}
+
+/** รายละเอียด 1 สถานประกอบการสำหรับสไลด์ · ผู้ดูแลได้ edit เพิ่ม (บันทึกผ่าน apiReviewSave ตัวเดิม ซึ่งตรวจสิทธิ์ เหตุผล และการแก้ชนกันเอง) */
 function apiPresentApp(token, appId) {
   var ax = presentAccess_(token, appId);
-  var items = readJson_(ax.rec.obj.items);
+  var items = readJson_(ax.rec.obj.items), canEdit = ax.staff.role === 'admin';
   if (!items || typeof items !== 'object' || Array.isArray(items)) throw new Error('อ่านคะแนนของคำขอ ' + ax.id + ' ไม่ได้ กรุณาแจ้งผู้ดูแลระบบ');
   var files = reviewFilesMap_(ax.id, docReqFirstAt_(docReqRows_(ax.tabs.docs, ax.id)));
   var self = reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt);
@@ -100,11 +111,12 @@ function apiPresentApp(token, appId) {
           out.dq = !!(r && r.disqualify);
           out.self = { lo: s.lo || 0, hi: s.hi || 0, answered: !!s.answered };
         }
+        if (canEdit) out.edit = presentEdit_(it, v, ax.productType);
         return out;
       })
     };
   });
-  return {
+  var res = {
     app: { id: ax.id, name: String(ap.name || ax.app.name || '').slice(0, 120), productName: String(ap.productName || '').slice(0, 200),
       product: intakeProduct_(ap, ax.app.productType), province: prov, region: prov ? qaRegionOf_(prov) : 0, submittedAt: dayKey_(ax.app.submittedAt) },
     award: { code: ax.award.code, title: ax.award.title, short: ax.award.short },
@@ -114,6 +126,8 @@ function apiPresentApp(token, appId) {
     photos: (ax.award.photos || []).map(function (p) { return { key: p.key, label: p.label, files: presentNewest_(files[p.key], p.label) }; }),
     history: history, sections: sections
   };
+  if (canEdit) res.edit = { base: String(ax.rec.obj.updatedAt || ''), noteBelowSelf: reviewNoteBelowSelfOn_() };
+  return res;
 }
 
 /** ไฟล์ของคำขอที่ส่งผลแล้ว (ภาพประกอบ / หลักฐาน) */

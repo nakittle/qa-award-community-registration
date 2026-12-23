@@ -45,7 +45,7 @@ async function gas() {
   return g;
 }
 /* ---- เนื้อไฟล์ปลอมให้ดูตัวอย่างในหน้าให้คะแนนได้ (KBS-49) — สถานะที่เก็บไว้ไม่มีเนื้อไฟล์ ---- */
-/** เลขจาก id ไฟล์: ใช้เลือกจำนวนหน้าและแนวของไฟล์ปลอม (โหมดนำเสนอวางหน้าแนวตั้งคู่กัน — KBS-120) */
+/** เลขจาก id ไฟล์: ใช้เลือกจำนวนหน้าและแนวของไฟล์ปลอม (โหมดนำเสนอแสดงหน้าละ 1 ชิ้น — KBS-134) */
 const fileNo = (id) => Number(String(id).replace(/\D/g, '').slice(-9)) || 0;
 function fakePdf(id) {
   const label = String(id).replace(/[^\x20-\x7e]/g, '?').replace(/[()\\]/g, ''), n = fileNo(id) % 3 + 1, objs = ['<< /Type /Catalog /Pages 2 0 R >>',

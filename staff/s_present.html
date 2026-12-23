@@ -2,15 +2,18 @@
 /* ===== โหมดนำเสนอต่อคณะกรรมการใหญ่ (KBS-105) — ผู้ดูแลและผู้บริหาร
    เลือกประเภทรางวัลและสถานประกอบการ (ค่าเริ่มต้น 20 อันดับแรกที่ส่งผลแล้ว) แล้วเปิดสไลด์เต็มจอ
    ต่อ 1 ราย: ภาพรวม (ภาพประกอบ 3 ภาพ คะแนนรวม) → แบบฟอร์มประวัติ → ทุกข้อตามเกณฑ์พร้อมไฟล์แนบ (1 ข้อมีได้หลายหน้า) → สรุปคะแนน → ความเห็น (KBS-120)
-   ไฟล์ทุกไฟล์โหลดผ่านเว็บแอป (apiPresentFile) เป็น blob ในหน้า ไม่มีลิงก์ Drive ===== */
+   ไฟล์ทุกไฟล์โหลดผ่านเว็บแอป (apiPresentFile) เป็น blob ในหน้า ไม่มีลิงก์ Drive
+   เอกสารแสดงหน้าละ 1 ชิ้น ซูมได้ถึง 400% · ผู้ดูแลปรับคะแนนของข้อได้จากแผงผล (KBS-134) ===== */
 var Present = (function () {
   var esc = Staff.esc, fmt = Staff.fmt, icon = Staff.icon, R = Review;
   var DEFAULT_PICK = 20;
   var MAX_BUSY = 3, KEEP_BYTES = 150 * 1048576; // ไฟล์ที่โหลดพร้อมกัน · ไฟล์ที่เก็บไว้ในหน่วยความจำ
+  var ZOOMS = [1, 1.25, 1.5, 2, 3, 4]; // ระดับซูม (1 = พอดีจอ)
+  var MAX_SIDE = 8192, MAX_AREA = 16e6; // พิกเซลของ canvas ที่วาด PDF (ใหญ่กว่านี้บางเครื่องได้ภาพว่าง) เกินแล้ววาดเท่าเพดานและยืดบนจอ
   var RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
 
   // pick[award] = {id: true} ที่เลือกไว้ (จำแยกประเภท) · deck = กำลังนำเสนอ · det/F = รายละเอียดและไฟล์ที่โหลดแล้ว
-  // det[id] = {state, award, ver, d, steps|msg} · F[fileId] = {state, app, url, mime, pages, doc (PDF), no (แสดงไม่ได้เพราะ)…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
+  // det[id] = {state, award, ver, d, steps|msg, old (บันทึกแล้วแต่อ่านคะแนนใหม่ไม่ได้)} · F[fileId] = {state, app, url, mime, pages, doc (PDF), no (แสดงไม่ได้เพราะ)…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
   // busy = ไฟล์ที่กำลังโหลด · tick = ลำดับการใช้ไฟล์ล่าสุด · ตัวอ่าน PDF อยู่ที่ src/pdf.html
   var P = { req: 0, vq: 0, busy: 0, tick: 0 };
   function reset() {
@@ -80,7 +83,7 @@ var Present = (function () {
       '<thead><tr><th scope="col"><span class="sr">เลือก</span></th><th scope="col" class="n">อันดับ</th><th scope="col">สถานประกอบการ</th><th scope="col">จังหวัด</th><th scope="col" class="n">คะแนน</th><th scope="col">ผล</th></tr></thead>' +
       '<tbody>' + rows + '</tbody></table></div>' +
       '<div class="pr-go"><button class="btn btn-gold" type="button" id="pr-start"' + (n ? '' : ' disabled') + '>' + icon('presentation') + ' เริ่มนำเสนอ ' + fmt.n(n) + ' ราย</button>' +
-      '<p class="muted">กด → หรือ Space ไปหน้าถัดไป · ← ย้อนกลับ · ↓ ข้ามไปข้อถัดไป · Esc ออก</p></div></section>';
+      '<p class="muted">กด → หรือ Space ไปหน้าถัดไป · ← ย้อนกลับ · ↓ ข้ามไปข้อถัดไป · + − 0 ซูมเอกสาร · Esc ออก</p></div></section>';
   }
   function page() {
     var out = head() + '<section class="s-card r-filters">' + R.awardChips(P.award, true) + '</section>';
@@ -172,6 +175,7 @@ var Present = (function () {
     Staff.call('apiPresentApp', id).then(function (r) {
       if (P.det[id] !== x) return;
       x.state = 'ok'; x.d = r; x.steps = stepsOf(r);
+      sync(a, r);
       if (isCur(id)) drawSlide(); else preload();
     }, function (e) {
       if (P.det[id] !== x) return;
@@ -181,10 +185,31 @@ var Present = (function () {
     });
   }
 
+  /** คะแนนในรายชื่อต้องตรงกับรายละเอียดที่เพิ่งอ่าน (ผู้ดูแลแก้ระหว่างนำเสนอ) · อันดับคิดใหม่ ลำดับสไลด์คงเดิม */
+  function sync(a, d) {
+    var secs = d.sections.filter(function (x) { return x.max > 0; }).map(function (x) { return x.score; });
+    if (!P.data || (a.total === d.total && a.result === d.result && String(a.secs) === String(secs))) return;
+    a.total = d.total; a.result = d.result; a.secs = secs;
+    P.data.apps.sort(function (x, y) { return y.total - x.total || (x.id < y.id ? -1 : 1); }); // เรียงแบบเดียวกับ apiPresentList
+    P.data.apps.forEach(function (x, i) { x.rank = i + 1; });
+    P.det[a.id].ver = verOf(a);
+    if (P.deck) draw();
+  }
+  /** อ่านรายละเอียดของรายนี้ใหม่ทับของเดิม ไฟล์ที่โหลดไว้ไม่ทิ้ง → '' = สำเร็จ · ข้อความ = ไม่สำเร็จ · null = เลิกสนใจคำตอบนี้แล้ว */
+  function reread(a) {
+    var D = P.deck, x = P.det[a.id];
+    return Staff.call('apiPresentApp', a.id).then(function (d) {
+      if (P.deck !== D || P.det[a.id] !== x) return null;
+      x.d = d; x.steps = stepsOf(d); x.old = null;
+      sync(a, d);
+      return '';
+    }, function (e) { return P.deck !== D || P.det[a.id] !== x || e.stale ? null : e.message; });
+  }
+
   function readImage(x) {
     return new Promise(function (done) {
       var im = new Image();
-      im.onload = function () { x.pages = [{ tall: im.naturalHeight > im.naturalWidth }]; done(); };
+      im.onload = function () { x.pages = [{ w: im.naturalWidth, h: im.naturalHeight }]; done(); };
       im.onerror = function () { x.no = 'เปิดรูปนี้ไม่ได้ ไฟล์อาจเสียหาย'; done(); };
       im.src = x.url;
     });
@@ -277,31 +302,24 @@ var Present = (function () {
   function stepsAt(n) { var x = P.det[P.deck.apps[n].id]; return x && x.state === 'ok' ? x.steps : BARE; }
   function step() { return P.deck.n < 0 ? null : stepsAt(P.deck.n)[P.deck.k]; }
   function isOffice(name) { return /\.(docx?|xlsx?|pptx?)$/i.test(name); }
-  /** หน้าของลำดับนี้: 1 หน้า = [ภาพหรือหน้า PDF 1–2 ชิ้น] · แนวตั้งที่อยู่ติดกันวางคู่ (รูปกับรูป หรือ PDF ไฟล์เดียวกัน) */
+  /** หน้าของลำดับนี้: 1 หน้า = รูป 1 รูป หรือ PDF 1 หน้า (KBS-134) */
   function pagesOf(s) {
-    if (s.kind !== 'item' && s.kind !== 'hist') return [[{ key: '', type: 'none' }]];
+    if (s.kind !== 'item' && s.kind !== 'hist') return [{ key: '', type: 'none' }];
     var leaves = [];
     s.files.forEach(function (f) {
       var x = P.F[f.id], type = !x || x.state === 'loading' ? 'load' : x.state === 'err' ? 'err' : x.no ? 'doc' : /^image\//.test(x.mime) ? 'img' : 'pdf';
       if (isOffice(f.name) && type !== 'err') type = 'doc';
-      if (type === 'img' || type === 'pdf') x.pages.forEach(function (p, i) { leaves.push({ key: f.id + ':' + i, f: f, type: type, pg: i, of: x.pages.length, tall: p.tall }); });
+      if (type === 'img' || type === 'pdf') x.pages.forEach(function (p, i) { leaves.push({ key: f.id + ':' + i, f: f, type: type, pg: i, of: x.pages.length }); });
       else leaves.push({ key: f.id + ':0', f: f, type: type });
     });
-    if (!leaves.length) return [[{ key: '', type: 'none' }]];
-    var out = [];
-    leaves.forEach(function (l) {
-      var g = out[out.length - 1], p = g && g.length === 1 && g[0];
-      if (p && p.tall && l.tall && p.type === l.type && (l.type === 'img' || p.f.id === l.f.id)) g.push(l);
-      else out.push([l]);
-    });
-    return out;
+    return leaves.length ? leaves : [{ key: '', type: 'none' }];
   }
   function pageIdx(pages) {
     var at = P.deck.at, fid = at.split(':')[0], same = -1;
     if (at === LAST) return pages.length - 1;
-    for (var i = 0; i < pages.length; i++) for (var j = 0; j < pages[i].length; j++) {
-      if (pages[i][j].key === at) return i;
-      if (same < 0 && fid && pages[i][j].f && pages[i][j].f.id === fid) same = i;
+    for (var i = 0; i < pages.length; i++) {
+      if (pages[i].key === at) return i;
+      if (same < 0 && fid && pages[i].f && pages[i].f.id === fid) same = i;
     }
     return Math.max(0, same);
   }
@@ -318,13 +336,20 @@ var Present = (function () {
     if (x.state === 'err' || x.no) return '<div class="pr-ph none">' + icon('alert-circle', 32) + '<span>' + esc(x.msg || x.no) + '</span></div>';
     return zoomBtn({ key: f.id + ':0', f: f }, '<img src="' + esc(x.url) + '" alt="' + esc(f.slot) + '">');
   }
+  /** ปุ่มซูมของกรอบเอกสาร .pr-pan (ใต้เอกสารบนสไลด์ และหัวกรอบขยาย) · ตัวเลขและสถานะปุ่มเติมโดย sizeDoc */
+  function zoomBar() {
+    var b = function (act, name, key, inner) { return '<button class="btn btn-sm btn-ghost" type="button" data-zact="' + act + '" aria-label="' + name + '" title="' + name + ' (' + key + ')">' + inner + '</button>'; };
+    return '<span class="pr-zooms" role="group" aria-label="ซูมเอกสาร">' + b('out', 'ซูมออก', '−', icon('zoom-out')) + '<span class="pr-zoom-n tnum"></span>' +
+      b('in', 'ซูมเข้า', '+', icon('zoom-in')) + b('fit', 'พอดีจอ', '0', 'พอดีจอ') + '</span>';
+  }
+  function docImg(x, key, alt) { return '<img data-img="' + esc(key) + '" src="' + esc(x.url) + '" alt="' + esc(alt) + '" draggable="false">'; }
   function leafHtml(l) {
-    var f = l.f, x = P.F[f.id], body;
+    var f = l.f, x = P.F[f.id], body, zoom = l.type === 'img' || l.type === 'pdf';
     if (l.type === 'load') body = waitBox();
     else if (l.type === 'err') body = '<div class="pr-ph none" role="alert">' + icon('alert-circle', 32) + '<span>' + esc(x.msg) + '</span><button class="btn btn-sm btn-ghost" type="button" data-refile="' + esc(f.id) + '">ลองอีกครั้ง</button></div>';
     else if (l.type === 'doc') body = '<div class="pr-ph none">' + icon('file-text', 32) + '<b class="pr-fname">' + esc(f.name) + '</b><span>' + esc(x && x.no || 'ไฟล์ Word, Excel และ PowerPoint แสดงบนสไลด์ไม่ได้') + '</span>' + fileBtn(f) + '</div>';
-    else body = zoomBtn(l, l.type === 'img' ? '<img src="' + esc(x.url) + '" alt="' + esc(f.slot || f.name) + '">' : '<canvas data-pdf="' + esc(l.key) + '" role="img" aria-label="' + esc(f.slot || f.name) + ' หน้า ' + (l.pg + 1) + '"></canvas>');
-    return '<figure class="pr-doc">' + body + '<figcaption>' + esc(f.slot || f.name) + (l.of > 1 ? ' <span class="tnum">· หน้า ' + (l.pg + 1) + '/' + l.of + '</span>' : '') + (f.extra ? ' <span class="pr-extra">ส่งเพิ่ม</span>' : '') + '</figcaption></figure>';
+    else body = '<div class="pr-pan">' + zoomBtn(l, l.type === 'img' ? docImg(x, l.key, f.slot || f.name) : '<canvas data-pdf="' + esc(l.key) + '" role="img" aria-label="' + esc(f.slot || f.name) + ' หน้า ' + (l.pg + 1) + '"></canvas>') + '</div>';
+    return '<figure class="pr-doc">' + body + '<figcaption><span class="pr-cap">' + esc(f.slot || f.name) + (l.of > 1 ? ' <span class="tnum">· หน้า ' + (l.pg + 1) + '/' + l.of + '</span>' : '') + (f.extra ? ' <span class="pr-extra">ส่งเพิ่ม</span>' : '') + '</span>' + (zoom ? zoomBar() : '') + '</figcaption></figure>';
   }
   function fileBtn(f) {
     var st = P.F[f.id], busy = st && st.state === 'loading';
@@ -366,32 +391,37 @@ var Present = (function () {
     return x.self.lo === x.self.hi ? fmt.d1(x.self.lo) : fmt.d1(x.self.lo) + '–' + fmt.d1(x.self.hi);
   }
   function isCut(x) { return x.rv !== null && x.self && x.self.answered && x.rv < x.self.lo; }
-  /** แผงผลของข้อ: คะแนนล่าสุด (กรรมการส่ง หรือผู้ดูแลแก้) ที่กรรมการเลือก ที่ผู้สมัครประเมิน ความเห็น */
-  function scorePanel(x) {
+  /** แผงผลของข้อ: คะแนนล่าสุด (กรรมการส่ง หรือผู้ดูแลแก้) ที่กรรมการเลือก ที่ผู้สมัครประเมิน ความเห็น · E = ฟอร์มปรับคะแนนที่เปิดอยู่ (แทนส่วนคะแนน) */
+  function panelIn(x, E) {
     var row = function (k, v) { return v ? '<div class="pr-kv"><dt>' + esc(k) + '</dt><dd>' + v + '</dd></div>' : ''; }, g = gateKey(x), head;
-    if (x.type === 'gate') head = '<p class="pr-k">ผลคุณสมบัติ</p><p class="pr-verdict ' + g + '">' + (g === 'na' ? '' : icon(g === 'ok' ? 'check-circle' : 'alert-circle', 32)) + GATE[g] + '</p>';
+    if (E) head = editHtml(x, E);
+    else if (x.type === 'gate') head = '<p class="pr-k">ผลคุณสมบัติ</p><p class="pr-verdict ' + g + '">' + (g === 'na' ? '' : icon(g === 'ok' ? 'check-circle' : 'alert-circle', 32)) + GATE[g] + '</p>';
     else head = '<p class="pr-k">คะแนน</p><p class="pr-pt"><span class="tnum">' + (x.rv === null ? '—' : fmt.d1(x.rv)) + '</span><small>/' + fmt.n(x.max) + '</small></p>' +
       (x.dq ? '<span class="pr-cut">ตัดสิทธิ์</span>' : '') + (isCut(x) ? '<span class="pr-cut">ต่ำกว่าที่ผู้สมัครประเมิน</span>' : '');
-    return '<aside class="pr-panel" aria-label="ผลของข้อ ' + esc(x.id) + '">' + head + '<dl>' +
+    if (!E && x.edit) head += (P.deck.saved ? '<p class="pr-saved">' + icon('check-circle', 16) + ' บันทึกคะแนนแล้ว · คะแนนรวม ' + fmt.d1(P.deck.apps[P.deck.n].total) + '</p>' : '') +
+      '<button class="btn btn-sm btn-ghost pr-adj" type="button" id="pr-adj">' + icon('pencil', 16) + ' ปรับคะแนน</button>';
+    return head + '<dl>' +
       (x.type === 'gate' ? '' : row('ที่กรรมการเลือก', esc(x.label)) + row('ผู้สมัครประเมินตนเอง', selfTxt(x) + (x.self && x.self.answered ? ' คะแนน' : ''))) +
       (x.selfLabel !== x.label ? row(x.type === 'checks' ? 'ผู้สมัครเลือก แต่กรรมการไม่ได้เลือก' : 'ผู้สมัครเลือก', esc(x.selfLabel)) : '') +
       x.info.map(function (i) { return row(i.label, esc(i.text)); }).join('') +
-      row('ความเห็นกรรมการ', x.note && '<q>' + esc(x.note) + '</q>') + '</dl></aside>';
+      row('ความเห็นกรรมการ', x.note && '<q>' + esc(x.note) + '</q>') + '</dl>';
   }
+  /** เนื้อในกรอบเอกสาร .pr-stage */
   function stage(page, x) {
-    if (page[0].type !== 'none') return '<div class="pr-stage' + (page.length > 1 ? ' two' : '') + '">' + page.map(leafHtml).join('') + '</div>';
-    return '<div class="pr-stage"><div class="pr-ph none">' + icon('paperclip', 32) + (x.history ?
+    if (page.type !== 'none') return leafHtml(page);
+    return '<div class="pr-ph none">' + icon('paperclip', 32) + (x.history ?
       '<span>แบบฟอร์มประวัติความเป็นมาแสดงไว้ต้นลำดับของรายนี้</span><button class="btn btn-ghost" type="button" data-step="1">ดูประวัติความเป็นมา</button>' :
-      '<span>' + (x.slots ? 'ผู้สมัครไม่ได้แนบไฟล์ในข้อนี้' : 'ข้อนี้ไม่มีช่องแนบไฟล์') + '</span>') + '</div></div>';
+      '<span>' + (x.slots ? 'ผู้สมัครไม่ได้แนบไฟล์ในข้อนี้' : 'ข้อนี้ไม่มีช่องแนบไฟล์') + '</span>') + '</div>';
   }
   function slideItem(a, d, s, page) {
     var x = s.x;
     return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span><b>' + R.orNone(d.app.name) + '</b><span class="pr-kind">' + esc(s.sec.title) + '</span></div>' +
       '<div class="pr-ih"><span class="pr-no tnum">' + esc(x.id) + '</span><h2 class="pr-name" id="pr-title">' + esc(x.title) + '</h2></div>' +
-      '<div class="pr-item' + (page[0].type === 'none' ? ' bare' : '') + '">' + stage(page, x) + scorePanel(x) + '</div>';
+      '<div class="pr-item' + (page.type === 'none' ? ' bare' : '') + '"><div class="pr-stage">' + stage(page, x) + '</div>' +
+      '<aside class="pr-panel" id="pr-panel" aria-label="ผลของข้อ ' + esc(x.id) + '">' + panelIn(x) + '</aside></div>';
   }
   function slideHist(a, d, page) {
-    return topLine(a, d, 'ประวัติความเป็นมา') + '<div class="pr-item full">' + stage(page, {}) + '</div>';
+    return topLine(a, d, 'ประวัติความเป็นมา') + '<div class="pr-item full"><div class="pr-stage">' + stage(page, {}) + '</div></div>';
   }
   function slideItems(a, d) {
     var gates = [];
@@ -444,40 +474,112 @@ var Present = (function () {
   function slideHtml(s, page) {
     if (!s) return slideCover();
     var a = P.deck.apps[P.deck.n], x = P.det[a.id] || { state: 'loading' };
-    if (x.state === 'loading') return topLine(a, null, 'ภาพรวม') + '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดข้อมูล…</div>';
-    if (x.state === 'err') return topLine(a, null, 'ภาพรวม') + '<div class="s-error" role="alert"><span>' + icon('alert-circle') + ' ' + esc(x.msg) + '</span><button class="btn btn-sm btn-ghost" type="button" data-again="' + esc(a.id) + '">ลองอีกครั้ง</button></div>';
+    if (x.state === 'loading' || (x.old && x.old.busy)) return topLine(a, null, 'ภาพรวม') + '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดข้อมูล…</div>';
+    if (x.state === 'err' || x.old) return topLine(a, null, 'ภาพรวม') + '<div class="s-error" role="alert"><span>' + icon('alert-circle') + ' ' + esc(x.old ? x.old.msg : x.msg) + '</span><button class="btn btn-sm btn-ghost" type="button" data-again="' + esc(a.id) + '">ลองอีกครั้ง</button></div>';
     if (s.kind === 'sum') return slideSum(a, x.d);
     if (s.kind === 'hist') return slideHist(a, x.d, page);
     if (s.kind === 'item') return slideItem(a, x.d, s, page);
     return s.kind === 'items' ? slideItems(a, x.d) : slideTalk(a, x.d);
   }
-  /** วาดหน้า PDF ลง canvas ให้พอดีกรอบ (wide = เต็มความกว้าง เลื่อนอ่านได้ ใช้ในกรอบขยาย) */
-  function paint(root, wide) {
-    Array.prototype.forEach.call(root.querySelectorAll('canvas[data-pdf]'), function (c) {
-      var key = c.getAttribute('data-pdf').split(':'), x = P.F[key[0]];
-      if (!x || !x.doc) return;
-      PdfView.paint(c, x.doc, Number(key[1]), function (pw, ph) {
-        var box = c.parentElement, pad = parseFloat(getComputedStyle(box).paddingLeft) || 0, w = box.clientWidth - 2 * pad;
-        var fit = wide ? Math.min(w, 1600) / pw : Math.min(w / pw, box.clientHeight / ph);
-        c.style.width = Math.floor(pw * fit) + 'px'; c.style.height = Math.floor(ph * fit) + 'px';
-        return pw * fit;
-      });
+  /* ---------------- ซูมเอกสาร (KBS-134) ----------------
+     กรอบเอกสาร = .pr-pan ในสไลด์ (#pr-slide) หรือกรอบขยาย (#pr-view) อย่างละไม่เกิน 1 · ระดับซูมอยู่ที่ P.deck.z และ P.deck.view.z
+     ไม่อยู่ใน HTML ของสไลด์ ไฟล์อื่นที่โหลดเสร็จทีหลังจึงไม่ทำให้ซูมหาย · เปลี่ยนหน้าแล้วกลับไปพอดีจอ */
+  function rootNow() { var v = document.getElementById('pr-view'); return v.hidden ? document.getElementById('pr-slide') : v; }
+  function zoomOwner(root) { return root.id === 'pr-view' ? P.deck.view : P.deck; }
+  /** จัดขนาดเอกสารตามระดับซูม: พอดีกรอบ · หน้า PDF ในกรอบขยายเต็มความกว้าง (เลื่อนอ่านได้) */
+  function sizeDoc(root) {
+    var pan = root.querySelector('.pr-pan'), c = pan && pan.querySelector('canvas[data-pdf], img[data-img]');
+    if (!c) return;
+    var z = zoomOwner(root).z || 1, key = (c.getAttribute('data-pdf') || c.getAttribute('data-img')).split(':'), x = P.F[key[0]], p = x && x.pages && x.pages[Number(key[1])];
+    if (p) {
+      var pad = parseFloat(getComputedStyle(pan).paddingLeft) || 0;
+      // ขนาดกรอบไม่รวมผลของแถบเลื่อน (offset) ไม่เช่นนั้นซูมแล้วฐาน 100% จะเปลี่ยนตาม
+      var fit = x.doc && root.id === 'pr-view' ? Math.min(pan.clientWidth - 2 * pad, 1600) / p.w : Math.min(pan.offsetWidth / p.w, pan.offsetHeight / p.h);
+      var w = p.w * fit * z, h = p.h * fit * z;
+      c.style.width = Math.floor(w + .001) + 'px'; c.style.height = Math.floor(h + .001) + 'px';
+      if (x.doc) {
+        var dpr = Math.min(window.devicePixelRatio || 1, 2); // เท่ากับที่ PdfView.paint ใช้
+        c._w = w * Math.min(1, MAX_SIDE / (Math.max(w, h) * dpr), Math.sqrt(MAX_AREA / (w * h)) / dpr);
+        paint(c, x.doc, Number(key[1]));
+      }
+    }
+    pan.classList.toggle('is-z', z > 1);
+    root.querySelector('.pr-zoom-n').textContent = Math.round(z * 100) + '%';
+    Array.prototype.forEach.call(root.querySelectorAll('button[data-zact]'), function (b) { b.disabled = b.getAttribute('data-zact') === 'in' ? z === ZOOMS[ZOOMS.length - 1] : z === 1; });
+  }
+  /** วาดหน้า PDF กว้าง c._w · ทีละรอบต่อ canvas (PDF.js ไม่ยอมให้วาดซ้อน) เปลี่ยนซูมระหว่างวาด → วาดใหม่เมื่อรอบนี้จบ */
+  function paint(c, doc, pg) {
+    if (c._busy || !(c._w > 0) || c._w === c._done) return;
+    var w = c._w;
+    c._busy = true;
+    PdfView.paint(c, doc, pg, function () { return w; }).then(function () {
+      c._busy = false; c._done = w;
+      if (c.isConnected) paint(c, doc, pg);
     });
   }
-  function drawSlide(force) {
+  /** ทำ fn โดยให้จุดกลางของเอกสารในกรอบอยู่ที่เดิม */
+  function keepCentre(root, fn) {
+    var a = root.querySelector('.pr-pan'), x = a ? (a.scrollLeft + a.clientWidth / 2) / a.scrollWidth : .5, y = a ? (a.scrollTop + a.clientHeight / 2) / a.scrollHeight : 0;
+    fn();
+    var b = root.querySelector('.pr-pan');
+    if (!a || !b) return;
+    b.scrollLeft = x * b.scrollWidth - b.clientWidth / 2;
+    b.scrollTop = y * b.scrollHeight - b.clientHeight / 2;
+  }
+  /** act = in | out | fit */
+  function zoom(act) {
+    var root = rootNow(), own = zoomOwner(root), i = ZOOMS.indexOf(own.z || 1);
+    var to = act === 'fit' ? 0 : Math.max(0, Math.min(ZOOMS.length - 1, i + (act === 'in' ? 1 : -1)));
+    if (to === i) return;
+    own.z = ZOOMS[to];
+    keepCentre(root, function () { sizeDoc(root); });
+    Staff.announce('ซูม ' + Math.round(own.z * 100) + '%');
+  }
+  /** ลากเลื่อนเอกสารที่ซูมด้วยเมาส์ (นิ้วใช้การเลื่อนของเบราว์เซอร์) · ปล่อยหลังลากต้องไม่นับเป็นการกดขยาย */
+  function onDrag(e) {
+    var g = P.drag, pan;
+    if (e.type === 'pointerdown') {
+      pan = e.pointerType === 'mouse' && e.button === 0 && e.target.closest('.pr-pan');
+      var bar = pan && e.target === pan && (e.offsetX > pan.clientWidth || e.offsetY > pan.clientHeight); // กดที่แถบเลื่อน
+      P.drag = pan && !bar && (pan.scrollWidth > pan.clientWidth || pan.scrollHeight > pan.clientHeight) ? { pan: pan, x: e.clientX, y: e.clientY, l: pan.scrollLeft, t: pan.scrollTop } : null;
+      return;
+    }
+    if (!g) return;
+    if (e.type === 'pointermove' && e.buttons & 1) {
+      var dx = e.clientX - g.x, dy = e.clientY - g.y;
+      if (!g.on && Math.abs(dx) + Math.abs(dy) < 6) return;
+      if (!g.on) { g.on = true; g.pan.classList.add('is-drag'); if (g.pan.setPointerCapture) g.pan.setPointerCapture(e.pointerId); }
+      g.pan.scrollLeft = g.l - dx; g.pan.scrollTop = g.t - dy;
+      return;
+    }
+    P.drag = null;
+    g.pan.classList.remove('is-drag');
+    if (g.on) { P.dragged = true; setTimeout(function () { P.dragged = false; }, 0); }
+  }
+
+  /** force = วาดใหม่ทั้งสไลด์ · panel = วาดเฉพาะแผงผล (ฟอร์มปรับคะแนน) เอกสารและระดับซูมอยู่ที่เดิม */
+  function drawSlide(force, panel) {
     var body = document.getElementById('pr-slide');
     if (!body || !P.deck) return;
     var D = P.deck, s = step(), pages = s ? pagesOf(s) : null, i = pages ? pageIdx(pages) : 0, page = pages && pages[i];
-    if (page && D.at !== LAST) D.at = page[0].key;
-    var html = slideHtml(s, page), where = D.n + ':' + D.k + ':' + i;
+    if (page && D.at !== LAST) D.at = page.key;
+    var html = slideHtml(s, page), where = D.n + ':' + D.k + ':' + (page ? page.key : ''), moved = where !== D.where;
+    var item = s && s.kind === 'item', stg = item ? stage(page, s.x) : '', at = document.activeElement, had = at && at.isConnected;
+    // ฟอร์มปรับคะแนนเปิดอยู่: เปลี่ยนเฉพาะกรอบเอกสาร สิ่งที่พิมพ์และเคอร์เซอร์ไม่หาย
+    var box = item && (D.edit || panel) && body.querySelector('.pr-stage'), put = null;
+    if (moved) { D.where = where; D.z = 1; }
+    if (box) { if (force || moved || stg !== D.stg) put = function () { box.innerHTML = stg; }; }
     // ไฟล์ที่โหลดล่วงหน้ามาถึงโดยหน้าที่ดูอยู่ไม่เปลี่ยน → ไม่วาดซ้ำ (PDF จะกะพริบ)
-    if (force || html !== D.html) {
-      D.html = html;
-      body.className = 'pr-slide pr-k-' + (s ? s.kind : 'cover');
-      body.innerHTML = html;
-      paint(body);
+    else if (force || html !== D.html) put = function () { body.className = 'pr-slide pr-k-' + (s ? s.kind : 'cover'); body.innerHTML = html; };
+    D.html = html; D.stg = stg;
+    if (put && moved) { put(); sizeDoc(body); }
+    else if (put) keepCentre(body, function () { put(); sizeDoc(body); });
+    if (box && panel) {
+      document.getElementById('pr-panel').innerHTML = panelIn(s.x, D.edit);
+      if (D.edit) document.getElementById('pr-err').textContent = D.edit.err;
     }
-    if (where !== D.where) { D.where = where; body.scrollTop = 0; }
+    if (had && !at.isConnected) body.focus(); // ปุ่มที่โฟกัสอยู่ถูกวาดทับ
+    if (moved) body.scrollTop = 0;
     var steps = s ? stepsAt(D.n) : BARE, pos = !s ? 'หน้าแรก' : s.kind === 'item' ? 'ข้อ ' + s.x.id + ' (' + s.no + '/' + s.of + ')' : s.kind === 'hist' ? 'ประวัติ' : s.kind === 'sum' ? 'ภาพรวม' : 'สรุป';
     document.getElementById('pr-pos').textContent = pos + (pages && pages.length > 1 ? ' · หน้า ' + (i + 1) + '/' + pages.length : '');
     var end = !!s && D.n === D.apps.length - 1 && D.k === steps.length - 1;
@@ -508,9 +610,13 @@ var Present = (function () {
   function goTo(n, k, at) {
     var D = P.deck;
     if (!D || D.loading) return;
-    D.n = Math.max(-1, Math.min(D.apps.length - 1, n));
-    D.k = D.n < 0 ? 0 : Math.max(0, Math.min(stepsAt(D.n).length - 1, k));
-    D.at = at || '';
+    n = Math.max(-1, Math.min(D.apps.length - 1, n));
+    k = n < 0 ? 0 : Math.max(0, Math.min(stepsAt(n).length - 1, k));
+    if (n !== D.n || k !== D.k) {
+      if (heldByEdit()) return drawJumps(D.n < 0 ? BARE : stepsAt(D.n)); // ช่องเลือกกลับมาตรงกับสไลด์ที่แสดง
+      D.saved = false;
+    }
+    D.n = n; D.k = k; D.at = at || '';
     closeView(true);
     drawSlide();
     var s = step();
@@ -521,8 +627,8 @@ var Present = (function () {
     var D = P.deck, s = !D.loading && step();
     if (s) {
       var pages = pagesOf(s), i = pageIdx(pages);
-      if (pages[i][0].type === 'load') return Staff.toast('กำลังโหลดไฟล์ รอสักครู่ หรือกด ↓ เพื่อข้ามไปข้อถัดไป');
-      if (i < pages.length - 1) return goTo(D.n, D.k, pages[i + 1][0].key);
+      if (pages[i].type === 'load') return Staff.toast('กำลังโหลดไฟล์ รอสักครู่ หรือกด ↓ เพื่อข้ามไปข้อถัดไป');
+      if (i < pages.length - 1) return goTo(D.n, D.k, pages[i + 1].key);
     }
     nextStep();
   }
@@ -530,7 +636,7 @@ var Present = (function () {
     var D = P.deck, s = !D.loading && step();
     if (!s) return;
     var pages = pagesOf(s), i = pageIdx(pages);
-    if (i > 0) return goTo(D.n, D.k, pages[i - 1][0].key);
+    if (i > 0) return goTo(D.n, D.k, pages[i - 1].key);
     prevStep(LAST);
   }
   function nextStep() {
@@ -545,12 +651,155 @@ var Present = (function () {
     if (D.loading || D.n < 0) return;
     if (D.k > 0) goTo(D.n, D.k - 1, at); else if (D.n === 0) goTo(-1, 0); else goTo(D.n - 1, stepsAt(D.n - 1).length - 1, at);
   }
-  /** ↓ ↑: ข้อความที่ยาวเกินจอ (แผงผลของข้อ หรือสไลด์สรุป) เลื่อนอ่านก่อน สุดแล้วจึงไปข้อถัดไป */
+  /** เลื่อนกรอบขึ้น/ลงเกือบ 1 จอ · ไม่มีที่ให้เลื่อนแล้ว → false */
+  function roll(el, dir) {
+    if (!el || (dir > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop) <= 4) return false;
+    el.scrollTop += dir * el.clientHeight * 0.8;
+    return true;
+  }
+  /** ↓ ↑: เอกสารที่ซูมอยู่ แล้วจึงข้อความที่ยาวเกินจอ (แผงผลของข้อ หรือสไลด์สรุป) เลื่อนอ่านก่อน สุดแล้วจึงไปข้อถัดไป */
   function down(dir) {
-    var room = function (el) { return !el ? 0 : dir > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop; };
-    var slide = document.getElementById('pr-slide'), panel = slide.querySelector('.pr-panel'), el = room(panel) > 4 ? panel : slide;
-    if (room(el) > 4) el.scrollTop += dir * el.clientHeight * 0.8;
-    else if (dir > 0) nextStep(); else prevStep();
+    var slide = document.getElementById('pr-slide');
+    if (roll(slide.querySelector('.pr-pan'), dir) || roll(slide.querySelector('.pr-panel'), dir) || roll(slide, dir)) return;
+    if (dir > 0) nextStep(); else prevStep();
+  }
+
+  /* ---------------- ปรับคะแนนของข้อ (KBS-134) ----------------
+     ผู้ดูแลเท่านั้น: มีปุ่มเมื่อเซิร์ฟเวอร์ส่ง edit มา · บันทึกผ่าน apiReviewSave (ตรวจสิทธิ์ เหตุผล ความครบ และการแก้ชนกัน)
+     P.deck.edit = {v: ที่เลือก, why: เหตุผล, err: ข้อความข้างฟอร์ม, busy, again: ให้ปุ่มโหลดคะแนนล่าสุด} · ความเห็นเดิมของข้ออ่านจากข้อมูลล่าสุดตอนบันทึก */
+  /** เฉพาะค่าที่เลือก ไม่รวมความเห็น · รายการแบบเลือกได้หลายข้อเรียงตามเกณฑ์ */
+  function picksOf(x, v) {
+    v = v || {};
+    if (x.type === 'gate') return { pass: v.pass };
+    if (x.type === 'level') return { level: v.level, score: v.score };
+    if (x.type !== 'checks') return { choice: v.choice };
+    return { checks: v.checks && x.edit.options.map(function (o) { return o.id; }).filter(function (id) { return v.checks.indexOf(id) >= 0; }) };
+  }
+  function sameAsSaved(x, E) { return JSON.stringify(picksOf(x, E.v)) === JSON.stringify(picksOf(x, x.edit.v)); }
+  /** คะแนนของค่าที่เลือก (สูตรเดียวกับ reviewItemScore_) · ยังเลือกไม่ครบ = null */
+  function scoreOf(x, v) {
+    if (x.type === 'level') return typeof v.score === 'number' ? v.score : null;
+    var ids = x.type === 'checks' ? v.checks : v.choice && [v.choice];
+    if (!ids) return null;
+    return Math.min(x.max, x.edit.options.reduce(function (n, o) { return n + (ids.indexOf(o.id) >= 0 ? o.points : 0); }, 0));
+  }
+  function editHtml(x, E) {
+    var v = E.v, ed = x.edit, off = E.busy ? ' disabled' : '', cut = ' <span class="pr-cut">ตัดสิทธิ์</span>', body;
+    var opt = function (f, on, label, pts, bad) {
+      return '<label class="pr-opt' + (on ? ' on' : '') + (bad ? ' bad' : '') + '"><input type="' + (/^(check|none):/.test(f) ? 'checkbox' : 'radio') + '" name="pr-' + f.split(':')[0] + '" data-f="' + esc(f) + '"' + (on ? ' checked' : '') + off + '>' +
+        '<span>' + label + '</span>' + (pts === undefined ? '' : '<b class="tnum">' + pts + '</b>') + '</label>';
+    };
+    var set = function (name, inner, cls) { return '<fieldset class="pr-fs' + (cls || '') + '"><legend>' + name + '</legend>' + inner + '</fieldset>'; };
+    if (x.type === 'gate') body = set('ผลคุณสมบัติ', opt('pass:1', v.pass === true, 'ผ่าน') + opt('pass:0', v.pass === false, 'ไม่ผ่าน', undefined, true));
+    else if (x.type === 'level') {
+      var l = ed.levels.filter(function (o) { return o.id === v.level; })[0], pts = '';
+      body = set('ระดับ', ed.levels.map(function (o) { return opt('level:' + o.id, o === l, 'ระดับ' + esc(o.label), o.lo === o.hi ? fmt.n(o.lo) : fmt.n(o.lo) + '–' + fmt.n(o.hi)); }).join('') +
+        opt('level:below', v.level === 'below', 'ต่ำกว่าเกณฑ์' + (ed.belowDq ? cut : ''), ed.belowDq ? '—' : 0, true));
+      for (var p = l ? l.lo : 1; l && p <= l.hi; p++) pts += opt('score:' + p, v.score === p, p);
+      if (l) body += set('คะแนนที่ให้', pts, ' pr-pts');
+    } else if (x.type === 'checks') {
+      body = set('รายการที่เข้าเกณฑ์ (เลือกได้หลายข้อ)', ed.options.map(function (o) { return opt('check:' + o.id, !!v.checks && v.checks.indexOf(o.id) >= 0, esc(o.label), fmt.n(o.points)); }).join('') +
+        opt('none:', !!v.checks && !v.checks.length, 'ไม่เข้าเกณฑ์รายการใดเลย', 0) + '<p class="pr-sumup">รวม <b class="tnum">' + (v.checks ? fmt.n(scoreOf(x, v)) : '—') + '/' + fmt.n(x.max) + '</b></p>');
+    } else body = set('เลือก 1 ข้อ', ed.options.map(function (o) { return opt('choice:' + o.id, v.choice === o.id, esc(o.label) + (o.dq ? cut : ''), o.dq ? '—' : fmt.n(o.points), o.dq); }).join(''));
+    var now = x.type === 'gate' ? GATE[gateKey(x)] : (x.rv === null ? '—' : fmt.d1(x.rv)) + '/' + fmt.n(x.max);
+    return '<div class="pr-edit" id="pr-edit" role="group" aria-labelledby="pr-edit-h"><h3 id="pr-edit-h">ปรับคะแนนข้อ ' + esc(x.id) + '</h3><p class="pr-now">ตอนนี้ <b class="tnum">' + now + '</b></p>' + body +
+      '<label class="pr-why-l" for="pr-why">เหตุผลที่ปรับ *</label><textarea class="input" id="pr-why" rows="3" maxlength="500" aria-required="true" aria-describedby="pr-why-d"' + off + '>' + esc(E.why) + '</textarea>' +
+      '<p class="pr-now" id="pr-why-d">เก็บไว้ในประวัติการให้คะแนน ความเห็นเดิมของกรรมการไม่เปลี่ยน</p><p class="pr-err" id="pr-err" role="alert"></p>' +
+      '<div class="pr-edit-a"><button class="btn btn-gold" type="button" id="pr-save"' + (E.busy ? ' aria-busy="true" disabled' : '') + '>' + (E.busy ? 'กำลังบันทึก…' : 'บันทึก') + '</button>' +
+      '<button class="btn btn-ghost" type="button" id="pr-cancel"' + off + '>ยกเลิก</button>' +
+      (E.again ? '<button class="btn btn-ghost" type="button" id="pr-reread"' + off + '>' + icon('refresh-cw', 16) + ' โหลดคะแนนล่าสุด</button>' : '') + '</div></div>';
+  }
+  function drawEdit(focus) {
+    drawSlide(false, true);
+    var el = focus && document.getElementById('pr-panel').querySelector(focus);
+    if (el && !el.disabled) el.focus();
+  }
+  function editErr(msg, focus) {
+    var el = document.getElementById('pr-err');
+    P.deck.edit.err = msg;
+    el.textContent = msg;
+    if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    var f = focus && document.getElementById(focus);
+    if (f) f.focus();
+  }
+  /** กำลังแก้ค้างอยู่ (เลือกค่าใหม่ พิมพ์เหตุผล หรือกำลังบันทึก) */
+  function dirty() {
+    var E = P.deck && P.deck.edit;
+    return !!E && (E.busy || !!E.why.trim() || !sameAsSaved(step().x, E));
+  }
+  /** จะออกจากข้อนี้: ฟอร์มที่ยังไม่ได้แก้ปิดเอง · แก้ค้างอยู่ → อยู่ที่เดิมและบอกข้างฟอร์ม (หน้าต่างถามและ toast อยู่นอกส่วนที่เต็มจอ มองไม่เห็น) */
+  function heldByEdit() {
+    var D = P.deck;
+    if (!D || !D.edit) return false;
+    if (!dirty()) { D.edit = null; return false; }
+    closeView();
+    editErr(D.edit.busy ? 'กำลังบันทึก รอสักครู่' : 'คะแนนข้อนี้ยังไม่ได้บันทึก กด “บันทึก” หรือ “ยกเลิก” ก่อน');
+    return true;
+  }
+  function onUnload(e) { if (dirty()) { e.preventDefault(); e.returnValue = ''; } }
+  function openEdit() {
+    var D = P.deck, x = step().x;
+    D.edit = { v: picksOf(x, x.edit.v), why: '', err: '' };
+    D.saved = false;
+    drawEdit('input[checked]');
+    if (!document.activeElement.hasAttribute('data-f')) document.getElementById('pr-panel').querySelector('input[data-f]').focus();
+  }
+  function closeEdit() { P.deck.edit = null; drawEdit('#pr-adj'); }
+  /** เลือกค่าในฟอร์ม: f = ชนิด:ค่า */
+  function pick(f, on) {
+    var E = P.deck.edit, v = E.v, x = step().x, i = f.indexOf(':'), kind = f.slice(0, i), id = f.slice(i + 1);
+    if (kind === 'pass') v.pass = id === '1';
+    else if (kind === 'choice') v.choice = id;
+    else if (kind === 'score') v.score = Number(id);
+    else if (kind === 'none') v.checks = on ? [] : undefined;
+    else if (kind === 'check') {
+      var had = (v.checks || []).filter(function (c) { return c !== id; });
+      v.checks = on ? had.concat(id) : had.length ? had : undefined; // ไม่ติ๊กเลย = ยังไม่ได้เลือก (0 ต้องเลือก "ไม่เข้าเกณฑ์รายการใดเลย")
+    } else {
+      var l = x.edit.levels.filter(function (o) { return o.id === id; })[0];
+      v.level = id;
+      v.score = !l ? 0 : l.lo === l.hi ? l.lo : undefined;
+    }
+    E.err = '';
+    drawEdit('input[data-f="' + f + '"]');
+  }
+  function saveEdit() {
+    var D = P.deck, E = D.edit, a = D.apps[D.n], d = P.det[a.id].d, x = step().x, items = {}, reasons = {};
+    var v = picksOf(x, E.v), why = E.why.trim(), sc = x.type === 'gate' ? (v.pass === undefined ? null : 0) : scoreOf(x, v);
+    if (sameAsSaved(x, E)) return editErr('คะแนนยังเหมือนเดิม เลือกค่าใหม่ก่อนบันทึก');
+    if (sc === null) return editErr(x.type === 'level' && v.level ? 'เลือกคะแนนของระดับนี้ก่อน' : 'เลือกผลของข้อนี้ก่อน');
+    if (!why) return editErr('ใส่เหตุผลที่ปรับคะแนนก่อนบันทึก', 'pr-why');
+    // ข้อที่เกณฑ์บังคับมีความเห็นแต่ยังไม่มี (ไม่ผ่านคุณสมบัติ หรือให้ต่ำกว่าที่ผู้สมัครประเมิน) → ใช้เหตุผลนี้เป็นความเห็นของข้อ
+    var need = x.type === 'gate' ? v.pass === false : d.edit.noteBelowSelf && x.self.answered && sc < x.self.lo;
+    if (x.note || need) v.note = x.note || why;
+    items[x.id] = v; reasons[x.id] = why;
+    E.busy = true; E.err = ''; E.again = false;
+    drawEdit();
+    Staff.call('apiReviewSave', a.id, { items: items, reasons: reasons }, d.edit.base).then(function () {
+      return P.deck === D && reread(a).then(function (msg) {
+        if (msg === null) return;
+        D.edit = null;
+        if (msg) { P.det[a.id].old = { msg: 'บันทึกคะแนนแล้ว แต่โหลดคะแนนใหม่ไม่สำเร็จ: ' + msg }; return drawSlide(); }
+        D.saved = true;
+        drawEdit('#pr-adj');
+        Staff.announce('บันทึกคะแนนข้อ ' + x.id + ' แล้ว คะแนนรวม ' + fmt.d1(a.total));
+      });
+    }, function (e) {
+      if (P.deck !== D || e.stale) return;
+      E.busy = false; E.err = e.message; E.again = true;
+      drawEdit('#pr-save');
+    });
+  }
+  /** โหลดคะแนนล่าสุดหลังเซิร์ฟเวอร์ไม่รับ (มีคนแก้จากอีกหน้าจอ) · ค่าที่เลือกและเหตุผลยังอยู่ */
+  function rereadEdit() {
+    var D = P.deck, E = D.edit;
+    E.busy = true; E.err = '';
+    drawEdit();
+    reread(D.apps[D.n]).then(function (msg) {
+      if (msg === null) return;
+      E.busy = false; E.err = msg; E.again = !!msg;
+      drawEdit('#pr-save');
+    });
   }
 
   /* ---------------- เปิด/ปิดโหมดนำเสนอ ---------------- */
@@ -579,10 +828,14 @@ var Present = (function () {
     document.getElementById('app').inert = true;
     document.body.classList.add('pr-open');
     el.addEventListener('click', onDeckClick);
+    el.addEventListener('change', function (e) { var f = P.deck && P.deck.edit && e.target.getAttribute('data-f'); if (f) pick(f, e.target.checked); });
+    el.addEventListener('input', function (e) { if (P.deck && P.deck.edit && e.target.id === 'pr-why') P.deck.edit.why = e.target.value; });
+    ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(function (t) { el.addEventListener(t, onDrag); });
     document.getElementById('pr-jump').addEventListener('change', function (e) { goTo(Number(e.target.value) - 1, 0); });
     document.getElementById('pr-step').addEventListener('change', function (e) { goTo(P.deck.n, Number(e.target.value)); });
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', onResize);
+    window.addEventListener('beforeunload', onUnload);
     drawSlide();
     el.focus();
     if (document.fullscreenEnabled) el.requestFullscreen().catch(function () { /* เบราว์เซอร์ไม่อนุญาต ใช้เต็มหน้าต่างแทน */ });
@@ -613,13 +866,20 @@ var Present = (function () {
   }
   function onResize() {
     clearTimeout(P.rt);
-    P.rt = setTimeout(function () { if (P.deck) drawSlide(true); }, 150);
+    P.rt = setTimeout(function () {
+      if (!P.deck) return;
+      drawSlide(true);
+      var v = document.getElementById('pr-view');
+      if (!v.hidden) keepCentre(v, function () { sizeDoc(v); });
+    }, 150);
   }
   function closeDeck(silent) {
     var el = document.getElementById('pr-deck');
     if (!el) { P.deck = null; return; }
+    if (!silent && heldByEdit()) return;
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onResize);
+    window.removeEventListener('beforeunload', onUnload);
     if (document.fullscreenElement) document.exitFullscreen().catch(function () { /* ignore */ });
     el.remove();
     document.body.classList.remove('pr-open');
@@ -639,10 +899,20 @@ var Present = (function () {
     if (e.key === 'Escape') {
       e.preventDefault();
       if (!document.getElementById('pr-view').hidden) return closeView();
+      if (P.deck.edit && !dirty()) return closeEdit();
       return closeDeck();
     }
     if (tag === 'SELECT' || e.altKey || e.ctrlKey || e.metaKey) return;
-    var open = !document.getElementById('pr-view').hidden;
+    // ในฟอร์มปรับคะแนน ปุ่มเป็นของฟอร์ม (พิมพ์ เลือกตัวเลือก) เหลือรีโมต PageUp/PageDown เมื่อไม่ได้อยู่ในช่องพิมพ์
+    if (t && t.closest && t.closest('#pr-edit')) {
+      if (e.key === 'Tab') trap(e);
+      else if (tag !== 'TEXTAREA' && (e.key === 'PageDown' || e.key === 'PageUp')) { e.preventDefault(); if (e.key === 'PageDown') next(); else prev(); }
+      return;
+    }
+    var open = !document.getElementById('pr-view').hidden, pan = rootNow().querySelector('.pr-pan');
+    var act = { '+': 'in', '=': 'in', '-': 'out', '_': 'out', '0': 'fit' }[e.key], side = e.shiftKey && (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0);
+    if (pan && act) { e.preventDefault(); return zoom(act); }
+    if (pan && side && pan.scrollWidth > pan.clientWidth) { e.preventDefault(); pan.scrollLeft += side * pan.clientWidth * 0.5; return; }
     // กรอบภาพประกอบที่มีหลายภาพ: เลื่อนทีละภาพก่อน (รีโมตพรีเซนต์ส่ง PageUp/PageDown) หมดแล้วจึงเปลี่ยนสไลด์
     var turn = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
     if (open && turn && movePhoto(turn)) return e.preventDefault();
@@ -651,7 +921,11 @@ var Present = (function () {
     // Space บนรูปที่เพิ่งปิดการขยาย = หน้าถัดไป (Enter ยังขยายได้)
     if (e.key === 'ArrowRight' || (e.key === 'PageDown' && !read) || (e.key === ' ' && (tag !== 'BUTTON' || t.hasAttribute('data-zoom')))) { e.preventDefault(); next(); }
     else if (e.key === 'ArrowLeft' || (e.key === 'PageUp' && !read)) { e.preventDefault(); prev(); }
-    else if (open && e.key !== 'Tab') return; // กรอบหน้า PDF: ↑ ↓ PageUp PageDown เลื่อนอ่าน
+    else if (open && e.key !== 'Tab') {
+      // กรอบขยาย: ↑ ↓ (และ PageUp PageDown ของหน้า PDF) เลื่อนอ่าน · โฟกัสอยู่ที่ปุ่มบนหัวกรอบ เบราว์เซอร์ไม่เลื่อนให้
+      var dir = e.key === 'ArrowDown' || e.key === 'PageDown' ? 1 : e.key === 'ArrowUp' || e.key === 'PageUp' ? -1 : 0;
+      if (dir && document.activeElement !== pan && roll(pan, dir)) e.preventDefault();
+    }
     else if (e.key === 'ArrowDown') { e.preventDefault(); down(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); down(-1); }
     else if (e.key === 'Home') { e.preventDefault(); goTo(-1, 0); }
@@ -662,7 +936,7 @@ var Present = (function () {
   function trap(e) {
     var v = document.getElementById('pr-view');
     var root = v && !v.hidden ? v : document.getElementById('pr-deck');
-    var all = Array.prototype.filter.call(root.querySelectorAll('button:not([disabled]), select:not([disabled]), a[href]'), function (x) { return x.offsetParent !== null; });
+    var all = Array.prototype.filter.call(root.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href]'), function (x) { return x.offsetParent !== null; });
     if (!all.length) return;
     var first = all[0], last = all[all.length - 1], at = document.activeElement, inside = all.indexOf(at) >= 0;
     if (e.shiftKey && (at === first || !inside)) { e.preventDefault(); last.focus(); }
@@ -670,7 +944,17 @@ var Present = (function () {
   }
   function onDeckClick(e) {
     var b = e.target.closest('button');
-    if (!b) return;
+    if (!b || P.dragged) return;
+    if (b.hasAttribute('data-zact')) {
+      zoom(b.getAttribute('data-zact'));
+      // สุดทางแล้วปุ่มนี้กดไม่ได้ ย้ายโฟกัสไปปุ่มตรงข้าม
+      if (b.disabled) rootNow().querySelector('button[data-zact="' + (b.getAttribute('data-zact') === 'in' ? 'out' : 'in') + '"]').focus();
+      return;
+    }
+    if (b.id === 'pr-adj') return openEdit();
+    if (b.id === 'pr-save') return saveEdit();
+    if (b.id === 'pr-cancel') return closeEdit();
+    if (b.id === 'pr-reread') return rereadEdit();
     if (b.id === 'pr-prev') return prev();
     if (b.id === 'pr-next') return next();
     if (b.id === 'pr-skip') return nextStep();
@@ -682,7 +966,9 @@ var Present = (function () {
     if (b.hasAttribute('data-step')) return goTo(P.deck.n, Number(b.getAttribute('data-step')));
     if (b.hasAttribute('data-again')) {
       var a = appOf(b.getAttribute('data-again'));
-      if (a) { delete P.det[a.id]; detail(a); }
+      var old = a && P.det[a.id].old;
+      if (old) { old.busy = true; reread(a).then(function (msg) { if (msg) P.det[a.id].old = { msg: msg }; if (msg !== null) drawSlide(); }); }
+      else if (a) { delete P.det[a.id]; detail(a); }
       drawSlide();
       return document.getElementById('pr-slide').focus();
     }
@@ -713,14 +999,14 @@ var Present = (function () {
     if (!f || f.state !== 'ok') return;
     var v = document.getElementById('pr-view');
     v.innerHTML = '<div class="pr-view-h"><b id="pr-view-t">' + esc(f.name) + (f.pages && f.pages.length > 1 ? ' · หน้า ' + (pg + 1) + '/' + f.pages.length : '') + '</b>' +
-      '<a class="btn btn-sm btn-ghost" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' +
+      (f.no ? '' : zoomBar()) + '<a class="btn btn-sm btn-ghost" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' +
       '<button class="btn btn-sm" type="button" id="pr-view-x">' + icon('x', 16) + ' ปิด</button></div>' +
-      (f.no ? '<p class="s-empty">' + esc(f.no) + ' กด “เปิดในแท็บใหม่”</p>' : /^image\//.test(f.mime) ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '">' :
-        '<div class="pr-view-b" id="pr-view-b" tabindex="0" role="region" aria-label="หน้า PDF ขยาย"><canvas data-pdf="' + esc(fid) + ':' + pg + '"></canvas></div>');
+      (f.no ? '<p class="s-empty">' + esc(f.no) + ' กด “เปิดในแท็บใหม่”</p>' : /^image\//.test(f.mime) ? '<div class="pr-pan pr-view-p">' + docImg(f, fid + ':0', f.name) + '</div>' :
+        '<div class="pr-pan pr-view-b" id="pr-view-b" tabindex="0" role="region" aria-label="หน้า PDF ขยาย"><canvas data-pdf="' + esc(fid) + ':' + pg + '"></canvas></div>');
     v.hidden = false;
-    paint(v, true);
-    backdrop(true);
     P.deck.view = { fid: fid, back: btn };
+    sizeDoc(v);
+    backdrop(true);
     (document.getElementById('pr-view-b') || document.getElementById('pr-view-x')).focus();
   }
   function photosOf() { var s = step(), x = P.det[P.deck.apps[Math.max(0, P.deck.n)].id]; return s && s.kind === 'sum' && x && x.d ? x.d.photos : []; }
@@ -743,12 +1029,13 @@ var Present = (function () {
     v.innerHTML = '<div class="pr-view-h"><b id="pr-view-t">' + esc(p.label) + ' · ภาพ ' + (i + 1) + '/' + n + (f.extra ? ' <span class="pr-extra">ส่งเพิ่ม</span>' : '') + '</b>' +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-ph-prev"' + (i ? '' : ' disabled') + '>' + icon('chevron-left', 16) + 'ภาพก่อน</button>' +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-ph-next"' + (i < n - 1 ? '' : ' disabled') + '>ภาพถัดไป' + icon('chevron-right', 16) + '</button>' +
-      (x.state === 'ok' ? '<a class="btn btn-sm btn-ghost" href="' + esc(x.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' : '') +
+      (x.state === 'ok' && !no ? zoomBar() : '') + (x.state === 'ok' ? '<a class="btn btn-sm btn-ghost" href="' + esc(x.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' : '') +
       '<button class="btn btn-sm" type="button" id="pr-view-x">' + icon('x', 16) + ' ปิด</button></div>' +
       (x.state === 'loading' ? waitBox('กำลังโหลดภาพ…') : no ? '<div class="pr-ph none" role="alert">' + icon('alert-circle', 32) + '<span>' + esc(no) + '</span>' +
         (x.state === 'err' ? '<button class="btn btn-sm btn-ghost" type="button" data-photo-again>ลองอีกครั้ง</button>' : '') + '</div>' :
-        '<img src="' + esc(x.url) + '" alt="' + esc(p.label) + ' ภาพ ' + (i + 1) + '">');
+        '<div class="pr-pan pr-view-p">' + docImg(x, f.id + ':0', p.label + ' ภาพ ' + (i + 1)) + '</div>');
     v.hidden = false;
+    sizeDoc(v);
     backdrop(true);
     // วาดใหม่แล้วโฟกัสอยู่ปุ่มเดิม จะได้กดต่อได้ทันที
     var at = /^pr-ph-/.test(focusId || '') && document.getElementById(focusId);

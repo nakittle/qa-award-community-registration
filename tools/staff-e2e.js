@@ -1726,7 +1726,8 @@
     noOverflow();
   });
 
-  test('นำเสนอคณะกรรมการ (KBS-105, ผู้บริหาร): เลือก 20 อันดับแรก → สไลด์เต็มจอ ลูกศรเปลี่ยนสไลด์ ภาพประกอบ คะแนนรายข้อ ความเห็น · Esc ออกแล้วโฟกัสกลับ', async function () {
+  /** เปิดเมนูนำเสนอ แล้วเลือกประเภทแรกที่มีคำขอส่งผลแล้ว */
+  async function presentPage() {
     click('[data-nav="present"]');
     await waitFor(function () { return Present.P.data || Present.P.error; }, 'หน้านำเสนอโหลด', 15000);
     var codes = ['A', 'B', 'P', 'E'];
@@ -1734,6 +1735,11 @@
       click('[data-award="' + codes[c] + '"]');
       await waitFor(function () { return Present.P.data && Present.P.award === codes[c]; }, 'รายชื่อประเภท ' + codes[c], 15000);
     }
+  }
+  function presentKey(k) { document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); }
+
+  test('นำเสนอคณะกรรมการ (KBS-105, ผู้บริหาร): เลือก 20 อันดับแรก → สไลด์เต็มจอ ลูกศรเปลี่ยนสไลด์ ภาพประกอบ คะแนนรายข้อ ความเห็น · ซูมเอกสาร · Esc ออกแล้วโฟกัสกลับ', async function () {
+    await presentPage();
     var apps = Present.P.data.apps;
     assert(apps.length, 'ต้องมีคำขอที่ส่งผลแล้วอย่างน้อย 1 ประเภท');
     assert(apps.every(function (a, i) { return !i || apps[i - 1].total >= a.total; }), 'เรียงคะแนนมากไปน้อย');
@@ -1747,7 +1753,7 @@
     click('#pr-start');
     await waitFor(function () { return $('#pr-deck'); }, 'เปิดโหมดนำเสนอ');
     assert($('#pr-deck').getAttribute('role') === 'dialog' && $('#app').inert, 'สไลด์เป็น dialog และหน้าข้างหลังกดไม่ได้');
-    var key = function (k) { document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
+    var key = presentKey;
     var ready = function () { return !Present.P.deck.loading && !$('#pr-slide [aria-busy]'); };
     var toStep = async function (i) { var s = $('#pr-step'); s.value = String(i); s.dispatchEvent(new Event('change')); await waitFor(ready, 'ไฟล์ของลำดับที่ ' + i, 20000); };
     await waitFor(function () { return $$('.pr-toc [data-jump]').length === n; }, 'อ่านคะแนนล่าสุดแล้วขึ้นรายชื่อ', 15000);
@@ -1775,10 +1781,25 @@
       for (var i = 0; i < px.length; i += 4) if (px[i + 3] === 255 && px[i] < 80) return true;
       return false;
     }, 'หน้า PDF แสดงบนสไลด์', 20000);
+    // KBS-134: หน้าละ 1 ชิ้น · ซูมแล้ววาดใหม่และเลื่อนดูได้ · ผู้บริหารปรับคะแนนไม่ได้
+    assert($$('#pr-slide .pr-doc').length === 1, 'แสดงเอกสารหน้าละ 1 ชิ้น');
+    assert(!$('#pr-adj'), 'ผู้บริหารต้องไม่มีปุ่มปรับคะแนน');
+    var pan = $('#pr-slide .pr-pan'), cv = $('#pr-slide canvas'), wide = cv.width;
+    assert(text('#pr-slide .pr-zoom-n') === '100%' && pan.scrollWidth <= pan.clientWidth && pan.scrollHeight <= pan.clientHeight, 'เริ่มที่พอดีจอ ไม่มีแถบเลื่อน');
+    click('#pr-slide [data-zact="in"]'); key('+'); key('+');
+    assert(text('#pr-slide .pr-zoom-n') === '200%' && pan.scrollHeight > pan.clientHeight * 1.5 && pan.scrollTop > 0, 'ซูม 200% แล้วเลื่อนดูได้');
+    await waitFor(function () { return cv.width > wide * 1.5; }, 'วาดหน้า PDF ใหม่ให้คมที่ 200%', 10000);
+    key('0');
+    assert(text('#pr-slide .pr-zoom-n') === '100%' && pan.scrollHeight <= pan.clientHeight, 'กลับมาพอดีจอ');
     click('#pr-slide [data-zoom]');
     await waitFor(function () { return !$('#pr-view').hidden && $('#pr-view-b canvas') && $('#pr-view-b canvas').width > 0; }, 'ขยายหน้า PDF', 10000);
     key('Escape');
     assert($('#pr-view').hidden && $('#pr-deck'), 'Esc ปิดเฉพาะกรอบขยาย');
+    click('#pr-slide [data-zoom]');
+    var full = $('#pr-view-b canvas').getBoundingClientRect().width;
+    click('#pr-view [data-zact="in"]');
+    assert(text('#pr-view .pr-zoom-n') === '125%' && Math.abs($('#pr-view-b canvas').getBoundingClientRect().width / full - 1.25) < .02, 'ซูมในกรอบขยาย');
+    key('Escape');
     await toStep(steps.length - 2);
     assert(/ประเมินตนเอง/.test(text('.pr-items thead')) && /คะแนน/.test(text('.pr-items thead')) && $('.pr-items tbody tr'), 'สรุปคะแนนทุกข้อ');
     key('ArrowRight');
@@ -1802,6 +1823,40 @@
     try { await server('apiPresentList', 'bad', 'A'); } catch (e) { err = e.message; }
     assert(/หมดเวลาเข้าระบบ/.test(err), 'ไม่มี token เปิดไม่ได้: ' + err);
     noOverflow();
+  });
+
+  test('ผู้ดูแลปรับคะแนนบนสไลด์ (KBS-134): ต้องมีเหตุผล · ยังไม่บันทึกไปข้ออื่นไม่ได้ · บันทึกแล้วคะแนนเปลี่ยนทันที · ปรับกลับค่าเดิม', async function () {
+    await login('admin@example.com');
+    await presentPage();
+    click('#pr-start');
+    await waitFor(function () { var D = Present.P.deck, x = D && !D.loading && Present.P.det[D.apps[0].id]; return x && x.state === 'ok'; }, 'รายแรกโหลดเสร็จ', 20000);
+    presentKey('ArrowRight');
+    var a = Present.P.deck.apps[0], before = a.total, x = Present.P.det[a.id];
+    var at = x.steps.findIndex(function (s) { return s.kind === 'item' && s.x.type === 'level' && s.x.rv > 0; });
+    assert(at > 0, 'รายแรกต้องมีข้อแบบระดับที่ได้คะแนน');
+    var id = x.steps[at].x.id, was = x.steps[at].x.edit.v, sel = $('#pr-step');
+    sel.value = String(at); sel.dispatchEvent(new Event('change'));
+    var put = async function (level, score, why) {
+      click('#pr-adj');
+      click('#pr-edit [data-f="level:' + level + '"]');
+      if ($('#pr-edit [data-f="score:' + score + '"]')) click('#pr-edit [data-f="score:' + score + '"]');
+      if (why) type('#pr-why', why);
+      click('#pr-save');
+    };
+    await put('below', 0, '');
+    assert(/เหตุผล/.test(text('#pr-err')), 'ต้องใส่เหตุผล: ' + text('#pr-err'));
+    $('#pr-slide').focus();
+    presentKey('ArrowDown'); presentKey('End');
+    assert(text('.pr-no') === id && /ยังไม่ได้บันทึก/.test(text('#pr-err')), 'ฟอร์มที่ยังไม่บันทึกต้องไม่หาย');
+    type('#pr-why', 'ทดสอบปรับคะแนนบนสไลด์');
+    click('#pr-save');
+    await waitFor(function () { return !$('#pr-edit') && $('.pr-saved'); }, 'บันทึกคะแนน', 15000);
+    assert(Math.abs(before - was.score - a.total) < .05 && text('.pr-pt').indexOf('0.0') === 0, 'คะแนนรวม ' + before + ' → ' + a.total);
+    await put(was.level, was.score, 'ปรับกลับค่าเดิม');
+    await waitFor(function () { return !$('#pr-edit') && $('.pr-saved'); }, 'บันทึกค่าเดิม', 15000);
+    assert(a.total === before, 'กลับเป็น ' + before + ' ได้ ' + a.total);
+    presentKey('Escape');
+    await waitFor(function () { return !$('#pr-deck'); }, 'ออกจากโหมดนำเสนอ');
   });
 
   test('กรรมการเห็น "ความคืบหน้าของฉัน" เฉพาะงานตัวเอง ไม่เห็นผลเบื้องต้น', async function () {
