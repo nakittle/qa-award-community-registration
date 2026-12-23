@@ -147,6 +147,20 @@ test('คะแนนบนสไลด์ (KBS-120): ผู้ดูแลแ�
   assert.equal(plain(g.call('apiPresentList', viewer, 'A', { refresh: true })).apps.find((a) => a.id === A[0].id).total, d.total, 'รายชื่อตรงกับสไลด์');
 });
 
+test('รายการนำเสนอ (KBS-138): คำขอที่ไม่ผ่านคุณสมบัติอยู่ท้ายรายการแม้คะแนนสูงกว่า · ผ่านกลับมาแล้วเรียงตามคะแนนเหมือนเดิม', async () => {
+  const { g, admin, viewer, A } = await setup();
+  const setGate = (v) => g.call('apiReviewSave', admin, A[0].id, { items: { 1.1: v }, reason: 'มติที่ประชุม', reasons: { 1.1: 'มติที่ประชุม' } }, g.call('apiReviewOpen', admin, A[0].id).review.updatedAt);
+  const list = () => plain(g.call('apiPresentList', viewer, 'A', { refresh: true })).apps.map((a) => [a.id, a.result]);
+  assert.deepEqual(list().map((x) => x[0]), [A[0].id, A[1].id]);
+  setGate({ pass: false, note: 'ใบอนุญาตหมดอายุ' });
+  const L = plain(g.call('apiPresentList', viewer, 'A', { refresh: true })).apps;
+  assert.deepEqual(L.map((a) => a.id), [A[1].id, A[0].id], 'ไม่ผ่านคุณสมบัติอยู่ท้าย');
+  assert.equal(L[1].result, 'notQualified');
+  assert.ok(L[1].total > L[0].total, 'คะแนนรวมยังสูงกว่า');
+  setGate({ pass: true });
+  assert.deepEqual(list(), [[A[0].id, 'pass'], [A[1].id, 'fail']]);
+});
+
 test('ตัวอ่าน PDF (KBS-120, KBS-124): เจ้าหน้าที่ที่เข้าระบบแล้วทุกบทบาท · ถอดแล้วได้ PDF.js ที่ครบไฟล์', async () => {
   const { g, rev, viewer } = await setup();
   throws(() => g.call('apiPresentPdfLib', 'bad'), /หมดเวลาเข้าระบบ/);
@@ -381,6 +395,61 @@ test('สไลด์ (15): อันดับมาจากรายชื่�
   assert.match(ui.slide(), /อันดับ <b class="tnum">3<\/b> จาก 5/);
   await ui.to(1);
   assert.match(ui.slide(), /อันดับ <b class="tnum">5<\/b> จาก 5/);
+});
+
+/** รายชื่อจำลอง: rows = [[คะแนน, ผล], …] */
+const listOf = (rows) => rows.map(([total, result], i) => ({ id: 'QA70-A-' + (9000 + i), name: 'ราย ' + i, product: 'food', province: '', region: 0, total, result, secs: [] }));
+const listUi = (g, token, apps) => presentUi(g, token, {
+  apiPresentList: (a, res) => res({ generatedAt: 0, award: { code: 'A' }, threshold: 70, sections: [], apps: plain(apps) }),
+  apiPresentApp: (a, res, rej, hold) => hold({})
+});
+const mainHtml = (ui) => ui.doc.getElementById('main').innerHTML;
+/** ช่องอันดับในตารางหน้าเลือก ตามลำดับแถว */
+const rankCells = (ui) => [...mainHtml(ui).matchAll(/data-pick="([^"]+)"[^>]*><\/td><td class="n tnum">([^<]*)<\/td>/g)].map((m) => [m[1], m[2]]);
+
+test('อันดับ (KBS-138): ไม่ผ่านคุณสมบัติไม่มีอันดับ อยู่ท้ายรายการใต้แถวหัวข้อ · จำนวนที่เทียบนับเฉพาะรายที่มีอันดับ', async () => {
+  const { g, admin } = await setup();
+  const apps = listOf([[95, 'notQualified'], [90, 'pass'], [80, 'pass'], [60, 'fail'], [40, 'notQualified']]);
+  const ui = listUi(g, admin, apps), id = (i) => apps[i].id;
+  await ui.open([id(0), id(2), id(3)]);
+  assert.deepEqual(rankCells(ui), [[id(1), '1'], [id(2), '2'], [id(3), '3'], [id(0), '—'], [id(4), '—']]);
+  const html = mainHtml(ui), at = html.indexOf('p-group');
+  assert.ok(at > html.indexOf(id(3)) && at < html.indexOf(id(0)), 'หัวข้อกลุ่มคั่นก่อนรายที่ไม่ผ่านคุณสมบัติ');
+  assert.match(html.slice(at), /ไม่ผ่านคุณสมบัติ \/ เข้าข้อตัดสิทธิ์/);
+  assert.deepEqual(ui.P.deck.apps.map((a) => a.id), [id(2), id(3), id(0)], 'นำเสนอรายที่ไม่ผ่านคุณสมบัติท้ายสุด');
+  assert.match(ui.slide(), new RegExp('ราย 0</button> <span class="tnum">95\\.0</span> <span class="pr-cut">ไม่ผ่านคุณสมบัติ</span>'), 'หน้าแรกบอกด้วย');
+  assert.equal((ui.slide().match(/pr-cut/g) || []).length, 1);
+  await ui.to(0);
+  assert.match(ui.slide(), /อันดับ <b class="tnum">2<\/b> จาก 3</);
+  await ui.to(2);
+  assert.match(ui.slide(), /<span class="pr-cut">ไม่ผ่านคุณสมบัติ<\/span>/);
+  assert.doesNotMatch(ui.slide(), /อันดับ/);
+});
+
+test('ค่าเริ่มต้น (KBS-138): 20 รายการแรกไม่รวมรายที่ไม่ผ่านคุณสมบัติ แต่ติ๊กเพิ่มเองได้ · ปุ่มเลือกอันดับแรกใช้กติกาเดียวกัน', async () => {
+  const { g, admin } = await setup();
+  const show = async (ui) => { ui.view.show(); await flush(); return () => Object.keys(ui.P.pick.A).sort(); };
+  const nq = [[99, 'notQualified'], [98, 'notQualified']];
+  const many = listOf([...nq, ...Array.from({ length: 23 }, (_, i) => [90 - i, i < 21 ? 'pass' : 'fail'])]);
+  let ui = listUi(g, admin, many), picks = await show(ui);
+  const first20 = many.slice(2, 22).map((a) => a.id);
+  assert.deepEqual(picks(), first20, 'ครบ 20 จากรายที่มีอันดับ');
+  assert.match(mainHtml(ui), /เลือก 20 อันดับแรก/);
+  const ck = ui.el('pr-ck-' + many[0].id);
+  ck.checked = true; ui.fire(ck, 'change');
+  assert.deepEqual(picks(), [many[0].id, ...first20], 'ติ๊กรายที่ไม่ผ่านคุณสมบัติเพิ่มเองได้');
+  ui.click(ui.el('pr-top'));
+  assert.deepEqual(picks(), first20);
+
+  const few = listOf([...nq, [80, 'pass'], [50, 'fail']]);
+  ui = listUi(g, admin, few); picks = await show(ui);
+  assert.deepEqual(picks(), [few[2].id, few[3].id], 'มีอันดับไม่ถึง 20 ก็ไม่เติมด้วยรายที่ไม่ผ่านคุณสมบัติ');
+  assert.match(mainHtml(ui), /เลือก 2 อันดับแรก/);
+
+  ui = listUi(g, admin, listOf(nq)); picks = await show(ui);
+  assert.deepEqual(picks(), []);
+  assert.equal(ui.el('pr-top').disabled, true, 'ไม่มีรายที่มีอันดับ → ปุ่มกดไม่ได้');
+  assert.equal(ui.el('pr-start').disabled, true);
 });
 
 test('สไลด์ (16): คุณสมบัติ 3 สถานะ (ผ่าน / ไม่ผ่าน / ไม่ได้ประเมิน) และความเห็นของข้อคุณสมบัติที่ผ่าน', async () => {
@@ -903,6 +972,33 @@ test('ปรับคะแนน (KBS-134): ครบทุกชนิดข�
   assert.deepEqual(await save(gate.id, ['pass:0']), { pass: false, note: 'ปรับข้อ ' + gate.id });
   assert.match(ui.el('pr-panel').innerHTML, /pr-verdict no/);
   assert.equal(ui.P.deck.apps[0].result, 'notQualified');
+});
+
+test('ปรับคะแนน (KBS-138): ผู้ดูแลปรับจนไม่ผ่านคุณสมบัติ → อันดับหายและรายอื่นเลื่อนขึ้นทันที · ปรับกลับแล้วได้อันดับคืน', async () => {
+  const { g, admin, A } = await setup();
+  const ui = presentUi(g, admin);
+  await ui.open();
+  const ranks = () => ui.P.data.apps.map((a) => [a.id, a.rank]);
+  const gate = async (v, why) => {
+    await ui.to(0, '1.1');
+    ui.click(ui.el('pr-adj')); ui.choose('pass:' + v); ui.why(why);
+    ui.click(ui.el('pr-save')); await flush(30);
+    assert.equal(ui.el('pr-edit'), null, (ui.el('pr-err') || {}).textContent);
+  };
+  assert.deepEqual(ranks(), [[A[0].id, 1], [A[1].id, 2]]);
+  await gate(0, 'ใบอนุญาตหมดอายุ');
+  assert.equal(ui.P.deck.apps[0].total, 100, 'คะแนนรวมไม่เปลี่ยน เปลี่ยนเฉพาะผล');
+  assert.deepEqual(ranks(), [[A[1].id, 1], [A[0].id, 0]]);
+  assert.deepEqual(rankCells(ui), [[A[1].id, '1'], [A[0].id, '—']], 'ตารางหน้าเลือกเปลี่ยนด้วย');
+  assert.deepEqual(ui.P.deck.apps.map((a) => a.id), [A[0].id, A[1].id], 'ลำดับสไลด์คงเดิม');
+  await ui.to(0);
+  assert.match(ui.slide(), /<span class="pr-cut">ไม่ผ่านคุณสมบัติ<\/span>/);
+  await ui.to(1);
+  assert.match(ui.slide(), /อันดับ <b class="tnum">1<\/b> จาก 1</);
+  await gate(1, 'ตรวจใบอนุญาตฉบับใหม่แล้ว');
+  assert.deepEqual(ranks(), [[A[0].id, 1], [A[1].id, 2]]);
+  await ui.to(1);
+  assert.match(ui.slide(), /อันดับ <b class="tnum">2<\/b> จาก 2</);
 });
 
 test('ปรับคะแนน (KBS-134): ตั้งค่าให้ต้องมีความเห็นเมื่อให้ต่ำกว่าที่ผู้สมัครประเมิน → ใช้เหตุผลเป็นความเห็นของข้อที่ยังไม่มี', async () => {

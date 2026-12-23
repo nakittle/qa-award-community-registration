@@ -13,7 +13,7 @@ function presentAward_(code) {
   throw new Error('ประเภทรางวัลไม่ถูกต้อง');
 }
 
-/** คำขอของประเภทนี้ที่ส่งผลแล้ว เรียงคะแนนมากไปน้อย (ใช้ข้อมูลชุดเดียวกับหน้าติดตามการให้คะแนน) */
+/** คำขอของประเภทนี้ที่ส่งผลแล้ว เรียงคะแนนมากไปน้อย ที่ไม่ผ่านคุณสมบัติอยู่ท้าย (ข้อมูลและลำดับชุดเดียวกับหน้าติดตามการให้คะแนน — KBS-138) */
 function apiPresentList(token, awardCode, opts) {
   requireStaff_(token, PRESENT_ROLES);
   var award = presentAward_(awardCode);
@@ -23,7 +23,8 @@ function apiPresentList(token, awardCode, opts) {
       return { id: a.id, name: a.name || '', product: a.product, province: a.province, region: a.province ? qaRegionOf_(a.province) : 0,
         total: a.total, result: a.result || '', upd: a.upd || '', secs: (a.secs || []).map(function (s) { return s[1]; }) };
     });
-  apps.sort(function (x, y) { return y.total - x.total || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0); });
+  var nq = function (a) { return a.result === 'notQualified' ? 1 : 0; };
+  apps.sort(function (x, y) { return nq(x) - nq(y) || y.total - x.total || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0); });
   return {
     generatedAt: full.generatedAt, award: { code: award.code, title: award.title, short: award.short },
     threshold: reviewThreshold_(award.code), sections: full.sections[award.code], apps: apps
