@@ -397,8 +397,8 @@
   :is(.award-notice, .modal-notice) { display: flex; gap: var(--space-2); align-items: flex-start; margin: 0; }
   :is(.award-notice, .modal-notice) .icon { flex: none; margin-top: 3px; }
   :is(.award-notice, .modal-notice) strong { font-weight: 700; line-height: var(--leading-body); }
-  :is([data-crit], .disclosures summary) .icon { transition: transform var(--dur-base) var(--ease-out); }
-  :is([data-crit][aria-expanded="true"], .disclosures details[open] summary) .icon { transform: rotate(180deg); }
+  :is([data-crit], .disclosures summary) .icon, [data-guide] .icon:last-child { transition: transform var(--dur-base) var(--ease-out); }
+  :is([data-crit][aria-expanded="true"], .disclosures details[open] summary) .icon, [data-guide][aria-expanded="true"] .icon:last-child { transform: rotate(180deg); }
   .crit-list li {
     display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2);
     border-bottom: 1px solid var(--divider); font-size: var(--text-label);
@@ -697,7 +697,7 @@
   .application legend { max-width: 100%; font: 600 var(--text-label)/var(--leading-body) var(--font-ui); }
   .application .input:not(textarea) { height: var(--control-height); }
   /* วันที่ วัน / เดือน / ปี พ.ศ. (KBS-98) ใช้ทั้งสองระบบ · ช่องเดือนกว้างพอชื่อเดือนเต็ม */
-  .qa-date { display: grid; grid-template-columns: minmax(4.5rem, 5rem) minmax(7.5rem, 1fr) minmax(5.5rem, 6.5rem); gap: var(--space-2); max-width: 26rem; }
+  .qa-date { display: grid; grid-template-columns: minmax(4.5rem, 5rem) minmax(7rem, 1fr) minmax(5.5rem, 6.5rem); gap: var(--space-2); max-width: 26rem; }
   .qa-date .input { height: var(--control-height); padding-inline: var(--space-2); }
   .application .field > .error:empty { display: none; }
   .item > .field, .item > .inline-row { margin-block: var(--space-3); }
@@ -747,9 +747,16 @@
   .lvl.fair { background: var(--warning-bg); color: var(--warning-text); }
   .lvl.below { background: var(--error-bg); color: var(--error-text); }
   .lvl.none { background: var(--page-bg); color: var(--muted-text); font-weight: 400; }
+  /* ปุ่มดูวิธีการให้คะแนน และแผงที่กางใต้ปุ่ม (KBS-139) */
+  .score-guide { margin-bottom: var(--space-4); }
+  .score-guide-body { margin-top: var(--space-3); padding: var(--space-4); border-radius: var(--radius-control); background: var(--info-bg); overflow-wrap: anywhere; }
+  .score-guide-body p { margin: 0 0 var(--space-3); }
+  .score-guide-body .hint { margin: var(--space-3) 0 0; }
+  .calc-none { margin: 0 0 var(--space-3); }
   .calc-out { font-size: var(--text-body); color: var(--c-sapphire); font-weight: 700; }
 
   .application .slot { min-inline-size: 0; margin: var(--space-5) 0 0; grid-template-columns: minmax(0, 1fr); }
+  .application .slot[hidden] { display: none; } /* ช่องของผลิตภัณฑ์อันดับที่ไม่ได้กรอก หรือประเภทที่ไม่ใช้ (KBS-139) */
   .slot legend { padding-inline: var(--space-1); }
   .slot .info { flex-wrap: wrap; }
   .slot .btn { position: relative; }

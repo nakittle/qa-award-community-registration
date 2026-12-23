@@ -53,7 +53,8 @@ function presentLabel_(it, v) {
 function presentSelfLabel_(it, a, r, v) {
   if (it.type === 'checks') return ((a && a.checks) || []).filter(function (c) { return ((v && v.checks) || []).indexOf(c) < 0; }).map(function (c) { return (reviewOption_(it, c) || {}).label || ''; }).filter(String).join(' · ');
   if (it.type === 'level') return ((it.levels || []).filter(function (l) { return l.id === r.choice; })[0] || {}).label || '';
-  return (reviewOption_(it, it.type === 'gate' ? a && a.choice : r.choice) || {}).label || '';
+  if (it.type === 'gate') return qaPicks(it, a).map(function (c) { return (reviewOption_(it, c) || {}).label || ''; }).filter(String).join(' · '); // ข้อ 1.1 เลือกได้หลายรายการ (KBS-139)
+  return (reviewOption_(it, r.choice) || {}).label || '';
 }
 
 function presentFiles_(list, slot) {
@@ -64,6 +65,22 @@ function presentFiles_(list, slot) {
 function presentNewest_(list, slot) {
   list = list || [];
   return presentFiles_(list.filter(function (f) { return f.extra; }).reverse().concat(list.filter(function (f) { return !f.extra; })), slot);
+}
+
+/** ภาพบนสไลด์ภาพรวม 3 กรอบ: ผลิตภัณฑ์ (ภาพรวม แล้วต่อด้วยภาพรายผลิตภัณฑ์) · ป้ายชื่อ · มุมกว้าง — อยู่ในข้อประวัติของเกณฑ์ หรือ award.photos ของ B (KBS-139) */
+function presentPhotos_(award, files, slots) {
+  var out = [], product = null;
+  function add(p) {
+    if (!p.image || !/^ph-/.test(p.key)) return;
+    var list = presentNewest_(files[p.key], slots[p.key].label);
+    if (p.rank && product) { product.files = product.files.concat(list); return; }
+    var g = { key: p.key, label: p.key === 'ph-product' ? 'ภาพผลิตภัณฑ์' : p.label, files: list };
+    if (p.key === 'ph-product') product = g;
+    out.push(g);
+  }
+  award.sections.forEach(function (s) { s.items.forEach(function (it) { (it.files || []).forEach(add); }); });
+  (award.photos || []).forEach(add);
+  return out;
 }
 
 /** ข้อมูลของฟอร์มปรับคะแนนบนสไลด์ (KBS-134): ค่าดิบที่บันทึกไว้ และตัวเลือกตามเกณฑ์ · ส่งให้ผู้ดูแลเท่านั้น */
@@ -83,7 +100,7 @@ function apiPresentApp(token, appId) {
   var items = readJson_(ax.rec.obj.items), canEdit = ax.staff.role === 'admin';
   if (!items || typeof items !== 'object' || Array.isArray(items)) throw new Error('อ่านคะแนนของคำขอ ' + ax.id + ' ไม่ได้ กรุณาแจ้งผู้ดูแลระบบ');
   var files = reviewFilesMap_(ax.id, docReqFirstAt_(docReqRows_(ax.tabs.docs, ax.id)));
-  var self = reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt);
+  var self = reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt), slots = reviewSlots_(ax.award, ax.data, files, ax.app.submittedAt);
   var sum = reviewSummary_(ax.award, items, ax.productType);
   var ap = ax.applicant, prov = staffProvinceOf_(ap.province || ax.app.province) || '';
   var answers = ax.data.answers || {}, history = [];
@@ -101,8 +118,9 @@ function apiPresentApp(token, appId) {
         });
         (it.files || []).forEach(function (fd) {
           // แบบฟอร์มประวัติเป็นไฟล์ของข้อเกณฑ์ (A 4.1 · B 1 · P 3.5 · E 3.10) แต่นำเสนอเป็นลำดับแรกของราย ไม่ขึ้นซ้ำในข้อนั้น (KBS-120)
-          if (fd.profile) { out.history = true; history = history.concat(presentNewest_(files[fd.key], fd.label)); }
-          else { out.slots++; out.files = out.files.concat(presentFiles_(files[fd.key], fd.label)); }
+          if (fd.template) { out.history = true; history = history.concat(presentNewest_(files[fd.key], fd.label)); return; }
+          var sl = slots[fd.key]; // ช่องที่ไม่ใช้กับใบนี้ไม่ขึ้น · ภาพใช้ไฟล์ที่ส่งเพิ่มก่อนเหมือนสไลด์ภาพรวม (KBS-139)
+          if (sl.show) { out.slots++; out.files = out.files.concat((fd.image ? presentNewest_ : presentFiles_)(files[fd.key], sl.label)); }
         });
         if (it.type === 'gate') { out.pass = v ? !!v.pass : null; out.selfOk = !!s.ok; }
         else {
@@ -123,7 +141,7 @@ function apiPresentApp(token, appId) {
     total: sum.total, max: sum.max, result: sum.result, threshold: reviewThreshold_(ax.award.code),
     gates: { total: sum.gates.total, pass: sum.gates.pass }, disqualify: sum.disqualify,
     comment: String(ax.rec.obj.comment || ''),
-    photos: (ax.award.photos || []).map(function (p) { return { key: p.key, label: p.label, files: presentNewest_(files[p.key], p.label) }; }),
+    photos: presentPhotos_(ax.award, files, slots),
     history: history, sections: sections
   };
   if (canEdit) res.edit = { base: String(ax.rec.obj.updatedAt || ''), noteBelowSelf: reviewNoteBelowSelfOn_() };

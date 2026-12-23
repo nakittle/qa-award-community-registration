@@ -111,10 +111,8 @@ test('KBS-55 ช่องตัวเลข: มีแต่ตัวคั่�
   assert.equal(res('product', '3.14', { price: ',', qty: '100' }).answered, false);
   assert.equal(res('export', '3.16', { value: ',' }).answered, false);
   // จำนวนนับ
-  assert.equal(res('export', '3.15', { value: '2.5' }).invalid, true);
-  assert.match(res('export', '3.15', { value: '2.5' }).invalidReason, /จำนวนเต็ม/);
-  assert.equal(res('export', '3.15', { value: '2' }).lo, 4);
   assert.equal(res('annual', '3.3', { total: '4.5', passed: '4' }).invalid, true);
+  assert.match(res('annual', '3.3', { total: '4.5', passed: '4' }).invalidReason, /จำนวนเต็ม/);
   // 3.3 ผลวิเคราะห์ผ่านอาจมีหลายฉบับต่อผลิตภัณฑ์ → เกินจำนวนผลิตภัณฑ์ได้ นับเป็นครบ (ตั้งใจไว้ตั้งแต่แรก — ไม่ใช่บั๊ก)
   assert.equal(res('annual', '3.3', { total: '4', passed: '5' }).lo, 3);
   // 3.17 ยอดส่งออก (A) เป็นส่วนหนึ่งของยอดขายทั้งหมด (B) → A > B เป็นไปไม่ได้ (เดิมได้เต็ม 6)

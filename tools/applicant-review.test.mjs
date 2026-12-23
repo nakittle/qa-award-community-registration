@@ -50,7 +50,7 @@ test('แนบสำเร็จแล้วแต่ระบบเตือ�
 test('สัดส่วนพอดีเกณฑ์ (เศษสตางค์): ไม่ปัดลงเพราะทศนิยมของคอมพิวเตอร์', () => {
   const C = makeGas().ctx;
   const it = C.QA_AWARDS.export.sections.flatMap((s) => s.items).find((i) => i.id === '3.17');
-  const pick = (passed, total) => C.qaCalcValue(it, { passed, total }, {}, Date.UTC(2027, 0, 15)).choice;
+  const pick = (passed, total) => C.qaCalcValue(it, { passed, total }, Date.UTC(2027, 0, 15)).choice;
   assert.equal(pick('10000.01', '200000.20'), 'p5');
   assert.equal(pick('10000.00', '200000.20'), 'p4', 'ขาด 1 สตางค์ = ยังไม่ถึงร้อยละ 5');
   for (const p of [1, 2, 3, 4, 5]) for (let t = 1.01; t < 3000; t += 7.77) {

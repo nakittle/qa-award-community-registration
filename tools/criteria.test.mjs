@@ -63,13 +63,13 @@ test('ระดับสถานที่ผลิตจากร้อยล�
 
 test('ข้อคำนวณอัตโนมัติ', () => {
   const p = QA_AWARDS.product.sections[2].items.find((i) => i.id === '3.14');
-  assert.equal(qaCalcValue(p, { price: 100, qty: 3601 }, {}, REF).choice, 'high');
-  assert.equal(qaCalcValue(p, { price: 100, qty: 3600 }, {}, REF).choice, 'mid');
-  assert.equal(qaCalcValue(p, { price: 100, qty: 1200 }, {}, REF).choice, 'low');
+  assert.equal(qaCalcValue(p, { price: 100, qty: 3601 }, REF).choice, 'high');
+  assert.equal(qaCalcValue(p, { price: 100, qty: 3600 }, REF).choice, 'mid');
+  assert.equal(qaCalcValue(p, { price: 100, qty: 1200 }, REF).choice, 'low');
   const r = QA_AWARDS.annual.sections[2].items.find((i) => i.id === '3.3');
-  assert.equal(qaCalcValue(r, { total: 4, passed: 4 }, {}, REF).choice, 'all');
-  assert.equal(qaCalcValue(r, { total: 4, passed: 2 }, {}, REF).choice, 'less');
-  assert.equal(qaCalcValue(r, { total: 4, passed: 3 }, {}, REF).choice, 'half');
+  assert.equal(qaCalcValue(r, { total: 4, passed: 4 }, REF).choice, 'all');
+  assert.equal(qaCalcValue(r, { total: 4, passed: 2 }, REF).choice, 'less');
+  assert.equal(qaCalcValue(r, { total: 4, passed: 3 }, REF).choice, 'half');
   const b5 = QA_AWARDS.best.sections[1].items.find((i) => i.id === '5');
   const res = qaItemResult(b5, { date: '2025-06-01' }, { applicant: {}, refMs: REF }, QA_LEVEL_PCT);
   assert.equal(res.disqualify, true);
@@ -88,13 +88,11 @@ test('สรุปคะแนน: ข้อ checks ไม่เกินคะ�
   assert.equal(s1.sections.find((s) => s.id === 'product').lo, 6);
 });
 
-test('ผลิตภัณฑ์ส่งออก: จำนวนประเทศ รายได้ สัดส่วน และระยะเวลา เลือกระดับอัตโนมัติ', () => {
+test('ผลิตภัณฑ์ส่งออก: รายได้ สัดส่วน และระยะเวลา เลือกระดับอัตโนมัติ · จำนวนประเทศผู้สมัครเลือกเอง (KBS-139)', () => {
   const items = Object.fromEntries(QA_AWARDS.export.sections.flatMap((s) => s.items).map((it) => [it.id, it]));
-  const ch = (id, ans) => qaCalcValue(items[id], ans, {}, REF).choice;
-  // 3.15 จำนวนประเทศ
-  assert.deepEqual(['1', '2', '3', '12'].map((n) => ch('3.15', { value: n })), ['c1', 'c2', 'c3', 'c3']);
-  assert.equal(ch('3.15', { value: '0' }), null, 'ไม่มีประเทศ = ยังไม่ได้ระดับ');
-  assert.equal(ch('3.15', { value: '' }), null);
+  const ch = (id, ans) => qaCalcValue(items[id], ans, REF).choice;
+  // 3.15 จำนวนประเทศ: เลือกเอง
+  assert.deepEqual([...items['3.15'].options].map((o) => [o.id, o.points]), [['c3', 6], ['c2', 4], ['c1', 2], ['none', 0]]);
   // 3.16 รายได้ส่งออก (ขอบเขต 200,000 / 500,000 และมีจุลภาค)
   assert.deepEqual(['200,000', '200001', '500000', '500,001'].map((v) => ch('3.16', { value: v })), ['low', 'mid', 'mid', 'high']);
   assert.equal(ch('3.16', { value: '-5' }), null);
@@ -108,7 +106,7 @@ test('ผลิตภัณฑ์ส่งออก: จำนวนประเ
   assert.equal(ch('3.18', { date: '2560-01-15' }), 'y3', 'กรอกปี พ.ศ. ได้');
   // คะแนนรวมสูงสุดของ 3.15–3.18
   const s = qaSummary(QA_AWARDS.export, { answers: {
-    '3.15': { value: '3' }, '3.16': { value: '600000' }, '3.17': { passed: '1', total: '10' }, '3.18': { date: '2017-01-15' }
+    '3.15': { choice: 'c3', countries: 'ลาว, กัมพูชา, เวียดนาม' }, '3.16': { value: '600000' }, '3.17': { passed: '1', total: '10' }, '3.18': { date: '2017-01-15' }
   } }, REF, QA_LEVEL_PCT);
   assert.equal(s.sections.find((x) => x.id === 'intl').lo, 24);
 });
@@ -199,15 +197,17 @@ test('KBS-125 ประวัติการดำเนินคดี: A ข�
   assert.ok(![...sum('best', { '6': { choice: 'clean' } }).disqualify].includes('6'));
 });
 
-test('KBS-125 ช่องภาพ: ขออย่างน้อย 3 ภาพ ความละเอียดสูง · รางวัลสถานประกอบการขอภาพรวมผลิตภัณฑ์ทั้งหมด', () => {
-  const all = /ภาพรวมผลิตภัณฑ์ทั้งหมดที่ได้รับอนุญาตและมีการผลิตอยู่/;
+test('KBS-125 ช่องภาพ: ขออย่างน้อย 3 ภาพ ความละเอียดสูง · รางวัลสถานประกอบการขอภาพรวมผลิตภัณฑ์ทั้งหมดใน 1 ภาพ', () => {
   for (const k of QA_AWARD_ORDER) {
-    const ph = [...QA_AWARDS[k].photos];
+    const a = QA_AWARDS[k], ph = [...a.sections.flatMap((s) => s.items).flatMap((it) => it.files || []), ...(a.photos || [])].filter((f) => /^ph-(product|sign|wide)$/.test(f.key));
     assert.deepEqual(ph.map((p) => p.key), ['ph-product', 'ph-sign', 'ph-wide'], k);
-    for (const p of ph) assert.match(p.hint, /ขอภาพอย่างน้อย 3 ภาพ ความละเอียดสูง/, k + ' ' + p.key);
-    if (k === 'annual' || k === 'best') assert.match(ph[0].hint, all, k);
-    else {
-      assert.doesNotMatch(ph[0].hint, all, k);
+    for (const p of ph.slice(1)) assert.match(p.hint, /ขอภาพอย่างน้อย 3 ภาพ ความละเอียดสูง/, k + ' ' + p.key);
+    // A, B: ภาพรวมทุกผลิตภัณฑ์ใน 1 ภาพ (KBS-139) · P, E: ภาพผลิตภัณฑ์ที่สมัคร
+    if (k === 'annual' || k === 'best') {
+      assert.equal(ph[0].label, 'ภาพผลิตภัณฑ์ทั้งหมดที่ได้รับอนุญาตและมีการผลิต', k);
+      assert.match(ph[0].hint, /1 ภาพ/, k);
+    } else {
+      assert.match(ph[0].hint, /ขอภาพอย่างน้อย 3 ภาพ ความละเอียดสูง/, k);
       assert.match(ph[0].hint, /ผลิตภัณฑ์ที่สมัคร/, k);
     }
   }

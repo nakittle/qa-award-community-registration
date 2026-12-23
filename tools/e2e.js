@@ -138,22 +138,34 @@
     while ((node = walk.nextNode())) node.data.replace(/\S+/g, check);
     return out;
   }
-  /** คำขอใหม่ที่กรอกครบพร้อมส่ง (คัดลอกคำตอบจาก srcId) — เรียกเซิร์ฟเวอร์ตรง ๆ เหมือนทำจากอีกหน้าจอ */
-  async function readyCopy(srcId) {
-    var t = tok(EMAIL), src = await server('apiGetApp', t, srcId), slots = [];
-    var id = (await server('apiCreateApp', t, src.award, Terms.VERSION)).id;
-    await server('apiSaveApp', t, id, src.data, (await server('apiGetApp', t, id)).updatedAt);
-    App.award(src.award).sections.forEach(function (s) {
-      s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.required) slots.push(f.key); }); });
-    });
-    await Promise.all(slots.map(function (k) { return server('apiUpload', t, id, k, k + '.pdf', 'application/pdf', btoa('%PDF-1.4\n% e2e')); }));
-    var PNG64 = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0)); // ภาพประกอบ (KBS-104)
-    await Promise.all((App.award(src.award).photos || []).map(function (p) { return server('apiUpload', t, id, p.key, p.key + '.png', 'image/png', PNG64); }));
+  /** ช่องแนบไฟล์ที่ต้องแนบของคำตอบชุดนี้ [{key, image}] (KBS-139) */
+  function mustSlots(aw, data) {
+    var ap = data.applicant, out = [], c = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: Date.now() };
+    aw.sections.forEach(function (s) { s.items.forEach(function (it) {
+      var st = qaItemSlots(it, data, it.type === 'gate' ? null : qaItemResult(it, data.answers[it.id], c, App.B.levelPct));
+      (it.files || []).forEach(function (f, i) { if (st[i].must) out.push(f); });
+    }); });
+    return out.concat((aw.photos || []).filter(function (p) { return qaSlotState(p, ap, {}).must; }));
+  }
+  /** คำขอใหม่ที่กรอกและแนบครบพร้อมส่ง — เรียกเซิร์ฟเวอร์ตรง ๆ เหมือนทำจากอีกหน้าจอ */
+  async function readyApp(award, data) {
+    var t = tok(EMAIL), id = (await server('apiCreateApp', t, award, Terms.VERSION)).id;
+    await server('apiSaveApp', t, id, data, (await server('apiGetApp', t, id)).updatedAt);
+    var PDF64 = btoa('%PDF-1.4\n% e2e'), PNG64 = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0)); // ภาพประกอบ (KBS-104)
+    await Promise.all(mustSlots(App.award(award), data).map(function (f) {
+      return server('apiUpload', t, id, f.key, f.key + (f.image ? '.png' : '.pdf'), f.image ? 'image/png' : 'application/pdf', f.image ? PNG64 : PDF64);
+    }));
     return id;
   }
+  async function readyCopy(srcId) {
+    var src = await server('apiGetApp', tok(EMAIL), srcId);
+    return readyApp(src.award, src.data);
+  }
+  function must(box) { return !box.hidden && !box.querySelector('[data-slot-req]').hidden; }
+  /** แนบไฟล์ทุกช่องจำเป็นที่ยังว่างบนขั้นนี้ → รหัสช่องที่แนบ */
   async function attachRequired() {
-    var slots = $$('.slot').filter(function (s) { return /จำเป็น/.test(s.textContent); }).map(function (s) { return s.getAttribute('data-slot-box'); });
-    slots.forEach(function (s) { attach(s, [pdf(s + '.pdf')]); });
+    var slots = $$('.slot').filter(function (s) { return must(s) && !s.querySelector('.file'); }).map(function (s) { return s.getAttribute('data-slot-box'); });
+    slots.forEach(function (s) { attach(s, [$('input[data-up="' + s + '"]').accept.indexOf('.pdf') < 0 ? png(s + '.png') : pdf(s + '.pdf')]); });
     await waitFor(function () { return !$('.uploading'); }, 'อัปโหลดเสร็จ', 20000);
     return slots;
   }
@@ -348,12 +360,13 @@
     assert(/^QA70-A-\d{4}$/.test(annualId), 'เลขคำขอผิด: ' + annualId);
     var made = (await server('apiGetApp', tok(EMAIL), annualId)).data.terms;
     assert(made && made.v === Terms.VERSION && made.at, 'เก็บเวลาและฉบับที่ยอมรับไว้กับใบสมัคร (KBS-127)');
-    assert($$('.step').length === 6, 'ต้องมี 6 ขั้นตอน (ข้อมูลผู้สมัคร + 4 หมวด + ตรวจทาน — ภาพประกอบอยู่ในขั้นแรก KBS-107)');
-    assert(!$$('.step').some(function (b) { return /ภาพประกอบ/.test(b.textContent); }), 'ต้องไม่มีขั้นภาพประกอบแยก');
-    // KBS-107: ขั้นแรกมีแบบฟอร์มประวัติ + ภาพ 3 ภาพ · ดาวน์โหลดแบบฟอร์มและดูตัวอย่างได้ (KBS-114)
-    ['4.1a', 'ph-product', 'ph-sign', 'ph-wide'].forEach(function (k) { assert($('.profile-files [data-slot-box="' + k + '"]'), 'ขั้นแรกต้องมีช่อง ' + k); });
-    assert(/ชุดรางวัลสถานประกอบการ/.test(text('[data-slot-box="4.1a"] .slot-template')), 'รางวัลประจำปีต้องได้ชุดสถานประกอบการ');
-    await checkHistoryForm($('[data-slot-box="4.1a"]'), 'place');
+    assert($$('.step').length === 6, 'ต้องมี 6 ขั้นตอน (ข้อมูลผู้สมัคร + 4 หมวด + ตรวจทาน)');
+    // KBS-139: ขั้นแรกไม่มีช่องแนบไฟล์แล้ว (ย้ายไปข้อ 4.1) · เลือกประเภทผลิตภัณฑ์ก่อนเลขที่ใบอนุญาต · ผลิตภัณฑ์ที่ผลิตมากที่สุด 3 อันดับ
+    assert(!$('.profile-files') && !$('[data-up]'), 'ขั้นแรกต้องไม่มีช่องแนบไฟล์');
+    var order = $$('#step-body [data-ap]').map(function (e) { return e.getAttribute('data-ap'); });
+    assert(order.indexOf('productType') < order.indexOf('siteLicense'), 'เลือกประเภทก่อนกรอกเลขที่ใบอนุญาต: ' + order);
+    assert($$('#step-body label').map(function (l) { return l.innerText.trim(); }).filter(function (l) { return /ผลิตมากที่สุด/.test(l); }).join('|').replace(/\s*\*\s*(จำเป็น)?/g, '') ===
+      'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 1|ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 2 (ถ้ามี)|ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 3 (ถ้ามี)', 'ชื่อผลิตภัณฑ์ 3 ช่อง');
   });
 
   test('KBS-31 ข้อมูลผู้สมัครยังไม่ครบ: ไปขั้นถัดไป/แนบไฟล์ไม่ได้ · จังหวัดเลือกจากรายการ', async function () {
@@ -368,8 +381,6 @@
     goStepTitled('ตรวจทาน');
     await sleep(80);
     assert(/ข้อมูลผู้สมัคร/.test(text('.step.on')), 'กดขั้นตอนข้าม ก็ต้องยังอยู่ขั้นข้อมูลผู้สมัคร');
-    assert($$('input[data-up]').length && $$('input[data-up]').every(function (i) { return i.disabled; }), 'ช่องแนบไฟล์ในขั้นแรกต้องกดไม่ได้จนกว่าจะกรอกชื่อและจังหวัด (KBS-107)');
-    assert(!$('#profile-gate').hidden, 'ต้องบอกว่ากรอกชื่อและจังหวัดก่อนแนบไฟล์');
     clearToast();
   });
 
@@ -382,7 +393,8 @@
       assert(!!field().querySelector('.req') === must, t + ': เครื่องหมายบังคับไม่ตรง');
       assert(($('[data-ap="siteLicense"]').getAttribute('aria-required') === 'true') === must, t + ': aria-required ไม่ตรง');
       assert(/เครื่องสำอางและวัตถุอันตรายไม่บังคับ/.test(field().textContent), t + ': ไม่มีคำแนะนำใต้ช่อง');
-      assert(qaFileRequired(App.award('annual').sections[0].items[1].files[0], t) === must, t + ': ไฟล์ใบอนุญาตสถานที่ผลิต');
+      var st = qaSlotState(App.award('annual').sections[0].items[1].files[0], { productType: t }, {});
+      assert(st.must === must && st.show === must, t + ': ช่องไฟล์ใบอนุญาตสถานที่ผลิต');
     }
   });
 
@@ -413,8 +425,10 @@
 
   test('ข้อมูลผู้สมัคร: สมุนไพรต้องถามรูปแบบ และบันทึกอัตโนมัติถึงเซิร์ฟเวอร์', async function () {
     await fillApplicant('herb', 'internal');
+    type('[data-ap="productName2"]', 'น้ำพริกตาแดง');
     await saved();
     var r = await server('apiGetApp', tok(EMAIL), annualId);
+    assert(r.data.applicant.productName2 === 'น้ำพริกตาแดง', 'ผลิตภัณฑ์อันดับ 2 ไม่ถูกบันทึก');
     assert(r.data.applicant.name === APPLICANT.name, 'ชื่อไม่ถูกบันทึก');
     assert(r.data.applicant.phone === '0812345678', 'เบอร์โทรเพี้ยน: ' + r.data.applicant.phone);
     assert(r.data.applicant.herbForm === 'internal', 'รูปแบบสมุนไพรไม่ถูกบันทึก');
@@ -476,8 +490,8 @@
     await waitFor(function () { return inked($('.file-view .fv-pdf canvas')) && $('.file-view a[download]'); }, 'ไฟล์ AI ที่ฝัง PDF แสดงในหน้าเหมือน PDF', 20000);
     assert($('.file-view a[download]').getAttribute('download') === 'ฉลาก.ai', 'ดาวน์โหลดได้ชื่อ .ai');
     click('.file-view [data-fv-close]');
-    // แบบฟอร์มประวัติในขั้นข้อมูลผู้สมัคร: แนบ Word ได้
-    click('[data-nav="-1"]');
+    // แบบฟอร์มประวัติในข้อ 4.1 (KBS-139): แนบ Word ได้
+    goStepTitled('เศรษฐกิจ');
     await waitFor(function () { return $(hist); }, 'ช่องแบบฟอร์มประวัติ');
     assert(/PDF, JPG, PNG, AI หรือ Word/.test(text(hist + ' .info .slot-hint')), 'ช่องประวัติบอกว่ารับ Word: ' + text(hist + ' .info .slot-hint'));
     attach('4.1a', [office('ประวัติ.docx')]);
@@ -488,7 +502,7 @@
     click(hist + ' [data-del]');
     await okModal();
     await waitFor(function () { return !$(hist + ' .file'); }, 'ลบไฟล์ Word');
-    click('[data-nav="1"]');
+    goStepTitled('คุณสมบัติ');
     await waitFor(function () { return $(box + ' [data-del]'); }, 'กลับขั้นคุณสมบัติ');
     click(box + ' [data-del]');
     await okModal();
@@ -496,9 +510,13 @@
   });
 
   test('คุณสมบัติ: แนบครบ + เลือกประเภทผู้ประกอบการ + ตอบข้อ 1.6 → ผ่านทุกข้อ, ลบไฟล์/มีคดี → ไม่ผ่าน', async function () {
-    click('input[data-opt="1.1"][value="community"]');
+    click('input[data-opt="1.1"][value="community"]'); click('input[data-opt="1.1"][value="sme"]');
+    assert($$('input[data-opt="1.1"]:checked').length === 2, 'ข้อ 1.1 ต้องเลือกได้หลายรายการ (KBS-139)');
+    // ภาพฉลากแยกตามผลิตภัณฑ์ที่กรอก: อันดับ 3 ไม่ได้กรอกจึงไม่มีช่อง
+    assert(/อันดับ 1 · น้ำพริกเผา/.test(text('[data-slot-box="1.3a"] legend')) && /อันดับ 2 · น้ำพริกตาแดง/.test(text('[data-slot-box="1.3b"] legend')), 'ช่องฉลากต้องมีชื่อผลิตภัณฑ์');
+    assert(getComputedStyle($('[data-slot-box="1.3c"]')).display === 'none', 'ไม่กรอกอันดับ 3 ต้องไม่มีช่องฉลากอันดับ 3');
     var slots = await attachRequired();
-    assert(slots.length === 7, 'ควรมีไฟล์จำเป็น 7 ช่อง แต่พบ ' + slots.length);
+    assert(slots.length === 8, 'ควรมีไฟล์จำเป็น 8 ช่อง แต่พบ ' + slots.length + ': ' + slots);
     // KBS-125 ประวัติการดำเนินคดี: เลือก 1 จาก 2 ช่อง ไม่มีช่องแนบไฟล์ · ช่องไม่บังคับไม่มีคำว่า (ถ้ามี) (KBS-96)
     assert(!$('[data-slot-box="1.6a"]'), 'ข้อ 1.6 ต้องไม่มีช่องแนบไฟล์');
     assert(!$$('.slot legend').some(function (l) { return /ถ้ามี/.test(l.textContent); }), 'หัวช่องแนบไฟล์ต้องไม่มีคำว่า (ถ้ามี)');
@@ -520,6 +538,7 @@
     await saved();
     var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.files['1.5a'].length === 2, 'เซิร์ฟเวอร์ต้องมี 2 ไฟล์ในข้อ 1.5');
+    assert(r.data.answers['1.1'].checks.join() === 'community,sme', 'เซิร์ฟเวอร์ต้องเก็บข้อ 1.1 ครบ 2 รายการ: ' + JSON.stringify(r.data.answers['1.1']));
     assert(r.data.answers['1.6'] && r.data.answers['1.6'].choice === 'certify', 'เซิร์ฟเวอร์ต้องเก็บคำตอบข้อ 1.6: ' + JSON.stringify(r.data.answers['1.6']));
   });
 
@@ -584,6 +603,16 @@
     await waitFor(function () { return $('[data-pct="2.1"]'); }, 'ขั้นสถานที่ผลิต');
     assert(/F-HB3-77/.test(text('[data-item="2.1"]')), 'ต้องอ้างอิงแบบ F-HB3-77');
     assert(['2.1', '2.2', '2.3', '2.4', '2.5'].every(function (id) { return $('[data-item="' + id + '"] .item-h .req'); }), 'ข้อ 2.1–2.5 ต้องมีเครื่องหมายต้องตอบ (KBS-52)');
+    // KBS-139: ดูวิธีการให้คะแนนของประเภทที่เลือกเท่านั้น (สมุนไพร 85/75/60) · บังคับแนบไฟล์ทุกข้อ
+    var guide = $('[data-guide="2.1"]'), panel = document.getElementById(guide.getAttribute('aria-controls'));
+    assert(guide.getAttribute('aria-expanded') === 'false' && panel.hidden, 'วิธีการให้คะแนนพับไว้ก่อน');
+    click(guide);
+    assert(guide.getAttribute('aria-expanded') === 'true' && !panel.hidden && /ตั้งแต่ร้อยละ 85/.test(panel.innerText) && /F-HB3-77/.test(panel.innerText), 'ต้องเป็นเกณฑ์ของสมุนไพรใช้ภายใน: ' + panel.innerText);
+    assert(!/เครื่องสำอาง|วัตถุอันตราย|อาหาร/.test(panel.innerText), 'ต้องไม่มีประเภทอื่น: ' + panel.innerText);
+    click(guide);
+    assert(panel.hidden, 'กดอีกครั้งพับกลับ');
+    var siteSlots = await attachRequired();
+    assert(siteSlots.join() === '2.1a,2.2a,2.3a,2.4a,2.5a', 'ข้อ 2 บังคับแนบไฟล์ทุกข้อแม้ยังไม่ตอบ: ' + siteSlots);
     type('[data-pct="2.1"]', '85'); type('[data-pct="2.2"]', '75'); type('[data-pct="2.3"]', '60'); type('[data-pct="2.4"]', '59.9'); type('[data-pct="2.5"]', '100');
     assert(/ดีมาก/.test(text('[data-level-out="2.1"]')), '85 ต้องเป็นดีมาก');
     assert(/ระดับดี /.test(text('[data-level-out="2.2"]')), '75 ต้องเป็นดี');
@@ -607,6 +636,16 @@
     await waitFor(function () { return $('[data-item="3.4"]'); }, 'ขั้นผลิตภัณฑ์');
     $$('input[data-opt="3.4"]').forEach(function (i) { i.click(); });
     assert(pill('3.4') === '6 / 6', 'ข้อ 3.4 ต้องได้ 6/6 แต่ได้ ' + pill('3.4'));
+    // KBS-139: มีคะแนน = บังคับไฟล์ · เลือก "ไม่มีข้อมูล" = 0 คะแนน ไม่ต้องแนบ และล้างรายการที่ติ๊กไว้
+    assert(must($('[data-slot-box="3.4a"]')), 'ได้คะแนนแล้วต้องบังคับแนบไฟล์');
+    click('[data-none="3.4"]');
+    assert(pill('3.4') === '0 / 6' && !$$('input[data-opt="3.4"]:checked').length && !must($('[data-slot-box="3.4a"]')), 'ไม่มีข้อมูล = 0 คะแนน ไม่บังคับไฟล์: ' + pill('3.4'));
+    assert(document.activeElement === $('[data-none="3.4"]') && $('[data-none="3.4"]').checked, 'โฟกัสยังอยู่ที่ตัวเลือกเดิม');
+    $$('input[data-opt="3.4"]').forEach(function (i) { i.click(); });
+    assert(pill('3.4') === '6 / 6' && !$('[data-none="3.4"]').checked, 'ติ๊กรายการแล้ว "ไม่มีข้อมูล" ต้องหลุด');
+    click('[data-none="3.3"]');
+    assert(pill('3.3') === '0 / 3' && $('[data-calc="3.3"][data-key="total"]').disabled, 'ข้อคำนวณเลือกไม่มีข้อมูล ช่องตัวเลขปิด: ' + pill('3.3'));
+    click('[data-none="3.3"]');
     type('[data-calc="3.3"][data-key="total"]', '3'); type('[data-calc="3.3"][data-key="passed"]', '2');
     assert(/66\.7/.test(text('[data-calc-out="3.3"]')), 'ต้องคำนวณร้อยละ 66.7');
     assert(pill('3.3') === '2 / 3', 'ข้อ 3.3 ต้องได้ 2');
@@ -614,18 +653,26 @@
     assert(pill('3.3') === '3 / 3', 'ผ่านมากกว่าทั้งหมด ต้องนับเป็นครบ');
     click('input[data-opt="3.2"][value="avg2"]');
     assert(pill('3.2') === '2 / 4', 'ข้อ 3.2');
+    click('[data-none="3.1"]');
+    var done = await attachRequired();
+    assert(done.join() === '3.3a,3.4a', 'แนบเฉพาะข้อที่ได้คะแนน: ' + done);
   });
 
-  test('ด้านเศรษฐกิจ: อายุกิจการคำนวณจากวันที่จัดตั้ง และช่องข้อความบันทึกได้', async function () {
+  test('KBS-139 ด้านเศรษฐกิจ: อายุกิจการเลือกเอง ไม่แสดงวันจัดตั้ง · ข้อ 4.7 ไม่มีช่องกรอก · แบบฟอร์มประวัติอยู่ในข้อ 4.1', async function () {
     click('[data-nav="1"]');
-    await waitFor(function () { return $('[data-calc-out="4.2"]'); }, 'ขั้นเศรษฐกิจ');
-    assert(/1 พ.ค. 2553/.test(text('[data-item="4.2"]')), 'ต้องแสดงวันที่จัดตั้งแบบไทย');
-    assert(pill('4.2') === '3 / 3', 'จัดตั้ง 2553 ต้องได้ 3');
+    await waitFor(function () { return $('input[data-opt="4.2"]'); }, 'ขั้นเศรษฐกิจ');
+    assert(!$('[data-calc-out="4.2"]') && !/2553/.test(text('[data-item="4.2"]')), 'ต้องไม่แสดงวันที่จัดตั้งหรือผลคำนวณ');
+    click('input[data-opt="4.2"][value="y10"]');
+    assert(pill('4.2') === '3 / 3', 'เลือกมากกว่า 10 ปี ต้องได้ 3: ' + pill('4.2'));
     click('input[data-opt="4.7"][value="y3"]');
-    type('[data-field="4.7"][data-key="period"]', 'ม.ค. 2566 – ปัจจุบัน');
+    assert(!$('[data-field="4.7"]'), 'ข้อ 4.7 ต้องไม่มีช่องกรอก');
+    ['4.2a', '4.7a'].forEach(function (k) { assert(must($('[data-slot-box="' + k + '"]')), k + ' ต้องบังคับแนบ'); attach(k, [pdf(k + '.pdf')]); });
+    await waitFor(function () { return !$('.uploading') && $('[data-slot-box="4.2a"] .file') && $('[data-slot-box="4.7a"] .file'); }, 'แนบหลักฐาน 4.2 และ 4.7', 20000);
+    assert(/ชุดรางวัลสถานประกอบการ/.test(text('[data-slot-box="4.1a"] .slot-template')), 'รางวัลประจำปีต้องได้ชุดสถานประกอบการ');
+    await checkHistoryForm($('[data-slot-box="4.1a"]'), 'place');
     await saved();
     var r = await server('apiGetApp', tok(EMAIL), annualId);
-    assert(r.data.answers['4.7'].period === 'ม.ค. 2566 – ปัจจุบัน', 'ช่วงเวลากิจกรรมไม่ถูกบันทึก');
+    assert(r.data.answers['4.2'].choice === 'y10', 'คำตอบ 4.2 ไม่ถูกบันทึก');
   });
 
   test('ออกจากฟอร์มทันทีหลังพิมพ์ ข้อมูลไม่หาย', async function () {
@@ -640,38 +687,33 @@
     assert($('input[data-ap="herbForm"]:checked').value === 'internal', 'รูปแบบสมุนไพรหาย');
   });
 
-  test('KBS-104/107 แบบฟอร์มประวัติ + ภาพ 3 ภาพในขั้นข้อมูลผู้สมัคร: ยังไม่แนบส่งไม่ได้ · ช่องภาพไม่รับ PDF · แนบครบแล้วขั้นแรกครบ', async function () {
-    var keys = ['ph-product','ph-sign','ph-wide'];
+  test('KBS-139 ข้อ 4.1 แบบฟอร์มประวัติและภาพแยกรายผลิตภัณฑ์: ยังไม่แนบส่งไม่ได้ · ช่องภาพไม่รับ PDF · แนบครบแล้วขั้นนี้ครบ', async function () {
+    var keys = ['ph-product', 'ph-product1', 'ph-product2', 'ph-sign', 'ph-wide'];
     var box = function (k) { return '[data-slot-box="' + k + '"]'; };
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#submit'); }, 'หน้าตรวจทาน');
-    var photoLinks = $$('[data-step-link]').filter(function (a) { return /^ข้อมูลผู้สมัคร — ยังไม่ได้แนบ /.test(a.textContent); });
-    assert(photoLinks.length === 4, 'ต้องแจ้งว่ายังไม่ได้แนบแบบฟอร์มประวัติและภาพ 3 ภาพ: ' + text('.notice.red'));
-    assert(/แบบฟอร์มประวัติความเป็นมา/.test(photoLinks[0].textContent), 'รายการแรกคือแบบฟอร์มประวัติ');
-    photoLinks[0].click();
-    await waitFor(function () { return $(box('ph-product')) && $(box('4.1a')); }, 'คลิกแล้วไปขั้นข้อมูลผู้สมัคร');
-    assert(/ข้อมูลผู้สมัคร/.test(text('.step.on')), 'ต้องอยู่ขั้นข้อมูลผู้สมัคร: ' + text('.step.on'));
-    assert($('input[data-up="4.1a"]') && !$('input[data-up="4.1a"]').disabled && $('#profile-gate').hidden, 'กรอกชื่อและจังหวัดแล้ว แนบไฟล์ได้');
-    assert(/จำเป็น/.test(text(box('4.1a') + ' legend')), 'แบบฟอร์มประวัติต้องจำเป็น');
+    var links = $$('[data-step-link]').filter(function (a) { return /^ข้อ 4\.1 .*ยังไม่ได้แนบไฟล์/.test(a.textContent); });
+    assert(links.length === 6, 'ต้องแจ้งแบบฟอร์มประวัติและภาพ 5 ช่องที่ยังไม่แนบ: ' + text('.notice.red'));
+    links[0].click();
+    await waitFor(function () { return $(box('ph-product')) && $(box('4.1a')); }, 'คลิกแล้วไปข้อ 4.1');
+    assert(/เศรษฐกิจ/.test(text('.step.on')), 'ต้องอยู่ขั้นเศรษฐกิจ: ' + text('.step.on'));
+    assert(must($(box('4.1a'))) && !must($(box('4.1b'))), 'แบบฟอร์มประวัติจำเป็น โลโก้ไม่บังคับ');
     attach('4.1a', [pdf('ประวัติ.pdf')]);
     await waitFor(function () { return !$('.uploading') && $$(box('4.1a') + ' .file').length === 1; }, 'แนบแบบฟอร์มประวัติ', 20000);
     keys.forEach(function (k) {
       var inp = $('input[data-up="' + k + '"]');
-      assert(inp && inp.accept === '.jpg,.jpeg,.png', k + ' ต้องรับเฉพาะรูป: ' + (inp && inp.accept));
-      assert(/จำเป็น/.test(text(box(k) + ' legend')), k + ' ต้องบอกว่าจำเป็น');
+      assert(inp && inp.accept === '.jpg,.jpeg,.png' && must($(box(k))), k + ' ต้องจำเป็นและรับเฉพาะรูป: ' + (inp && inp.accept));
     });
-    assert(/ป้ายชื่อ/.test(text(box('ph-sign'))) && /มุมกว้าง/.test(text(box('ph-wide'))), 'ชื่อช่องภาพ');
+    assert(/ทั้งหมดที่ได้รับอนุญาตและมีการผลิต/.test(text(box('ph-product'))) && /1 ภาพ/.test(text(box('ph-product'))), 'ภาพรวมผลิตภัณฑ์ใน 1 ภาพ');
+    assert(/อันดับ 2 · น้ำพริกตาแดง/.test(text(box('ph-product2') + ' legend')) && getComputedStyle($(box('ph-product3'))).display === 'none', 'ภาพแยกตามผลิตภัณฑ์ที่กรอก');
     attach('ph-product', [pdf('สินค้า.pdf')]);
     await waitFor(function () { return /รับเฉพาะรูปภาพ/.test(toastText()); }, 'ปฏิเสธ PDF ในช่องภาพ');
-    attach('ph-product', [png('สินค้า.png')]); attach('ph-sign', [png('ป้าย.png')]); attach('ph-wide', [png('มุมกว้าง.png')]);
-    await waitFor(function () { return !$('.uploading') && keys.every(function (k) { return $$(box(k) + ' .file').length === 1; }); }, 'แนบรูปครบ 3 ช่อง', 20000);
+    keys.forEach(function (k) { attach(k, [png(k + '.png')]); });
+    await waitFor(function () { return !$('.uploading') && keys.every(function (k) { return $$(box(k) + ' .file').length === 1; }); }, 'แนบรูปครบ 5 ช่อง', 20000);
     var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(keys.every(function (k) { return (r.files[k] || []).length === 1; }), 'เซิร์ฟเวอร์ต้องมีภาพครบ: ' + JSON.stringify(Object.keys(r.files)));
-    var st = $$('[data-step]').filter(function (b) { return /ข้อมูลผู้สมัคร/.test(b.textContent); })[0];
-    assert(st && /ครบแล้ว/.test(st.textContent), 'ขั้นข้อมูลผู้สมัครต้องครบแล้ว: ' + (st && st.textContent));
-    goStepTitled('เศรษฐกิจ');
-    await waitFor(function () { return $('[data-item="4.1"]'); }, 'ขั้นหมวด 4');
-    assert(!$('[data-item="4.1"] [data-slot-box="4.1a"]') && /แนบที่ขั้น/.test(text('[data-item="4.1"] .profile-ref')), 'ข้อ 4.1 ต้องบอกว่าแบบฟอร์มประวัติแนบที่ขั้นข้อมูลผู้สมัคร');
+    var st = $$('[data-step]').filter(function (b) { return /เศรษฐกิจ/.test(b.textContent); })[0];
+    assert(st && /ครบแล้ว|เว้นข้อไม่บังคับ/.test(st.textContent), 'ขั้นเศรษฐกิจต้องไม่มีข้อที่ขาด: ' + (st && st.textContent));
   });
 
   test('ตรวจทาน: ปุ่มส่งต้องรอติ๊กรับรอง แล้วส่งสำเร็จ', async function () {
@@ -708,8 +750,8 @@
 
   test('KBS-51 ขอเอกสารเพิ่มเติม: แถบเหลือง · แนบเฉพาะข้อที่ขอ · ลบได้เฉพาะไฟล์ใหม่ · ส่งกลับแล้วเป็นตรวจเอกสาร', async function () {
     // จำลองระบบเจ้าหน้าที่ขอเอกสาร (แท็บ "ขอเอกสารเพิ่ม" ใน Sheet เดียวกัน)
-    await sleep(1100); // ภาพประกอบเพิ่งแนบก่อนส่งใบสมัคร: ให้เวลาขอเป็นคนละวินาที ภาพเดิมจึงไม่นับเป็นไฟล์ส่งเพิ่ม (KBS-111)
-    await fetch('/admin/docreq', { method: 'POST', body: new URLSearchParams({ id: annualId, items: '1.2, 2.1, photos', message: 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม', due: '2026-12-31' }) });
+    await sleep(1100); // ภาพเพิ่งแนบก่อนส่งใบสมัคร: ให้เวลาขอเป็นคนละวินาที ภาพเดิมจึงไม่นับเป็นไฟล์ส่งเพิ่ม (KBS-111)
+    await fetch('/admin/docreq', { method: 'POST', body: new URLSearchParams({ id: annualId, items: '1.2, 2.1, 4.1', message: 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม', due: '2026-12-31' }) });
     await login(EMAIL);
     var row = $('[data-open="' + annualId + '"]').closest('.app-row').innerText;
     assert(/ขอเอกสารเพิ่มเติม/.test(row) && /ส่งเอกสารเพิ่ม/.test(row), 'รายการต้องแสดงขอเอกสารเพิ่มเติม: ' + row);
@@ -732,13 +774,11 @@
     click('[data-ask-item="2.1"]');
     await waitFor(function () { return $('[data-item="2.1"] [data-up]'); }, 'ลิงก์ไปข้อ 2.1');
     assert(/ขอเอกสารเพิ่มเติม/.test(text('#doc-req')), 'ทุกขั้นตอนมีแถบขอเอกสาร');
-    // KBS-111: ขอภาพประกอบใหม่ → เปิดเฉพาะช่องภาพในขั้นข้อมูลผู้สมัคร
-    var phLink = $('[data-ask-item="photos"]');
-    assert(phLink.textContent === 'ภาพประกอบการนำเสนอ', 'ลิงก์ต้องเรียกชื่อภาพประกอบ: ' + phLink.textContent);
-    click(phLink);
-    await waitFor(function () { return $('.profile-files .notice.asked') && document.activeElement.id === 'profile-h'; }, 'ลิงก์ไปภาพประกอบ');
-    var phUps = $$('[data-up]').map(function (i) { return i.getAttribute('data-up'); });
-    assert(phUps.join() === 'ph-product,ph-sign,ph-wide', 'เปิดเฉพาะช่องภาพ 3 ช่อง (แบบฟอร์มประวัติไม่ได้ขอ): ' + phUps);
+    // ขอภาพใหม่ที่ข้อ 4.1 (KBS-139): เปิดเฉพาะช่องที่ใช้กับใบนี้ของข้อนั้น
+    click('[data-ask-item="4.1"]');
+    await waitFor(function () { return $('[data-item="4.1"] [data-up]'); }, 'ลิงก์ไปข้อ 4.1');
+    assert($$('[data-up]').every(function (i) { return i.closest('[data-item]').getAttribute('data-item') === '4.1'; }), 'แนบได้เฉพาะข้อ 4.1');
+    assert(getComputedStyle($('[data-slot-box="ph-product3"]')).display === 'none', 'อันดับที่ไม่ได้กรอกไม่มีช่อง');
     attach('ph-sign', [png('sign-new.png')]);
     await waitFor(function () { return !$('.uploading') && text('#doc-req-n') === '2'; }, 'แนบภาพใหม่', 20000);
     assert(/ส่งเพิ่ม/.test(text('[data-slot-box="ph-sign"]')) && $$('[data-slot-box="ph-sign"] [data-del]').length === 1, 'ภาพใหม่มีป้ายส่งเพิ่ม ลบได้เฉพาะภาพใหม่');
@@ -758,7 +798,15 @@
   test('Best of the best: ใบอนุญาตไม่ถึง 2 ปี → ตัดสิทธิ์ ส่งไม่ได้', async function () {
     var id = await create('best');
     assert(/^QA70-B-/.test(id), 'เลขคำขอ B');
+    // B ไม่มีข้อประวัติในเกณฑ์: แบบฟอร์มประวัติ โลโก้ และภาพอยู่ขั้นข้อมูลผู้สมัคร (KBS-139) · แนบได้เมื่อกรอกชื่อและจังหวัดแล้ว (KBS-107)
+    ['1b', 'ph-logo', 'ph-product', 'ph-product1', 'ph-sign', 'ph-wide'].forEach(function (k) { assert($('.profile-files [data-slot-box="' + k + '"]'), 'ขั้นแรกต้องมีช่อง ' + k); });
+    assert($$('input[data-up]').every(function (i) { return i.disabled; }) && !$('#profile-gate').hidden, 'ช่องแนบไฟล์ต้องกดไม่ได้จนกว่าจะกรอกชื่อและจังหวัด');
+    assert(getComputedStyle($('[data-slot-box="ph-product2"]')).display === 'none', 'ยังไม่กรอกอันดับ 2');
     await fillApplicant('cosmetic');
+    type('[data-ap="productName2"]', 'สบู่สมุนไพร');
+    assert($$('input[data-up]').every(function (i) { return !i.disabled; }) && $('#profile-gate').hidden, 'กรอกแล้วแนบไฟล์ได้');
+    assert(getComputedStyle($('[data-slot-box="ph-product2"]')).display !== 'none' && /อันดับ 2 · สบู่สมุนไพร/.test(text('[data-slot-box="ph-product2"] legend')), 'พิมพ์ชื่ออันดับ 2 แล้วช่องภาพขึ้นทันที');
+    assert(must($('[data-slot-box="1b"]')) && !must($('[data-slot-box="ph-logo"]')), 'ประวัติจำเป็น โลโก้ไม่บังคับ');
     goStepTitled('มาตรฐาน');
     await waitFor(function () { return $('[data-calc="5"]'); }, 'ขั้นมาตรฐาน');
     var d = new Date(); d.setFullYear(d.getFullYear() - 1 + 543); // ผู้ใช้กรอกปี พ.ศ.
@@ -784,6 +832,27 @@
     await backToList();
   });
 
+  test('KBS-111 ขอภาพประกอบใหม่ (B): เปิดเฉพาะช่องภาพในขั้นข้อมูลผู้สมัคร แบบฟอร์มประวัติไม่ได้ขอ', async function () {
+    var id = await readyApp('best', { consent: true, applicant: Object.assign({ productType: 'food' }, APPLICANT), answers: { '1': { choice: 'sme' }, '4': { pct: '95' }, '5': { date: '2010-01-01' }, '6': { choice: 'clean' }, '7': { choice: 'y3' } } });
+    var cur = await server('apiGetApp', tok(EMAIL), id);
+    await server('apiSubmit', tok(EMAIL), id, cur.data, cur.updatedAt);
+    await sleep(1100); // ภาพเดิมแนบคนละวินาทีกับเวลาขอ
+    await fetch('/admin/docreq', { method: 'POST', body: new URLSearchParams({ id: id, items: 'photos', message: 'ขอภาพป้ายชื่อใหม่', due: '2026-12-31' }) });
+    await login(EMAIL);
+    click('[data-open="' + id + '"]');
+    await waitFor(function () { return $('#doc-req') && $('.profile-files .notice.asked'); }, 'แถบขอเอกสาร + ขั้นข้อมูลผู้สมัคร', 12000);
+    var link = $('[data-ask-item="photos"]');
+    assert(link.textContent === 'ภาพประกอบการนำเสนอ', 'ลิงก์ต้องเรียกชื่อภาพประกอบ: ' + link.textContent);
+    click(link);
+    await waitFor(function () { return document.activeElement.id === 'profile-h'; }, 'ลิงก์ไปภาพประกอบ');
+    var ups = $$('[data-up]').filter(function (i) { return !i.closest('.slot').hidden; }).map(function (i) { return i.getAttribute('data-up'); });
+    assert(ups.join() === 'ph-logo,ph-product,ph-product1,ph-sign,ph-wide', 'เปิดเฉพาะช่องภาพ: ' + ups);
+    attach('ph-sign', [png('sign-new.png')]);
+    await waitFor(function () { return !$('.uploading') && text('#doc-req-n') === '1'; }, 'แนบภาพใหม่', 20000);
+    assert(/ส่งเพิ่ม/.test(text('[data-slot-box="ph-sign"]')) && $$('[data-slot-box="ph-sign"] [data-del]').length === 1, 'ลบได้เฉพาะภาพใหม่');
+    await backToList();
+  });
+
   /** ข้อ 1.4 ของ P, E: 2 ช่องเหมือน A ข้อ 1.6 เคยถูกลงโทษ = ตัดสิทธิ์ ไม่เคย = ผ่าน (KBS-130) */
   async function punishChoice() {
     await waitFor(function () { return $('input[data-opt="1.4"]'); }, 'ข้อ 1.4');
@@ -797,17 +866,22 @@
     await waitFor(function () { return pill('1.4') === 'ผ่าน'; }, 'ไม่เคยถูกลงโทษ ข้อ 1.4 ผ่าน');
   }
 
-  test('ผลิตภัณฑ์ส่งออก: จำนวนประเทศ รายได้ สัดส่วน คำนวณอัตโนมัติ และไม่ส่งออกถูกตัดสิทธิ์', async function () {
+  test('ผลิตภัณฑ์ส่งออก: กรอกชื่อประเทศและเลือกจำนวนเอง (KBS-139) · รายได้ สัดส่วน คำนวณอัตโนมัติ · ไม่ส่งออกถูกตัดสิทธิ์', async function () {
     var id = await create('export');
     assert(/^QA70-E-\d{4}$/.test(id), 'เลขคำขอผิด: ' + id);
     await fillApplicant('food');
     goStepTitled('คุณสมบัติ');
     await punishChoice();
     goStepTitled('สู่สากล');
-    await waitFor(function () { return $('[data-calc="3.15"]'); }, 'ขั้นสู่สากล');
-    type('[data-calc="3.15"][data-key="value"]', '2');
-    assert(pill('3.15') === '4 / 6', '2 ประเทศต้องได้ 4: ' + pill('3.15'));
-    assert(/2 ประเทศ/.test(text('[data-calc-out="3.15"]')), 'ต้องแสดงหน่วยประเทศ');
+    await waitFor(function () { return $('input[data-opt="3.15"]'); }, 'ขั้นสู่สากล');
+    click('input[data-opt="3.15"][value="c2"]');
+    assert(pill('3.15') === '4 / 6' && must($('[data-slot-box="3.15a"]')), '2 ประเทศต้องได้ 4 และบังคับแนบไฟล์: ' + pill('3.15'));
+    goStepTitled('ตรวจทาน');
+    await waitFor(function () { return $('#submit'); }, 'หน้าตรวจทาน');
+    assert(/ข้อ 3\.15 ชื่อประเทศ.*ยังไม่ได้กรอก/.test(text('#step-body')), 'เลือกจำนวนแล้วต้องกรอกชื่อประเทศ: ' + text('.notice.red'));
+    goStepTitled('สู่สากล');
+    await waitFor(function () { return $('[data-field="3.15"]'); }, 'ช่องชื่อประเทศ');
+    type('[data-field="3.15"][data-key="countries"]', 'ลาว, กัมพูชา');
     type('[data-calc="3.16"][data-key="value"]', '500,001');
     assert(pill('3.16') === '6 / 6', 'มากกว่า 500,000 ต้องได้ 6: ' + pill('3.16'));
     type('[data-calc="3.17"][data-key="passed"]', '30,000'); type('[data-calc="3.17"][data-key="total"]', '1,000,000');
@@ -819,18 +893,20 @@
     assert(pill('3.2') === 'ตัดสิทธิ์', 'ไม่ส่งออกต้องตัดสิทธิ์');
     await saved();
     var r = await server('apiGetApp', tok(EMAIL), id);
+    assert(r.data.answers['3.15'].countries === 'ลาว, กัมพูชา' && r.data.answers['3.15'].choice === 'c2', 'ชื่อประเทศไม่ถูกบันทึก');
     assert(r.data.answers['3.16'].value === '500001', 'เซิร์ฟเวอร์ต้องตัดจุลภาค: ' + r.data.answers['3.16'].value);
     await backToList();
   });
 
   test('ผลิตภัณฑ์ดีเด่น: มูลค่าจำหน่าย และฉลากไม่ถูกต้องถูกตัดสิทธิ์', async function () {
     productId = await create('product');
-    assert(/ชุดรางวัลผลิตภัณฑ์/.test(text('[data-slot-box="3.5a"] .slot-template')), 'รางวัลผลิตภัณฑ์ต้องได้ชุดผลิตภัณฑ์ (KBS-114)');
+    assert(!$('[data-ap="productName2"]') && !$('.profile-files'), 'รางวัลผลิตภัณฑ์กรอกรายการเดียว และไม่มีช่องไฟล์ขั้นแรก');
     await fillApplicant('food');
     goStepTitled('คุณสมบัติ');
     await punishChoice();
     goStepTitled('เกณฑ์เฉพาะ');
     await waitFor(function () { return $('[data-calc="3.14"]'); }, 'ขั้นเกณฑ์เฉพาะ');
+    assert(/ชุดรางวัลผลิตภัณฑ์/.test(text('[data-slot-box="3.5a"] .slot-template')), 'รางวัลผลิตภัณฑ์ต้องได้ชุดผลิตภัณฑ์ (KBS-114)');
     type('[data-calc="3.14"][data-key="price"]', '120'); type('[data-calc="3.14"][data-key="qty"]', '3,001');
     assert(pill('3.14') === '3 / 3', '120×3001 = 360,120 ต้องได้ 3');
     click('input[data-opt="3.2"][value="bad"]');

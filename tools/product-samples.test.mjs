@@ -3,12 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { makeGas } from './gas-fake.mjs';
+import { attachRequired, makeGas } from './gas-fake.mjs';
 
-const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const EMAIL = 'owner@example.com';
-const PDF = Buffer.from('%PDF-1.4 test file').toString('base64');
 const throws = (fn, re) => assert.throws(fn, (e) => { assert.match(e.message, re); return true; });
 
 function fresh() {
@@ -28,8 +26,7 @@ const ANSWERS = { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, 
 function readyProduct(g) {
   const { id } = g.api('apiCreateApp', 'product');
   g.api('apiSaveApp', id, { applicant: { name: AP.name, province: AP.province }, answers: {} });
-  for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a', '3.5a']) g.api('apiUpload', id, s, s + '.pdf', 'application/pdf', PDF);
-  for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.api('apiUpload', id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
+  attachRequired(g.ctx, 'product', { applicant: AP, answers: ANSWERS }, (...f) => g.api('apiUpload', id, ...f));
   return id;
 }
 
@@ -79,7 +76,7 @@ test('ส่งใบสมัครผลิตภัณฑ์โดยไม�
 test('รางวัลสถานประกอบการไม่ต้องกดรับทราบ และอีเมลไม่พูดถึงการส่งผลิตภัณฑ์', () => {
   const g = fresh();
   const A = g.ctx.QA_AWARDS.annual;
-  const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], disqualify: [], missingRequiredFiles: [] };
+  const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], missingFields: [], disqualify: [], missingRequiredFiles: [] };
   const probs = [...g.ctx.submitProblems_(A, { applicant: AP, consent: true, answers: {} }, sum)];
   assert.ok(!probs.some((p) => /รับทราบการส่งผลิตภัณฑ์/.test(p)), probs.join(' | '));
   const P = g.ctx.QA_AWARDS.product;

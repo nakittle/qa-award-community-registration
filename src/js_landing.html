@@ -117,19 +117,22 @@ var Landing = (function () {
 
   function documents(a) {
     var required = [], optional = [];
+    function add(file, optionalNote) {
+      if (file.retired || file.rank > 1) return; // ช่องที่เลิกใช้ · อันดับ 2 และ 3 รวมไว้ในบรรทัดของอันดับ 1 (KBS-139)
+      var label = file.rank ? file.label.replace(/ อันดับ 1$/, '') + ' แยกตามผลิตภัณฑ์ที่กรอก สูงสุด 3 รายการ' : file.label;
+      var note = file.hiddenFor ? file.hint : file.image ? 'รูปภาพ' : file.required ? '' : optionalNote;
+      (file.required ? required : optional).push('<li>' + esc(label) + (note ? ' (' + esc(note) + ')' : '') + '</li>');
+    }
     a.sections.forEach(function (s) {
       s.items.forEach(function (item) {
-        (item.files || []).forEach(function (file) {
-          if (!file.profile) (file.required ? required : optional).push('<li>' + esc(file.label) + (file.optionalFor ? ' (' + esc(file.hint) + ')' : '') + '</li>');
-        });
+        (item.files || []).forEach(function (file) { if (!file.profile) add(file, ''); });
       });
     });
-    // แบบฟอร์มประวัติ + ภาพประกอบ 3 ภาพ แนบในขั้นข้อมูลผู้สมัคร (KBS-104, KBS-107)
-    qaProfileSlots(a).forEach(function (p) { if (p.required) required.push('<li>' + esc(p.label) + (p.image ? ' (รูปภาพ)' : '') + '</li>'); });
+    qaProfileSlots(a).forEach(function (file) { add(file, 'ถ้ามี'); }); // B: แบบฟอร์มประวัติ โลโก้ และภาพ แนบในขั้นข้อมูลผู้สมัคร (KBS-104, KBS-107)
     if (!required.length && !optional.length) return '';
     return '<details><summary>ประเภท ' + esc(a.code) + ' · ' + esc(a.short) + icon('chevron-down') + '</summary>' +
       (required.length ? '<h4>เอกสารจำเป็น</h4><ul>' + required.join('') + '</ul>' : '') +
-      (optional.length ? '<h4>หลักฐานเพิ่มเติม (ถ้ามี)</h4><ul>' + optional.join('') + '</ul>' : '') + '</details>';
+      (optional.length ? '<h4>แนบเมื่อเลือกตัวเลือกที่มีคะแนน</h4><ul>' + optional.join('') + '</ul>' : '') + '</details>';
   }
 
   function prepare() {

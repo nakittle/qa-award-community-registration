@@ -417,3 +417,28 @@ export function makeGas(opts = {}) {
     }
   };
 }
+
+const REQ_PDF = Buffer.from('%PDF-1.4 test file').toString('base64');
+const REQ_JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
+/**
+ * ช่องแนบไฟล์ที่ต้องแนบก่อนส่งของคำตอบชุดนี้ (qaItemSlots/qaSlotState ใน Criteria.gs — KBS-139) → [{key, image, item}]
+ * C = g.ctx · data = {applicant, answers} · files = {slotKey: [..]} ที่แนบแล้ว
+ */
+export function requiredSlots(C, awardId, data, files = {}) {
+  const award = C.QA_AWARDS[awardId], ap = data.applicant || {}, answers = data.answers || {}, out = [];
+  const ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: C.refDateMs_ ? C.refDateMs_() : Date.now() };
+  const add = (slot, st, item) => { if (st.must && !(files[slot.key] || []).length) out.push({ key: slot.key, image: !!slot.image, item }); };
+  for (const s of award.sections) for (const it of s.items) {
+    const res = it.type === 'gate' ? null : C.qaItemResult(it, answers[it.id], ctx, C.QA_LEVEL_PCT);
+    const st = C.qaItemSlots(it, { applicant: ap, answers, files }, res);
+    (it.files || []).forEach((f, i) => add(f, st[i], it.id));
+  }
+  for (const p of award.photos || []) add(p, C.qaSlotState(p, ap, files), 'photos');
+  return out;
+}
+/** แนบไฟล์ปลอมให้ครบทุกช่องที่ต้องแนบ · upload(slotKey, ชื่อไฟล์, mime, base64) · skip = ช่องที่ไม่แนบ */
+export function attachRequired(C, awardId, data, upload, { files = {}, skip = [] } = {}) {
+  const list = requiredSlots(C, awardId, data, files).filter((s) => !skip.includes(s.key));
+  for (const s of list) upload(s.key, s.key + (s.image ? '.jpg' : '.pdf'), s.image ? 'image/jpeg' : 'application/pdf', s.image ? REQ_JPG : REQ_PDF);
+  return list.map((s) => s.key);
+}

@@ -23,7 +23,7 @@ var PROFILE_SLOTS = {
 var FOLDER_INFO_MSG = 'กรุณากรอกชื่อสถานประกอบการและเลือกจังหวัดในขั้นที่ 1 (ข้อมูลผู้สมัคร) ให้ถูกต้อง แล้วบันทึกก่อนแนบไฟล์';
 
 function isProfileSlot_(award, slotKey) {
-  if ((award.photos || []).some(function (p) { return p.key === slotKey; })) return true; // ภาพประกอบการนำเสนอ (KBS-104)
+  if (/^ph-/.test(slotKey)) return true; // ภาพประกอบการนำเสนอและโลโก้ของ B (KBS-104, KBS-139)
   return (PROFILE_SLOTS[award.code] || []).indexOf(slotKey) >= 0;
 }
 

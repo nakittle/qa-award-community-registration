@@ -1026,7 +1026,7 @@ var Present = (function () {
       x = P.F[f.id];
     }
     var no = x.state === 'err' ? x.msg : x.no;
-    v.innerHTML = '<div class="pr-view-h"><b id="pr-view-t">' + esc(p.label) + ' · ภาพ ' + (i + 1) + '/' + n + (f.extra ? ' <span class="pr-extra">ส่งเพิ่ม</span>' : '') + '</b>' +
+    v.innerHTML = '<div class="pr-view-h"><b id="pr-view-t">' + esc(f.slot || p.label) + ' · ภาพ ' + (i + 1) + '/' + n + (f.extra ? ' <span class="pr-extra">ส่งเพิ่ม</span>' : '') + '</b>' +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-ph-prev"' + (i ? '' : ' disabled') + '>' + icon('chevron-left', 16) + 'ภาพก่อน</button>' +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-ph-next"' + (i < n - 1 ? '' : ' disabled') + '>ภาพถัดไป' + icon('chevron-right', 16) + '</button>' +
       (x.state === 'ok' && !no ? zoomBar() : '') + (x.state === 'ok' ? '<a class="btn btn-sm btn-ghost" href="' + esc(x.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' : '') +

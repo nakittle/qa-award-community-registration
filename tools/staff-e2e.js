@@ -1071,19 +1071,20 @@
     await waitFor(function () { return /ข้อความ/.test(text('#sc-m-err')); }, 'แจ้งให้พิมพ์ข้อความ');
     assert($('.sc-modal #sc-ask-msg'), 'ข้อมูลไม่ครบต้องไม่ปิดกล่อง');
     $('#sc-ask-msg').value = 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม';
-    click('[name="sc-ask-item"][value="photos"]'); // ภาพประกอบอยู่นอกข้อเกณฑ์ ขอพร้อมกันได้ (KBS-111)
+    assert(!$('[name="sc-ask-item"][value="photos"]'), 'ประเภท A ขอภาพที่ข้อ 4.1 ไม่มีรายการภาพแยก (KBS-139)');
+    click('[name="sc-ask-item"][value="4.1"]');
     click(modalBtn('1'));
     await waitFor(function () { return $('.sc-modal .sc-mail'); }, 'ตัวอย่างอีเมล', 12000);
     var mail = text('.sc-mail');
     assert(mail.indexOf(askId) >= 0 && mail.indexOf('ข้อ ' + it.id) >= 0 && /ขอภาพถ่ายพื้นที่บรรจุ/.test(mail), 'ตัวอย่างต้องมีเลขคำขอ ข้อ และข้อความ');
-    assert(/- ภาพประกอบการนำเสนอ/.test(mail) && !/photos/.test(mail), 'ตัวอย่างต้องเรียกชื่อภาพประกอบ ไม่ใช่รหัส');
+    assert(mail.indexOf('ข้อ 4.1') >= 0, 'ตัวอย่างต้องมีข้อ 4.1');
     assert(!/@|คะแนน/.test(mail), 'ตัวอย่างต้องไม่มีอีเมล/คะแนน');
     assert((await server('apiReviewOpen', Staff.S.token, askId)).docReqs.length === 0, 'ดูตัวอย่างต้องยังไม่บันทึก');
     // แก้ไข → กลับไปกล่องเดิมพร้อมค่าที่กรอก
     click(modalBtn('back'));
     await waitFor(function () { return $('.sc-modal #sc-ask-msg'); }, 'กลับไปแก้ไข');
     assert($('#sc-ask-msg').value === 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม', 'ค่าเดิมต้องยังอยู่');
-    assert($('[name="sc-ask-item"][value="photos"]').checked, 'ภาพประกอบที่เลือกไว้ต้องยังเลือกอยู่');
+    assert($('[name="sc-ask-item"][value="4.1"]').checked, 'ข้อที่เลือกไว้ต้องยังเลือกอยู่');
     click(modalBtn('1'));
     await waitFor(function () { return $('.sc-modal .sc-mail'); }, 'ตัวอย่างอีเมล', 12000);
     click(modalBtn('1'));
@@ -1096,18 +1097,12 @@
     click('[data-sec="review"]');
     await waitFor(function () { return $('.sc-ask-list'); }, 'ประวัติการขอในหน้าตรวจทาน');
     assert(!$('#sc-submit') || $('#sc-submit').disabled, 'ระหว่างรอเอกสารส่งผลไม่ได้');
-    // KBS-111: ภาพประกอบดูได้ในหน้าตรวจทาน · ลิงก์ในแถบรอเอกสารพาไปที่ภาพ
-    Score.goItem(0);
-    click('.sc-ask [data-goitem="photos"]');
-    await waitFor(function () { return document.activeElement && document.activeElement.id === 'sc-photos-h'; }, 'ลิงก์ไปที่ภาพประกอบ');
-    assert($$('.sc-photos .sc-slot').length === 3 && /ขอภาพใหม่แล้ว/.test(text('.sc-photos')), 'มีช่องภาพ 3 ช่องและบอกว่าขอแล้ว');
-    assert(!/photos/.test(text('#main')), 'ไม่แสดงรหัส photos บนจอ');
-    var pv = $('.sc-photos [data-pv]');
-    assert(pv, 'คำขอในข้อมูลจำลองต้องมีภาพประกอบให้เปิดดู');
-    click(pv);
-    await waitFor(function () { return $('.sc-photos .sc-pv-img'); }, 'ตัวอย่างภาพ', 12000);
-    click('.sc-photos [data-pv-close]');
-    await waitFor(function () { return !$('.sc-photos .sc-pv'); }, 'ปิดตัวอย่างภาพ');
+    // KBS-139: ภาพอยู่ในข้อ 4.1 — ช่องแยกรายผลิตภัณฑ์มีชื่อผลิตภัณฑ์กำกับ
+    click('.sc-ask [data-goitem="4.1"]');
+    await waitFor(function () { return $('.sc-slot'); }, 'ลิงก์ไปข้อ 4.1');
+    var heads = $$('.sc-slot-h').map(function (h) { return h.innerText; });
+    assert(heads.some(function (h) { return /ผลิตภัณฑ์ทั้งหมด/.test(h); }) && heads.some(function (h) { return /อันดับ 1 · /.test(h); }), 'ช่องภาพรวมและภาพรายผลิตภัณฑ์: ' + heads.join(' | '));
+    assert(!$('.sc-photos'), 'ประเภท A ไม่มีส่วนภาพแยก');
     noPersonal();
     noOverflow();
     click('#sc-back');
@@ -1486,6 +1481,42 @@
     assert(!/ทดสอบ (ประธาน|ผู้ประสาน)|หมู่ \d/.test(main), 'พบชื่อบุคคลหรือที่อยู่ของผู้สมัครบนหน้า');
   }
   function cardErrors() { return $$('#main .s-error').map(function (e) { return e.textContent; }); }
+
+  test('ขอภาพประกอบใหม่ (B): ภาพอยู่นอกข้อเกณฑ์ ขอแยกได้ · ดูภาพในหน้าตรวจทาน (KBS-111, KBS-139)', async function () {
+    await dev('clear-otp');
+    await login('admin@example.com');
+    var b = (await server('apiAssignList', Staff.S.token)).apps.filter(function (a) { return a.award === 'B' && !a.reviewer; })[0];
+    assert(b, 'ต้องมีคำขอ B ที่ยังไม่มอบหมาย');
+    await server('apiAssign', Staff.S.token, [{ id: b.id, from: '' }], 'reviewer@example.com', '');
+    await login('reviewer@example.com');
+    await waitFor(function () { return $('.r-item [data-open="' + b.id + '"]'); }, 'งาน B', 12000);
+    click('.r-item [data-open="' + b.id + '"]');
+    await scoreReady();
+    click('[data-ask]');
+    await waitFor(function () { return $('.sc-modal #sc-ask-msg'); }, 'กล่องขอเอกสาร');
+    $$('[name="sc-ask-item"]').forEach(function (x) { if (x.checked) x.click(); });
+    click('[name="sc-ask-item"][value="photos"]');
+    $('#sc-ask-msg').value = 'ขอภาพป้ายชื่อใหม่';
+    click(modalBtn('1'));
+    await waitFor(function () { return $('.sc-modal .sc-mail'); }, 'ตัวอย่างอีเมล', 12000);
+    var mail = text('.sc-mail');
+    assert(/- ภาพประกอบการนำเสนอ/.test(mail) && !/photos/.test(mail), 'ตัวอย่างต้องเรียกชื่อภาพประกอบ ไม่ใช่รหัส');
+    click(modalBtn('1'));
+    await waitFor(function () { return $('.sc-ask') && !$('.sc-modal'); }, 'แถบรอเอกสาร', 12000);
+    click('.sc-ask [data-goitem="photos"]');
+    await waitFor(function () { return document.activeElement && document.activeElement.id === 'sc-photos-h'; }, 'ลิงก์ไปที่ภาพประกอบ');
+    var heads = $$('.sc-photos .sc-slot-h').map(function (h) { return h.innerText; });
+    assert(heads.length >= 5 && /โลโก้/.test(heads[0]) && /ขอภาพใหม่แล้ว/.test(text('.sc-photos')), 'โลโก้ ภาพรวม ภาพรายผลิตภัณฑ์ ป้าย มุมกว้าง: ' + heads.join(' | '));
+    assert(!/photos/.test(text('#main')), 'ไม่แสดงรหัส photos บนจอ');
+    var pv = $('.sc-photos [data-pv]');
+    assert(pv, 'คำขอในข้อมูลจำลองต้องมีภาพประกอบให้เปิดดู');
+    click(pv);
+    await waitFor(function () { return $('.sc-photos .sc-pv-img'); }, 'ตัวอย่างภาพ', 12000);
+    click('.sc-photos [data-pv-close]');
+    await waitFor(function () { return !$('.sc-photos .sc-pv'); }, 'ปิดตัวอย่างภาพ');
+    noPersonal();
+    noOverflow();
+  });
 
   part('progress');
   test('ติดตามการให้คะแนน (ผู้ดูแล): ตัวเลขตรงกับเซิร์ฟเวอร์ ครบทุกการ์ด ไม่มีข้อมูลติดต่อผู้สมัคร', async function () {

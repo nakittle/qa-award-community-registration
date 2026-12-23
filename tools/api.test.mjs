@@ -2,7 +2,7 @@
 // ไม่แตะข้อมูลจริง — รันด้วย npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeGas } from './gas-fake.mjs';
+import { attachRequired, makeGas } from './gas-fake.mjs';
 
 const EMAIL = 'Owner@Example.com';
 const PDF = Buffer.from('%PDF-1.4 test file').toString('base64');
@@ -61,6 +61,8 @@ function placed(g, email, award, applicant = PLACE) {
 }
 const throws = (fn, re) => assert.throws(fn, (e) => { assert.match(e.message, re); return true; });
 
+/** แนบไฟล์ทุกช่องที่ต้องแนบของคำตอบชุดนี้ (KBS-139) ยกเว้น skip */
+const attachAll = (g, email, id, award, data, skip) => attachRequired(g.ctx, award, data, (...f) => g.call('apiUpload', email, id, ...f), { files: g.call('apiGetApp', email, id).files, skip });
 /** ใบสมัครประเภท annual ที่กรอกครบ พร้อมส่ง */
 function fullAnnual(g, email = EMAIL) {
   const { id } = g.call('apiCreateApp', email, 'annual');
@@ -70,15 +72,11 @@ function fullAnnual(g, email = EMAIL) {
       siteLicense: '12-1-1', establishedDate: '2010-01-01', productName: 'น้ำพริก', productRegNo: '12-1-1-1', coordinator: 'นางข', phone: '0811111111'
     },
     answers: { '1.1': { choice: 'community' }, '1.6': { choice: 'certify' }, '2.1': { pct: '96' }, '2.2': { pct: '96' }, '2.3': { pct: '96' }, '2.4': { pct: '96' }, '2.5': { pct: '96' }, // 2.1–2.5 ต้องตอบ (KBS-52)
-       '3.2': { choice: 'ok' }, '4.6': { choice: 'balance' } },
+       '3.2': { choice: 'ok' }, '4.2': { choice: 'y10' }, '4.6': { choice: 'balance' } },
     consent: true
   };
   g.call('apiSaveApp', email, id, data); // หน้าเว็บบันทึกข้อมูลผู้สมัครก่อนแนบไฟล์
-  for (const slot of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a']) {
-    g.call('apiUpload', email, id, slot, slot + '.pdf', 'application/pdf', PDF);
-  }
-  for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', email, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
-  g.call('apiUpload', email, id, '4.1a', 'ประวัติ.pdf', 'application/pdf', PDF); // แบบฟอร์มประวัติ (KBS-107)
+  attachAll(g, email, id, 'annual', data);
   return { id, data };
 }
 
@@ -294,17 +292,18 @@ test('ส่งอีเมลไม่สำเร็จ (โควตาหม
   assert.equal(g.sheets.get('ใบสมัคร').objects()[0]['สถานะ'], 'ส่งแล้ว');
 });
 
-test('ข้อที่ตัดสิทธิ์ และส่งได้โดยไม่แนบไฟล์ในข้อที่ให้คะแนน (Best of the best)', () => {
+test('ข้อที่ตัดสิทธิ์ และข้อที่ได้คะแนนต้องแนบไฟล์ก่อนส่ง (Best of the best)', () => {
   const g = fresh();
   const { id } = placed(g, EMAIL, 'best');
-  for (const s of ['1a', '1b', '2a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF); // 1b แบบฟอร์มประวัติ (KBS-109)
-  for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', EMAIL, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   const ap = { productType: 'cosmetic', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
   const base = { applicant: ap, consent: true };
   const req = { '1': { choice: 'sme' }, '4': { choice: 'good' }, '5': { date: '2010-01-01' }, '6': { choice: 'clean' }, '7': { choice: 'y3' } };
-  // ข้อคุณสมบัติ (3) ยังต้องแนบ · ข้อที่ให้คะแนน (4, 5) ไม่ต้องแนบ (KBS-133)
+  // ข้อคุณสมบัติ (3) และข้อที่ได้คะแนน (5) ต้องแนบ (KBS-139)
+  attachAll(g, EMAIL, id, 'best', { ...base, answers: req }, ['3a', '5a']);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: req }), /คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ 3$/);
   g.call('apiUpload', EMAIL, id, '3a', '3a.pdf', 'application/pdf', PDF);
+  throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: req }), /ยังไม่ได้แนบไฟล์ที่จำเป็น: 5 [^,]+$/);
+  assert.deepEqual(attachAll(g, EMAIL, id, 'best', { ...base, answers: req }), ['5a']);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { '1': { choice: 'sme' } } }), /ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ 4, 5, 6, 7/);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { ...req, '6': { choice: 'case' } } }), /ตัดสิทธิ์: ข้อ 6/);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { ...req, '5': { date: '2026-06-01' } } }), /ตัดสิทธิ์: ข้อ 5/);
@@ -316,11 +315,11 @@ test('ข้อที่ตัดสิทธิ์ และส่งได้�
 test('ผลิตภัณฑ์ดีเด่น: ฉลากไม่ถูกต้อง (3.2) ถูกตัดสิทธิ์', () => {
   const g = fresh();
   const { id } = placed(g, EMAIL, 'product');
-  for (const s of ['1.1a', '1.1b', '1.2a', '1.3a', '3.1a', '3.2a', '3.3a', '3.5a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF); // 3.5a แบบฟอร์มประวัติ (KBS-107)
-  for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', EMAIL, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   const ap = { productType: 'hazard', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
-  throws(() => g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, sampleAck: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'bad' } } }), /ข้อ 3.2/);
-  const r = g.call('apiSubmit', EMAIL, id, { applicant: ap, consent: true, sampleAck: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'ok' }, '3.14': { price: 100, qty: 5000 } } });
+  const data = { applicant: ap, consent: true, sampleAck: true, answers: { '1.4': { choice: 'certify' }, '3.1': { choice: 'community' }, '3.2': { choice: 'ok' }, '3.14': { price: 100, qty: 5000 } } };
+  attachAll(g, EMAIL, id, 'product', data);
+  throws(() => g.call('apiSubmit', EMAIL, id, { ...data, answers: { ...data.answers, '3.2': { choice: 'bad' } } }), /ข้อ 3.2/);
+  const r = g.call('apiSubmit', EMAIL, id, data);
   assert.equal(r.scoreLo, 3);
 });
 
@@ -381,11 +380,13 @@ test('KBS-35 อ่านค่าตั้งค่าไม่ได้ → �
 test('วันเปิดรับสมัครใช้เป็นวันอ้างอิงนับอายุกิจการ', () => {
   const g = fresh();
   g.setSetting('openDate', '2027-01-01');
-  const { id } = placed(g, EMAIL, 'annual');
-  g.call('apiSaveApp', EMAIL, id, { applicant: { establishedDate: '2017-01-01' }, answers: {} });
-  assert.equal(g.sheets.get('ใบสมัคร').objects()[0]['คะแนนประเมินตนเอง (ต่ำสุด)'], 3);
-  g.call('apiSaveApp', EMAIL, id, { applicant: { establishedDate: '2017-01-02' }, answers: {} });
-  assert.equal(g.sheets.get('ใบสมัคร').objects()[0]['คะแนนประเมินตนเอง (ต่ำสุด)'], 1);
+  const { id } = placed(g, EMAIL, 'best'); // B ข้อ 5 นับปีจากวันที่กรอก (A 4.2 ผู้สมัครเลือกเอง — KBS-139)
+  const score = (date) => {
+    g.call('apiSaveApp', EMAIL, id, { applicant: PLACE, answers: { '5': { date } } });
+    return g.sheets.get('ใบสมัคร').objects()[0]['คะแนนประเมินตนเอง (ต่ำสุด)'];
+  };
+  assert.equal(score('2025-01-01'), 5, 'ครบ 2 ปีพอดี');
+  assert.equal(score('2025-01-02'), 0, 'ขาด 1 วัน');
 });
 
 test('ระบบกำลังล็อก: ตอบข้อความให้ลองใหม่ ไม่เขียนทับข้อมูล', () => {
@@ -633,9 +634,9 @@ test('ปี พ.ศ. ในช่องวันที่ และตัวเ
   const REF = new Date(2027, 0, 15).getTime();
   assert.equal(Math.floor(g.ctx.qaYearsBetween('2560-01-15', REF)), 10);
   const p314 = g.ctx.QA_AWARDS.product.sections[2].items.find((i) => i.id === '3.14');
-  assert.equal(g.ctx.qaCalcValue(p314, { price: '1,200', qty: '300' }, {}, REF).choice, 'mid', '360,000 พอดี = 2 คะแนน');
-  assert.equal(g.ctx.qaCalcValue(p314, { price: '1,200', qty: '301' }, {}, REF).choice, 'high');
-  assert.equal(g.ctx.qaCalcValue(p314, { price: '0', qty: '100' }, {}, REF).choice, 'low', 'ยอดขาย 0 ยังได้ 1 คะแนน');
+  assert.equal(g.ctx.qaCalcValue(p314, { price: '1,200', qty: '300' }, REF).choice, 'mid', '360,000 พอดี = 2 คะแนน');
+  assert.equal(g.ctx.qaCalcValue(p314, { price: '1,200', qty: '301' }, REF).choice, 'high');
+  assert.equal(g.ctx.qaCalcValue(p314, { price: '0', qty: '100' }, REF).choice, 'low', 'ยอดขาย 0 ยังได้ 1 คะแนน');
   const { id } = placed(g, EMAIL, 'product');
   g.call('apiSaveApp', EMAIL, id, { applicant: {}, answers: { '3.14': { price: '1,200', qty: '3 000' } } });
   assert.deepEqual(g.call('apiGetApp', EMAIL, id).data.answers['3.14'], { price: '1200', qty: '3000' });
@@ -739,7 +740,7 @@ test('แนบได้เฉพาะ JPG PNG AI และ PDF ทุกข้
   for (const award of g.ctx.QA_AWARD_ORDER) {
     const A = g.ctx.QA_AWARDS[award], { id } = placed(g, EMAIL, award);
     const up = (slot, ext, mime, body) => g.call('apiUpload', EMAIL, id, slot, 'ไฟล์.' + ext, mime, body);
-    const slots = [...A.sections.flatMap((x) => x.items).flatMap((it) => it.files || []), ...A.photos];
+    const slots = [...A.sections.flatMap((x) => x.items).flatMap((it) => it.files || []), ...(A.photos || [])];
     assert.equal(slots.filter((f) => f.template).length, 1, award + ': ช่องแบบฟอร์มประวัติมีช่องเดียว');
     for (const f of slots) {
       const at = award + ' ' + f.key;

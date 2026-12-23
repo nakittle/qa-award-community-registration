@@ -104,7 +104,7 @@ function docReqMail_(ax, clean) {
   ];
   clean.items.forEach(function (id) {
     lines.push('- ' + docReqLabel_(id) + (id === DOC_REQ_PHOTOS ?
-      ' ที่ขั้น "ข้อมูลผู้สมัคร" (' + ax.award.photos.map(function (p) { return p.label; }).join(' / ') + ') แนบเฉพาะภาพที่ต้องเปลี่ยน เป็นไฟล์ JPG หรือ PNG' :
+      ' ที่ขั้น "ข้อมูลผู้สมัคร" (โลโก้ ภาพผลิตภัณฑ์ ภาพสถานที่ผลิต) แนบเฉพาะภาพที่ต้องเปลี่ยน เป็นไฟล์ JPG หรือ PNG' :
       ' ' + map[id].title));
   });
   lines.push('', 'ข้อความจากคณะกรรมการ:', clean.message, '',

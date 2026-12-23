@@ -1,7 +1,7 @@
 // ทดสอบจุดอ่อนจาก security review ของแอปผู้สมัคร (KBS-73) บน Google จำลอง — ข้อมูลปลอมทั้งหมด · รันด้วย npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeGas } from './gas-fake.mjs';
+import { attachRequired, makeGas } from './gas-fake.mjs';
 import { makeStaffGas } from './staff-files.mjs';
 
 const EMAIL = 'owner@example.com';
@@ -51,8 +51,8 @@ function draft(g, t, applicant = APPLICANT) {
 /** คำขอประจำปีที่พร้อมส่ง */
 function ready(g, t, applicant = APPLICANT) {
   const id = draft(g, t);
-  for (const slot of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a', '4.1a']) g.call('apiUpload', t, id, slot, slot + '.pdf', MIME.pdf, PDF); for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', t, id, p, p + '.png', MIME.png, PNG); // ภาพประกอบ (KBS-104)
   const data = { applicant, answers: ANSWERS, consent: true };
+  attachRequired(g.ctx, 'annual', data, (...f) => g.call('apiUpload', t, id, ...f));
   save(g, t, id, data);
   return { id, data };
 }

@@ -145,14 +145,16 @@ function reviewRefMs_(submittedAt) {
 }
 
 /** คะแนนที่ผู้สมัครประเมินตนเองรายข้อ (คำนวณด้วย Criteria.gs ชุดเดียวกับตอนผู้สมัครกดส่ง) */
+function reviewCtx_(ap, submittedAt) {
+  return { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: reviewRefMs_(submittedAt) };
+}
 function reviewSelf_(award, data, files, submittedAt) {
-  var ap = data.applicant || {}, answers = data.answers || {};
-  var ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: reviewRefMs_(submittedAt) };
+  var ap = data.applicant || {}, answers = data.answers || {}, ctx = reviewCtx_(ap, submittedAt);
   var out = {};
   award.sections.forEach(function (s) {
     s.items.forEach(function (it) {
       if (it.type === 'gate') {
-        var g = qaGateResult(it, answers[it.id], files, ap.productType);
+        var g = qaGateResult(it, answers[it.id], files, ap);
         out[it.id] = { type: 'gate', ok: !!g.ok, reason: g.reason || '' };
       } else {
         var r = qaItemResult(it, answers[it.id], ctx, QA_LEVEL_PCT);
@@ -160,6 +162,19 @@ function reviewSelf_(award, data, files, submittedAt) {
       }
     });
   });
+  return out;
+}
+
+/** สถานะช่องแนบไฟล์ของใบนี้ {slotKey: {show, must, label}} — กติกาเดียวกับหน้าผู้สมัคร (qaSlotState ใน Criteria.gs — KBS-139) */
+function reviewSlots_(award, data, files, submittedAt) {
+  var ap = data.applicant || {}, answers = data.answers || {}, ctx = reviewCtx_(ap, submittedAt), out = {};
+  award.sections.forEach(function (s) {
+    s.items.forEach(function (it) {
+      var res = it.type === 'gate' ? null : qaItemResult(it, answers[it.id], ctx, QA_LEVEL_PCT);
+      qaItemSlots(it, { applicant: ap, answers: answers, files: files }, res).forEach(function (sl) { out[sl.key] = sl; });
+    });
+  });
+  (award.photos || []).forEach(function (p) { out[p.key] = qaSlotState(p, ap, files); });
   return out;
 }
 
@@ -339,6 +354,7 @@ function apiReviewOpen(token, appId) {
     answers: ax.data.answers && typeof ax.data.answers === 'object' ? ax.data.answers : {},
     files: files,
     self: reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt),
+    slots: reviewSlots_(ax.award, ax.data, files, ax.app.submittedAt),
     review: st.review, summary: st.summary, canEdit: st.canEdit, role: st.role,
     thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_(),
     criteria: reviewCriteria_(ax.award), origItems: reviewOrigItems_(ax.tabs.log, ax.id, ax.rec.obj, st.review.adminItems),

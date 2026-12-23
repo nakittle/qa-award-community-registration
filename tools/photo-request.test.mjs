@@ -16,12 +16,13 @@ for (const sh of SEED.state.sheets) { // ไฟล์ของ seed มีเว
 const STATE = JSON.stringify(SEED.state);
 const FILES = SEED.state.sheets.find((s) => s.rows[0].includes('ช่องไฟล์'));
 const has = (id) => FILES.rows.some((r) => String(r[FILES.rows[0].indexOf('เลขคำขอ')]) === id && String(r[FILES.rows[0].indexOf('ช่องไฟล์')]) === 'ph-sign');
-const APP = SEED.manifest.find((m) => m.status === 'submitted' && m.award === 'A' && has(m.id));
+const pickApp = (award) => SEED.manifest.find((m) => m.status === 'submitted' && m.award === award && has(m.id));
+const APP = pickApp('B'), APP_A = pickApp('A'); // B: ภาพอยู่นอกข้อเกณฑ์ (ขอที่ "ภาพประกอบ") · A, P, E: อยู่ในข้อประวัติ ขอที่ข้อนั้น (KBS-139)
 const T0 = Date.parse(END_DAY + 'T12:00:00+07:00');
 const PDF = Buffer.from('%PDF-1.4 extra doc').toString('base64');
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]).toString('base64');
 const LABEL = 'ภาพประกอบการนำเสนอ';
-const REQ = { items: ['photos', '2.1'], message: 'ภาพป้ายไม่ชัด ขอภาพใหม่', due: '2026-12-25' };
+const REQ = { items: ['photos', '4'], message: 'ภาพป้ายไม่ชัด ขอภาพใหม่', due: '2026-12-25' };
 
 const throws = (fn, re) => assert.throws(fn, (e) => { assert.match(e.message, re); return true; });
 const plain = (x) => JSON.parse(JSON.stringify(x));
@@ -39,38 +40,38 @@ function login(g, email) {
   g.clock.advance(61 * 1000);
   return g.call('apiVerifyCode', email, /\b(\d{6})\b/.exec(m.body)[1]).token;
 }
-async function setup() {
+async function setup(app = APP) {
   const s = await staffFrom(JSON.parse(STATE), T0 - Date.now());
   const admin = login(s, 'admin@example.com');
   const reviewer = login(s, 'reviewer@example.com');
-  s.call('apiAssign', admin, [{ id: APP.id, from: '' }], 'reviewer@example.com', '');
-  return { s, admin, reviewer, open: s.call('apiReviewOpen', reviewer, APP.id) };
+  s.call('apiAssign', admin, [{ id: app.id, from: '' }], 'reviewer@example.com', '');
+  return { s, admin, reviewer, open: s.call('apiReviewOpen', reviewer, app.id) };
 }
-function applicant(s) {
+function applicant(s, app = APP) {
   const a = makeGas({ fakeClock: true });
   a.importState(s.exportState());
   a.clock.offset = s.clock.offset + 3600 * 1000;
-  return { a, token: a.ctx.createSession_(String(a.ctx.findApp_(APP.id).obj.email), true).token };
+  return { a, token: a.ctx.createSession_(String(a.ctx.findApp_(app.id).obj.email), true).token };
 }
-const up = (a, token, slot, name, mime = 'image/jpeg', b64 = JPG) => a.call('apiUpload', token, APP.id, slot, name, mime, b64);
+const up = (a, token, slot, name, mime = 'image/jpeg', b64 = JPG, app = APP) => a.call('apiUpload', token, app.id, slot, name, mime, b64);
 
 test('หน้าให้คะแนนได้รายการช่องภาพประกอบ และไฟล์ภาพที่ผู้สมัครแนบ', async () => {
   const { open } = await setup();
-  assert.deepEqual(plain(open.criteria.photos || []).map((p) => p.key), ['ph-product', 'ph-sign', 'ph-wide']);
+  assert.deepEqual(plain(open.criteria.photos || []).map((p) => p.key).filter((k) => open.slots[k].must && !/\d$/.test(k)), ['ph-product', 'ph-sign', 'ph-wide']);
   assert.ok(open.files['ph-sign'].length >= 1);
 });
 
 test('ขอภาพประกอบได้: อีเมลและประวัติใช้ชื่อภาพประกอบ ไม่ใช่ "ข้อ photos" · ลำดับอยู่หลังข้อเกณฑ์', async () => {
   const { s, reviewer, open } = await setup();
   const p = s.call('apiDocRequest', reviewer, APP.id, REQ, open.review.updatedAt, true);
-  assert.match(p.body, new RegExp('- ข้อ 2\\.1 [^\\n]+\\n- ' + LABEL));
+  assert.match(p.body, new RegExp('- ข้อ 4 [^\\n]+\\n- ' + LABEL));
   assert.match(p.body, /JPG หรือ PNG/);
   assert.doesNotMatch(p.body, /photos/);
   const r = s.call('apiDocRequest', reviewer, APP.id, REQ, open.review.updatedAt);
-  assert.deepEqual(plain(r.docReqs[0].items), ['2.1', 'photos']);
-  assert.equal(last(s, 'ขอเอกสารเพิ่ม', 'ข้อที่ขอ'), '2.1, photos');
+  assert.deepEqual(plain(r.docReqs[0].items), ['4', 'photos']);
+  assert.equal(last(s, 'ขอเอกสารเพิ่ม', 'ข้อที่ขอ'), '4, photos');
   const log = JSON.stringify(s.sheets.get('ประวัติการให้คะแนน').rows.at(-1));
-  assert.match(log, new RegExp('ข้อ 2\\.1, ' + LABEL));
+  assert.match(log, new RegExp('ข้อ 4, ' + LABEL));
   assert.doesNotMatch(log, /photos/);
 });
 
@@ -86,8 +87,8 @@ test('ผู้สมัครแนบภาพใหม่ได้เฉพ�
   s.call('apiDocRequest', reviewer, APP.id, { ...REQ, items: ['photos'] }, open.review.updatedAt);
   const { a, token } = applicant(s);
   assert.deepEqual(plain(a.call('apiGetApp', token, APP.id).review.request.items), ['photos']);
-  throws(() => up(a, token, '2.1a', 'x.pdf', 'application/pdf', PDF), new RegExp('เฉพาะ.*' + LABEL));
-  try { up(a, token, '2.1a', 'x.pdf', 'application/pdf', PDF); } catch (e) { assert.doesNotMatch(e.message, /photos/); }
+  throws(() => up(a, token, '4a', 'x.pdf', 'application/pdf', PDF), new RegExp('เฉพาะ.*' + LABEL));
+  try { up(a, token, '4a', 'x.pdf', 'application/pdf', PDF); } catch (e) { assert.doesNotMatch(e.message, /photos/); }
   throws(() => up(a, token, 'ph-sign', 'x.pdf', 'application/pdf', PDF), /JPG/);
   up(a, token, 'ph-sign', 'ป้ายใหม่-1.jpg');
   a.clock.advance(5000);
@@ -107,10 +108,28 @@ test('ผู้สมัครแนบภาพใหม่ได้เฉพ�
   assert.equal(o.review.status, 'doing');
   assert.equal(o.files['ph-sign'].filter((f) => f.extra).length, 2);
   assert.equal(o.files['ph-wide'].some((f) => f.extra), false);
-  const sv = t.call('apiReviewSave', rev, APP.id, { items: { '1.1': { pass: false, note: 'ทดสอบ' } } }, o.review.updatedAt);
+  const sv = t.call('apiReviewSave', rev, APP.id, { items: { '1': { pass: false, note: 'ทดสอบ' } } }, o.review.updatedAt);
   t.call('apiReviewSubmit', rev, APP.id, sv.review.updatedAt);
   const d = plain(t.call('apiPresentApp', login(t, 'viewer@example.com'), APP.id));
   const photo = (k) => d.photos.find((p) => p.key === k).files[0].id;
   assert.equal(photo('ph-sign'), newest, 'สไลด์ใช้ไฟล์แรกของช่อง = ภาพล่าสุดที่ส่งเพิ่ม');
   assert.equal(photo('ph-wide'), o.files['ph-wide'][0].id, 'ช่องที่ไม่ได้ส่งใหม่ใช้ภาพเดิม');
+});
+
+test('รางวัลที่ภาพอยู่ในข้อประวัติ (A 4.1): ขอภาพที่ข้อนั้น ไม่มี "ภาพประกอบ" ให้เลือก · ภาพใหม่ขึ้นสไลด์ภาพรวม (KBS-139)', async () => {
+  const { s, reviewer, open } = await setup(APP_A);
+  assert.deepEqual(plain(open.criteria.photos || []), []);
+  throws(() => s.call('apiDocRequest', reviewer, APP_A.id, { ...REQ, items: ['photos'] }, open.review.updatedAt), /ไม่มีข้อ photos/);
+  s.call('apiDocRequest', reviewer, APP_A.id, { ...REQ, items: ['4.1'] }, open.review.updatedAt);
+  const { a, token } = applicant(s, APP_A);
+  throws(() => up(a, token, '2.1a', 'x.pdf', 'application/pdf', PDF, APP_A), /เฉพาะ/);
+  const newest = up(a, token, 'ph-sign', 'ป้ายใหม่.jpg', 'image/jpeg', JPG, APP_A).file.id;
+  a.call('apiDocReturn', token, APP_A.id);
+  const t = await staffFrom(a.exportState(), a.clock.offset + 60000);
+  const rev = login(t, 'reviewer@example.com'), o = plain(t.call('apiReviewOpen', rev, APP_A.id));
+  const sv = t.call('apiReviewSave', rev, APP_A.id, { items: { '1.1': { pass: false, note: 'ทดสอบ' } } }, o.review.updatedAt);
+  t.call('apiReviewSubmit', rev, APP_A.id, sv.review.updatedAt);
+  const d = plain(t.call('apiPresentApp', login(t, 'viewer@example.com'), APP_A.id));
+  assert.deepEqual(d.photos.map((p) => p.key), ['ph-product', 'ph-sign', 'ph-wide'], 'สไลด์ภาพรวมมี 3 กรอบเหมือนเดิม');
+  assert.equal(d.photos[1].files[0].id, newest);
 });
