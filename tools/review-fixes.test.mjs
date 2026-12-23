@@ -51,11 +51,12 @@ test('#10 วันที่ที่ไม่มีอยู่จริงใ�
   assert.equal(C.qaYearsBetween('2025-02-30', Date.parse('2027-03-02T12:00:00+07:00')), null, '30 ก.พ. ไม่มีจริง');
   assert.equal(C.qaYearsBetween('2568-02-29', Date.parse('2027-03-02T12:00:00+07:00')), null, '29 ก.พ. 2568 (2025) ไม่มีจริง');
   assert.ok(C.qaYearsBetween('2567-02-29', Date.parse('2027-03-02T12:00:00+07:00')) > 2.9, '29 ก.พ. 2567 (2024) มีจริง');
-  const best = C.QA_AWARDS.best;
-  const item5 = best.sections.flatMap((s) => s.items).find((it) => it.id === '5');
+  // B 5 เลือกเองแล้ว (KBS-146) จึงใช้รางวัลจำลองที่มีข้อคำนวณจากวันที่
+  const item5 = { id: '5', type: 'calc', max: 10, options: [{ id: 'gt3', points: 10 }],
+    calc: { kind: 'years', inputs: [{ key: 'date', label: 'วันที่', type: 'date' }], rules: [{ op: '>=', value: 0, choice: 'gt3' }] } };
+  const best = { sections: [{ id: 'std', title: 'x', max: 10, items: [item5] }] };
   const sum = plain(C.qaSummary(best, { applicant: {}, answers: { '5': { date: '2025-02-30' } }, files: {} }, Date.parse('2027-03-02T12:00:00+07:00'), C.QA_LEVEL_PCT));
   assert.ok(sum.invalidAnswers.some((x) => JSON.stringify(x).includes('5')), 'ข้อ 5 อยู่ในคำตอบที่ใช้ไม่ได้: ' + JSON.stringify(sum.invalidAnswers));
-  assert.equal(item5.type, 'calc');
 });
 
 test('#9 วันอ้างอิงนับปีของใบที่ส่งแล้ว: ไม่ได้ตั้งวันเปิดรับ = วันที่ส่ง (ทั้งหน้าผู้สมัครและกรรมการใช้ฟังก์ชันเดียวกัน)', () => {

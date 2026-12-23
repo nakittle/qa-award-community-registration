@@ -10,7 +10,7 @@ var MAX_FILE_BYTES = 10 * 1024 * 1024;
 var MAX_APPS_PER_EMAIL = 20;
 var MAX_DELETED_PER_EMAIL = 20; // แบบร่างที่ลบได้ต่ออีเมล กันสร้างแล้วลบวนจนแท็บใบสมัครยาวไม่จบ (KBS-131)
 var DELETED_MSG = 'ใบสมัครนี้ถูกลบแล้ว';
-var TERMS_VERSION = '2570-2'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
+var TERMS_VERSION = '2570-3'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
 var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 36 ช่อง/ประเภท
 var MAX_FILES_PER_REQUEST = 30; // ไฟล์ที่แนบเพิ่มได้ต่อการขอเอกสาร 1 รอบ แยกจาก 100 ไฟล์แรก: ส่งแล้วลบไฟล์เดิมไม่ได้ ถ้านับรวมจะส่งเอกสารที่ขอไม่ได้เลย (KBS-94)
 var STORAGE_WARN_RATIO = 0.9; // ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือนผู้ดูแล 1 ครั้ง (KBS-36)
@@ -367,7 +367,7 @@ function sampleNamesOf_(obj, award) {
   return names.length ? names : [String(obj.productName || '').trim()].filter(String);
 }
 
-/** ส่วนของอีเมลยืนยันที่บอกให้ส่งผลิตภัณฑ์ (P, E — KBS-100 · A อย่างละ 1 ชิ้น — KBS-144) · B ไม่มี */
+/** ส่วนของอีเมลยืนยันที่บอกให้ส่งผลิตภัณฑ์ (P, E — KBS-100 · A, B อย่างละ 1 ชิ้น — KBS-144, KBS-146) */
 function sampleMailLines_(obj, award) {
   if (!award.samples) return [];
   var due = thaiDateText_(getSetting_('sampleDueDate', '')), names = sampleNamesOf_(obj, award);

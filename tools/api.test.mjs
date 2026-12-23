@@ -297,7 +297,7 @@ test('ข้อที่ตัดสิทธิ์ และข้อที่�
   const { id } = placed(g, EMAIL, 'best');
   const ap = { productType: 'cosmetic', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
   const base = { applicant: ap, consent: true, sampleAck: true };
-  const req = { '1': { choice: 'sme' }, '4': { choice: 'good' }, '5': { date: '2010-01-01' }, '6': { choice: 'clean' }, '7': { choice: 'y3' } };
+  const req = { '1': { choice: 'sme' }, '4': { choice: 'good' }, '5': { choice: 'gt3' }, '6': { choice: 'clean' }, '7': { choice: 'y3' } };
   // ข้อคุณสมบัติ (3) และข้อที่ได้คะแนน (5) ต้องแนบ (KBS-139)
   attachAll(g, EMAIL, id, 'best', { ...base, answers: req }, ['3a', '5a']);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: req }), /คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ 3$/);
@@ -306,7 +306,7 @@ test('ข้อที่ตัดสิทธิ์ และข้อที่�
   assert.deepEqual(attachAll(g, EMAIL, id, 'best', { ...base, answers: req }), ['5a']);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { '1': { choice: 'sme' } } }), /ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ 4, 5, 6, 7/);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { ...req, '6': { choice: 'case' } } }), /ตัดสิทธิ์: ข้อ 6/);
-  throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { ...req, '5': { date: '2026-06-01' } } }), /ตัดสิทธิ์: ข้อ 5/);
+  throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { ...req, '5': { choice: 'lt2' } } }), /ตัดสิทธิ์: ข้อ 5/);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { ...req, '7': { choice: 'lt3' } } }), /ตัดสิทธิ์: ข้อ 7/); // เกณฑ์ 22.12.69 (KBS-125)
   const ok = g.call('apiSubmit', EMAIL, id, { ...base, answers: req });
   assert.deepEqual([ok.scoreLo, ok.scoreHi], [6 + 10 + 10 + 15, 10 + 10 + 10 + 15]);
@@ -377,10 +377,14 @@ test('KBS-35 อ่านค่าตั้งค่าไม่ได้ → �
   assert.ok(g.call('apiSubmit', EMAIL, id, data).scoreLo > 0);
 });
 
-test('วันเปิดรับสมัครใช้เป็นวันอ้างอิงนับอายุกิจการ', () => {
+test('วันเปิดรับสมัครใช้เป็นวันอ้างอิงนับปีของข้อที่คำนวณจากวันที่', () => {
   const g = fresh();
+  // ตอนนี้ไม่มีข้อใดคำนวณจากวันที่ (B 5 และ E 3.18 เลือกเอง — KBS-146) จึงเปลี่ยน B 5 ในเทสต์ให้คำนวณ
+  const b5 = g.ctx.QA_AWARDS.best.sections.flatMap((s) => s.items).find((it) => it.id === '5');
+  b5.type = 'calc';
+  b5.calc = { kind: 'years', inputs: [{ key: 'date', label: 'วันที่', type: 'date' }], rules: [{ op: '>', value: 3, choice: 'gt3' }, { op: '>=', value: 2, choice: 'y2to3' }, { op: '>=', value: 0, choice: 'lt2' }] };
   g.setSetting('openDate', '2027-01-01');
-  const { id } = placed(g, EMAIL, 'best'); // B ข้อ 5 นับปีจากวันที่กรอก (A 4.2 ผู้สมัครเลือกเอง — KBS-139)
+  const { id } = placed(g, EMAIL, 'best');
   const score = (date) => {
     g.call('apiSaveApp', EMAIL, id, { applicant: PLACE, answers: { '5': { date } } });
     return g.sheets.get('ใบสมัคร').objects()[0]['คะแนนประเมินตนเอง (ต่ำสุด)'];

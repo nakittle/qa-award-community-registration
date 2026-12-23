@@ -233,6 +233,11 @@
     await waitFor(function () { return $('.choose-grid'); }, 'รายการประเภท');
     await sleep(50); // หน้า "ใบสมัครของฉัน" ผูกปุ่มหลังวาดเสร็จ 1 tick (setTimeout(bind, 0))
     assert(!$('.choose.hl'), 'เข้าจากปุ่ม "ใบสมัครของฉัน" ต้องไม่เน้นกรอบใด');
+    // ดูและดาวน์โหลดเกณฑ์ PDF ของแต่ละประเภท (KBS-146) · ประเภทที่ยังไม่ใส่ลิงก์ในแท็บตั้งค่าไม่มีปุ่ม
+    App.B.awards.forEach(function (a) {
+      var p = (App.B.criteriaPdf || {})[a.id], ls = [].slice.call($('[data-new="' + a.id + '"]').parentNode.querySelectorAll('.choose-pdf a'));
+      assert(ls.map(function (l) { return l.getAttribute('href'); }).join() === (p ? [p.view, p.download].join() : ''), 'ลิงก์เกณฑ์ประเภท ' + a.code + ' ไม่ตรง');
+    });
   });
 
   test('ข้อกำหนดก่อนกรอกใบสมัคร: 6 ข้อ ต้องติ๊กครบ 2 ช่อง ยังไม่สร้างใบสมัครจนกดยอมรับ (KBS-127)', async function () {
@@ -259,7 +264,7 @@
 
   test('KBS-97 Best of the best: เงื่อนไขเคยได้รางวัล 3 ปี เด่นในการ์ด · popup แจ้งก่อนสร้างคำขอ · ยกเลิกแล้วไม่มีคำขอ', async function () {
     var notice = App.award('best').notice;
-    assert(/อย่างน้อย 3 ปี/.test(notice), 'ประเภท B ต้องมีเงื่อนไข: ' + notice);
+    assert(/อย่างน้อย 3 ปี \(ครั้ง\)$/.test(notice), 'ประเภท B ต้องมีเงื่อนไข: ' + notice);
     assert(text('[data-new="best"] .choose-notice') === notice, 'การ์ดเลือกประเภท B ต้องแสดงเงื่อนไข');
     assert($$('.choose-notice').length === 1, 'ประเภทอื่นไม่มีเงื่อนไขนี้');
     assert(getComputedStyle($('.choose-notice')).fontWeight >= 700, 'ข้อความเงื่อนไขต้องเป็นตัวหนา');
@@ -839,25 +844,28 @@
     type('[data-ap="productRegNo2"]', '12-1-6500000001');
     assert($$('input[data-up]').every(function (i) { return !i.disabled; }) && $('#profile-gate').hidden, 'กรอกแล้วแนบไฟล์ได้');
     assert(getComputedStyle($('[data-slot-box="ph-product2"]')).display !== 'none' && /อันดับ 2 · สบู่สมุนไพร/.test(text('[data-slot-box="ph-product2"] legend')), 'พิมพ์ชื่ออันดับ 2 แล้วช่องภาพขึ้นทันที');
-    assert(must($('[data-slot-box="1b"]')) && !must($('[data-slot-box="ph-logo"]')), 'ประวัติจำเป็น โลโก้ไม่บังคับ');
+    assert(must($('[data-slot-box="1b"]')) && must($('[data-slot-box="ph-logo"]')), 'ประวัติและโลโก้จำเป็น (KBS-146)');
     goStepTitled('มาตรฐาน');
-    await waitFor(function () { return $('[data-calc="5"]'); }, 'ขั้นมาตรฐาน');
-    var d = new Date(); d.setFullYear(d.getFullYear() - 1 + 543); // ผู้ใช้กรอกปี พ.ศ.
-    type('[data-calc="5"][data-key="date"]', d.toISOString().slice(0, 10));
-    assert(/คำนวณได้ 1/.test(text('[data-calc-out="5"]')), 'ปี พ.ศ. ต้องคำนวณได้ประมาณ 1 ปี: ' + text('[data-calc-out="5"]'));
-    assert(/ตัดสิทธิ์/.test(text('[data-calc-out="5"]')), 'ต้องแสดงตัวเลือกตัดสิทธิ์');
+    await waitFor(function () { return $('input[data-opt="5"]'); }, 'ขั้นมาตรฐาน');
+    assert(!$('[data-item="5"] [data-calc]') && $$('input[data-opt="5"]').length === 3, 'ข้อ 5 เลือกเอง ไม่มีช่องวันที่ (KBS-146)');
+    click('input[data-opt="5"][value="gt3"]');
+    assert(pill('5') === '10 / 10', 'มากกว่า 3 ปีได้ 10: ' + pill('5'));
+    click('input[data-opt="5"][value="lt2"]');
+    assert(/^ตัดสิทธิ์/.test(pill('5')), 'น้อยกว่า 2 ปีถูกตัดสิทธิ์: ' + pill('5'));
     click('input[data-opt="4"][value="excellent"]');
     assert(pill('4') === '11–15 / 15', 'เครื่องสำอางเลือกระดับเอง ต้องได้ช่วง 11–15');
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#submit'); }, 'หน้าตรวจทาน');
     assert(/ข้อ 5 — เลือกตัวเลือกที่ทำให้ถูกตัดสิทธิ์/.test(text('#step-body')), 'ต้องแจ้งข้อ 5 ตัดสิทธิ์');
     assert(/ข้อ 6 — ข้อนี้ต้องตอบ/.test(text('#step-body')), 'ข้อ 6 ไม่ตอบต้องส่งไม่ได้');
+    assert($('#sample-ack') && /"สบู่สมุนไพร" อย่างละ 1 ชิ้น/.test(text('#sample-ship')), 'B ส่งผลิตภัณฑ์ที่กรอก อย่างละ 1 ชิ้น (KBS-146): ' + text('#sample-ship'));
     click('#consent');
+    click('#sample-ack');
     await sleep(100);
     assert($('#submit').disabled, 'มีปัญหาอยู่ ปุ่มส่งต้องกดไม่ได้');
     var link = $$('[data-step-link]').filter(function (a) { return /ข้อ 5/.test(a.textContent); })[0];
     link.click();
-    await waitFor(function () { return $('[data-calc="5"]'); }, 'คลิกปัญหาแล้วไปขั้นที่เกี่ยวข้อง');
+    await waitFor(function () { return $('input[data-opt="5"]'); }, 'คลิกปัญหาแล้วไปขั้นที่เกี่ยวข้อง');
     await waitFor(function () { return document.activeElement.id === 'title-5'; }, 'KBS-76 ต้องไปที่ข้อ 5 เลย ไม่หยุดที่หัวขั้น');
     var top5 = $('[data-item="5"]').getBoundingClientRect().top;
     assert(top5 >= -1 && top5 < window.innerHeight - 100, 'KBS-76 ข้อ 5 ต้องอยู่ในจอ (top ' + Math.round(top5) + ' จอสูง ' + window.innerHeight + ')');
@@ -866,7 +874,7 @@
   });
 
   test('KBS-111 ขอภาพประกอบใหม่ (B): เปิดเฉพาะช่องภาพในขั้นข้อมูลผู้สมัคร แบบฟอร์มประวัติไม่ได้ขอ', async function () {
-    var id = await readyApp('best', { consent: true, applicant: Object.assign({ productType: 'food' }, APPLICANT), answers: { '1': { choice: 'sme' }, '4': { pct: '95' }, '5': { date: '2010-01-01' }, '6': { choice: 'clean' }, '7': { choice: 'y3' } } });
+    var id = await readyApp('best', { consent: true, sampleAck: true, applicant: Object.assign({ productType: 'food' }, APPLICANT), answers: { '1': { choice: 'sme' }, '4': { pct: '95' }, '5': { choice: 'gt3' }, '6': { choice: 'clean' }, '7': { choice: 'y3' } } });
     var cur = await server('apiGetApp', tok(EMAIL), id);
     await server('apiSubmit', tok(EMAIL), id, cur.data, cur.updatedAt);
     await sleep(1100); // ภาพเดิมแนบคนละวินาทีกับเวลาขอ
@@ -920,6 +928,9 @@
     type('[data-calc="3.17"][data-key="passed"]', '30,000'); type('[data-calc="3.17"][data-key="total"]', '1,000,000');
     assert(/ร้อยละ 3/.test(text('[data-calc-out="3.17"]')), 'ต้องคำนวณร้อยละ 3: ' + text('[data-calc-out="3.17"]'));
     assert(pill('3.17') === '4 / 6', 'ร้อยละ 3 ต้องได้ 4: ' + pill('3.17'));
+    assert(!$('[data-item="3.18"] [data-calc]'), 'ข้อ 3.18 ไม่มีช่องวันที่ (KBS-146)');
+    click('input[data-opt="3.18"][value="y2"]');
+    assert(pill('3.18') === '4 / 6', 'ต่อเนื่อง 2 ปีได้ 4: ' + pill('3.18'));
     goStepTitled('คุณสมบัติเฉพาะ');
     await waitFor(function () { return $('input[data-opt="3.2"]'); }, 'ขั้นคุณสมบัติเฉพาะ');
     click('input[data-opt="3.2"][value="no"]');
