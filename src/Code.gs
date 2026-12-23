@@ -129,6 +129,6 @@ function safeJson_(obj) {
 
 /** ฟังก์ชันคำนวณคะแนนชุดเดียวกับเซิร์ฟเวอร์ ส่งไปใช้บนหน้าเว็บ */
 function sharedJs_() {
-  return [qaYearsBetween, qaAppRefMs, qaNum, qaBadNum, qaCalcValue, qaLevelOf, qaItemResult, qaGateResult, qaProfileSlots, qaSummary, qaApplicantOptional]
+  return [qaYearsBetween, qaAppRefMs, qaNum, qaBadNum, qaCalcValue, qaLevelOf, qaItemResult, qaGateResult, qaProfileSlots, qaSummary]
     .map(function (f) { return f.toString(); }).join('\n');
 }

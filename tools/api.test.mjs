@@ -294,14 +294,17 @@ test('ส่งอีเมลไม่สำเร็จ (โควตาหม
   assert.equal(g.sheets.get('ใบสมัคร').objects()[0]['สถานะ'], 'ส่งแล้ว');
 });
 
-test('ข้อที่ตัดสิทธิ์และไฟล์จำเป็นในข้อคะแนน (Best of the best)', () => {
+test('ข้อที่ตัดสิทธิ์ และส่งได้โดยไม่แนบไฟล์ในข้อที่ให้คะแนน (Best of the best)', () => {
   const g = fresh();
   const { id } = placed(g, EMAIL, 'best');
-  for (const s of ['1a', '1b', '2a', '3a', '4a', '4b', '5a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF); // 1b แบบฟอร์มประวัติ (KBS-109)
+  for (const s of ['1a', '1b', '2a']) g.call('apiUpload', EMAIL, id, s, s + '.pdf', 'application/pdf', PDF); // 1b แบบฟอร์มประวัติ (KBS-109)
   for (const p of ['ph-product', 'ph-sign', 'ph-wide']) g.call('apiUpload', EMAIL, id, p, p + '.jpg', 'image/jpeg', JPG); // ภาพประกอบ (KBS-104)
   const ap = { productType: 'cosmetic', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
   const base = { applicant: ap, consent: true };
   const req = { '1': { choice: 'sme' }, '4': { choice: 'good' }, '5': { date: '2010-01-01' }, '6': { choice: 'clean' }, '7': { choice: 'y3' } };
+  // ข้อคุณสมบัติ (3) ยังต้องแนบ · ข้อที่ให้คะแนน (4, 5) ไม่ต้องแนบ (KBS-133)
+  throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: req }), /คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ 3$/);
+  g.call('apiUpload', EMAIL, id, '3a', '3a.pdf', 'application/pdf', PDF);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { '1': { choice: 'sme' } } }), /ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ 4, 5, 6, 7/);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { ...req, '6': { choice: 'case' } } }), /ตัดสิทธิ์: ข้อ 6/);
   throws(() => g.call('apiSubmit', EMAIL, id, { ...base, answers: { ...req, '5': { date: '2026-06-01' } } }), /ตัดสิทธิ์: ข้อ 5/);

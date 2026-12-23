@@ -46,6 +46,7 @@ var QA_ECON_OPTIONS = [
   { id: 'nonfactory', label: 'ไม่เข้าข่ายโรงงาน (เครื่องจักร < 50 แรงม้า และคนงาน < 50 คน เช่น สหกรณ์ OTOP ศูนย์การเรียนรู้)' }
 ];
 
+/** required = ต้องแนบก่อนส่ง: ใช้กับข้อคุณสมบัติ (gate) เท่านั้น · ข้อที่ให้คะแนนไม่บังคับไฟล์ (KBS-133) */
 function qaFile_(key, label, required) {
   return { key: key, label: label, required: !!required };
 }
@@ -404,8 +405,8 @@ var QA_AWARDS = {
               hazard: 'บันทึกการตรวจ F-CH4-31 ผ่านเกณฑ์ตามกฎหมาย'
             },
             files: [
-              qaFile_('4a', 'ใบอนุญาตสถานที่ผลิต และใบอนุญาตผลิตภัณฑ์', true),
-              qaFile_('4b', 'ผลการตรวจประเมินสถานที่ผลิต (ย้อนหลังไม่เกิน 1 ปี)', true),
+              qaFile_('4a', 'ใบอนุญาตสถานที่ผลิต และใบอนุญาตผลิตภัณฑ์', false),
+              qaFile_('4b', 'ผลการตรวจประเมินสถานที่ผลิต (ย้อนหลังไม่เกิน 1 ปี)', false),
               qaFile_('4c', 'ภาพถ่ายประกอบสถานที่ผลิต', false)
             ] },
           { id: '5', type: 'calc', title: 'ผลิตผลิตภัณฑ์สุขภาพที่มีมาตรฐานเพื่อจำหน่ายต่อเนื่อง', max: 10, requireAnswer: true,
@@ -420,7 +421,7 @@ var QA_AWARDS = {
               { id: 'y2to3', label: '2–3 ปี', points: 5 },
               { id: 'lt2', label: 'น้อยกว่า 2 ปี (ตัดสิทธิ์การรับการคัดเลือก)', points: 0, disqualify: true }
             ],
-            files: [qaFile_('5a', 'ใบอนุญาตผลิตภัณฑ์ / หลักฐานการจำหน่าย', true)] },
+            files: [qaFile_('5a', 'ใบอนุญาตผลิตภัณฑ์ / หลักฐานการจำหน่าย', false)] },
           { id: '6', type: 'choice', title: 'ไม่เคยถูกดำเนินคดี (คดีสิ้นสุด) หรือถูกกล่าวหาตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี', max: 10, requireAnswer: true,
             desc: QA_CASE_DESC,
             options: [
@@ -1083,11 +1084,6 @@ function qaItemResult(item, ans, ctx, pctTable) {
     } else if (lv.invalid) res.invalid = true;
   }
   return res;
-}
-
-/** ช่องข้อมูลผู้สมัครที่ไม่ต้องกรอกตามประเภทผลิตภัณฑ์ — เครื่องสำอางไม่ต้องระบุเลขที่ใบอนุญาตสถานที่ผลิต (KBS-96) */
-function qaApplicantOptional(key, ap) {
-  return key === 'siteLicense' && !!ap && ap.productType === 'cosmetic';
 }
 
 /** ตรวจข้อ gate → {ok, reason} */

@@ -34,7 +34,8 @@ var WORD_MSG = 'ช่องนี้รับเฉพาะไฟล์ ' + AL
 var MACRO_MSG = 'ไฟล์นี้มีมาโคร ระบบไม่รับเพื่อความปลอดภัย กรุณาบันทึกเป็น PDF หรือ Word แบบใหม่ที่ไม่มีมาโคร (.docx) แล้วแนบอีกครั้ง';
 var APPLICANT_KEYS = ['productType', 'herbForm', 'name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense',
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
-var REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'province', 'siteLicense',
+// ไม่มี siteLicense: เครื่องสำอางไม่มีเลขใบอนุญาตสถานที่ผลิต จึงไม่บังคับทุกประเภท (KBS-133)
+var REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'province',
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
 var MAXLEN_APPLICANT = 500;
 var MAXLEN_ANSWER = 300;
@@ -297,7 +298,7 @@ function apiSaveApp_(token, id, data, baseUpdatedAt) {
 /** รายการที่ยังส่งไม่ได้ (ใช้ตรวจตอนส่ง) */
 function submitProblems_(award, clean, sum) {
   var out = [];
-  var missing = REQUIRED_APPLICANT.filter(function (k) { return !qaApplicantOptional(k, clean.applicant) && !String(clean.applicant[k] || '').trim(); });
+  var missing = REQUIRED_APPLICANT.filter(function (k) { return !String(clean.applicant[k] || '').trim(); });
   if (clean.applicant.productType === 'herb' && !clean.applicant.herbForm) missing.push('herbForm');
   if (missing.length) out.push('กรอกข้อมูลผู้สมัครยังไม่ครบ (' + missing.length + ' ช่อง)');
   else if (!qaProvinceOf_(clean.applicant.province)) out.push('จังหวัดไม่อยู่ในรายการ กรุณาเลือกจังหวัดใหม่ในขั้นที่ 1');

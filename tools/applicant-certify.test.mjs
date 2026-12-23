@@ -57,31 +57,40 @@ test('KBS-130 ผลของข้อ 1.4: ยังไม่ตอบ = ยั
   }
 });
 
-test('KBS-96 เลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางไม่ต้องระบุ ประเภทอื่นยังบังคับ', () => {
+test('KBS-133 เลขที่ใบอนุญาตสถานที่ผลิตไม่บังคับ ทุกประเภทผลิตภัณฑ์ · ช่องอื่นยังบังคับ', () => {
   const C = setup();
-  assert.equal(C.qaApplicantOptional('siteLicense', { productType: 'cosmetic' }), true);
-  for (const t of ['food', 'herb', 'hazard', undefined]) assert.equal(C.qaApplicantOptional('siteLicense', { productType: t }), false, String(t));
-  assert.equal(C.qaApplicantOptional('name', { productType: 'cosmetic' }), false);
   const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], disqualify: [], missingRequiredFiles: [] };
   const probs = (ap) => [...C.submitProblems_(C.QA_AWARDS.annual, { applicant: ap, consent: true }, sum)];
-  assert.deepEqual(probs({ ...AP, productType: 'cosmetic', siteLicense: '' }), []);
-  assert.ok(probs({ ...AP, siteLicense: '' }).some((p) => /ข้อมูลผู้สมัครยังไม่ครบ \(1 ช่อง\)/.test(p)));
-  // หน้าเว็บได้ฟังก์ชันเดียวกัน
-  assert.match(C.sharedJs_(), /function qaApplicantOptional/);
+  for (const productType of ['food', 'cosmetic', 'hazard']) assert.deepEqual(probs({ ...AP, productType, siteLicense: '' }), [], productType);
+  assert.deepEqual(probs({ ...AP, productType: 'herb', herbForm: 'external', siteLicense: '' }), []);
+  assert.ok(probs({ ...AP, productRegNo: '' }).some((p) => /ข้อมูลผู้สมัครยังไม่ครบ \(1 ช่อง\)/.test(p)));
 });
 
-test('KBS-96 Dashboard เจ้าหน้าที่: ร่างเครื่องสำอางที่ไม่มีเลขใบอนุญาตสถานที่ผลิต ไม่ค้างขั้นข้อมูลผู้สมัคร', async () => {
+test('KBS-133 Dashboard เจ้าหน้าที่: ร่างที่ไม่มีเลขใบอนุญาตสถานที่ผลิต ไม่ค้างขั้นข้อมูลผู้สมัคร', async () => {
   const s = await makeStaffGas();
   const S = s.ctx;
   const fact = (ap) => S.intakeFact_({ id: 'QA70-A-0001', award: 'annual', status: 'ร่าง', json: JSON.stringify({ applicant: ap, answers: {} }) }, [], Date.now(), {});
-  assert.notEqual(fact({ ...AP, productType: 'cosmetic', siteLicense: '' }).stage, 0);
-  assert.equal(fact({ ...AP, siteLicense: '' }).stage, 0);
+  for (const productType of ['food', 'cosmetic']) assert.notEqual(fact({ ...AP, productType, siteLicense: '' }).stage, 0, productType);
+  assert.equal(fact({ ...AP, productRegNo: '' }).stage, 0);
+});
+
+test('KBS-133 ไฟล์จำเป็น: ภาพ 3 ช่อง แบบฟอร์มประวัติ และข้อคุณสมบัติที่มีช่องแนบ · ข้อที่ให้คะแนนไม่บังคับ', () => {
+  const C = setup();
+  for (const [key, aw] of Object.entries(C.QA_AWARDS)) {
+    for (const it of aw.sections.flatMap((s) => [...s.items])) for (const f of it.files || []) {
+      assert.equal(f.required, it.type === 'gate' || !!f.profile, `${key} ${it.id} ${f.label}`);
+    }
+    assert.deepEqual([...C.qaProfileSlots(aw)].map((p) => p.required), [true, true, true, true], key + ' ประวัติ + ภาพ 3 ช่อง');
+    const none = C.qaSummary(aw, { applicant: AP, answers: {}, files: {} }, Date.now(), C.QA_LEVEL_PCT);
+    assert.deepEqual([...none.missingRequiredFiles], [], key);
+    assert.equal(none.missingProfile.length, 4, key);
+  }
 });
 
 test('KBS-96 หน้าฟอร์ม: ข้อความช่องสถานประกอบการ · ไม่มี "(ถ้ามี)" ที่ช่องแนบไฟล์', () => {
   const js = read('src/js_form.html');
   assert.match(js, /label: 'ชื่อสถานประกอบการ \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
   assert.match(js, /label: 'ที่ตั้งสถานที่ผลิต \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
-  assert.match(js, /label: 'เลขที่ใบอนุญาตสถานที่ผลิต \(กรณีเครื่องสำอางไม่ต้องระบุ\)'/);
+  assert.match(js, /key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', hint: 'ไม่บังคับ เครื่องสำอางไม่ต้องกรอก' }/); // KBS-133
   assert.doesNotMatch(js, /\(ถ้ามี\)/);
 });
