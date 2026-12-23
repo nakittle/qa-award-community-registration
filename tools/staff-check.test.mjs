@@ -28,7 +28,8 @@ async function staffGas(opts = {}) {
 async function readyGas(opts = {}) {
   const g = await staffGas(opts);
   g.call('setupStaff');
-  addStaff(g, 'any@example.com', 'ทดสอบ กรรมการ ทุกเขต', 'กรรมการ', '', 'TRUE');
+  addStaff(g, 'any@example.com', 'ทดสอบ กรรมการ ทุกเขต', 'กรรมการ', '1-13', 'TRUE');
+  g.setSetting('openDate', '2026-12-28');
   g.setSetting('applicantUrl', APP_URL);
   g.setSetting('staffUrl', STAFF_URL);
   return g;
@@ -215,7 +216,7 @@ test('ตัวตรวจระบบ: ไม่มีผู้ดูแล �
   const p = part(check(g), 'รายชื่อเจ้าหน้าที่');
   assert.equal(p.mark, '✗');
   has(p, /^✗ ไม่มีผู้ดูแลที่ใช้งานอยู่/);
-  has(p, /^! ยังไม่มีกรรมการดูแลเขตสุขภาพที่ 12, 13$/);
+  has(p, /^! ยังไม่มีกรรมการที่ระบุว่าดูแลเขตสุขภาพที่ 12, 13 — คำขอในเขตนี้ผู้ดูแลต้องมอบหมายเอง$/);
   has(p, /^! ไม่พบหัวคอลัมน์ "เขตสุขภาพที่ดูแล"/);
   sh.rows.find((r) => r[0] === 'reviewer@example.com')[4] = 'FALSE';
   has(part(check(g), 'รายชื่อเจ้าหน้าที่'), /^! ยังไม่มีกรรมการที่ใช้งานอยู่ — มอบหมายได้เฉพาะผู้ดูแล$/);

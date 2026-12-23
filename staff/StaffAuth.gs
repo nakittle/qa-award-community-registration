@@ -83,25 +83,6 @@ function truthy_(v) {
   return v === true || /^(true|ใช่|y|yes|1|✓)$/i.test(String(v == null ? '' : v).trim());
 }
 
-/**
- * ช่อง "เขตสุขภาพที่ดูแล" → {list: เลขเขต 1–13 เรียงแล้ว, odd: คำที่อ่านไม่ออก} (KBS-83)
- * รับ "4, 5" · "1-3" · "เขต 4 และ 5" · เลขไทย · list ว่าง = ทุกเขต
- */
-function staffRegions_(text) {
-  var on = {}, odd = [];
-  String(text || '').trim().replace(/^(ทุกเขต(สุขภาพ)?|ทั้งหมด)$/, '')
-    .replace(/[๐-๙]/g, function (d) { return d.charCodeAt(0) - 0x0E50; })
-    .replace(/เขตสุขภาพ|เขต|ที่|และ/g, ' ').replace(/\s*([-–—]|ถึง)\s*/g, '-')
-    .split(/[\s,;\/]+/).forEach(function (w) {
-      if (!w) return;
-      var m = /^(\d+)(?:-(\d+))?$/.exec(w);
-      var from = m ? Number(m[1]) : 0, to = m && m[2] ? Number(m[2]) : from;
-      if (!QA_REGIONS[from] || !QA_REGIONS[to] || to < from) { odd.push(w); return; }
-      for (var r = from; r <= to; r++) on[r] = true;
-    });
-  return { list: Object.keys(on).map(Number).sort(function (a, b) { return a - b; }), odd: odd };
-}
-
 /** รายชื่อเจ้าหน้าที่ทั้งหมดจากแท็บ "เจ้าหน้าที่" — อ่านตามชื่อหัวคอลัมน์ (ผู้ดูแลสลับคอลัมน์ได้) */
 function staffList_() {
   var sh = staffSs_().getSheetByName(SHEET_STAFF);

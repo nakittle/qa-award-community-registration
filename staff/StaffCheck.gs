@@ -133,12 +133,12 @@ function checkStaffList_(p) {
     if (staffRegions_(s.text.regions).odd.length) {
       p.warn(at + 'ช่อง "เขตสุขภาพที่ดูแล" มีคำที่ระบบไม่รู้จัก (ใช้เลข 1–13) — อ่านได้เป็น ' + (s.regions.length ? 'เขต ' + s.regions.join(', ') : 'ทุกเขต'));
     }
-    if (s.role === 'reviewer') (s.regions.length ? s.regions : all).forEach(function (r) { covered[r] = true; });
+    if (s.role === 'reviewer') s.regions.forEach(function (r) { covered[r] = true; });
   });
   var open = all.filter(function (r) { return !covered[r]; });
   if (!n.admin) p.bad('ไม่มีผู้ดูแลที่ใช้งานอยู่ — มอบหมายงานไม่ได้ เพิ่มอย่างน้อย 1 คน');
   if (!n.reviewer) p.warn('ยังไม่มีกรรมการที่ใช้งานอยู่ — มอบหมายได้เฉพาะผู้ดูแล');
-  else if (open.length) p.warn('ยังไม่มีกรรมการดูแลเขตสุขภาพที่ ' + open.join(', '));
+  else if (open.length) p.warn('ยังไม่มีกรรมการที่ระบุว่าดูแลเขตสุขภาพที่ ' + open.join(', ') + ' — คำขอในเขตนี้ผู้ดูแลต้องมอบหมายเอง');
   return 'ใช้งานอยู่: ผู้ดูแล ' + n.admin + ' · กรรมการ ' + n.reviewer + ' · ผู้บริหาร ' + n.viewer;
 }
 
@@ -155,6 +155,7 @@ function checkSettings_(p) {
   });
   ['passScore', 'passScoreB'].forEach(function (k) { if (used[k] > 100) p.warn(k + ' เกิน 100 — จะไม่มีคำขอใดได้รางวัล'); });
   if (due.dueInvalid) p.warn('reviewDueDate อ่านเป็นวันที่ไม่ได้ — พิมพ์แบบ 2027-05-31 หรือ 31/05/2570');
+  if (!parseSettingDate_(getSetting_('openDate', ''))) p.warn('openDate ว่างหรืออ่านเป็นวันที่ไม่ได้ — ระบบยังไม่มอบหมายคำขอให้กรรมการตามเขตสุขภาพ');
   if (parseSettingDate_(getSetting_('docRequestLastDate', '')) === null) p.warn('docRequestLastDate อ่านเป็นวันที่ไม่ได้ — ตอนนี้ไม่มีวันสุดท้ายของการส่งเอกสารเพิ่ม พิมพ์แบบ 2027-02-21 หรือ 21/02/2570');
   if (checkOddBool_(getSetting_('reviewNoteBelowSelf', ''))) p.warn('reviewNoteBelowSelf อ่านไม่ออก — ระบบถือว่า FALSE (ไม่บังคับใส่ความเห็น)');
 
