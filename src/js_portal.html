@@ -171,6 +171,8 @@ var Portal = (function () {
     }).join('') + '</ol>';
   }
 
+  var deleting = {}; // เลขคำขอที่กำลังลบ (KBS-131)
+
   function appRow(a) {
     var aw = App.award(a.award) || { short: a.award };
     var title = a.name || '(ยังไม่ได้กรอกชื่อสถานประกอบการ)';
@@ -187,14 +189,22 @@ var Portal = (function () {
       '<td role="cell" class="request-score"><span>ประเมินตนเอง</span> ' +
       (scored ? '<b>' + esc(App.range(Number(a.scoreLo), Number(a.scoreHi))) + '</b> / 100' : '—') + '</td>' +
       '<td role="cell" class="request-stage">' + statusPill(a) + progress(stage) + '</td>' +
-      '<td role="cell" class="request-action"><button class="btn btn-sm ' + (draft || docs ? 'btn-primary' : 'btn-secondary') +
-      '" data-open="' + esc(a.id) + '">' + App.icon(docs ? 'upload' : draft ? 'pencil' : 'eye', 16) + action +
-      '<span class="sr"> ' + esc(a.id) + '</span></button></td></tr>';
+      '<td role="cell" class="request-action"><div class="row-actions"><button class="btn btn-sm ' + (draft || docs ? 'btn-primary' : 'btn-secondary') +
+      '" data-open="' + esc(a.id) + '"' + (deleting[a.id] ? ' disabled' : '') + '>' + App.icon(docs ? 'upload' : draft ? 'pencil' : 'eye', 16) + action +
+      '<span class="sr"> ' + esc(a.id) + '</span></button>' + (draft ? deleteButton(a) : '') + '</div></td></tr>';
+  }
+
+  /** ลบได้เฉพาะร่างที่ไม่เคยส่ง — ใบที่ผู้ดูแลเปิดกลับมาให้แก้ เซิร์ฟเวอร์ไม่ให้ลบ */
+  function deleteButton(a) {
+    if (a.submittedAt) return '';
+    var now = deleting[a.id];
+    return '<button class="btn btn-sm btn-danger" data-delete="' + esc(a.id) + '"' + (now ? ' disabled aria-busy="true"' : '') + '>' +
+      (now ? 'กำลังลบ…' : App.icon('trash', 16) + 'ลบแบบร่าง') + '<span class="sr"> ' + esc(a.id) + '</span></button>';
   }
 
   function appTable(apps) {
     var headings = ['สถานประกอบการและรางวัล', 'วันที่และเวลา', 'คะแนน', 'สถานะใบสมัคร', 'ดำเนินการ'];
-    return '<section class="app-list" aria-labelledby="list-title"><h2 id="list-title">รายการใบสมัคร</h2>' +
+    return '<section class="app-list" aria-labelledby="list-title"><h2 id="list-title" tabindex="-1">รายการใบสมัคร</h2>' +
       '<div class="table-scroll"><table class="data-table" role="table"><caption class="sr">รายการใบสมัครของฉัน</caption>' +
       '<thead role="rowgroup"><tr role="row">' + headings.map(function (h) {
         return '<th scope="col" role="columnheader">' + h + '</th>';
@@ -228,7 +238,7 @@ var Portal = (function () {
       var stage = stageOf(a);
       counts[stage]++;
       (stage === 'docs' ? urgent : rest).push(a);
-      if (stage === 'draft' && (!latest || a.updatedAt > latest.updatedAt)) latest = a;
+      if (stage === 'draft' && !deleting[a.id] && (!latest || a.updatedAt > latest.updatedAt)) latest = a;
     });
     var win = B.window || {}, close = B.settings.closeDate;
     var period = win.open ? 'เปิดรับสมัคร' + (close ? 'ถึง ' + App.thDate(close) : '') : win.reason;
@@ -286,7 +296,35 @@ var Portal = (function () {
     }).catch(function (e) {
       if (gone()) return;
       App.toast(App.errMsg(e), true);
+      if (/ถูกลบแล้ว/.test(App.errMsg(e))) S.apps = null; // ลบจากหน้าจออื่น รายการในหน้านี้เก่าแล้ว (KBS-131)
       App.go('portal');
+    });
+  }
+
+  /** ลบแบบร่างพร้อมโฟลเดอร์ไฟล์แนบ (KBS-131) */
+  function deleteDraft(id) {
+    var token = S.token, a = (S.apps || []).filter(function (x) { return x.id === id; })[0];
+    if (!a || deleting[id]) return;
+    App.ask('ลบแบบร่าง ' + id + (a.name ? ' (' + a.name + ')' : '') + ' ?', 'ลบแบบร่าง',
+      'ข้อมูลที่กรอก' + (a.fileCount ? 'และไฟล์แนบ ' + a.fileCount + ' ไฟล์' : '') + 'จะถูกลบทั้งหมด และกู้คืนไม่ได้', true).then(function (ok) {
+      if (!ok || S.token !== token) return;
+      deleting[id] = true;
+      if (S.view === 'portal') App.render();
+      Form.settled(id).then(function () { return App.api('apiDeleteApp', token, id); }).then(function () {
+        Form.drop(id);
+        if (S.apps) S.apps = S.apps.filter(function (x) { return x.id !== id; });
+        return 'ลบแบบร่าง ' + id + ' แล้ว';
+      }, function (e) {
+        if (S.token === token) { App.toast(App.errMsg(e), true); S.apps = null; } // อาจลบไปแล้วแต่คำตอบมาไม่ถึง → โหลดรายการใหม่
+      }).then(function (done) {
+        delete deleting[id];
+        if (S.token !== token) return;
+        if (done) App.toast(done);
+        if (S.view !== 'portal') return;
+        App.render();
+        var h = document.getElementById('list-title') || document.getElementById('choose-title');
+        if (done && h) h.focus({ preventScroll: true });
+      });
     });
   }
 
@@ -360,6 +398,9 @@ var Portal = (function () {
     });
     document.querySelectorAll('[data-open]').forEach(function (b) {
       b.addEventListener('click', function () { openApp(b.getAttribute('data-open')); });
+    });
+    document.querySelectorAll('[data-delete]').forEach(function (b) {
+      b.addEventListener('click', function () { deleteDraft(b.getAttribute('data-delete')); });
     });
     document.querySelectorAll('[data-new]').forEach(function (b) {
       b.addEventListener('click', function () { createApp(b.getAttribute('data-new')); });

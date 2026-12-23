@@ -31,6 +31,7 @@ var Form = (function () {
   var steps = [];     // [{id, title}]
   var dirty = false, saveTimer = null, saveState = 'saved', queue = Promise.resolve(), pending = 0, pendingOf = {}, nextSave = null;
   var CONFLICT_RE = /หน้าจออื่น/;
+  var GONE_RE = /ใบสมัครนี้ถูกลบแล้ว/; // ลบแบบร่างจากอีกหน้าจอ (KBS-131)
   var SENT_RE = /(ใบสมัคร|คำขอ)นี้ส่งแล้ว/; // คำเดิมไว้รองรับช่วงเพิ่ง deploy ที่เซิร์ฟเวอร์อาจยังเป็นรุ่นก่อน (KBS-121)
   var retryN = 0; // จำนวนครั้งที่บันทึกล้มเหลวติดกัน (เน็ตหลุด/ระบบหนาแน่น) — ลองใหม่เองแบบเว้นระยะเพิ่มขึ้น
   var uploading = {}; // slotKey -> จำนวนไฟล์ที่กำลังอัปโหลด
@@ -145,12 +146,20 @@ var Form = (function () {
   /** เซิร์ฟเวอร์ปฏิเสธเพราะหน้านี้ถือข้อมูลเก่า: อีกหน้าจอแก้ไข/ส่งไปแล้ว หรือหน้านี้ส่งสำเร็จแต่คำตอบมาไม่ถึง (KBS-76) */
   function isStale(app, e) {
     var m = App.errMsg(e);
-    return CONFLICT_RE.test(m) || (app.status !== 'ส่งแล้ว' && SENT_RE.test(m));
+    return CONFLICT_RE.test(m) || GONE_RE.test(m) || (app.status !== 'ส่งแล้ว' && SENT_RE.test(m));
   }
   /** หน้านี้ถือข้อมูลเก่า → โหลดฉบับล่าสุดจากเซิร์ฟเวอร์ (ส่งแล้ว = หน้าสรุปแบบอ่านอย่างเดียว) */
   function reloadLatest(app, em, err) {
     var sent = SENT_RE.test(App.errMsg(err));
     if (S.token !== em) return; // ออกจากระบบไปแล้ว
+    if (GONE_RE.test(App.errMsg(err))) {
+      drop(app.id);
+      App.toast('ใบสมัคร ' + app.id + ' ถูกลบจากหน้าจออื่นแล้ว', true);
+      if (S.app !== app) return;
+      S.app = null; S.apps = null;
+      App.go('portal');
+      return;
+    }
     if (S.app !== app) { // กลับหน้ารายการหรือเปิดคำขออื่นไปแล้ว: แจ้งอย่างเดียว ไม่พากลับเข้าฟอร์ม
       App.toast('ใบสมัคร ' + app.id + (sent ? ' ส่งแล้ว การแก้ไขหลังจากส่งไม่ถูกบันทึก'
         : ' ถูกแก้ไขจากหน้าจออื่น การแก้ไขล่าสุดในหน้านี้ไม่ถูกบันทึก กรุณาเปิดใบสมัครเพื่อดูข้อมูลล่าสุด'), true);
@@ -202,6 +211,9 @@ var Form = (function () {
   function reset() { closeViewer(); HistoryForm.close(); clearFileUI(); clearTimeout(saveTimer); dirty = false; uploading = {}; A = null; } // ปิดหน้าต่างดูไฟล์ด้วย (KBS-110 #6)
   /** ออกจากระบบ: ทิ้งข้อมูลที่ค้าง (เครื่องอาจใช้ร่วมกับผู้อื่น) */
   function forget() { unsaved = {}; reset(); }
+
+  /** ใบสมัครถูกลบแล้ว: ทิ้งข้อมูลที่รอบันทึกของใบนี้ (KBS-131) */
+  function drop(id) { delete unsaved[id]; if (A && A.id === id) reset(); }
 
   function leave() {
     clearFileUI();
@@ -1331,6 +1343,6 @@ var Form = (function () {
     });
   }
 
-  return { open: open, leave: leave, reset: reset, forget: forget, render: render, mount: mount, busy: busy, waiting: waiting, settled: settled };
+  return { open: open, leave: leave, reset: reset, forget: forget, drop: drop, render: render, mount: mount, busy: busy, waiting: waiting, settled: settled };
 })();
 </script>

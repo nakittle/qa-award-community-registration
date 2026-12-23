@@ -102,7 +102,13 @@ class FakeSheet {
       if (m) return new FakeRange(this, 1, colToNum(m[1]), Math.max(1, this.getLastRow()), colToNum(m[2]) - colToNum(m[1]) + 1);
       throw new Error('fake getRange: ไม่รองรับ ' + a);
     }
+    if (!(a >= 1 && b >= 1)) throw new Error('The starting row or column of the range is too small.'); // เหมือน Sheets จริง
     return new FakeRange(this, a, b, c || 1, d || 1);
+  }
+  /** เฉพาะเซลล์เดี่ยว เช่น ['J5', 'J9'] */
+  getRangeList(list) {
+    const cells = list.map((a) => { const m = /^([A-Z]+)(\d+)$/.exec(a); if (!m) throw new Error('fake getRangeList: ไม่รองรับ ' + a); return [Number(m[2]), colToNum(m[1])]; });
+    return { setValue: (v) => { cells.forEach(([r, c]) => this.set(r, c, v)); } };
   }
   appendRow(vals) { const r = this.getLastRow() + 1; vals.forEach((v, i) => this.set(r, i + 1, v)); return this; }
   insertColumnBefore(c) { this.rows.forEach((row) => { while (row.length < c - 1) row.push(''); row.splice(c - 1, 0, ''); }); this.writes++; return this; }
@@ -276,7 +282,7 @@ export function makeGas(opts = {}) {
     },
     DriveApp: {
       createFolder: (n) => folder(n),
-      getFolderById: (id) => { const f = drive.folders.get(id); if (!f) throw new Error('no folder'); return f; },
+      getFolderById: (id) => { const f = drive.folders.get(id); if (!f) throw new Error('No item with the given ID could be found'); return f; },
       getFileById: (id) => { const f = drive.files.get(id); if (!f) throw new Error('no file'); return f; }
     },
     MailApp: {

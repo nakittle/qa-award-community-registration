@@ -8,6 +8,8 @@
 
 var MAX_FILE_BYTES = 10 * 1024 * 1024;
 var MAX_APPS_PER_EMAIL = 20;
+var MAX_DELETED_PER_EMAIL = 20; // แบบร่างที่ลบได้ต่ออีเมล กันสร้างแล้วลบวนจนแท็บใบสมัครยาวไม่จบ (KBS-131)
+var DELETED_MSG = 'ใบสมัครนี้ถูกลบแล้ว';
 var TERMS_VERSION = '2570-1'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
 var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 29 ช่อง/ประเภท
 var MAX_FILES_PER_REQUEST = 30; // ไฟล์ที่แนบเพิ่มได้ต่อการขอเอกสาร 1 รอบ แยกจาก 100 ไฟล์แรก: ส่งแล้วลบไฟล์เดิมไม่ได้ ถ้านับรวมจะส่งเอกสารที่ขอไม่ได้เลย (KBS-94)
@@ -56,6 +58,7 @@ function ownApp_(email, id) {
   var e = normEmail_(email);
   var hit = findApp_(id);
   if (!hit || String(hit.obj.email).trim().toLowerCase() !== e) throw new Error('ไม่พบใบสมัครนี้ในอีเมลของคุณ');
+  if (hit.obj.status === STATUS_DELETED) throw new Error(DELETED_MSG);
   return hit;
 }
 
@@ -83,7 +86,8 @@ function award_(id) {
 function appSummary_(o) {
   return {
     id: o.id, award: o.award, status: o.status, name: o.name, productName: o.productName,
-    updatedAt: o.updatedAt, submittedAt: o.submittedAt, scoreLo: o.scoreLo, scoreHi: o.scoreHi
+    updatedAt: o.updatedAt, submittedAt: o.submittedAt, scoreLo: o.scoreLo, scoreHi: o.scoreHi,
+    fileCount: Number(o.fileCount) || 0
   };
 }
 
@@ -484,7 +488,7 @@ function capKb_(key, defGb) {
  */
 function storageUsedKb_(email) {
   var mine = {};
-  appsByEmail_(email).forEach(function (a) { mine[String(a.id)] = true; });
+  appsByEmail_(email, true).forEach(function (a) { mine[String(a.id)] = true; });
   var sh = sheet_(SHEET_FILES), last = sh.getLastRow(), total = 0, own = 0;
   if (last < 2) return { total: 0, email: 0 };
   var ai = colIndex_(FILE_COLS, 'appId'), si = colIndex_(FILE_COLS, 'sizeKb');
@@ -582,7 +586,13 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   if (!realMime) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์ ' + type.label + ' จริง (อาจเปลี่ยนนามสกุลไฟล์) กรุณาเปิดแล้วบันทึกไฟล์ใหม่ก่อนแนบ');
   if (hasMacro_(bytes, type.kind)) throw new Error(MACRO_MSG);
   var name = safeFileName_(fileName, realMime);
-  var target = slotFolder_(prep.obj, prep.award, prep.slot, prep.folderId);
+  var target;
+  try {
+    target = slotFolder_(prep.obj, prep.award, prep.slot, prep.folderId);
+  } catch (err) {
+    if (err && err.adminAlert) ownApp_(email, id); // โฟลเดอร์หายเพราะลบใบสมัครจากอีกหน้าจอ: บอกตามนั้น ไม่เตือนผู้ดูแล (KBS-131)
+    throw err;
+  }
   // ไฟล์ประวัติ/ภาพถ่ายอยู่รวมกันทุกคำขอของสถานประกอบการ จึงขึ้นต้นด้วยเลขคำขอ
   var profile = isProfileSlot_(prep.award, slotKey);
   var stored = (profile ? id + '_' : '') + slotKey + '_' + name;
@@ -708,4 +718,53 @@ function apiDeleteFile_(token, id, fileId) {
     }
     return { ok: true };
   });
+}
+
+/* ---------------- ลบแบบร่าง (KBS-131) ---------------- */
+
+/**
+ * ผู้สมัครลบแบบร่างของตัวเอง พร้อมโฟลเดอร์ไฟล์แนบ — เฉพาะร่างที่ไม่เคยส่ง 3 ช่วง:
+ * (1) ล็อก ตั้งสถานะ "ลบแล้ว" — อีกหน้าจอบันทึก แนบไฟล์ หรือส่งต่อไม่ได้ตั้งแต่ตรงนี้
+ * (2) ย้ายไฟล์ไปถังขยะของ Drive นอกล็อก (ใช้เวลานาน) · ไม่สำเร็จ → ตั้งสถานะกลับเป็นร่าง ข้อมูลและไฟล์อยู่ครบ
+ * (3) ล็อก ล้างข้อมูลที่กรอกออกจากแถว
+ * เก็บแถวไว้ (เลขคำขอ ประเภท อีเมล เวลา): เลขเดิมไม่ถูกใช้ซ้ำ เพดานพื้นที่ยังนับไฟล์ที่อยู่ในถังขยะ
+ * และแถวอื่นไม่เลื่อนระหว่างที่ระบบเจ้าหน้าที่อ่านอยู่ (คนละโปรเจกต์ ล็อกไม่ร่วมกัน)
+ */
+function apiDeleteApp_(token, id) {
+  var email = sessionEmail_(token);
+  var job = withLock_(function () {
+    var hit = ownApp_(email, id), obj = hit.obj;
+    if (obj.status !== STATUS_DRAFT) throw new Error('ใบสมัครนี้ส่งแล้ว ลบไม่ได้');
+    if (obj.submittedAt) throw new Error('ใบสมัครนี้เคยส่งแล้ว ลบเองไม่ได้ กรุณาติดต่อผู้ดูแล');
+    var deleted = appsByEmail_(email, true).filter(function (a) { return a.status === STATUS_DELETED; }).length;
+    if (deleted >= MAX_DELETED_PER_EMAIL) throw new Error('อีเมลนี้ลบใบสมัครครบ ' + MAX_DELETED_PER_EMAIL + ' รายการแล้ว กรุณาติดต่อผู้ดูแล');
+    var award = award_(obj.award);
+    obj.status = STATUS_DELETED;
+    writeApp_(hit.row, obj);
+    return { obj: obj, award: award };
+  });
+  var obj = job.obj, est;
+  try {
+    est = trashAppFiles_(obj, job.award, filesOf_(obj.id));
+  } catch (err) {
+    console.warn('delete app ' + obj.id + ': ' + err);
+    withLock_(function () {
+      var hit = findApp_(obj.id);
+      obj.status = STATUS_DRAFT;
+      if (hit) writeApp_(hit.row, obj);
+    });
+    throw new Error('ลบใบสมัครไม่สำเร็จ เพราะ Google Drive ขัดข้องชั่วคราว ข้อมูลและไฟล์ยังอยู่ครบ กรุณาลองใหม่อีกครั้ง');
+  }
+  try {
+    withLock_(function () {
+      var hit = findApp_(obj.id);
+      if (hit) writeApp_(hit.row, { id: obj.id, award: obj.award, status: STATUS_DELETED, email: obj.email, createdAt: obj.createdAt, updatedAt: nowIso_(obj.updatedAt) });
+      markAllFilesDeleted_(obj.id);
+      try { trashUnusedEstablishment_(est); } catch (err) { console.warn('trash establishment ' + obj.id + ': ' + err); } // โฟลเดอร์เปล่าค้างได้
+    });
+  } catch (err) {
+    // ไฟล์อยู่ในถังขยะและผู้สมัครเปิดใบนี้ไม่ได้แล้ว = ลบแล้ว · ข้อมูลในแถวยังไม่ถูกล้าง ผู้ดูแลล้างเองได้ (เลขคำขออยู่ใน log)
+    console.error(JSON.stringify({ op: 'delete-app', app: obj.id, err: 'row not cleared: ' + String(err && err.message || err).slice(0, 200) }));
+  }
+  return { ok: true };
 }

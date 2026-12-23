@@ -85,8 +85,9 @@ var App = (function () {
   /**
    * กล่องยืนยันในหน้าเว็บ (ใช้แทน confirm() ซึ่งอาจถูกบล็อกใน iframe ของ Apps Script) → Promise<boolean>
    * notice = เงื่อนไขที่ต้องรู้ก่อนกด แสดงเป็นกล่องเตือนเด่นเหนือคำถาม (KBS-97)
+   * danger = กดแล้วกู้คืนไม่ได้: ปุ่มยืนยันสีแดง และเริ่มที่ปุ่มยกเลิก กด Enter พลาดจึงไม่เกิดอะไรขึ้น (KBS-131)
    */
-  function ask(msg, okLabel, notice) {
+  function ask(msg, okLabel, notice, danger) {
     return new Promise(function (resolve) {
       var prev = document.activeElement;
       var wrap = document.createElement('div');
@@ -97,7 +98,7 @@ var App = (function () {
           '<strong>' + esc(notice) + '</strong></div>' : '') +
         '<p id="modal-msg">' + esc(msg).replace(/\n/g, '<br>') + '</p><div class="modal-actions">' +
         '<button class="btn btn-ghost" data-ans="0">ยกเลิก</button>' +
-        '<button class="btn btn-forest" data-ans="1">' + esc(okLabel || 'ยืนยัน') + '</button></div></div>';
+        '<button class="btn ' + (danger ? 'btn-danger' : 'btn-forest') + '" data-ans="1">' + esc(okLabel || 'ยืนยัน') + '</button></div></div>';
       function done(v) {
         document.removeEventListener('keydown', onKey, true);
         wrap.remove();
@@ -112,7 +113,7 @@ var App = (function () {
       });
       document.addEventListener('keydown', onKey, true);
       document.body.appendChild(wrap);
-      wrap.querySelector('[data-ans="1"]').focus();
+      wrap.querySelector('[data-ans="' + (danger ? 0 : 1) + '"]').focus();
     });
   }
 

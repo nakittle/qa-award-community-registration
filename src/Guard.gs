@@ -64,6 +64,7 @@ function apiSaveApp(token, id, data, baseUpdatedAt) { return guard_('save', id, 
 function apiSubmit(token, id, data, baseUpdatedAt) { return guard_('submit', id, apiSubmit_, arguments); }
 function apiUpload(token, id, slotKey, fileName, mimeType, base64) { return guard_('upload', id, apiUpload_, arguments); }
 function apiDeleteFile(token, id, fileId) { return guard_('delete-file', id, apiDeleteFile_, arguments); }
+function apiDeleteApp(token, id) { return guard_('delete-app', id, apiDeleteApp_, arguments); } // KBS-131
 function apiGetFile(token, id, fileId) { return guard_('get-file', id, apiGetFile_, arguments); } // KBS-101
 function apiPdfLib(token) { return guard_('pdf-lib', '', apiPdfLib_, arguments); } // KBS-128
 function apiDocReturn(token, id, at) { return guard_('doc-return', id, apiDocReturn_, arguments); } // KBS-51
