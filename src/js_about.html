@@ -3,6 +3,9 @@ var About = (function () {
   var esc = App.esc, icon = App.icon, B = App.B;
   var names = ['อย. ควอลิตี้ อวอร์ด', 'อย. Quality Award', 'ThaiFDA Quality Award'];
   var titles = { about: 'รู้จัก ' + names[0], emblem: 'หลักเกณฑ์การใช้ตราสัญลักษณ์' };
+  // วัตถุประสงค์ข้อที่ธีม Local to Global อ้างถึง (KBS-147) · หน้าแรกนำข้อความเดียวกันไปแสดงในแถบก่อนข่าว
+  var goal = { title: 'พัฒนาชุมชนสู่สากล', link: titles.about,
+    text: 'ร่วมพัฒนาชุมชน สังคม และเศรษฐกิจฐานราก พร้อมยกระดับอุตสาหกรรมผลิตภัณฑ์สุขภาพไทยสู่สากล' };
 
   function nav(view) {
     function link(key) {
@@ -120,12 +123,16 @@ var About = (function () {
       ['building', 'เชิดชูคุณธรรมองค์กร', 'ยกย่ององค์กรที่มีคุณธรรม จริยธรรม และรับผิดชอบต่อสังคมและสิ่งแวดล้อม'],
       ['award', 'สร้างต้นแบบธุรกิจ', 'ให้ผู้ประกอบการที่เป็นเลิศเป็นแบบอย่างและสร้างแรงจูงใจให้รายอื่นพัฒนาธุรกิจ'],
       ['user', 'สร้างความเชื่อมั่น', 'ให้ผู้บริโภคมั่นใจในคุณภาพและความปลอดภัยของผลิตภัณฑ์สุขภาพ'],
-      ['map-pin', 'พัฒนาชุมชนสู่สากล', 'ร่วมพัฒนาชุมชน สังคม และเศรษฐกิจฐานราก พร้อมยกระดับอุตสาหกรรมผลิตภัณฑ์สุขภาพไทยสู่สากล']
+      ['map-pin', goal.title, goal.text]
     ];
+    // ใช้ธีม (KBS-147): ข้อ 5 เป็นแถบกรมท่าเต็มกว้างใต้สี่ข้อแรก มีคำธีมและภาพการเดินทางของตัวเอง · ไม่ใช้ธีม = ห้าข้อเรียงเท่ากันตามเดิม
+    var themed = !!B.settings.heroTheme;
     return '<section class="section paper"><div class="wrap"><h2>วัตถุประสงค์ของรางวัล</h2>' +
-      '<ol role="list" class="qa-goals">' + rows.map(function (r, i) {
-        return '<li><div aria-hidden="true">' + icon(r[0], 24) + '<span class="tnum">0' + (i + 1) +
-          '</span></div><h3>' + esc(r[1]) + '</h3><p>' + esc(r[2]) + '</p></li>';
+      '<ol role="list" class="qa-goals' + (themed ? ' qa-goals-theme' : '') + '">' + rows.map(function (r, i) {
+        var head = '<div aria-hidden="true">' + icon(r[0], 24) + '<span class="tnum">0' + (i + 1) + '</span></div>';
+        if (themed && r === rows[4]) return '<li class="qa-goal-theme"><div class="qa-goal-copy">' + head + '<h3>' + esc(r[1]) + '</h3><p>' + esc(r[2]) + '</p>' +
+          Landing.themeLine('theme-line') + '</div>' + Landing.scene('voyage') + '</li>';
+        return '<li>' + head + '<h3>' + esc(r[1]) + '</h3><p>' + esc(r[2]) + '</p></li>';
       }).join('') + '</ol></div></section>';
   }
 
@@ -196,6 +203,6 @@ var About = (function () {
     return '<main class="qa-info" aria-labelledby="qa-title">' + intro(key) +
       (key === 'emblem' ? examples() + rules() : historyLine() + objectives() + comparison() + awards() + cta()) + '</main>';
   }
-  return { render: render, nav: nav };
+  return { render: render, nav: nav, goal: goal };
 })();
 </script>

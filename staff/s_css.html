@@ -124,7 +124,12 @@
   main.s-main { padding-block: var(--staff-gutter) var(--space-8); }
   .s-wrap { width: 100%; max-width: 90rem; margin: 0 auto; padding-inline: var(--staff-gutter); }
   .s-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--staff-gap); }
-  .s-head h1 { margin: 0; color: var(--c-midnight); }
+  .s-head h1 { position: relative; margin: 0; color: var(--c-midnight); }
+  /* ขีดทองข้างชื่อหน้า เหมือนหน้าทำงานของผู้สมัคร (KBS-147) · ลอยทางซ้าย ไม่กินพื้นที่ · ระบบเจ้าหน้าที่ไม่มีคำธีมและภาพ */
+  .s-head h1::before {
+    content: ""; position: absolute; left: calc(-1 * var(--space-3)); top: .2em; width: 3px; height: 1em;
+    background: var(--accent-bg); pointer-events: none;
+  }
   .s-head .grow { flex: 1; }
   .s-head .s-upd { margin-inline-start: auto; }
   .s-upd { display: flex; align-items: center; gap: var(--space-2); color: var(--muted-text); font-size: var(--text-label); flex-wrap: wrap; }

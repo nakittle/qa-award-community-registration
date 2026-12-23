@@ -13,7 +13,8 @@ function about(B, S = {}) {
   const App = { esc, icon: (n) => '<i data-i="' + n + '"></i>', B, S };
   const window = { QA_IMG: { award: 'data:image/webp;base64,AAAA' }, matchMedia: () => ({ matches: false, addEventListener: noop }) };
   const context = { App, window, document: { addEventListener: noop, querySelector: () => null, getElementById: () => null } };
-  runInNewContext(read('src/js_about.html').replace(/<\/?script>/g, '') + '\n;globalThis.About = About;', context);
+  // หน้าจริงโหลด js_landing ก่อน js_about: ข้อ 5 ของวัตถุประสงค์ใช้คำธีมและภาพผ่าน Landing (KBS-147)
+  runInNewContext(['js_history', 'js_landing', 'js_about'].map((f) => read('src/' + f + '.html').replace(/<\/?script>/g, '')).join('\n') + '\n;globalThis.About = About;', context);
   return context.About;
 }
 function bootB() {
@@ -31,7 +32,7 @@ test('หน้า "รู้จัก": ความเป็นมา ปี�
   assert.equal((html.match(/<h1\b/g) || []).length, 1, 'มี h1 เดียว');
   assert.match(t, /รู้จัก อย\. ควอลิตี้ อวอร์ด/);
   assert.match(t, /พ\.ศ\. 2552/);
-  assert.equal((html.match(/<li><div aria-hidden="true">/g) || []).length, 5, 'วัตถุประสงค์ 5 ข้อ');
+  assert.equal((html.match(/<li(?: class="qa-goal-theme"><div class="qa-goal-copy")?><div aria-hidden="true">/g) || []).length, 5, 'วัตถุประสงค์ 5 ข้อ');
   assert.match(t, /ต่างจากเลข อย\. ทั่วไป/);
   for (const a of B.awards) assert.ok(t.includes(a.title), 'มีประเภท ' + a.code);
   assert.match(html, /data-scroll="awards"/, 'ปุ่มกลับไปดูเกณฑ์บนหน้าแรก');
