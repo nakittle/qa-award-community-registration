@@ -212,3 +212,29 @@ test('KBS-125 ช่องภาพ: ขออย่างน้อย 3 ภา�
     }
   }
 });
+
+test('KBS-130 เกณฑ์ผลิตภัณฑ์ 22.12.69: P ข้อ 3.4 มี 6 ระดับ ตามผู้เก็บตัวอย่างและความครบของรายการตรวจ · คำตอบเดิมได้คะแนนเท่าเดิม', () => {
+  const it = QA_AWARDS.product.sections.flatMap((s) => s.items).find((i) => i.id === '3.4');
+  assert.equal(it.max, 6);
+  assert.deepEqual([...it.options].map((o) => [o.id, o.points]), [['owner', 6], ['owner5', 5], ['owner4', 4], ['other', 3], ['other2', 2], ['other1', 1]]);
+  for (const o of it.options) assert.match(o.label, o.points > 3 ? /^เจ้าของผลิตภัณฑ์/ : /^บุคคล\/หน่วยงานอื่น/, o.id);
+  const c = { productType: 'food', applicant: {}, refMs: REF };
+  for (const [choice, pts] of [['owner', 6], ['owner4', 4], ['other', 3], ['other1', 1]]) {
+    const r = qaItemResult(it, { choice }, c, QA_LEVEL_PCT);
+    assert.deepEqual([r.lo, r.hi], [pts, pts], choice);
+  }
+  // รายการตรวจแยกตามประเภทผลิตภัณฑ์ บรรทัดละระดับ
+  assert.deepEqual(Object.keys(it.byType).sort(), ['cosmetic', 'food', 'hazard', 'herb']);
+  for (const [k, re] of [['food', /416/], ['cosmetic', /C\. albicans/], ['herb', /Salmonella/], ['hazard', /ประสิทธิภาพ/]]) {
+    assert.match(it.byType[k], re, k);
+    assert.equal(it.byType[k].split('\n').length, 3, k);
+  }
+});
+
+test('KBS-130 เกณฑ์ผลิตภัณฑ์ 22.12.69: P, E ข้อ 1.3 จำหน่ายในประเทศ', () => {
+  for (const id of ['product', 'export']) {
+    const it = QA_AWARDS[id].sections[0].items.find((i) => i.id === '1.3');
+    assert.match(it.title, /เพื่อจำหน่ายในประเทศ$/, id);
+    assert.match(it.files[0].label, /^หลักฐานการจำหน่ายในประเทศ/, id);
+  }
+});

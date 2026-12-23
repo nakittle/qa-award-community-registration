@@ -12,8 +12,8 @@ const read = (f) => readFileSync(join(root, f), 'utf8');
 
 const AP = { productType: 'food', name: 'วิสาหกิจชุมชนทดสอบ', chairman: 'นายก', address: '1 ม.1', province: 'นนทบุรี', siteLicense: '12-1-1',
   establishedDate: '2010-01-01', productName: 'น้ำพริก', productRegNo: '12-1-1-1', coordinator: 'นางข', phone: '0811111111' };
-// ข้อประวัติการดำเนินคดีที่กดรับรองช่องเดียว (A ข้อ 1.6 และ B ข้อ 6 เลือกจาก 2 ช่อง — KBS-125 ตรวจใน criteria.test.mjs)
-const CERTIFY = [['product', '1.4'], ['export', '1.4']];
+// ประวัติการถูกลงโทษของรางวัลผลิตภัณฑ์: เลือก 1 จาก 2 ช่อง (KBS-130 · A ข้อ 1.6 และ B ข้อ 6 ตรวจใน criteria.test.mjs)
+const PUNISH = [['product', '1.4'], ['export', '1.4']];
 
 function setup() {
   const g = makeGas();
@@ -22,34 +22,38 @@ function setup() {
 }
 const itemOf = (C, award, id) => C.QA_AWARDS[award].sections.flatMap((s) => s.items).find((it) => it.id === id);
 
-test('KBS-96 ประวัติการดำเนินคดี: ไม่มีช่องแนบไฟล์ ใช้ตัวเลือกรับรองตนเอง 1 ข้อ', () => {
+test('KBS-130 P, E ข้อ 1.4 เลือก 1 จาก 2 ช่อง ไม่ต้องแนบไฟล์ · ใช้คำว่า "ถูกลงโทษ" ตามเกณฑ์ · เคยถูกลงโทษ = ตัดสิทธิ์', () => {
   const C = setup();
-  for (const [award, id] of CERTIFY) {
-    const it = itemOf(C, award, id);
-    assert.equal(it.type, 'gate', `${award} ${id}`);
-    assert.equal(it.certify, true, `${award} ${id} ต้องเป็นข้อรับรองตนเอง`);
-    assert.equal((it.files || []).length, 0, `${award} ${id} ต้องไม่มีช่องแนบไฟล์`);
-    assert.equal(it.options.length, 1);
-    assert.match(it.options[0].label, /^ข้าพเจ้าขอรับรองว่า/);
-    assert.ok(!it.options[0].disqualify);
-    assert.deepEqual({ ...C.qaGateResult(it, {}, {}) }, { ok: false, reason: 'ยังไม่ได้กดรับรอง' });
-    assert.equal(C.qaGateResult(it, { choice: it.options[0].id }, {}).ok, true);
+  for (const [award, id] of PUNISH) {
+    const it = itemOf(C, award, id), at = `${award} ${id}`;
+    assert.equal(it.type, 'gate', at);
+    assert.equal((it.files || []).length, 0, at + ' ต้องไม่มีช่องแนบไฟล์');
+    assert.equal(it.certify, undefined, at + ' ไม่ใช่ช่องติ๊กเดียวแล้ว');
+    assert.deepEqual([...it.options].map((o) => [o.id, !!o.disqualify]), [['certify', false], ['case', true]], at);
+    // เรื่องถูกกล่าวหาอยู่ในข้อ 2.1 (0 คะแนน ไม่ตัดสิทธิ์) จึงห้ามปนในข้อนี้
+    for (const o of it.options) { assert.match(o.label, /ถูกลงโทษ \(คดีสิ้นสุด\)/, at); assert.doesNotMatch(o.label, /กล่าวหา/, at); }
+    assert.match(it.options[1].label, /ตัดสิทธิ์การรับการคัดเลือก/, at);
+    assert.equal(it.desc, itemOf(C, 'annual', '1.6').desc, at + ' คำอธิบายเหมือน A ข้อ 1.6');
+    assert.ok(!itemOf(C, award, '2.1').options.some((o) => o.disqualify), award + ' 2.1 ไม่ตัดสิทธิ์');
+    assert.doesNotMatch(itemOf(C, award, '2.1').desc, /หนังสือรับรอง/, award);
   }
-  // ข้อ 2.1 ของ P/E เคยอ้างหนังสือรับรองในข้อ 1.4
-  for (const award of ['product', 'export']) assert.doesNotMatch(itemOf(C, award, '2.1').desc, /หนังสือรับรอง/, award);
 });
 
-test('KBS-96 ส่งได้เมื่อกดรับรอง โดยไม่ต้องแนบหนังสือรับรองประวัติการดำเนินคดี', () => {
+test('KBS-130 ผลของข้อ 1.4: ยังไม่ตอบ = ยังไม่ครบ · ไม่เคย (รวมใบที่ติ๊กรับรองไว้เดิม) = ผ่าน · เคย = ตัดสิทธิ์ ส่งไม่ได้', () => {
   const C = setup();
-  for (const [award, id] of CERTIFY) {
-    const aw = C.QA_AWARDS[award], it = itemOf(C, award, id);
-    const no = C.qaSummary(aw, { applicant: AP, answers: {}, files: {} }, Date.now(), C.QA_LEVEL_PCT);
-    assert.ok(no.gates.issues.some((g) => g.id === id && g.reason === 'ยังไม่ได้กดรับรอง'), `${award} ${id}`);
-    const yes = C.qaSummary(aw, { applicant: AP, answers: { [id]: { choice: it.options[0].id } }, files: {} }, Date.now(), C.QA_LEVEL_PCT);
-    assert.ok(!yes.gates.issues.some((g) => g.id === id), `${award} ${id}`);
-    // เซิร์ฟเวอร์เก็บคำตอบรับรองไว้ (cleanAnswer_ รับเฉพาะตัวเลือกที่มีจริง)
-    assert.deepEqual({ ...C.cleanAnswer_(it, { choice: it.options[0].id }) }, { choice: it.options[0].id });
-    assert.deepEqual({ ...C.cleanAnswer_(it, { choice: 'yes' }) }, {});
+  for (const [award, id] of PUNISH) {
+    const aw = C.QA_AWARDS[award], it = itemOf(C, award, id), at = `${award} ${id}`;
+    const sum = (ans) => C.qaSummary(aw, { applicant: AP, answers: ans ? { [id]: { choice: ans } } : {}, files: {} }, Date.now(), C.QA_LEVEL_PCT);
+    const issue = (s) => s.gates.issues.find((g) => g.id === id);
+    assert.equal(issue(sum()).reason, 'ยังไม่ได้เลือกตัวเลือก', at);
+    assert.equal(issue(sum('certify')), undefined, at);
+    assert.ok(![...sum('certify').disqualify].includes(id), at);
+    assert.ok([...sum('case').disqualify].includes(id), at);
+    const probs = [...C.submitProblems_(aw, { applicant: AP, consent: true, sampleAck: true }, sum('case'))];
+    assert.ok(probs.some((p) => /เข้าข่ายตัดสิทธิ์: ข้อ .*1\.4/.test(p)), at + ' ' + probs.join(' | '));
+    // เซิร์ฟเวอร์เก็บเฉพาะตัวเลือกที่มีจริง
+    for (const v of ['certify', 'case']) assert.deepEqual({ ...C.cleanAnswer_(it, { choice: v }) }, { choice: v }, at);
+    assert.deepEqual({ ...C.cleanAnswer_(it, { choice: 'yes' }) }, {}, at);
   }
 });
 
@@ -74,11 +78,10 @@ test('KBS-96 Dashboard เจ้าหน้าที่: ร่างเคร�
   assert.equal(fact({ ...AP, siteLicense: '' }).stage, 0);
 });
 
-test('KBS-96 หน้าฟอร์ม: ข้อความช่องสถานประกอบการ · ไม่มี "(ถ้ามี)" ที่ช่องแนบไฟล์ · ข้อรับรองเป็นช่องติ๊ก', () => {
+test('KBS-96 หน้าฟอร์ม: ข้อความช่องสถานประกอบการ · ไม่มี "(ถ้ามี)" ที่ช่องแนบไฟล์', () => {
   const js = read('src/js_form.html');
   assert.match(js, /label: 'ชื่อสถานประกอบการ \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
   assert.match(js, /label: 'ที่ตั้งสถานที่ผลิต \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
   assert.match(js, /label: 'เลขที่ใบอนุญาตสถานที่ผลิต \(กรณีเครื่องสำอางไม่ต้องระบุ\)'/);
   assert.doesNotMatch(js, /\(ถ้ามี\)/);
-  assert.match(js, /data-certify=/);
 });

@@ -771,10 +771,25 @@
     await backToList();
   });
 
+  /** ข้อ 1.4 ของ P, E: 2 ช่องเหมือน A ข้อ 1.6 เคยถูกลงโทษ = ตัดสิทธิ์ ไม่เคย = ผ่าน (KBS-130) */
+  async function punishChoice() {
+    await waitFor(function () { return $('input[data-opt="1.4"]'); }, 'ข้อ 1.4');
+    var opts = $$('input[data-opt="1.4"]');
+    assert(opts.length === 2 && opts.every(function (o) { return o.type === 'radio'; }), 'ข้อ 1.4 ต้องมี 2 ช่องให้เลือก: ' + opts.length);
+    assert(!$('[data-slot-box^="1.4"]'), 'ข้อ 1.4 ต้องไม่มีช่องแนบไฟล์');
+    assert(pill('1.4') === 'ยังไม่ครบ', 'ยังไม่ตอบข้อ 1.4: ' + pill('1.4'));
+    click('input[data-opt="1.4"][value="case"]');
+    await waitFor(function () { return pill('1.4') === 'ตัดสิทธิ์'; }, 'เคยถูกลงโทษ ข้อ 1.4 ถูกตัดสิทธิ์');
+    click('input[data-opt="1.4"][value="certify"]');
+    await waitFor(function () { return pill('1.4') === 'ผ่าน'; }, 'ไม่เคยถูกลงโทษ ข้อ 1.4 ผ่าน');
+  }
+
   test('ผลิตภัณฑ์ส่งออก: จำนวนประเทศ รายได้ สัดส่วน คำนวณอัตโนมัติ และไม่ส่งออกถูกตัดสิทธิ์', async function () {
     var id = await create('export');
     assert(/^QA70-E-\d{4}$/.test(id), 'เลขคำขอผิด: ' + id);
     await fillApplicant('food');
+    goStepTitled('คุณสมบัติ');
+    await punishChoice();
     goStepTitled('สู่สากล');
     await waitFor(function () { return $('[data-calc="3.15"]'); }, 'ขั้นสู่สากล');
     type('[data-calc="3.15"][data-key="value"]', '2');
@@ -799,6 +814,8 @@
     productId = await create('product');
     assert(/ชุดรางวัลผลิตภัณฑ์/.test(text('[data-slot-box="3.5a"] .slot-template')), 'รางวัลผลิตภัณฑ์ต้องได้ชุดผลิตภัณฑ์ (KBS-114)');
     await fillApplicant('food');
+    goStepTitled('คุณสมบัติ');
+    await punishChoice();
     goStepTitled('เกณฑ์เฉพาะ');
     await waitFor(function () { return $('[data-calc="3.14"]'); }, 'ขั้นเกณฑ์เฉพาะ');
     type('[data-calc="3.14"][data-key="price"]', '120'); type('[data-calc="3.14"][data-key="qty"]', '3,001');
