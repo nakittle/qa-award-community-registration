@@ -73,10 +73,9 @@ test('KBS-37 แนบไฟล์: บันทึกแถวไม่สำ�
   assert.equal(created()[0].trashed, true, 'ไฟล์ที่สร้างแล้วต้องไปถังขยะ');
   assert.equal(fileRows().length, 1, 'ไม่มีแถวไฟล์ใหม่');
 
-  // (2) ล็อกรอบสุดท้ายหมดเวลา (รอบแรกผ่าน)
+  // (2) ล็อกตอนบันทึกแถวหมดเวลา (มีโฟลเดอร์แล้วจึงล็อกครั้งเดียว — KBS-148)
   const realLock = C.LockService.getScriptLock;
-  let n = 0;
-  C.LockService.getScriptLock = () => { const l = realLock(); n++; if (n === 2) l.tryLock = () => false; return l; };
+  C.LockService.getScriptLock = () => { const l = realLock(); l.tryLock = () => false; return l; };
   try { throws(() => upload('y-x.pdf'), /ทำงานหนัก/); } finally { C.LockService.getScriptLock = realLock; }
   assert.equal(created().length, 2);
   assert.ok(created().every((f) => f.trashed));

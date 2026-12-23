@@ -139,7 +139,7 @@ test('KBS-140 วันสุดท้ายที่ผู้สมัครส
     assert.equal(g.call('apiReviewOpen', reviewer, APP.id).docReqLast, '', v);
     assert.ok(ask('2027-02-10'), v);
   }
-  assert.equal(g.ctx.DEFAULT_SETTINGS.find((r) => r[0] === 'docRequestLastDate')[1], '2027-02-21');
+  assert.equal(g.ctx.DEFAULT_SETTINGS.find((r) => r[0] === 'docRequestLastDate')[1], '2027-02-19');
 });
 
 test('ข้อมูลไม่ถูกต้อง / สิทธิ์ / สถานะ: ไม่บันทึกและไม่ส่งอีเมล', async () => {

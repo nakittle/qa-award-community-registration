@@ -1370,6 +1370,54 @@
     } finally { window.fetch = realFetch; Math.random = realRandom; clearInterval(watch); }
   });
 
+  test('แนบไฟล์พร้อมกัน 2 ไฟล์: ช่องเดียวกันเรียงตามลำดับ ไฟล์แรกของหมวดไปก่อน บันทึกไม่ซ้อนกับการแนบ (KBS-148)', async function () {
+    var realFetch = window.fetch, live = [], log = [];
+    window.fetch = function (url, opt) {
+      var m = /\/api\/(api(?:Upload|SaveApp))/.exec(String(url));
+      if (!m) return realFetch.apply(this, arguments);
+      var call = { fn: m[1], slot: m[1] === 'apiUpload' ? JSON.parse(opt.body)[2] : '', beside: live.slice() };
+      live.push(call); log.push(call);
+      var end = function () { live.splice(live.indexOf(call), 1); };
+      var p = realFetch.apply(this, arguments);
+      p.then(end, end);
+      return p;
+    };
+    try {
+      await login('lanes-' + RUN + '@example.com');
+      var id = await create('annual');
+      await fillApplicant('food');
+      await saved();
+      click('[data-nav="1"]');
+      await waitFor(function () { return $('input[data-up="1.1a"]'); }, 'ขั้นคุณสมบัติ');
+      var others = $$('input[data-up]').map(function (x) { return x.getAttribute('data-up'); }).filter(function (k) { return k !== '1.1a'; }).slice(0, 3);
+      assert(others.length === 3, 'ต้องมีช่องแนบไฟล์อย่างน้อย 4 ช่อง');
+      log.length = 0;
+      attach('1.1a', [pdf('p1.pdf'), pdf('p2.pdf'), pdf('p3.pdf')]);
+      others.forEach(function (s) { attach(s, [$('input[data-up="' + s + '"]').accept.indexOf('.pdf') < 0 ? png(s + '.png') : pdf(s + '.pdf')]); });
+      click('[data-step="0"]');
+      await waitFor(function () { return $('[data-ap="nameEn"]'); }, 'ขั้นข้อมูลผู้สมัคร');
+      type('[data-ap="nameEn"]', 'Two Lanes'); click('#save-draft');
+      var uploads = function () { return log.filter(function (c) { return c.fn === 'apiUpload'; }); };
+      await waitFor(function () { return uploads().length === 6 && !live.length; }, 'แนบครบ 6 ไฟล์', 30000);
+      await saved();
+      assert(!uploads()[0].beside.length && !uploads()[1].beside.length, 'ไฟล์แรกของหมวดต้องเสร็จก่อน (ยังไม่มีโฟลเดอร์)');
+      assert(uploads().some(function (c) { return c.beside.length === 1; }), 'ต้องแนบพร้อมกันได้ 2 ไฟล์');
+      assert(log.some(function (c) { return c.fn === 'apiSaveApp'; }), 'ต้องมีการบันทึกระหว่างแนบ');
+      log.forEach(function (c) {
+        assert(c.beside.length <= 1, 'พร้อมกันได้ไม่เกิน 2 คำสั่ง');
+        c.beside.forEach(function (b) {
+          assert(c.fn === 'apiUpload' && b.fn === 'apiUpload', 'การบันทึกต้องไม่ซ้อนกับคำสั่งอื่น');
+          assert(b.slot !== c.slot, 'ช่องเดียวกันต้องแนบทีละไฟล์');
+        });
+      });
+      var r = await server('apiGetApp', App.S.token, id);
+      assert(r.files['1.1a'].map(function (f) { return f.name; }).join() === 'p1.pdf,p2.pdf,p3.pdf', 'ลำดับไฟล์ต้องตรงกับที่เลือก');
+      others.forEach(function (s) { assert(r.files[s].length === 1, 'ช่อง ' + s + ' ต้องมี 1 ไฟล์'); });
+      assert(r.data.applicant.nameEn === 'Two Lanes', 'ข้อมูลที่แก้ระหว่างแนบต้องบันทึก');
+      await backToList();
+    } finally { window.fetch = realFetch; }
+  });
+
   test('บันทึกอัตโนมัติ: หยุดพิมพ์ 4 วินาทีจึงบันทึก และห่างกันอย่างน้อย 10 วินาที (KBS-94)', async function () {
     var realFetch = window.fetch, at = [];
     window.fetch = function (url) { if (/apiSaveApp/.test(String(url))) at.push(Date.now()); return realFetch.apply(this, arguments); };

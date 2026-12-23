@@ -7,7 +7,7 @@
  */
 
 var MAX_FILE_BYTES = 10 * 1024 * 1024;
-var MAX_APPS_PER_EMAIL = 20;
+var MAX_APPS_PER_EMAIL = 30; // เจ้าหน้าที่ช่วยกรอกแทนหลายรายได้ (KBS-148 เดิม 20)
 var MAX_DELETED_PER_EMAIL = 20; // แบบร่างที่ลบได้ต่ออีเมล กันสร้างแล้วลบวนจนแท็บใบสมัครยาวไม่จบ (KBS-131)
 var DELETED_MSG = 'ใบสมัครนี้ถูกลบแล้ว';
 var TERMS_VERSION = '2570-3'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
@@ -599,7 +599,7 @@ function warnStorageIfNeeded_(usedKb, capKb) {
 }
 
 /**
- * แนบไฟล์ 3 ช่วง: (1) ล็อก ตรวจสิทธิ์ + เตรียมโฟลเดอร์ (2) สร้างไฟล์ใน Drive นอกล็อก (ใช้เวลานาน)
+ * แนบไฟล์ 3 ช่วง: (1) ตรวจสิทธิ์ + เตรียมโฟลเดอร์ (ล็อกเฉพาะไฟล์แรกที่ต้องสร้างโฟลเดอร์คำขอ — KBS-148) (2) สร้างไฟล์ใน Drive นอกล็อก (ใช้เวลานาน)
  * (3) ล็อก บันทึกแถวไฟล์ — ช่วง (3) ไม่สำเร็จด้วยเหตุใดก็ตาม (ส่งแล้ว, เต็ม, ล็อกหมดเวลา, เขียน Sheet ไม่ได้)
  * ย้ายไฟล์ที่สร้างไปถังขยะ ไม่ให้ค้างใน Drive โดยไม่มีแถวอ้างอิง (KBS-37)
  * ไม่เปลี่ยน updatedAt ของคำขอ (ดู checkBase_)
@@ -619,7 +619,7 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   // พื้นที่ที่ใช้ไปอ่านนอกล็อก (อ่านทั้งแท็บไฟล์แนบ) — แนบพร้อมกันตอนใกล้เต็มอาจเกินได้ไม่กี่ไฟล์ ตามที่ยอมรับไว้แล้ว (KBS-36, KBS-110)
   var used = storageUsedKb_(email);
 
-  var prep = withLock_(function () {
+  function prepare(locked) {
     var hit = ownApp_(email, id);
     var award = award_(hit.obj.award);
     var slot = slotInfo_(award, slotKey);
@@ -637,6 +637,7 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     // ต้องรู้ชื่อสถานประกอบการและจังหวัด (ที่บันทึกแล้ว) ก่อน จึงจะวางโฟลเดอร์ได้ถูกที่ (KBS-31)
     if (!placeOf_(hit.obj)) throw new Error(FOLDER_INFO_MSG);
     var fid = folderIdOf_(hit.obj);
+    if (!fid && !locked) return null;
     if (!fid) {
       // สร้างในล็อก: คำขอสองรายการของสถานประกอบการเดียวกันจะได้ไม่สร้างโฟลเดอร์ซ้ำ
       var folder = createAppFolder_(hit.obj, award);
@@ -645,7 +646,9 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
       writeApp_(hit.row, hit.obj);
     }
     return { slot: slot, folderId: fid, award: award, usedKb: used.total, obj: { id: hit.obj.id, name: hit.obj.name, province: hit.obj.province } };
-  });
+  }
+  // มีโฟลเดอร์แล้ว = แค่อ่าน ไม่ต้องรอคิว: สถานะ การขอเอกสาร และจำนวนไฟล์ตรวจซ้ำในล็อกตอนบันทึกแถวอยู่แล้ว (KBS-148)
+  var prep = prepare(false) || withLock_(function () { return prepare(true); });
 
   wrote_ = false; // ช่วงแรกเขียนแค่ลิงก์โฟลเดอร์ ส่งซ้ำแล้วใช้โฟลเดอร์เดิม
   id = prep.obj.id; // เลขคำขอจากแท็บ ไม่ใช่ค่าที่หน้าเว็บส่งมา (KBS-73)
