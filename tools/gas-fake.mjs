@@ -212,6 +212,17 @@ export function makeGas(opts = {}) {
       if (drive.folders.has(x.id)) trashInside(x.id, t);
     }
   }
+  /**
+   * ตัวที่ได้จาก getFolderById/getFileById จำสถานะถังขยะตอนเปิด (พบบน Drive จริง 23 ธ.ค. 69 — KBS-132):
+   * ย้ายไปถังขยะผ่านตัวอื่นแล้ว ตัวเดิมยังตอบว่าไม่อยู่ในถังขยะ ต้องเปิดใหม่จึงเห็นค่าล่าสุด
+   */
+  function opened(item) {
+    let seen = item.trashed;
+    return Object.create(item, {
+      isTrashed: { value: () => seen },
+      setTrashed: { value: (t) => { item.setTrashed(t); seen = t; } }
+    });
+  }
   function folder(name, existingId, parent) {
     const id = existingId || 'fold' + ++drive.seq;
     const f = {
@@ -282,8 +293,8 @@ export function makeGas(opts = {}) {
     },
     DriveApp: {
       createFolder: (n) => folder(n),
-      getFolderById: (id) => { const f = drive.folders.get(id); if (!f) throw new Error('No item with the given ID could be found'); return f; },
-      getFileById: (id) => { const f = drive.files.get(id); if (!f) throw new Error('no file'); return f; }
+      getFolderById: (id) => { const f = drive.folders.get(id); if (!f) throw new Error('No item with the given ID could be found'); return opened(f); },
+      getFileById: (id) => { const f = drive.files.get(id); if (!f) throw new Error('no file'); return opened(f); }
     },
     MailApp: {
       getRemainingDailyQuota: () => (opts.mailQuota ?? 100),
