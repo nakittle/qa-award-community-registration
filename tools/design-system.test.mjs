@@ -78,7 +78,7 @@ test('staff shell keeps role menus, names, icons and the score parent', () => {
   const { S, views, header, icon } = context.Staff;
   assert.doesNotMatch(header(), /data-nav|s-logout/);
   for (const name of ('file-text calendar pencil check-circle x alert-circle chevron-left log-out mail clock menu ' +
-    'external-link list-checks user chart-column refresh-cw percent printer folder presentation maximize image').split(' ')) {
+    'external-link list-checks user chart-column refresh-cw percent printer folder presentation maximize zoom-in zoom-out image').split(' ')) {
     assert.match(icon(name, 16), /^<svg .*width="16" height="16".*stroke="currentColor" stroke-width="2".*aria-hidden="true">.+<\/svg>$/, name);
   }
   assert.equal(icon('constructor'), '');

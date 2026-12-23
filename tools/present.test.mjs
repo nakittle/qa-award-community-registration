@@ -76,6 +76,7 @@ test('รายการนำเสนอ: เฉพาะคำขอที่
   assert.match(a.name, /^ทดสอบ วิสาหกิจชุมชน/);
   assert.ok(a.product && a.province && a.region >= 1 && a.region <= 13, 'ผลิตภัณฑ์ จังหวัด เขตสุขภาพ');
   assert.equal(a.secs.length, L.sections.length, 'คะแนนรายด้านครบทุกด้านที่มีคะแนน');
+  assert.deepEqual(plain(g.call('apiPresentApp', viewer, a.id)).sections.filter((s) => s.max > 0).map((s) => s.score), a.secs, 'คะแนนรายด้านตรงกับรายละเอียด');
   assert.deepEqual(plain(g.call('apiPresentList', viewer, 'A')).apps, L.apps, 'ผู้บริหารเห็นชุดเดียวกัน');
   assert.deepEqual(plain(g.call('apiPresentList', admin, 'B')).apps, [], 'ประเภทที่ยังไม่มีผล');
   throws(() => g.call('apiPresentList', rev, 'A'), /สิทธิ์/);
@@ -170,9 +171,11 @@ test('หน้าเว็บ: เมนูนำเสนอสำหรับ
 });
 
 /* ---------------- หน้าเว็บ (KBS-110): รัน s_present.html ใน vm กับ DOM จำลองขนาดเล็ก ----------------
-   DOM จำลองแยกแท็กจาก innerHTML เป็นลูกแบบแบน (ไม่ซ้อน) พอสำหรับหา id ปุ่ม และลำดับ Tab
+   DOM จำลองแยกแท็กจาก innerHTML เป็นลูกแบบซ้อนตามแท็กปิด พอสำหรับหา id ปุ่ม ลำดับ Tab และเหตุการณ์ที่ส่งขึ้นไปถึงกรอบสไลด์
+   กรอบเอกสาร .pr-pan มีขนาดจำลอง PAN เพื่อตรวจการซูม (KBS-134)
    API ตอบกลับใน setImmediate (ไม่ใช่ microtask) เพื่อให้เห็นการเรียกซ้ำเป็นรอบ ๆ แทนที่จะค้างทั้งเทสต์ */
-const TAG_RE = /<(\w+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*\/?>/g;
+const TAG_RE = /<(\/?)(\w+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*\/?>/g, VOID = /^(img|input|br)$/i;
+const PAN = { w: 800, h: 600 };
 function makeDom() {
   const byId = new Map();
   const doc = { activeElement: null, fullscreenEnabled: false, fullscreenElement: null, keys: [] };
@@ -195,7 +198,13 @@ function makeDom() {
       this.classList = { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c),
         toggle: (c, on) => ((on === undefined ? !cls.has(c) : on) ? cls.add(c) : cls.delete(c)) };
       if (attrs.id) byId.set(attrs.id, this);
+      if (cls.has('pr-pan')) {
+        const size = (k) => Math.max(0, ...this.all().map((el) => parseFloat(el.style[k]) || 0));
+        this.clientWidth = this.offsetWidth = PAN.w; this.clientHeight = this.offsetHeight = PAN.h; this.scrollLeft = 0;
+        Object.defineProperties(this, { scrollWidth: { get: () => Math.max(PAN.w, size('width')) }, scrollHeight: { get: () => Math.max(PAN.h, size('height')) } });
+      }
     }
+    getContext() { return {}; }
     get id() { return this.attrs.id || ''; }
     set id(v) { this.attrs.id = v; byId.set(v, this); }
     get hidden() { return 'hidden' in this.attrs; }
@@ -208,10 +217,14 @@ function makeDom() {
     set innerHTML(h) {
       this.kids.forEach((k) => k.detach());
       this.kids = []; this.html = h;
+      let at = this;
       for (const m of h.matchAll(TAG_RE)) {
+        if (m[1]) { for (let e = at; e !== this; e = e.parent) if (e.tagName === m[2].toUpperCase()) { at = e.parent; break; } continue; }
         const attrs = {};
-        for (const a of m[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g)) attrs[a[1]] = a[2] === undefined ? '' : a[2];
-        this.kids.push(new El(m[1], attrs, this));
+        for (const a of m[3].matchAll(/([\w-]+)(?:="([^"]*)")?/g)) attrs[a[1]] = a[2] === undefined ? '' : a[2];
+        const el = new El(m[2], attrs, at);
+        at.kids.push(el);
+        if (!VOID.test(m[2])) at = el;
       }
     }
     set textContent(t) { this.html = String(t); }
@@ -254,6 +267,7 @@ const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((
 function presentUi(g, token, routes = {}) {
   const { doc, byId, shell } = makeDom();
   const calls = [], held = [], announced = [], toasts = [], revoked = [];
+  const fire = (el, type, more = {}) => { const ev = { type, target: el, preventDefault() {}, ...more }; for (let e = el; e; e = e.parent) (e.on[type] || []).forEach((f) => f(ev)); return ev; };
   let blobN = 0;
   const Staff = {
     esc: escH, icon: (n) => '<i data-i="' + n + '"></i>',
@@ -278,6 +292,7 @@ function presentUi(g, token, routes = {}) {
     Staff, Review, document: doc, window: { scrollY: 0, scrollTo() {}, QA_IMG: {}, addEventListener() {}, removeEventListener() {} }, QA_IMG: {},
     URL: { createObjectURL: () => 'blob:pr-' + (++blobN), revokeObjectURL: (u) => revoked.push(u) },
     Blob: class { constructor(p, o) { this.type = o && o.type; } },
+    getComputedStyle: () => ({ paddingLeft: '0px' }),
     atob: (s) => Buffer.from(s, 'base64').toString('binary'), console: { ...console, warn() {} }, setTimeout, clearTimeout,
     // รูปแนวตั้ง/แนวนอน และ PDF จำลอง: กำหนดจากเทสต์ (ค่าเริ่มต้นแนวนอน · ไม่มีตัวอ่าน PDF)
     Image: class { set src(u) { this.naturalWidth = 3; this.naturalHeight = 2; setImmediate(() => this.onload()); } }
@@ -287,7 +302,12 @@ function presentUi(g, token, routes = {}) {
   const ui = {
     P: ctx.Present.P, pdf: ctx.PdfView, view: Staff.views.present, doc, calls, held, announced, toasts, revoked,
     el: (id) => byId.get(id) || null,
-    click(el) { const ev = { target: el, preventDefault() {} }; for (let e = el; e; e = e.parent) (e.on.click || []).forEach((f) => f(ev)); },
+    fire, click: (el) => fire(el, 'click'),
+    /** กดตัวเลือกในฟอร์มปรับคะแนน (f = data-f) · พิมพ์เหตุผล */
+    choose(f, checked = true) { const el = byId.get('pr-panel').querySelectorAll('input[data-f]').find((x) => x.getAttribute('data-f') === f); assert.ok(el, 'มีตัวเลือก ' + f); el.checked = checked; el.focus(); fire(el, 'change'); },
+    why(t) { const el = byId.get('pr-why'); el.value = t; el.focus(); fire(el, 'input'); },
+    /** ปุ่มซูม: out / in / fit */
+    zoom(act, root = 'pr-slide') { const b = byId.get(root).querySelector('button[data-zact="' + act + '"]'); assert.equal(b.disabled, false, 'ปุ่ม ' + act + ' กดได้'); fire(b, 'click'); },
     key(k, opt = {}) {
       const ev = { key: k, shiftKey: !!opt.shift, target: doc.activeElement || doc.body, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
       doc.keys.slice().forEach((f) => f(ev));
@@ -483,10 +503,10 @@ test('สไลด์ (18): กรอบขยายเป็น dialog มี�
   assert.ok(ui.el(v.getAttribute('aria-labelledby')), 'มีชื่อ dialog');
   assert.equal(ui.el('pr-slide').inert, true, 'สไลด์ข้างหลัง inert');
   assert.equal(ui.el('pr-ctrl').inert, true, 'แถบควบคุมข้างหลัง inert');
-  const x = ui.el('pr-view-x'), link = v.querySelector('a[href]');
+  const x = ui.el('pr-view-x'), first = v.querySelector('button[data-zact="in"]');
   assert.equal(ui.doc.activeElement, x);
   let ev = ui.key('Tab');
-  assert.ok(ev.defaultPrevented && ui.doc.activeElement === link, 'Tab จากปุ่มสุดท้ายวนกลับปุ่มแรกในกรอบ');
+  assert.ok(ev.defaultPrevented && ui.doc.activeElement === first, 'Tab จากปุ่มสุดท้ายวนกลับปุ่มแรกในกรอบ (ซูมเข้า)');
   ev = ui.key('Tab', { shift: true });
   assert.ok(ev.defaultPrevented && ui.doc.activeElement === x, 'Shift+Tab จากปุ่มแรกวนไปปุ่มสุดท้ายในกรอบ');
   ui.key('ArrowDown');
@@ -515,7 +535,7 @@ test('ลำดับสไลด์ (KBS-120): ภาพรวม → ประ
   assert.equal(ui.el('pr-next').disabled, true);
 });
 
-test('หน้าของข้อ (KBS-120): PDF หลายหน้าและรูปแนวตั้งวางคู่ · → ทีละหน้า · ↓ ข้ามข้อ · ← กลับมาหน้าสุดท้าย · ไฟล์ยังไม่มาถึงไม่ข้ามเอง', async () => {
+test('หน้าของข้อ (KBS-120, KBS-134): PDF และรูปแนวตั้งแสดงหน้าละ 1 ชิ้น ไม่วางคู่ · → ทีละหน้า · ↓ ข้ามข้อ · ← กลับมาหน้าสุดท้าย · ไฟล์ยังไม่มาถึงไม่ข้ามเอง', async () => {
   const { g, admin } = await setup();
   const f = (id, name) => ({ id, name, sizeKb: 1, slot: 'หลักฐาน', extra: false }), waiting = {};
   const ui = presentUi(g, admin, {
@@ -535,18 +555,20 @@ test('หน้าของข้อ (KBS-120): PDF หลายหน้าแ�
   assert.match(ui.toasts.join(), /กำลังโหลดไฟล์/);
   waiting.go(); await flush(30);
   const canv = () => ui.el('pr-slide').querySelectorAll('canvas[data-pdf]').map((c) => c.getAttribute('data-pdf'));
-  assert.match(ui.pos(), /หน้า 1\/4$/, '5 หน้าแนวตั้ง = 3 หน้าจอ + รูป 1');
-  assert.deepEqual(canv(), ['P5:0', 'P5:1']);
+  assert.match(ui.pos(), /หน้า 1\/6$/, 'PDF 5 หน้า + รูป 1');
+  assert.deepEqual(canv(), ['P5:0'], 'หน้าแนวตั้งไม่วางคู่');
   // KBS-123: กรอบหน้า PDF ใช้ PageDown เลื่อนอ่าน ไม่เปลี่ยนสไลด์
   ui.click(zoomBtns(ui)[0]);
   assert.ok(ui.el('pr-view-b'), 'เปิดกรอบหน้า PDF');
   assert.equal(ui.key('PageDown').defaultPrevented, false);
   assert.equal(ui.el('pr-view').hidden, false);
   ui.key('Escape');
-  ui.key('ArrowRight'); ui.key('ArrowRight');
+  ui.key('ArrowRight');
+  assert.deepEqual(canv(), ['P5:1']);
+  for (let i = 0; i < 3; i++) ui.key('ArrowRight');
   assert.deepEqual(canv(), ['P5:4']);
   ui.key('ArrowRight');
-  assert.match(ui.pos(), /หน้า 4\/4$/);
+  assert.match(ui.pos(), /หน้า 6\/6$/);
   assert.match(ui.slide(), /<img /);
   ui.key('ArrowRight'); await flush(30);
   assert.match(ui.pos(), /^ข้อ 2\.2 /);
@@ -555,9 +577,9 @@ test('หน้าของข้อ (KBS-120): PDF หลายหน้าแ�
   await flush(30);
   assert.equal(ui.count('apiPresentFile'), n, 'ไฟล์ที่โหลดไม่สำเร็จไม่วนโหลดเอง');
   ui.key('ArrowLeft');
-  assert.match(ui.pos(), /^ข้อ 2\.1 .*หน้า 4\/4$/, 'ย้อนกลับมาหน้าสุดท้ายของข้อก่อน');
+  assert.match(ui.pos(), /^ข้อ 2\.1 .*หน้า 6\/6$/, 'ย้อนกลับมาหน้าสุดท้ายของข้อก่อน');
   ui.key('ArrowDown'); ui.key('ArrowUp');
-  assert.match(ui.pos(), /^ข้อ 2\.1 .*หน้า 1\/4$/, '↑ ไปต้นข้อก่อน');
+  assert.match(ui.pos(), /^ข้อ 2\.1 .*หน้า 1\/6$/, '↑ ไปต้นข้อก่อน');
   ui.view.leave(); ui.P.award = 'A';
   ui.key('Escape'); ui.view.show(); await flush(12); ui.click(ui.el('pr-reload')); await flush(12);
   assert.equal(destroyed, 1, 'โหลดใหม่แล้วคืนหน่วยความจำของ PDF');
@@ -675,4 +697,298 @@ test('ภาพประกอบหลายภาพ (KBS-122): ภาพท�
   assert.match(v.innerHTML, /ภาพ 3\/3/, 'ภาพที่ 2 มาช้า ไม่ขึ้นทับภาพที่ 3');
   ui.key('Escape'); await flush(30);
   assert.equal(v.hidden, true);
+});
+
+/* ---------------- ซูมเอกสาร (KBS-134) ---------------- */
+/** PDF ปลอมขนาดหน้า w × h (จุด) · นับจำนวนครั้งที่วาดซ้อนกัน */
+function fakePdfPages(ui, n, w, h) {
+  const seen = { now: 0, most: 0 };
+  ui.pdf.read = async (x) => {
+    x.doc = { destroy() {}, getPage: async () => ({
+      getViewport: ({ scale }) => ({ width: w * scale, height: h * scale }),
+      render: () => { seen.most = Math.max(seen.most, ++seen.now); return { promise: new Promise((r) => setImmediate(() => { seen.now--; r(); })) }; }
+    }) };
+    x.pages = Array.from({ length: n }, () => ({ tall: h > w, w, h }));
+  };
+  return seen;
+}
+const docFile = (id, name) => ({ id, name, sizeKb: 1, slot: 'หลักฐาน', extra: false });
+const zoomTxt = (ui, root = 'pr-slide') => /class="pr-zoom-n[^"]*"[^>]*>([^<]*)</.exec(ui.el(root).innerHTML) && ui.el(root).querySelector('.pr-zoom-n').textContent;
+const panOf = (ui, root = 'pr-slide') => ui.el(root).querySelector('.pr-pan');
+
+test('ซูมบนสไลด์ (KBS-134): ปุ่มและคีย์ถึง 400% · PDF วาดใหม่ให้คม · เลื่อนดูได้ · เปลี่ยนหน้าแล้วพอดีจอ · ไฟล์ที่มาทีหลังไม่ทำให้ซูมหาย', async () => {
+  const { g, admin } = await setup();
+  let late = null;
+  const ui = presentUi(g, admin, {
+    apiPresentApp: withFiles(g, admin, { '2.1': [docFile('P', 'ก.pdf'), docFile('J', 'ข.jpg')] }),
+    apiPresentFile: (a, res) => { const go = () => res({ id: a[1], name: a[1], mime: a[1] === 'P' ? 'application/pdf' : 'image/jpeg', size: 10, preview: true, b64: 'AAAA' }); if (a[1] === 'J') late = go; else go(); }
+  });
+  const drawn = fakePdfPages(ui, 2, 600, 800);
+  await ui.open(); await ui.to(0, '2.1');
+  const c = () => ui.el('pr-slide').querySelector('canvas[data-pdf]'), btn = (k) => ui.el('pr-slide').querySelector('button[data-zact="' + k + '"]');
+  assert.deepEqual([c().style.width, c().style.height], ['450px', '600px'], '100% = พอดีกรอบ');
+  assert.equal(zoomTxt(ui), '100%');
+  assert.deepEqual(['out', 'in', 'fit'].map((k) => btn(k).disabled), [true, false, true]);
+  for (const k of ['out', 'in']) assert.match(btn(k).getAttribute('aria-label'), /^ซูม/);
+  ui.zoom('in'); await flush();
+  assert.equal(zoomTxt(ui), '125%');
+  assert.equal(c().style.width, '562px');
+  for (let i = 0; i < 9; i++) ui.key('+');
+  await flush(20);
+  assert.equal(zoomTxt(ui), '400%');
+  assert.deepEqual([c().style.width, c().style.height, c().width], ['1800px', '2400px', 1800], 'วาด PDF ใหม่เท่าขนาดบนจอ');
+  assert.equal(drawn.most, 1, 'กดซูมรัว ๆ ไม่วาดซ้อนบน canvas เดียวกัน');
+  assert.equal(btn('in').disabled, true);
+  // ↓ เลื่อนเอกสารก่อน ยังไม่ข้ามข้อ · Shift+ลูกศร เลื่อนซ้ายขวา
+  const pan = panOf(ui), y = pan.scrollTop, x = pan.scrollLeft;
+  assert.ok(y > 0 && x > 0, 'ซูมแล้วจุดกลางอยู่ที่เดิม');
+  ui.key('ArrowDown');
+  assert.ok(pan.scrollTop > y); assert.match(ui.pos(), /^ข้อ 2\.1 /);
+  ui.key('ArrowRight', { shift: true });
+  assert.ok(pan.scrollLeft > x); assert.match(ui.pos(), /หน้า 1\//, 'Shift+→ ไม่เปลี่ยนหน้า');
+  late(); await flush(30);
+  assert.equal(zoomTxt(ui), '400%', 'ไฟล์อื่นโหลดเสร็จแล้วซูมคงเดิม');
+  ui.key('PageDown'); await flush(20);
+  assert.match(ui.pos(), /หน้า 2\/3$/, 'รีโมตเปลี่ยนหน้าได้ขณะซูม');
+  assert.equal(zoomTxt(ui), '100%', 'หน้าใหม่เริ่มที่พอดีจอ');
+  ui.key('+'); ui.key('+'); ui.key('-');
+  assert.equal(zoomTxt(ui), '125%');
+  ui.key('0');
+  assert.equal(zoomTxt(ui), '100%');
+  ui.key('+'); ui.key(' '); await flush(20);
+  assert.match(ui.pos(), /หน้า 3\/3$/, 'Space เปลี่ยนหน้าได้ขณะซูม');
+  ui.zoom('in');
+  assert.equal(ui.el('pr-slide').querySelector('img[data-img]').style.width, '1000px', 'รูป 3:2 ในกรอบ 800 × 600 ที่ 125%');
+});
+
+test('ลากเลื่อนเอกสารที่ซูม (KBS-134): ลากแล้วปล่อยไม่เปิดกรอบขยาย · กดเฉย ๆ เปิดตามเดิม', async () => {
+  const { g, admin } = await setup();
+  const ui = presentUi(g, admin, { apiPresentApp: withFiles(g, admin, { '2.1': [docFile('J', 'ข.jpg')] }), apiPresentFile: (a, res) => res(imgOut(a[1])) });
+  await ui.open(); await ui.to(0, '2.1');
+  ui.zoom('in'); ui.zoom('in'); ui.zoom('in');
+  const pan = panOf(ui), img = ui.el('pr-slide').querySelector('img[data-img]'), b = zoomBtns(ui)[0], [l, t] = [pan.scrollLeft, pan.scrollTop];
+  ui.fire(img, 'pointerdown', { pointerType: 'mouse', button: 0, buttons: 1, clientX: 300, clientY: 300 });
+  ui.fire(img, 'pointermove', { pointerType: 'mouse', buttons: 1, clientX: 250, clientY: 260 });
+  assert.deepEqual([pan.scrollLeft, pan.scrollTop], [l + 50, t + 40]);
+  ui.fire(img, 'pointerup', { pointerType: 'mouse', buttons: 0, clientX: 250, clientY: 260 });
+  ui.click(b);
+  assert.equal(ui.el('pr-view').hidden, true, 'ปล่อยหลังลากไม่ใช่การกดขยาย');
+  await new Promise((r) => setTimeout(r, 5));
+  ui.click(b);
+  assert.equal(ui.el('pr-view').hidden, false);
+});
+
+test('ซูมในกรอบขยาย (KBS-134): รูปและ PDF · canvas ไม่เกินขนาดปลอดภัย · รีโมตยังเปลี่ยนภาพและสไลด์ · ภาพใหม่เริ่มที่พอดีจอ', async () => {
+  const { g, admin } = await setup();
+  const ui = presentUi(g, admin, {
+    apiPresentApp: (a, res) => withFiles(g, admin, { '1.1': [docFile('P', 'ยาว.pdf')] })(a, (d) => { d.photos[1].files = [photoFile('ph1'), photoFile('ph2')]; res(d); }),
+    apiPresentFile: (a, res) => res(a[1] === 'P' ? { id: 'P', name: 'ยาว.pdf', mime: 'application/pdf', size: 10, preview: true, b64: 'AAAA' } : imgOut(a[1]))
+  });
+  fakePdfPages(ui, 1, 600, 6000);
+  await ui.open(); await ui.to(0);
+  ui.click(ui.el('pr-slide').querySelector('button[data-photos]')); await flush(20);
+  const img = () => ui.el('pr-view').querySelector('img[data-img]');
+  assert.equal(img().style.width, '800px');
+  ui.zoom('in', 'pr-view');
+  assert.equal(img().style.width, '1000px');
+  assert.equal(ui.key('PageDown').defaultPrevented, true); await flush(20);
+  assert.match(ui.el('pr-view').innerHTML, /ภาพ 2\/2/);
+  assert.equal(zoomTxt(ui, 'pr-view'), '100%');
+  ui.key('+'); ui.key('PageDown'); await flush(20);
+  assert.equal(ui.el('pr-view').hidden, true, 'หมดภาพแล้วไปสไลด์ถัดไปแม้ซูมอยู่');
+  await ui.to(0, '1.1');
+  ui.click(zoomBtns(ui)[0]); await flush(20);
+  const c = ui.el('pr-view').querySelector('canvas[data-pdf]');
+  assert.equal(c.style.width, '800px', 'หน้า PDF เต็มความกว้างกรอบ');
+  for (let i = 0; i < 9; i++) ui.key('+');
+  await flush(30);
+  assert.deepEqual([c.style.width, c.style.height], ['3200px', '32000px']);
+  assert.ok(c.width > 0 && c.width * c.height <= 16e6 && Math.max(c.width, c.height) <= 8192, c.width + ' × ' + c.height);
+  const pan = panOf(ui, 'pr-view'), y = pan.scrollTop;
+  ui.el('pr-view').querySelector('button[data-zact="out"]').focus();
+  ui.key('ArrowDown');
+  assert.ok(pan.scrollTop > y, '↓ เลื่อนอ่านแม้โฟกัสอยู่ที่ปุ่มซูม');
+  const y2 = pan.scrollTop;
+  assert.equal(ui.key('PageDown').defaultPrevented, true);
+  assert.ok(pan.scrollTop > y2, 'กรอบหน้า PDF ใช้ PageDown เลื่อนอ่าน ไม่เปลี่ยนสไลด์ (KBS-123)');
+  assert.equal(ui.el('pr-view').hidden, false);
+});
+
+/* ---------------- ปรับคะแนนบนสไลด์ (KBS-134) ---------------- */
+const itemOf = (d, id) => d.sections.flatMap((s) => s.items).find((x) => x.id === id);
+const critOf = (g, id) => plain(g.ctx.QA_AWARDS.annual.sections).flatMap((s) => s.items).find((x) => x.id === id);
+
+test('ปรับคะแนน (KBS-134): เซิร์ฟเวอร์ส่งค่าดิบและเวลาแก้ล่าสุดให้ผู้ดูแลเท่านั้น · ผู้บริหารไม่ได้ข้อมูลและบันทึกไม่ได้', async () => {
+  const { g, admin, viewer, A } = await setup();
+  const d = plain(g.call('apiPresentApp', admin, A[0].id)), v = plain(g.call('apiPresentApp', viewer, A[0].id)), open = plain(g.call('apiReviewOpen', admin, A[0].id));
+  assert.deepEqual(d.edit, { base: open.review.updatedAt, noteBelowSelf: false });
+  for (const s of d.sections) for (const x of s.items) assert.deepEqual(x.edit.v, open.review.items[x.id], x.id);
+  const lv = critOf(g, '2.1').levels;
+  assert.deepEqual(itemOf(d, '2.1').edit.levels, lv.map((l) => ({ id: l.id, label: l.label, lo: l.lo, hi: l.hi })));
+  assert.equal(JSON.stringify(d).includes('@'), false, 'ไม่มีอีเมล');
+  assert.equal(v.edit, undefined);
+  assert.ok(v.sections.every((s) => s.items.every((x) => !('edit' in x))), 'ผู้บริหารไม่ได้ค่าดิบ');
+  throws(() => g.call('apiReviewSave', viewer, A[0].id, { items: { 1.1: { pass: false, note: 'x' } }, reasons: { 1.1: 'x' } }, d.edit.base), /สิทธิ์/);
+  const ui = presentUi(g, viewer);
+  await ui.open(); await ui.to(0, '2.1');
+  assert.equal(ui.el('pr-adj'), null, 'ผู้บริหารไม่มีปุ่มปรับคะแนน');
+});
+
+test('ปรับคะแนน (KBS-134): ต้องเปลี่ยนค่าและใส่เหตุผล · บันทึกแล้วคะแนนข้อ ด้าน รวม และรายชื่อเปลี่ยนทันที · ความเห็นเดิมและประวัติครบ', async () => {
+  const { g, admin, A } = await setup();
+  const ui = presentUi(g, admin);
+  await ui.open(); await ui.to(0, '2.1');
+  const it = critOf(g, '2.1'), low = it.levels[it.levels.length - 1];
+  ui.click(ui.el('pr-adj'));
+  assert.ok(ui.el('pr-edit'), 'ฟอร์มอยู่ในแผงผล');
+  ui.click(ui.el('pr-save'));
+  assert.match(ui.el('pr-err').textContent, /ยังเหมือนเดิม/);
+  ui.choose('level:' + low.id);
+  ui.click(ui.el('pr-save'));
+  assert.match(ui.el('pr-err').textContent, /เลือกคะแนน/);
+  ui.choose('score:' + low.lo);
+  assert.equal(ui.doc.activeElement.getAttribute('data-f'), 'score:' + low.lo, 'โฟกัสอยู่ที่ตัวเลือกเดิม');
+  ui.click(ui.el('pr-save'));
+  assert.match(ui.el('pr-err').textContent, /เหตุผล/);
+  assert.equal(ui.doc.activeElement, ui.el('pr-why'));
+  assert.equal(ui.count('apiReviewSave'), 0);
+  ui.why('มติที่ประชุมคณะกรรมการ');
+  ui.click(ui.el('pr-save')); await flush(30);
+  assert.equal(ui.el('pr-edit'), null, 'ปิดฟอร์ม');
+  const panel = ui.el('pr-panel').innerHTML;
+  assert.match(panel, /บันทึกคะแนนแล้ว/);
+  assert.ok(panel.includes('<p class="pr-pt"><span class="tnum">' + low.lo.toFixed(1) + '</span>'), 'แผงผลแสดงคะแนนใหม่');
+  assert.match(ui.pos(), /^ข้อ 2\.1 /, 'อยู่ข้อเดิม');
+  const total = 100 - it.max + low.lo, now = plain(g.call('apiReviewOpen', admin, A[0].id));
+  assert.deepEqual(now.review.items['2.1'], { level: low.id, score: low.lo, note: 'ห้องผลิตสะอาด แยกโซนชัดเจน' }, 'ความเห็นเดิมของข้อยังอยู่');
+  assert.deepEqual(now.review.adminItems, ['2.1']);
+  assert.ok(g.sheets.get('ประวัติการให้คะแนน').rows.some((r) => r.includes('มติที่ประชุมคณะกรรมการ')), 'เหตุผลอยู่ในประวัติ');
+  assert.equal(ui.P.det[A[0].id].d.total, total);
+  assert.equal(ui.P.deck.apps[0].total, total);
+  assert.equal(ui.P.data.apps.find((a) => a.id === A[0].id).total, total);
+  assert.match(ui.doc.getElementById('main').innerHTML, new RegExp('<b>' + total + '\\.0</b>'), 'ตารางหน้าเลือกเปลี่ยนด้วย');
+  assert.equal(ui.doc.activeElement, ui.el('pr-adj'));
+  await ui.to(0, 'items');
+  assert.match(ui.slide(), new RegExp('สรุปคะแนน ' + total + '\\.0/100'));
+  const got = ui.calls.filter((c) => c[0] === 'apiPresentFile').map((c) => c[2]);
+  assert.equal(new Set(got).size, got.length, 'ไม่โหลดไฟล์ซ้ำ');
+});
+
+test('ปรับคะแนน (KBS-134): ครบทุกชนิดข้อ · ไม่ผ่านคุณสมบัติที่ยังไม่มีความเห็น ใช้เหตุผลเป็นความเห็นของข้อ', async () => {
+  const { g, admin, A } = await setup();
+  const ui = presentUi(g, admin);
+  await ui.open();
+  const all = plain(g.ctx.QA_AWARDS.annual.sections).flatMap((s) => s.items), of = (t, f = () => true) => all.find((x) => x.type === t && f(x));
+  const save = async (id, picks) => {
+    await ui.to(0, id);
+    ui.click(ui.el('pr-adj'));
+    picks.forEach((p) => ui.choose(...[].concat(p)));
+    ui.why('ปรับข้อ ' + id);
+    ui.click(ui.el('pr-save')); await flush(30);
+    assert.equal(ui.el('pr-edit'), null, id + ': ' + (ui.el('pr-err') || {}).textContent);
+    return plain(g.call('apiReviewOpen', admin, A[0].id)).review.items[id];
+  };
+  const checks = of('checks', (x) => x.options.length > 1), keep = checks.options.map((o) => o.id).slice(1);
+  assert.deepEqual(await save(checks.id, [['check:' + checks.options[0].id, false]]), { checks: keep });
+  assert.deepEqual(await save(checks.id, [['none:', true]]), { checks: [] }, 'ไม่เข้าเกณฑ์รายการใดเลย = 0');
+  for (const t of ['choice', 'calc']) {
+    const it = of(t), o = it && it.options.filter((x) => !x.disqualify).pop();
+    if (it) assert.deepEqual(await save(it.id, ['choice:' + o.id]), { choice: o.id }, t);
+  }
+  const lvl = of('level', (x) => x.id !== '2.1');
+  assert.deepEqual(await save(lvl.id, ['level:below']), { level: 'below', score: 0 });
+  const gate = of('gate');
+  assert.deepEqual(await save(gate.id, ['pass:0']), { pass: false, note: 'ปรับข้อ ' + gate.id });
+  assert.match(ui.el('pr-panel').innerHTML, /pr-verdict no/);
+  assert.equal(ui.P.deck.apps[0].result, 'notQualified');
+});
+
+test('ปรับคะแนน (KBS-134): ตั้งค่าให้ต้องมีความเห็นเมื่อให้ต่ำกว่าที่ผู้สมัครประเมิน → ใช้เหตุผลเป็นความเห็นของข้อที่ยังไม่มี', async () => {
+  const { g, admin, A } = await setup();
+  g.setSetting('reviewNoteBelowSelf', 'TRUE');
+  const ui = presentUi(g, admin);
+  await ui.open();
+  const d = ui.P.det[A[0].id].d, x = d.sections.flatMap((s) => s.items).find((i) => i.type === 'level' && !i.note && i.self.lo > 0);
+  assert.equal(d.edit.noteBelowSelf, true);
+  await ui.to(0, x.id);
+  ui.click(ui.el('pr-adj')); ui.choose('level:below'); ui.why('หลักฐานไม่ชัดเจน');
+  ui.click(ui.el('pr-save')); await flush(30);
+  assert.equal(ui.el('pr-edit'), null, (ui.el('pr-err') || {}).textContent);
+  assert.deepEqual(plain(g.call('apiReviewOpen', admin, A[0].id)).review.items[x.id], { level: 'below', score: 0, note: 'หลักฐานไม่ชัดเจน' });
+});
+
+test('ปรับคะแนน (KBS-134): มีคนแก้จากอีกหน้าจอ → บอกข้างฟอร์ม สิ่งที่พิมพ์ไม่หาย โหลดค่าล่าสุดแล้วบันทึกได้', async () => {
+  const { g, admin, A } = await setup();
+  const ui = presentUi(g, admin);
+  await ui.open(); await ui.to(0, '2.1');
+  const it = critOf(g, '2.1'), low = it.levels[it.levels.length - 1], gate = plain(g.ctx.QA_AWARDS.annual.sections)[0].items[0].id;
+  ui.click(ui.el('pr-adj'));
+  ui.choose('level:' + low.id); ui.choose('score:' + low.lo); ui.why('มติที่ประชุม');
+  g.call('apiReviewSave', admin, A[0].id, { items: { [gate]: { pass: true, note: 'แก้จากอีกหน้าจอ' } }, reasons: { [gate]: 'อีกหน้าจอ' } }, g.call('apiReviewOpen', admin, A[0].id).review.updatedAt);
+  ui.click(ui.el('pr-save')); await flush(30);
+  assert.match(ui.el('pr-err').textContent, /มีการแก้ไขจากอีกหน้าจอ/);
+  const kept = () => { assert.match(ui.el('pr-panel').innerHTML, /มติที่ประชุม/); assert.ok(ui.el('pr-panel').querySelectorAll('input[data-f]').find((x) => x.getAttribute('data-f') === 'score:' + low.lo).hasAttribute('checked')); };
+  kept();
+  ui.click(ui.el('pr-reread')); await flush(30);
+  assert.equal(itemOf(ui.P.det[A[0].id].d, gate).note, 'แก้จากอีกหน้าจอ', 'ได้ค่าล่าสุด');
+  kept();
+  ui.click(ui.el('pr-save')); await flush(30);
+  assert.equal(ui.el('pr-edit'), null);
+  const r = plain(g.call('apiReviewOpen', admin, A[0].id)).review.items;
+  assert.equal(r['2.1'].score, low.lo);
+  assert.equal(r[gate].note, 'แก้จากอีกหน้าจอ', 'ไม่เขียนทับของอีกหน้าจอ');
+});
+
+test('ปรับคะแนน (KBS-134): พิมพ์ในฟอร์มไม่เปลี่ยนสไลด์ · ยังไม่บันทึกแล้วไปข้ออื่น ออก หรือกด Esc ไม่ได้ · ดูหน้าอื่นของเอกสารได้ · ยกเลิกแล้วไปต่อได้', async () => {
+  const { g, admin } = await setup();
+  const ui = presentUi(g, admin, { apiPresentApp: withFiles(g, admin, { '2.1': [docFile('P', 'ก.pdf')] }), apiPresentFile: (a, res) => res({ id: a[1], name: a[1], mime: 'application/pdf', size: 10, preview: true, b64: 'AAAA' }) });
+  fakePdfPages(ui, 3, 600, 800);
+  await ui.open(); await ui.to(0, '2.1');
+  const at = () => ui.pos();
+  ui.click(ui.el('pr-adj'));
+  ui.key('Escape');
+  assert.equal(ui.el('pr-edit'), null, 'ยังไม่แก้อะไร: Esc ปิดฟอร์ม');
+  assert.ok(ui.P.deck, 'ไม่ออกจากสไลด์');
+  ui.click(ui.el('pr-adj'));
+  ui.why('กำลังพิมพ์');
+  for (const k of [' ', 'ArrowRight', 'ArrowDown', 'PageDown', 'Home', 'End', '+', '0']) assert.equal(ui.key(k).defaultPrevented, false, k);
+  assert.match(at(), /^ข้อ 2\.1 .*หน้า 1\/3$/);
+  assert.equal(zoomTxt(ui), '100%');
+  // รีโมตขณะโฟกัสอยู่ที่ตัวเลือก: เปลี่ยนหน้าเอกสารของข้อเดิมได้ ฟอร์มยังอยู่
+  const form = ui.el('pr-edit');
+  ui.el('pr-panel').querySelector('input[data-f]').focus();
+  ui.key('PageDown'); await flush(20);
+  assert.match(at(), /หน้า 2\/3$/);
+  assert.equal(ui.el('pr-edit'), form, 'ฟอร์มไม่ถูกวาดใหม่');
+  assert.equal(ui.el('pr-why').value, 'กำลังพิมพ์');
+  ui.el('pr-slide').focus();
+  for (const go of [() => ui.key('ArrowDown'), () => ui.key('Home'), () => ui.key('Escape'), () => ui.click(ui.el('pr-exit')), () => ui.click(ui.el('pr-skip'))]) {
+    ui.el('pr-err').textContent = '';
+    go(); await flush();
+    assert.match(at(), /^ข้อ 2\.1 /);
+    assert.match(ui.el('pr-err').textContent, /ยังไม่ได้บันทึก/);
+    ui.el('pr-slide').focus();
+  }
+  await ui.to(1);
+  assert.equal(ui.P.deck.n, 0);
+  assert.equal(ui.el('pr-jump').value, '1', 'ช่องเลือกกลับมาตรงกับสไลด์ที่แสดง');
+  ui.click(ui.el('pr-cancel'));
+  assert.equal(ui.el('pr-edit'), null);
+  ui.key('ArrowDown'); await flush(20);
+  assert.match(at(), /^ข้อ 2\.2 /);
+});
+
+test('ปรับคะแนน (KBS-134): บันทึกแล้วแต่โหลดคะแนนใหม่ไม่สำเร็จ → บอกว่าบันทึกแล้ว และลองโหลดอีกครั้งได้', async () => {
+  const { g, admin, A } = await setup();
+  let bad = false;
+  const ui = presentUi(g, admin, { apiPresentApp: (a, res, rej) => (bad ? rej(new Error('เครือข่ายขัดข้อง')) : res(plain(g.call('apiPresentApp', admin, ...a)))) });
+  await ui.open(); await ui.to(0, '1.1');
+  ui.click(ui.el('pr-adj')); ui.choose('pass:0'); ui.why('เอกสารหมดอายุ');
+  bad = true;
+  ui.click(ui.el('pr-save')); await flush(30);
+  assert.equal(plain(g.call('apiReviewOpen', admin, A[0].id)).review.items['1.1'].pass, false);
+  assert.match(ui.slide(), /บันทึกคะแนนแล้ว[\s\S]*เครือข่ายขัดข้อง/);
+  bad = false;
+  ui.click(ui.el('pr-slide').querySelector('button[data-again]')); await flush(30);
+  assert.equal(ui.P.deck.apps[0].result, 'notQualified', 'รายชื่อตรงกับรายละเอียดที่โหลดใหม่');
 });
