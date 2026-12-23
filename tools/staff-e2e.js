@@ -1773,10 +1773,11 @@
     await presentPage();
     var apps = Present.P.data.apps;
     assert(apps.length, 'ต้องมีคำขอที่ส่งผลแล้วอย่างน้อย 1 ประเภท');
-    assert(apps.every(function (a, i) { return !i || apps[i - 1].total >= a.total; }), 'เรียงคะแนนมากไปน้อย');
-    var want = Math.min(20, apps.length);
+    var out = function (a) { return a.result === 'notQualified'; }, ranked = apps.filter(function (a) { return !out(a); });
+    assert(apps.every(function (a, i) { var b = apps[i - 1]; return !i || (out(a) === out(b) ? b.total >= a.total : out(a)); }), 'เรียงคะแนนมากไปน้อย ไม่ผ่านคุณสมบัติอยู่ท้าย (KBS-138)');
+    var want = Math.min(20, ranked.length);
     assert($$('[data-pick]:checked').length === want && text('#pr-count') === String(want), 'ค่าเริ่มต้นเลือก ' + want + ' อันดับแรก');
-    if (apps.length > 1) {
+    if (ranked.length > 1) {
       click('[data-pick="' + apps[1].id + '"]');
       assert(text('#pr-count') === String(want - 1) && /เริ่มนำเสนอ/.test(text('#pr-start')), 'ยกเลิกเลือกแล้วจำนวนลด');
     }
@@ -1888,6 +1889,62 @@
     assert(a.total === before, 'กลับเป็น ' + before + ' ได้ ' + a.total);
     presentKey('Escape');
     await waitFor(function () { return !$('#pr-deck'); }, 'ออกจากโหมดนำเสนอ');
+  });
+
+  test('อันดับตรงกับหน้าติดตามการให้คะแนน (KBS-138): ปรับอันดับ 1 จนไม่ผ่านคุณสมบัติ → ไม่มีอันดับ อยู่ท้าย รายอื่นเลื่อนขึ้น · ไม่เลือกไว้ให้แต่ติ๊กเพิ่มได้ · ปรับกลับแล้วเหมือนเดิม', async function () {
+    await login('admin@example.com');
+    await presentPage();
+    var award = Present.P.award;
+    /** "เลขคำขอ อันดับ" ทุกแถวของตาราง */
+    var cells = function (sel) { return $$(sel + ' tbody tr:not(.p-group)').map(function (r) { return /QA70-\w-\d+/.exec(r.querySelector('th').innerText)[0] + ' ' + r.querySelector('td.n').innerText.trim(); }); };
+    var here = function () { return cells('.pr-tbl'); };
+    var ids = function (list, ranked) { return list.filter(function (x) { return / —$/.test(x) !== ranked; }).map(function (x) { return x.split(' ')[0]; }); };
+    var same = async function (what) {
+      var mine = here();
+      await progressPage();
+      click('#p-refresh');
+      await waitFor(function () { return Progress.P.data && !Progress.P.loading && $('[data-aw="' + award + '"]'); }, 'โหลดหน้าติดตามใหม่', 15000);
+      click('[data-aw="' + award + '"]');
+      var there = cells('#card-rank');
+      assert(mine.length && mine.slice().sort().join() === there.slice().sort().join(), what + ' อันดับสองหน้าไม่ตรงกัน: ' + mine.slice(0, 4) + ' … กับ ' + there.slice(0, 4));
+      await presentPage();
+    };
+    /** เปิดสไลด์ของรายนี้ ปรับข้อคุณสมบัติข้อแรก แล้วคืนหัวสไลด์ภาพรวม */
+    var gate = async function (id, pass, why) {
+      var go = function (sel, v) { $(sel).value = String(v); $(sel).dispatchEvent(new Event('change')); };
+      click('#pr-start');
+      await waitFor(function () { return Present.P.deck && !Present.P.deck.loading; }, 'เริ่มนำเสนอ', 20000);
+      go('#pr-jump', Present.P.deck.apps.findIndex(function (a) { return a.id === id; }) + 1);
+      await waitFor(function () { var x = Present.P.det[id]; return x && x.state === 'ok'; }, 'โหลดรายละเอียด', 20000);
+      go('#pr-step', Present.P.det[id].steps.findIndex(function (s) { return s.kind === 'item' && s.x.type === 'gate'; }));
+      click('#pr-adj');
+      click('#pr-edit [data-f="pass:' + pass + '"]');
+      type('#pr-why', why);
+      click('#pr-save');
+      await waitFor(function () { return !$('#pr-edit') && $('.pr-saved'); }, 'บันทึกคุณสมบัติ', 15000);
+      go('#pr-step', 0);
+      var top = text('.pr-top');
+      presentKey('Escape');
+      await waitFor(function () { return !$('#pr-deck'); }, 'ออกจากโหมดนำเสนอ');
+      return top;
+    };
+    var before = here(), order = ids(before, true), first = order[0];
+    assert(order.length > 2, 'ข้อมูลจำลองต้องมีรายที่มีอันดับอย่างน้อย 3 ราย');
+    await same('ก่อนปรับ');
+    var top = await gate(first, 0, 'ทดสอบไม่ผ่านคุณสมบัติ');
+    assert(/ไม่ผ่านคุณสมบัติ/.test(top) && !/อันดับ/.test(top), 'หัวสไลด์ต้องไม่มีอันดับ: ' + top);
+    assert(ids(here(), true).join() === order.slice(1).join() && here()[0] === order[1] + ' 1', 'รายอื่นเลื่อนขึ้น: ' + here().slice(0, 3));
+    assert(ids(here(), false).indexOf(first) >= 0 && $('.pr-tbl .p-group'), 'รายที่ไม่ผ่านคุณสมบัติอยู่ท้ายใต้หัวข้อกลุ่ม');
+    await same('หลังปรับ');
+    click('#pr-top');
+    var want = Math.min(20, order.length - 1), box = '[data-pick="' + first + '"]';
+    assert(text('#pr-count') === String(want) && !$(box).checked, 'เลือกไว้ให้ ' + want + ' ราย ไม่รวมรายที่ไม่ผ่านคุณสมบัติ');
+    noOverflow();
+    click(box);
+    assert(text('#pr-count') === String(want + 1) && $(box).checked, 'ติ๊กเพิ่มเองได้');
+    top = await gate(first, 1, 'ทดสอบปรับกลับ');
+    assert(new RegExp('อันดับ\\s*1\\s*จาก\\s*' + order.length).test(top), 'ได้อันดับคืน: ' + top);
+    assert(here().join() === before.join(), 'ตารางกลับเป็นเหมือนเดิม: ' + here().slice(0, 3));
   });
 
   test('กรรมการเห็น "ความคืบหน้าของฉัน" เฉพาะงานตัวเอง ไม่เห็นผลเบื้องต้น', async function () {

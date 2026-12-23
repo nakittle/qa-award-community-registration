@@ -1,6 +1,6 @@
 <script>
 /* ===== โหมดนำเสนอต่อคณะกรรมการใหญ่ (KBS-105) — ผู้ดูแลและผู้บริหาร
-   เลือกประเภทรางวัลและสถานประกอบการ (ค่าเริ่มต้น 20 อันดับแรกที่ส่งผลแล้ว) แล้วเปิดสไลด์เต็มจอ
+   เลือกประเภทรางวัลและสถานประกอบการ (ค่าเริ่มต้น 20 อันดับแรกที่ส่งผลแล้ว ไม่รวมที่ไม่ผ่านคุณสมบัติ — KBS-138) แล้วเปิดสไลด์เต็มจอ
    ต่อ 1 ราย: ภาพรวม (ภาพประกอบ 3 ภาพ คะแนนรวม) → แบบฟอร์มประวัติ → ทุกข้อตามเกณฑ์พร้อมไฟล์แนบ (1 ข้อมีได้หลายหน้า) → สรุปคะแนน → ความเห็น (KBS-120)
    ไฟล์ทุกไฟล์โหลดผ่านเว็บแอป (apiPresentFile) เป็น blob ในหน้า ไม่มีลิงก์ Drive
    เอกสารแสดงหน้าละ 1 ชิ้น ซูมได้ถึง 400% · ผู้ดูแลปรับคะแนนของข้อได้จากแผงผล (KBS-134) ===== */
@@ -11,6 +11,7 @@ var Present = (function () {
   var ZOOMS = [1, 1.25, 1.5, 2, 3, 4]; // ระดับซูม (1 = พอดีจอ)
   var MAX_SIDE = 8192, MAX_AREA = 16e6; // พิกเซลของ canvas ที่วาด PDF (ใหญ่กว่านี้บางเครื่องได้ภาพว่าง) เกินแล้ววาดเท่าเพดานและยืดบนจอ
   var RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
+  var NOT_RANKED = '<span class="pr-cut">' + RESULT.notQualified + '</span>'; // แทนอันดับบนสไลด์
 
   // pick[award] = {id: true} ที่เลือกไว้ (จำแยกประเภท) · deck = กำลังนำเสนอ · det/F = รายละเอียดและไฟล์ที่โหลดแล้ว
   // det[id] = {state, award, ver, d, steps|msg, old (บันทึกแล้วแต่อ่านคะแนนใหม่ไม่ได้)} · F[fileId] = {state, app, url, mime, pages, doc (PDF), no (แสดงไม่ได้เพราะ)…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
@@ -56,6 +57,15 @@ var Present = (function () {
   function awardName(code) { return code + ' ' + R.AWARD_CHIP[code]; }
   function place(a) { return (a.province ? 'จ.' + a.province : 'ไม่ระบุจังหวัด') + (a.region ? ' · เขตสุขภาพที่ ' + a.region : ''); }
   function picked() { return P.data ? P.data.apps.filter(function (a) { return P.pick[P.award][a.id]; }) : []; }
+  /** เรียงและให้อันดับแบบเดียวกับหน้าติดตามการให้คะแนน (KBS-138): ไม่ผ่านคุณสมบัติ = ไม่มีอันดับ (rank 0) อยู่ท้าย ไม่ว่าคะแนนเท่าไร */
+  function rankApps(apps) {
+    var nq = function (a) { return a.result === 'notQualified' ? 1 : 0; };
+    apps.sort(function (x, y) { return nq(x) - nq(y) || y.total - x.total || (x.id < y.id ? -1 : 1); }); // เรียงแบบเดียวกับ apiPresentList
+    apps.forEach(function (a, i) { a.rank = nq(a) ? 0 : i + 1; });
+  }
+  function ranked() { return P.data.apps.filter(function (a) { return a.rank; }); }
+  /** {id: true} ของอันดับแรก ๆ ไม่เกิน DEFAULT_PICK ราย */
+  function topPick() { var s = {}; ranked().slice(0, DEFAULT_PICK).forEach(function (a) { s[a.id] = true; }); return s; }
   function resultChip(r) { return r ? '<span class="pr-res ' + esc(r) + '">' + (r === 'pass' ? icon('check-circle', 16) : icon('alert-circle', 16)) + esc(RESULT[r] || r) + '</span>' : ''; }
 
   /* ---------------- หน้าเลือก ---------------- */
@@ -63,20 +73,22 @@ var Present = (function () {
     return R.pageHead('นำเสนอคณะกรรมการ', 'นำเสนอผลการให้คะแนนทีละสถานประกอบการแบบเต็มจอ: ประวัติและภาพประกอบ ทุกข้อพร้อมไฟล์แนบ คะแนนล่าสุด และความเห็นกรรมการ · เฉพาะคำขอที่กรรมการส่งผลแล้ว', 'pr-reload', P.loading);
   }
   function listCard() {
-    var d = P.data, sel = P.pick[P.award], n = picked().length;
+    var d = P.data, sel = P.pick[P.award], n = picked().length, top = Math.min(DEFAULT_PICK, ranked().length);
     if (!d.apps.length) {
       return '<div class="s-card"><div class="s-empty">ยังไม่มีคำขอรางวัล ' + esc(awardName(P.award)) + ' ที่กรรมการส่งผลแล้ว</div></div>';
     }
     var rows = d.apps.map(function (a, i) {
       var on = !!sel[a.id];
-      return '<tr' + (on ? ' class="is-picked"' : '') + '><td class="pr-ck"><input type="checkbox" data-pick="' + esc(a.id) + '" id="pr-ck-' + esc(a.id) + '"' + (on ? ' checked' : '') + '></td>' +
-        '<td class="n tnum">' + (i + 1) + '</td>' +
+      var group = !a.rank && (!i || d.apps[i - 1].rank); // รายแรกที่ไม่มีอันดับ → แถวหัวข้อคั่นแบบหน้าติดตามการให้คะแนน
+      return (group ? '<tr class="p-group"><td colspan="6">ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่มีอันดับ ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร</td></tr>' : '') +
+        '<tr' + (on ? ' class="is-picked"' : '') + '><td class="pr-ck"><input type="checkbox" data-pick="' + esc(a.id) + '" id="pr-ck-' + esc(a.id) + '"' + (on ? ' checked' : '') + '></td>' +
+        '<td class="n tnum">' + (a.rank || '—') + '</td>' +
         '<th scope="row" class="r-name"><label for="pr-ck-' + esc(a.id) + '"><b>' + R.orNone(a.name) + '</b><small>' + esc(a.id) + ' · ' + esc(R.productLabel[a.product] || a.product) + '</small></label></th>' +
         '<td>' + esc(place(a)) + '</td><td class="n tnum"><b>' + fmt.d1(a.total) + '</b></td><td>' + resultChip(a.result) + '</td></tr>';
     }).join('');
     return '<section class="s-card" id="card-present" aria-labelledby="h-present"><div class="s-card-h"><div class="grow"><h2 id="h-present">เลือกสถานประกอบการที่จะนำเสนอ</h2>' +
       '<p>เรียงคะแนนกรรมการมากไปน้อย · เส้นได้รางวัล ' + fmt.n(d.threshold) + ' คะแนน · เลือกแล้ว <b id="pr-count">' + fmt.n(n) + '</b> จาก ' + fmt.n(d.apps.length) + ' ราย</p></div>' +
-      '<div class="pr-picks"><button class="btn btn-sm btn-ghost" type="button" id="pr-top">เลือก ' + fmt.n(Math.min(DEFAULT_PICK, d.apps.length)) + ' อันดับแรก</button>' +
+      '<div class="pr-picks"><button class="btn btn-sm btn-ghost" type="button" id="pr-top"' + (top ? '' : ' disabled') + '>เลือก ' + fmt.n(top) + ' อันดับแรก</button>' +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-pass">เฉพาะที่ผ่านเกณฑ์</button>' +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-none">ไม่เลือกเลย</button></div></div>' +
       '<div class="scroll table-scroll" tabindex="0" role="region" aria-label="รายชื่อสถานประกอบการ"><table class="s-tbl data-table compact pr-tbl"><caption class="sr">สถานประกอบการรางวัล ' + esc(awardName(P.award)) + ' ที่ส่งผลแล้ว</caption>' +
@@ -101,9 +113,8 @@ var Present = (function () {
     else if (el && el.isConnected === false && el.hasAttribute('data-award')) R.restoreFilter(el, 'data-award');
   }
   function setPick(mode) {
-    var s = {}, apps = P.data.apps;
-    if (mode === 'top') apps.slice(0, DEFAULT_PICK).forEach(function (a) { s[a.id] = true; });
-    if (mode === 'pass') apps.forEach(function (a) { if (a.result === 'pass') s[a.id] = true; });
+    var s = mode === 'top' ? topPick() : {};
+    if (mode === 'pass') P.data.apps.forEach(function (a) { if (a.result === 'pass') s[a.id] = true; });
     P.pick[P.award] = s;
     draw('#pr-' + mode);
   }
@@ -136,13 +147,14 @@ var Present = (function () {
     var award = P.award, ver = {};
     P.data = d;
     // อันดับจริงจากรายชื่อทั้งหมด (ลำดับในชุดที่เลือกนำเสนอเป็นอีกเรื่อง)
-    d.apps.forEach(function (a, i) { a.rank = i + 1; ver[a.id] = verOf(a); });
+    rankApps(d.apps);
+    d.apps.forEach(function (a) { ver[a.id] = verOf(a); });
     // รายละเอียดที่โหลดไว้ของประเภทนี้: กดโหลดใหม่ = ทิ้งทั้งหมด · ไม่เช่นนั้นทิ้งเฉพาะรายที่คะแนนเปลี่ยนหรือไม่อยู่ในรายชื่อแล้ว
     Object.keys(P.det).forEach(function (id) {
       var x = P.det[id];
       if (x.award === award && (again || x.ver !== ver[id])) dropApp(id);
     });
-    if (!P.pick[award]) { P.pick[award] = {}; d.apps.slice(0, DEFAULT_PICK).forEach(function (a) { P.pick[award][a.id] = true; }); }
+    if (!P.pick[award]) P.pick[award] = topPick();
     else Object.keys(P.pick[award]).forEach(function (id) { if (!d.apps.some(function (a) { return a.id === id; })) delete P.pick[award][id]; });
   }
   function load(again) {
@@ -190,8 +202,7 @@ var Present = (function () {
     var secs = d.sections.filter(function (x) { return x.max > 0; }).map(function (x) { return x.score; });
     if (!P.data || (a.total === d.total && a.result === d.result && String(a.secs) === String(secs))) return;
     a.total = d.total; a.result = d.result; a.secs = secs;
-    P.data.apps.sort(function (x, y) { return y.total - x.total || (x.id < y.id ? -1 : 1); }); // เรียงแบบเดียวกับ apiPresentList
-    P.data.apps.forEach(function (x, i) { x.rank = i + 1; });
+    rankApps(P.data.apps);
     P.det[a.id].ver = verOf(a);
     if (P.deck) draw();
   }
@@ -356,8 +367,8 @@ var Present = (function () {
     return '<button class="btn btn-ghost" type="button" data-file="' + esc(f.id) + '" aria-label="เปิดไฟล์ ' + esc(f.name) + '"' + (busy ? ' aria-busy="true" disabled' : '') + '>' + icon('external-link', 16) + '<span>เปิดไฟล์</span></button>';
   }
   function topLine(a, d, kind) {
-    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span><span>อันดับ <b class="tnum">' + a.rank + '</b> จาก ' + fmt.n(P.deck.of) +
-      '</span><span class="pr-kind">' + esc(kind) + '</span></div>' +
+    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span>' + (a.rank ? '<span>อันดับ <b class="tnum">' + a.rank + '</b> จาก ' + fmt.n(ranked().length) + '</span>' : NOT_RANKED) +
+      '<span class="pr-kind">' + esc(kind) + '</span></div>' +
       '<h2 class="pr-name" id="pr-title">' + R.orNone(d ? d.app.name : a.name) + '</h2>' +
       '<p class="pr-sub">' + esc([d && d.app.productName, R.productLabel[a.product] || a.product, place(a)].filter(Boolean).join(' · ')) + '</p>';
   }
@@ -468,7 +479,7 @@ var Present = (function () {
         D.loading ? '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดคะแนนล่าสุด…</div>' :
           '<p>สถานประกอบการที่นำเสนอ ' + fmt.n(n) + ' ราย · เส้นได้รางวัล ' + fmt.n(P.data.threshold) + ' คะแนน</p>' +
           '<ol class="pr-toc">' + D.apps.map(function (a, i) {
-            return '<li><button type="button" class="link-btn" data-jump="' + (i + 1) + '">' + R.orNone(a.name) + '</button> <span class="tnum">' + fmt.d1(a.total) + '</span></li>';
+            return '<li><button type="button" class="link-btn" data-jump="' + (i + 1) + '">' + R.orNone(a.name) + '</button> <span class="tnum">' + fmt.d1(a.total) + '</span>' + (a.rank ? '' : ' ' + NOT_RANKED) + '</li>';
           }).join('') + '</ol>') + '</div>';
   }
   function slideHtml(s, page) {
@@ -806,7 +817,7 @@ var Present = (function () {
   function openDeck() {
     var apps = picked();
     if (!apps.length) return;
-    P.deck = { apps: apps, of: P.data.apps.length, n: -1, k: 0, at: '', loading: true, back: document.activeElement, view: null };
+    P.deck = { apps: apps, n: -1, k: 0, at: '', loading: true, back: document.activeElement, view: null };
     var el = document.createElement('div');
     el.id = 'pr-deck';
     el.className = 'pr-deck';
@@ -854,7 +865,7 @@ var Present = (function () {
       Object.keys(P.det).forEach(function (id) { if (P.det[id].award === award) delete P.det[id]; }); // คะแนนรายข้ออ่านใหม่ทุกราย
       accept(d);
       draw();
-      D.apps = picked(); D.of = d.apps.length; D.loading = false;
+      D.apps = picked(); D.loading = false;
       if (!D.apps.length) { closeDeck(); return Staff.toast('รายที่เลือกไว้ถูกปลดล็อกแล้ว กรุณาเลือกใหม่', true); }
       if (D.apps.length < had) Staff.toast('ตัดออก ' + fmt.n(had - D.apps.length) + ' รายที่ถูกปลดล็อกแล้ว');
       drawSlide();
