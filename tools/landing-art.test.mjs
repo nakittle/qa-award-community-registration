@@ -31,18 +31,18 @@ function renderLanding(open = true, scenes = QA_SCENES, content = {}, settings =
 
 test('KBS-119 แต่ละส่วนเล่าคนละเรื่อง ไม่ใช้ภาพซ้ำ: สถานที่ ผู้คน และประเพณีของแต่ละถิ่น กับของชิ้นเล็กข้างหัวข้อ', () => {
   const html = renderLanding(true, QA_SCENES, { schedule: [{ title: 'เปิดรับ' }], news: [{ title: 'ข่าว' }], faq: [{ title: 'ถาม', detail: 'ตอบ' }] });
-  assert.deepEqual(Array.from(html.matchAll(/class="scene scene-(\w+)"/g), m => m[1]), ['hero', 'isan', 'ayutthaya', 'sukhothai']);
+  assert.deepEqual(Array.from(html.matchAll(/class="scene scene-(\w+)"/g), m => m[1]), ['hero', 'market', 'prepare', 'shop']);
   assert.deepEqual(Array.from(html.matchAll(/class="spot spot-(\w+)"/g), m => m[1]), ['kite', 'lantern', 'gong', 'fish']);
   const srcs = Array.from(html.matchAll(/(?:src|srcset)="(data:image\/webp;base64,[^"]+)"/g), m => m[1]);
   assert.equal(srcs.length, 9);
   assert.equal(new Set(srcs).size, 9, 'ห้ามมีภาพซ้ำในหน้าเดียว');
   assert.match(html, /<section class="hero"><picture class="scene scene-hero" aria-hidden="true"><source media="\(max-width: 767px\)" srcset="data:image\/webp/);
-  assert.match(html, /id="awards"[^]*?scene-isan[^]*?<h2>ประเภทรางวัล<\/h2>/);
-  assert.match(html, /id="prepare"[^]*?scene-ayutthaya[^]*?<h2>เอกสารที่ควรเตรียม<\/h2>/);
-  assert.match(html, /<section class="cta-band"><picture class="scene scene-sukhothai"[^]*เริ่มสมัครรางวัล/);
+  assert.match(html, /id="awards"[^]*?scene-market[^]*?<h2>ประเภทรางวัล<\/h2>/);
+  assert.match(html, /id="prepare"[^]*?scene-prepare[^]*?<h2>เอกสารที่ควรเตรียม<\/h2>/);
+  assert.match(html, /<section class="cta-band"><picture class="scene scene-shop"[^]*เริ่มสมัครรางวัล/);
   assert.match(html, /<h2>ขั้นตอนการสมัคร<\/h2><span class="spot spot-kite"/);
   assert.match(html, /<h2>คำถามที่พบบ่อย<\/h2><span class="spot spot-fish"/);
-  assert.match(renderLanding(false), /scene-sukhothai[^]*ติดตามใบสมัครของคุณ/);
+  assert.match(renderLanding(false), /scene-shop[^]*ติดตามใบสมัครของคุณ/);
   assert.doesNotMatch(read('src/js_landing.html') + css, /landing-art|art-trace|art-draw/);
   // โหลดไฟล์ภาพไม่ได้: หน้ายังครบ ไม่มีรูปแตก
   const bare = renderLanding(true, {});
@@ -62,13 +62,13 @@ test('KBS-145 ธีมประจำปีอยู่เฉพาะหน้
   const plain = renderLanding(true, QA_SCENES, {}, { heroTheme: '', heroTagline: 'คุณภาพ ปลอดภัย ใส่ใจสังคม' });
   assert.match(plain, /<p class="hero-tag">คุณภาพ ปลอดภัย ใส่ใจสังคม<\/p>/);
   assert.doesNotMatch(plain + renderLanding(), /hero-theme/);
-  // หน้าเข้าสู่ระบบและหน้าทำงานไม่แสดงธีม
-  for (const file of ['src/js_portal.html', 'src/js_form.html', 'src/js_core.html', 'src/js_about.html']) assert.doesNotMatch(read(file), /heroTheme/, file);
+  // หน้าเข้าสู่ระบบไม่แสดงธีม · หน้าอื่นที่แสดง (KBS-147) ทดสอบใน tools/theme-pages.test.mjs
+  for (const file of ['src/js_portal.html', 'src/js_core.html']) assert.doesNotMatch(read(file), /heroTheme|themeLine/, file);
   assert.match(css, /\.hero-theme \[lang="en"\] \{[^}]*font-family: var\(--font-display\)/);
   assert.match(css, /\.hero-theme \[lang="en"\] \+ span \{[^}]*color: var\(--inverse-text\)/, 'คำไทยอยู่บนพื้นกรมท่าด้วยสีตัวอักษรกลับด้าน');
 });
 
-test('KBS-119 ภาพเป็นของประดับ ฝังในหน้า ตรงกับต้นฉบับ ไม่เกิน 380 KB และระบบเจ้าหน้าที่ไม่ต้องโหลด', () => {
+test('KBS-119 ภาพเป็นของประดับ ฝังในหน้า ตรงกับต้นฉบับ ไม่เกิน 500 KB และระบบเจ้าหน้าที่ไม่ต้องโหลด', () => {
   const html = renderLanding();
   const art = Array.from(html.matchAll(/<picture[^]*?<\/picture>|<span class="spot[^]*?<\/span>/g), m => m[0]);
   assert.equal(art.length, 5, 'ฉาก 4 ภาพ + ว่าว (กำหนดการ ข่าว คำถาม ไม่มีเนื้อหาในเทสต์นี้)');
@@ -77,13 +77,14 @@ test('KBS-119 ภาพเป็นของประดับ ฝังใน�
     assert.match(a, /<img src="data:image\/webp;base64,[^"]+" alt=""/);
     assert.doesNotMatch(a, /https?:/);
   }
-  const files = { hero: 'trade', heroSmall: 'trade-small', isan: 'isan', ayutthaya: 'ayutthaya', sukhothai: 'sukhothai', kite: 'kite', lantern: 'lantern', gong: 'gong', fish: 'fish' };
+  const files = { hero: 'trade', heroSmall: 'trade-small', market: 'market', prepare: 'prepare', shop: 'shop', voyage: 'voyage', pier: 'pier', workshop: 'workshop', arrival: 'arrival', kite: 'kite', lantern: 'lantern', gong: 'gong', fish: 'fish' };
   assert.deepEqual(Object.keys(QA_SCENES), Object.keys(files));
   for (const [key, file] of Object.entries(files)) {
     assert.equal(QA_SCENES[key], 'data:image/webp;base64,' + readFileSync(new URL('../assets/landing/' + file + '.webp', import.meta.url)).toString('base64'), file + ': รัน npm run assets');
   }
   const bytes = Buffer.byteLength(read('src/landing_img.html'));
-  assert.ok(bytes < 380 * 1024, 'ภาพรวมกันไม่เกิน 380 KB (ตอนนี้ ' + bytes + ' ไบต์)');
+  // KBS-147: เพดานขึ้นจาก 380 เป็น 500 KB เพราะหน้าอื่นสี่จุดมีภาพของตัวเอง ไม่ตัดส่วนจากภาพเปิด
+  assert.ok(bytes < 500 * 1024, 'ภาพรวมกันไม่เกิน 500 KB (ตอนนี้ ' + bytes + ' ไบต์)');
   const index = read('src/index.html');
   assert.ok(index.indexOf("include('landing_img')") > 0 && index.indexOf("include('landing_img')") < index.indexOf("include('js_landing')"));
   assert.ok(!SHARED.includes('landing_img.html'));

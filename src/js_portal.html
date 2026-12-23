@@ -91,9 +91,10 @@ var Portal = (function () {
     });
   }
 
+  // แผงซ้ายของหน้าเข้าสู่ระบบ: คำขวัญเดิมเสมอ ไม่ใช้คำธีม · ภาพท่าเรือชุมชนเป็นของประดับที่ขอบล่าง เฉพาะจอกว้าง (KBS-147)
   function loginArt() {
     return '<div class="login-art">' + App.medal() +
-      '<div><strong>' + esc(B.settings.heroTitle) + '</strong><p>' + esc(B.settings.heroTagline) + '</p></div></div>';
+      '<div><strong>' + esc(B.settings.heroTitle) + '</strong><p>' + esc(B.settings.heroTagline) + '</p></div>' + Landing.scene('pier') + '</div>';
   }
 
   /** หน้าแรกขณะเปิดเฉพาะเจ้าหน้าที่ (KBS-113) */
@@ -254,7 +255,8 @@ var Portal = (function () {
       (period && (win.open || apps.length) ? '<p class="application-period">' + App.icon('calendar', 16) + esc(period) + '</p>' : '') +
       '</div><div class="app-header-actions">' + actions + '</div></header>';
     if (!apps.length) {
-      return header + '<div class="empty-state">' + App.icon('file-text', 32) + '<h2>ยังไม่มีใบสมัครในอีเมลนี้</h2>' +
+      // ยังไม่มีใบสมัคร (KBS-147): แถบกรมท่า ภาพโรงเรือนชุมชนอยู่ขวาเฉพาะจอกว้าง ข้อความเดิม
+      return header + '<div class="empty-state empty-start">' + Landing.scene('workshop') + App.icon('file-text', 32) + '<h2>ยังไม่มีใบสมัครในอีเมลนี้</h2>' +
         (win.open ? '<p>เลือกประเภทรางวัลด้านล่างเพื่อเริ่มสมัคร</p>' : '') + '</div>' + chooser();
     }
     var summary = '<dl class="request-summary" aria-label="สรุปใบสมัคร">' +
