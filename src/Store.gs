@@ -55,7 +55,9 @@ var STATUS_DRAFT = 'ร่าง';
 var STATUS_SUBMITTED = 'ส่งแล้ว';
 var STATUS_DELETED = 'ลบแล้ว'; // ผู้สมัครลบแบบร่างเอง: เหลือเลขคำขอ ประเภท อีเมล เวลา ข้อมูลอื่นล้างหมด (KBS-131)
 
-/** Google Sheet ที่เปิดไว้ใช้ตลอดช่วงที่ถือล็อก ({ss}) · null = ไม่ได้ถือล็อก เปิดใหม่ทุกครั้ง (KBS-89) */
+/**
+ * Google Sheet ที่เปิดไว้ใช้ตลอดช่วงที่ถือล็อก หรือตลอดช่วงอ่านต่อเนื่องของ sameSheet_ ({ss}) · null = เปิดใหม่ทุกครั้ง (KBS-89)
+ */
 var lockSs_ = null;
 
 function ss_() {
@@ -67,11 +69,24 @@ function ss_() {
   return ss;
 }
 
+/**
+ * อ่านหลายแท็บติดกันนอกล็อกด้วยการเปิดไฟล์ Sheet ครั้งเดียว (KBS-149: เปิดแต่ละครั้งใช้เวลา และแนบไฟล์ 1 ไฟล์เคยเปิด 4 ครั้งก่อนเข้าคิว)
+ * ใช้กับช่วงอ่านสั้น ๆ ที่ไม่มีงานช้าคั่นเท่านั้น · เข้าล็อกระหว่างนั้น withLock_ เปิดไฟล์ใหม่เองตามเดิม
+ */
+function sameSheet_(fn) {
+  if (lockSs_) return fn();
+  lockSs_ = {};
+  try { return fn(); } finally { lockSs_ = null; }
+}
+
 /** คำสั่งนี้เริ่มเขียนข้อมูลแล้ว → ส่งซ้ำเองไม่ได้ (guard_ ล้างค่าตอนเริ่มทุกคำสั่ง — KBS-94) */
 var wrote_ = false;
 
 /** รอคิวล็อกได้นานเท่านี้: 14 คนแนบไฟล์แรกพร้อมกันบนระบบจริงต้องรอเกิน 30 วินาที (KBS-89) */
 var LOCK_WAIT_MS = 60000;
+
+/** เวลาของล็อกครั้งล่าสุดในคำสั่งนี้ (มิลลิวินาที): รอคิว และถือล็อก — ใช้รายงานเวลาแต่ละช่วง (KBS-149) */
+var lockWaitMs_ = 0, lockHeldMs_ = 0;
 
 /**
  * อ่าน-แก้-เขียนแถวเดียวกันพร้อมกันไม่ได้ จึงล็อกเฉพาะช่วงที่อ่าน/เขียน Sheet (งาน Drive/อีเมลทำนอกล็อก)
@@ -81,8 +96,11 @@ var LOCK_WAIT_MS = 60000;
  */
 function withLock_(fn, waitMs) {
   getSettings_();
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(waitMs || LOCK_WAIT_MS)) {
+  var lock = LockService.getScriptLock(), asked = Date.now();
+  var got = lock.tryLock(waitMs || LOCK_WAIT_MS), since = Date.now();
+  lockWaitMs_ = since - asked;
+  lockHeldMs_ = 0;
+  if (!got) {
     var full = new Error('ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง');
     full.busy = true; // guard_ ดูก่อนว่าคำสั่งนี้เขียนอะไรไปแล้วหรือยัง (KBS-94)
     throw full;
@@ -93,7 +111,7 @@ function withLock_(fn, waitMs) {
     return fn();
   } finally {
     lockSs_ = null;
-    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); lockHeldMs_ = Date.now() - since; }
   }
 }
 
@@ -209,7 +227,39 @@ function findApp_(id) {
   throw new Error('แท็บใบสมัครกำลังถูกแก้ไข กรุณาลองใหม่อีกครั้ง');
 }
 
-/** คำขอของอีเมลนี้ (ไม่อ่านคอลัมน์ JSON ซึ่งใหญ่ — ใช้ทำรายการเท่านั้น) · withDeleted = รวมแบบร่างที่ผู้สมัครลบแล้ว */
+/**
+ * แถวใบสมัครโดยไม่อ่านคอลัมน์ JSON (ใหญ่ได้ถึง 45,000 ตัวอักษร) → {row, obj} หรือ null (KBS-149)
+ * hintRow = แถวที่เพิ่งพบคำขอนี้: ยังเป็นคำขอเดิมก็ไม่ต้องอ่านเลขคำขอทั้งคอลัมน์ · ไม่ใช่แล้ว (มีคนเรียงหรือลบแถว) ไล่หาใหม่
+ */
+function findAppLight_(id, hintRow) {
+  var sh = sheet_(SHEET_APPS), cols = APP_COLS.slice(0, APP_COLS.length - 1);
+  function at(row) {
+    var obj = rowToObj_(cols, sh.getRange(row, 1, 1, cols.length).getValues()[0]);
+    return String(obj.id) === String(id) ? { row: row, obj: obj } : null;
+  }
+  var hit = null;
+  if (hintRow >= 2) {
+    try { hit = at(hintRow); } catch (e) { hit = null; } // แถวเลยท้ายแท็บ (แถวถูกลบ)
+    if (hit) return hit;
+  }
+  for (var attempt = 0; attempt < 3; attempt++) {
+    var last = sh.getLastRow();
+    if (last < 2) return null;
+    var ids = sh.getRange(2, 1, last - 1, 1).getValues(), row = 0;
+    for (var i = 0; i < ids.length; i++) {
+      if (String(cellValue_(ids[i][0])) === String(id)) { row = i + 2; break; }
+    }
+    if (!row) return null;
+    hit = at(row);
+    if (hit) return hit;
+  }
+  throw new Error('แท็บใบสมัครกำลังถูกแก้ไข กรุณาลองใหม่อีกครั้ง');
+}
+
+/**
+ * คำขอของอีเมลนี้ (ไม่อ่านคอลัมน์ JSON ซึ่งใหญ่ — ใช้ทำรายการเท่านั้น) · withDeleted = รวมแบบร่างที่ผู้สมัครลบแล้ว
+ * แต่ละรายการมี row = แถวในแท็บตอนที่อ่าน (ใช้เป็น hintRow ของ findAppLight_)
+ */
 function appsByEmail_(email, withDeleted) {
   var sh = sheet_(SHEET_APPS);
   var last = sh.getLastRow();
@@ -220,7 +270,11 @@ function appsByEmail_(email, withDeleted) {
   var out = [];
   for (var i = 0; i < vals.length; i++) {
     if (String(cellValue_(vals[i][ei])).trim().toLowerCase() !== email) continue;
-    if (withDeleted || cellValue_(vals[i][si]) !== STATUS_DELETED) out.push(rowToObj_(cols, vals[i]));
+    if (withDeleted || cellValue_(vals[i][si]) !== STATUS_DELETED) {
+      var o = rowToObj_(cols, vals[i]);
+      o.row = i + 2;
+      out.push(o);
+    }
   }
   return out;
 }
@@ -293,6 +347,21 @@ function writeApp_(rowNum, obj) {
   }
   wrote_ = true;
   sh.getRange(rowNum, 1, 1, APP_COLS.length).setValues([objToRow_(APP_COLS, obj)]);
+}
+
+/**
+ * เขียนช่องเดียวของใบสมัคร (KBS-149: แนบไฟล์เปลี่ยนแค่จำนวนไฟล์ ไม่ต้องเขียนทั้งแถวซึ่งมีคอลัมน์ JSON)
+ * ตรวจเลขคำขอที่แถวก่อนเขียนเหมือน writeApp_
+ */
+function writeAppCell_(rowNum, id, key, value) {
+  var sh = sheet_(SHEET_APPS);
+  if (idAt_(sh, rowNum) !== String(id)) {
+    var again = findAppLight_(id);
+    if (!again) throw new Error('ไม่พบใบสมัคร ' + id + ' ในแท็บใบสมัคร (แถวอาจถูกลบ)');
+    rowNum = again.row;
+  }
+  wrote_ = true;
+  sh.getRange(rowNum, colIndex_(APP_COLS, key) + 1).setValue(cellSafe_(value));
 }
 
 function appendApp_(obj) {

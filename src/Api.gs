@@ -63,6 +63,13 @@ function ownApp_(email, id) {
   return hit;
 }
 
+/** ตรวจว่าแถว (จาก findAppLight_ หรือ appsByEmail_) เป็นใบสมัครของอีเมลนี้และยังไม่ถูกลบ — ข้อความเดียวกับ ownApp_ */
+function ownRow_(email, obj) {
+  if (!obj || String(obj.email).trim().toLowerCase() !== normEmail_(email)) throw new Error('ไม่พบใบสมัครนี้ในอีเมลของคุณ');
+  if (obj.status === STATUS_DELETED) throw new Error(DELETED_MSG);
+  return obj;
+}
+
 /**
  * เวลาแบบมีมิลลิวินาที — ใช้เป็นเลขเวอร์ชันของใบสมัครด้วย
  * ส่ง prev มาเพื่อรับประกันว่าค่าใหม่มากกว่าค่าเดิมเสมอ (กรณีบันทึกสองครั้งในมิลลิวินาทีเดียวกัน)
@@ -113,7 +120,7 @@ function apiLogin_(token, wantBoot) {
   return out;
 }
 
-/** terms = ฉบับข้อกำหนดที่กดยอมรับ (KBS-127) เก็บพร้อมเวลาไว้กับใบสมัคร */
+/** terms = ฉบับข้อกำหนดที่กดยอมรับ (KBS-127) เก็บพร้อมเวลาไว้กับใบสมัคร · ตอบ {id, app} */
 function apiCreateApp_(token, awardId, terms) {
   var e = sessionEmail_(token);
   var award = award_(awardId);
@@ -124,11 +131,19 @@ function apiCreateApp_(token, awardId, terms) {
     if (appsByEmail_(e).length >= MAX_APPS_PER_EMAIL) throw new Error('อีเมลนี้มีใบสมัครครบ ' + MAX_APPS_PER_EMAIL + ' รายการแล้ว กรุณาติดต่อผู้ดูแล');
     var id = nextAppId_(award);
     var now = nowIso_();
+    var data = { applicant: {}, answers: {}, consent: false, terms: { at: now, v: TERMS_VERSION } };
     appendApp_({
       id: id, award: award.id, status: STATUS_DRAFT, email: e, createdAt: now, updatedAt: now,
-      gates: '0/0', scoreLo: 0, scoreHi: 0, fileCount: 0, json: JSON.stringify({ applicant: {}, answers: {}, consent: false, terms: { at: now, v: TERMS_VERSION } })
+      gates: '0/0', scoreLo: 0, scoreHi: 0, fileCount: 0, json: JSON.stringify(data)
     });
-    return { id: id };
+    // app = สิ่งเดียวกับที่ apiGetApp_ จะตอบสำหรับใบที่เพิ่งสร้าง: หน้าเว็บเปิดฟอร์มได้เลย ไม่ต้องเรียกซ้ำอีกรอบ (KBS-149)
+    return {
+      id: id,
+      app: {
+        id: id, award: award.id, status: STATUS_DRAFT, createdAt: now, updatedAt: now, submittedAt: '',
+        data: data, files: {}, review: { stage: '', request: null, newFiles: [] }
+      }
+    };
   });
 }
 
@@ -557,10 +572,11 @@ function capKb_(key, defGb) {
 /**
  * พื้นที่ไฟล์ที่อัปโหลดแล้ว (KB) ทั้งระบบ และของอีเมลนี้ — นับไฟล์ที่ลบแล้วด้วย
  * (ไฟล์ที่ลบยังอยู่ในถังขยะของ Drive และกินพื้นที่บัญชีเจ้าของ 30 วัน · กันอัปโหลด-ลบวนจนถังขยะเต็ม)
+ * apps = ใบสมัครของอีเมลนี้รวมที่ลบแล้ว ถ้าอ่านมาแล้ว (ไม่อ่านแท็บใบสมัครซ้ำ — KBS-149)
  */
-function storageUsedKb_(email) {
+function storageUsedKb_(email, apps) {
   var mine = {};
-  appsByEmail_(email, true).forEach(function (a) { mine[String(a.id)] = true; });
+  (apps || appsByEmail_(email, true)).forEach(function (a) { mine[String(a.id)] = true; });
   var sh = sheet_(SHEET_FILES), last = sh.getLastRow(), total = 0, own = 0;
   if (last < 2) return { total: 0, email: 0 };
   var ai = colIndex_(FILE_COLS, 'appId'), si = colIndex_(FILE_COLS, 'sizeKb');
@@ -603,24 +619,18 @@ function warnStorageIfNeeded_(usedKb, capKb) {
  * (3) ล็อก บันทึกแถวไฟล์ — ช่วง (3) ไม่สำเร็จด้วยเหตุใดก็ตาม (ส่งแล้ว, เต็ม, ล็อกหมดเวลา, เขียน Sheet ไม่ได้)
  * ย้ายไฟล์ที่สร้างไปถังขยะ ไม่ให้ค้างใน Drive โดยไม่มีแถวอ้างอิง (KBS-37)
  * ไม่เปลี่ยน updatedAt ของคำขอ (ดู checkBase_)
+ * KBS-149 (วัดบนระบบจริง: ไฟล์ 20 KB ใช้ 5.7 วินาที เกือบทั้งหมดเป็นการอ่าน Sheet/Drive ซ้ำ):
+ *  - ช่วง (1) เปิดไฟล์ Sheet ครั้งเดียว อ่านแท็บใบสมัครครั้งเดียวใช้ทั้งตรวจสิทธิ์และนับพื้นที่
+ *  - ช่วง (2) จำโฟลเดอร์ของหมวดไว้ (slotFolderCached_) · ช่วง (3) อ่านแถวตรง ๆ ไม่อ่านคอลัมน์ JSON และเขียนเฉพาะช่องจำนวนไฟล์
+ *  - ตอบ ms = เวลาแต่ละช่วง (มิลลิวินาที) และจดลง log ของ Apps Script — มีแค่เลขคำขอ ขนาดไฟล์ และเวลา
+ * เนื้อไฟล์ไม่ถูกแตะ: ไบต์ที่เก็บ = ไบต์ที่ผู้สมัครเลือก
  */
 function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
-  var email = sessionEmail_(token);
-  mimeType = String(mimeType || '');
-  var type = own_(ALLOWED_MIME, mimeType);
-  if (!type) throw new Error(TYPE_MSG);
-  var b64 = String(base64 || '');
-  if (!b64) throw new Error('ไฟล์ว่างเปล่า');
-  if (b64.length * 3 / 4 > MAX_FILE_BYTES + 3) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
-  // ปิดรับสมัครแล้วส่งคำขอไม่ได้อยู่แล้ว จึงไม่รับไฟล์เพิ่ม (KBS-36) — ยกเว้นไฟล์ที่เจ้าหน้าที่ขอเพิ่ม (ตรวจในล็อก — KBS-51)
-  var w = applyWindow_();
-  var incomingKb = Math.max(1, Math.round(b64.length * 3 / 4 / 1024));
-  var totalCap = capKb_('maxTotalGb', 500), emailCap = capKb_('maxEmailGb', 5);
-  // พื้นที่ที่ใช้ไปอ่านนอกล็อก (อ่านทั้งแท็บไฟล์แนบ) — แนบพร้อมกันตอนใกล้เต็มอาจเกินได้ไม่กี่ไฟล์ ตามที่ยอมรับไว้แล้ว (KBS-36, KBS-110)
-  var used = storageUsedKb_(email);
+  var t0 = Date.now(), ms = {};
+  var email, type, b64, incomingKb, w, totalCap, emailCap, used;
 
-  function prepare(locked) {
-    var hit = ownApp_(email, id);
+  /** hit = {row, obj} · obj ไม่มีคอลัมน์ JSON ก็ได้ (ใช้ตอนตรวจนอกล็อก) */
+  function prepare(hit, locked) {
     var award = award_(hit.obj.award);
     var slot = slotInfo_(award, slotKey);
     if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
@@ -645,14 +655,36 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
       hit.obj.folder = folder.getUrl();
       writeApp_(hit.row, hit.obj);
     }
-    return { slot: slot, folderId: fid, award: award, usedKb: used.total, obj: { id: hit.obj.id, name: hit.obj.name, province: hit.obj.province } };
+    return { slot: slot, folderId: fid, award: award, usedKb: used.total, row: hit.row, obj: { id: hit.obj.id, name: hit.obj.name, province: hit.obj.province } };
   }
+  // ช่วงอ่านนอกล็อก เปิดไฟล์ Sheet ครั้งเดียว: ค่าตั้งค่า · แท็บใบสมัคร (ครั้งเดียว ใช้ทั้งตรวจสิทธิ์และนับพื้นที่) · แท็บไฟล์แนบ
+  // พื้นที่ที่ใช้ไปอ่านนอกล็อก (อ่านทั้งแท็บไฟล์แนบ) — แนบพร้อมกันตอนใกล้เต็มอาจเกินได้ไม่กี่ไฟล์ ตามที่ยอมรับไว้แล้ว (KBS-36, KBS-110)
   // มีโฟลเดอร์แล้ว = แค่อ่าน ไม่ต้องรอคิว: สถานะ การขอเอกสาร และจำนวนไฟล์ตรวจซ้ำในล็อกตอนบันทึกแถวอยู่แล้ว (KBS-148)
-  var prep = prepare(false) || withLock_(function () { return prepare(true); });
+  var prep = sameSheet_(function () {
+    email = sessionEmail_(token); // เว็บยังเปิดเฉพาะเจ้าหน้าที่ หรือ session ไม่อยู่ในแคช ก็อ่านแท็บด้วยไฟล์ที่เปิดครั้งเดียวกันนี้
+    mimeType = String(mimeType || '');
+    type = own_(ALLOWED_MIME, mimeType);
+    if (!type) throw new Error(TYPE_MSG);
+    b64 = String(base64 || '');
+    if (!b64) throw new Error('ไฟล์ว่างเปล่า');
+    if (b64.length * 3 / 4 > MAX_FILE_BYTES + 3) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
+    incomingKb = Math.max(1, Math.round(b64.length * 3 / 4 / 1024));
+    // ปิดรับสมัครแล้วส่งคำขอไม่ได้อยู่แล้ว จึงไม่รับไฟล์เพิ่ม (KBS-36) — ยกเว้นไฟล์ที่เจ้าหน้าที่ขอเพิ่ม (ตรวจในล็อก — KBS-51)
+    w = applyWindow_();
+    totalCap = capKb_('maxTotalGb', 500);
+    emailCap = capKb_('maxEmailGb', 5);
+    var mine = appsByEmail_(email, true);
+    var own = mine.filter(function (a) { return String(a.id) === String(id); })[0];
+    ownRow_(email, own);
+    used = storageUsedKb_(email, mine);
+    return prepare({ row: own.row, obj: own }, false);
+  }) || withLock_(function () { return prepare(ownApp_(email, id), true); });
+  ms.check = Date.now() - t0;
 
   wrote_ = false; // ช่วงแรกเขียนแค่ลิงก์โฟลเดอร์ ส่งซ้ำแล้วใช้โฟลเดอร์เดิม
   id = prep.obj.id; // เลขคำขอจากแท็บ ไม่ใช่ค่าที่หน้าเว็บส่งมา (KBS-73)
 
+  var t1 = Date.now();
   var bytes = Utilities.base64Decode(b64);
   if (!bytes.length) throw new Error('ไฟล์ว่างเปล่า');
   if (bytes.length > MAX_FILE_BYTES) throw new Error('ไฟล์ใหญ่เกิน 10 MB');
@@ -663,7 +695,7 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   var name = safeFileName_(fileName, realMime);
   var target;
   try {
-    target = slotFolder_(prep.obj, prep.award, prep.slot, prep.folderId);
+    target = slotFolderCached_(prep.obj, prep.award, prep.slot, prep.folderId);
   } catch (err) {
     if (err && err.adminAlert) ownApp_(email, id); // โฟลเดอร์หายเพราะลบใบสมัครจากอีกหน้าจอ: บอกตามนั้น ไม่เตือนผู้ดูแล (KBS-131)
     throw err;
@@ -676,8 +708,16 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
   wrote_ = true;
   var recorded = false, started = false, result;
   try {
+    // ลิงก์และ id ของไฟล์ขอจาก Drive ก่อนเข้าคิว ไม่ให้คนอื่นรอ (KBS-149)
+    var rec = {
+      appId: id, item: prep.slot.item, slot: slotKey, slotLabel: prep.slot.label, name: name,
+      sizeKb: Math.max(1, Math.round(bytes.length / 1024)), url: file.getUrl(), fileId: file.getId(),
+      uploadedAt: '', state: 'ใช้งาน'
+    };
+    ms.drive = Date.now() - t1;
     result = withLock_(function () {
-      var hit = ownApp_(email, id);
+      var hit = findAppLight_(id, prep.row);
+      ownRow_(email, hit && hit.obj);
       if (hit.obj.status === STATUS_SUBMITTED) docReqUploadCheck_(hit.obj, prep.slot); // เจ้าหน้าที่อาจยกเลิกการขอระหว่างอัปโหลด
       // ตรวจจำนวนซ้ำ: อีกหน้าจออาจแนบไฟล์พร้อมกันจนเต็มระหว่างที่สร้างไฟล์นี้ (พื้นที่รวมไม่ตรวจซ้ำ: เกินได้ไม่กี่ไฟล์ แลกกับไม่ต้องอ่านทั้งแท็บในล็อก)
       else if (Number(hit.obj.fileCount || 0) >= MAX_FILES_PER_APP) throw new Error(FILE_LIMIT_MSG);
@@ -686,16 +726,11 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
         file.moveTo(slotFolder_(hit.obj, prep.award, prep.slot, prep.folderId));
         if (file.isTrashed()) file.setTrashed(false);
       }
-      var rec = {
-        appId: id, item: prep.slot.item, slot: slotKey, slotLabel: prep.slot.label, name: name,
-        sizeKb: Math.max(1, Math.round(bytes.length / 1024)), url: file.getUrl(), fileId: file.getId(),
-        uploadedAt: nowIso_(), state: 'ใช้งาน'
-      };
+      rec.uploadedAt = nowIso_();
       // นับก่อน บันทึกแถวไฟล์ทีหลัง: ถ้าเขียนแถวไฟล์ไม่สำเร็จ จำนวนเกินไป 1 (บันทึกครั้งถัดไปนับใหม่ให้) ดีกว่ามีแถวที่ชี้ไฟล์ในถังขยะ
-      var obj = hit.obj;
-      obj.fileCount = Number(obj.fileCount || 0) + 1;
       started = true;
-      writeApp_(hit.row, obj);
+      // เขียนเฉพาะช่องจำนวนไฟล์: อีกหน้าจอที่เพิ่งบันทึกข้อมูลจึงไม่ถูกแตะเลย (KBS-149 เดิมเขียนทั้งแถวรวมคอลัมน์ JSON)
+      writeAppCell_(hit.row, id, 'fileCount', Number(hit.obj.fileCount || 0) + 1);
       sheet_(SHEET_FILES).appendRow(objToRow_(FILE_COLS, rec));
       recorded = true;
       return { slot: slotKey, file: { id: rec.fileId, name: rec.name, sizeKb: rec.sizeKb } };
@@ -704,9 +739,15 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     if (!recorded && trashQuietly_(file) && !started) wrote_ = false; // ไม่เหลืออะไรค้าง ส่งซ้ำได้ (KBS-94)
     throw err;
   }
+  ms.wait = lockWaitMs_;
+  ms.save = lockHeldMs_;
   try {
     warnStorageIfNeeded_(prep.usedKb + Math.max(1, Math.round(bytes.length / 1024)), totalCap); // ส่งอีเมลหลังปลดล็อก
   } catch (err) { console.warn('storage warning failed: ' + err); } // ไฟล์บันทึกแล้ว: ห้ามตอบว่าล้ม ผู้สมัครจะแนบซ้ำ (KBS-94)
+  ms.total = Date.now() - t0;
+  // เวลาแต่ละช่วงของการแนบไฟล์ (KBS-149): ไม่มีชื่อ อีเมล หรือชื่อไฟล์ของผู้สมัคร
+  try { console.log(JSON.stringify({ op: 'upload', app: id, kb: rec.sizeKb, ms: ms })); } catch (err) { /* จด log ไม่ได้ ไฟล์ก็ยังบันทึกแล้ว */ }
+  result.ms = ms;
   return result;
 }
 
