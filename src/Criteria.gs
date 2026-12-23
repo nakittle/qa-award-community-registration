@@ -50,6 +50,10 @@ var QA_ECON_OPTIONS = [
 function qaFile_(key, label, required) {
   return { key: key, label: label, required: !!required };
 }
+/** ใบอนุญาตสถานที่ผลิต (A 1.2 · P, E 1.1) — optionalFor = ประเภทผลิตภัณฑ์ที่ไม่บังคับ อ่านผ่าน qaFileRequired (KBS-136) */
+function qaSiteLicenseFile_(key) {
+  return { key: key, label: 'ใบอนุญาตสถานที่ผลิต', required: true, optionalFor: ['cosmetic', 'hazard'], hint: 'เครื่องสำอางและวัตถุอันตรายไม่บังคับ' };
+}
 
 var QA_SITE_REFS = {
   '1': {
@@ -204,7 +208,7 @@ var QA_AWARDS = {
             desc: 'ใบอนุญาตสถานที่ผลิตและผลิตภัณฑ์ที่ยังไม่หมดอายุ พร้อมผลตรวจประเมินสถานที่ผลิตย้อนหลังไม่เกิน 1 ปี นับถึงวันที่เปิดรับสมัคร',
             byType: QA_LICENSE_NOTE,
             files: [
-              qaFile_('1.2a', 'ใบอนุญาตสถานที่ผลิต', true),
+              qaSiteLicenseFile_('1.2a'),
               qaFile_('1.2b', 'ใบอนุญาต / จดทะเบียน / จดแจ้ง ผลิตภัณฑ์', true),
               qaFile_('1.2c', 'ผลการตรวจประเมินสถานที่ผลิต (ย้อนหลังไม่เกิน 1 ปี)', true)
             ] },
@@ -520,7 +524,7 @@ var QA_AWARDS = {
               hazard: 'บันทึกการตรวจสถานที่ผลิต F-CH4-31 + ใบรับแจ้งข้อเท็จจริง'
             },
             files: [
-              qaFile_('1.1a', 'ใบอนุญาตสถานที่ผลิต', true),
+              qaSiteLicenseFile_('1.1a'),
               qaFile_('1.1b', 'ใบอนุญาต / เลขสารบบ / จดแจ้ง ของผลิตภัณฑ์ที่ส่งประกวด', true)
             ] },
           { id: '1.2', type: 'gate', title: 'ผลิตจากสถานประกอบการที่ผ่านเกณฑ์มาตรฐาน',
@@ -718,7 +722,7 @@ var QA_AWARDS = {
               hazard: 'บันทึกการตรวจสถานที่ผลิต F-CH4-31 + ใบรับแจ้งข้อเท็จจริง'
             },
             files: [
-              qaFile_('1.1a', 'ใบอนุญาตสถานที่ผลิต', true),
+              qaSiteLicenseFile_('1.1a'),
               qaFile_('1.1b', 'ใบอนุญาต / เลขสารบบ / จดแจ้ง ของผลิตภัณฑ์ที่ส่งเข้าคัดเลือก', true)
             ] },
           { id: '1.2', type: 'gate', title: 'ผลิตจากสถานประกอบการที่ผ่านเกณฑ์มาตรฐาน',
@@ -1086,8 +1090,18 @@ function qaItemResult(item, ans, ctx, pctTable) {
   return res;
 }
 
+/** ช่องข้อมูลผู้สมัครที่ไม่ต้องกรอกตามประเภทผลิตภัณฑ์: เครื่องสำอางและวัตถุอันตรายไม่บังคับเลขที่ใบอนุญาตสถานที่ผลิต (KBS-136) */
+function qaApplicantOptional(key, ap) {
+  return key === 'siteLicense' && !!ap && ['cosmetic', 'hazard'].indexOf(ap.productType) >= 0;
+}
+
+/** ช่องแนบไฟล์นี้บังคับกับประเภทผลิตภัณฑ์นี้ไหม (KBS-136) */
+function qaFileRequired(file, productType) {
+  return !!file.required && (file.optionalFor || []).indexOf(productType) < 0;
+}
+
 /** ตรวจข้อ gate → {ok, reason} */
-function qaGateResult(item, ans, files) {
+function qaGateResult(item, ans, files, productType) {
   var a = ans || {};
   if (item.options && item.options.length) {
     if (!a.choice) return { ok: false, reason: 'ยังไม่ได้เลือกตัวเลือก' };
@@ -1096,7 +1110,7 @@ function qaGateResult(item, ans, files) {
   var fl = item.files || [];
   for (var j = 0; j < fl.length; j++) {
     if (fl[j].profile) continue; // ไฟล์ขั้นข้อมูลผู้สมัคร แจ้งผ่าน missingProfile ที่เดียว (KBS-109)
-    if (fl[j].required && !((files || {})[fl[j].key] || []).length) return { ok: false, reason: 'ยังไม่ได้แนบ: ' + fl[j].label };
+    if (qaFileRequired(fl[j], productType) && !((files || {})[fl[j].key] || []).length) return { ok: false, reason: 'ยังไม่ได้แนบ: ' + fl[j].label };
   }
   return { ok: true };
 }
@@ -1111,7 +1125,7 @@ function qaSummary(award, data, refMs, pctTable) {
     for (var i = 0; i < sec.items.length; i++) {
       var it = sec.items[i];
       if (it.type === 'gate') {
-        var g = qaGateResult(it, answers[it.id], files);
+        var g = qaGateResult(it, answers[it.id], files, ap.productType);
         out.gates.total++;
         if (g.ok) out.gates.ok++; else out.gates.issues.push({ id: it.id, reason: g.reason });
         if (g.disqualify) out.disqualify.push(it.id);
@@ -1125,7 +1139,7 @@ function qaSummary(award, data, refMs, pctTable) {
       if (r.invalid) out.invalidAnswers.push(it.id);
       if (it.requireAnswer && !r.answered && !r.invalid) out.unansweredRequired.push(it.id);
       var fl = it.files || [];
-      for (var f = 0; f < fl.length; f++) if (fl[f].required && !fl[f].profile && !(files[fl[f].key] || []).length) out.missingRequiredFiles.push(it.id + ' ' + fl[f].label);
+      for (var f = 0; f < fl.length; f++) if (qaFileRequired(fl[f], ap.productType) && !fl[f].profile && !(files[fl[f].key] || []).length) out.missingRequiredFiles.push(it.id + ' ' + fl[f].label);
     }
     out.lo += sr.lo; out.hi += sr.hi; out.max += sec.max;
     out.sections.push(sr);

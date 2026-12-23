@@ -373,6 +373,19 @@
     clearToast();
   });
 
+  test('KBS-136 เลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่บังคับ เลือกอาหารหรือสมุนไพรแล้วบังคับ', async function () {
+    var field = function () { return $('[data-ap="siteLicense"]').closest('.field'); };
+    var pick = async function (t) { click('input[data-ap="productType"][value="' + t + '"]'); await waitFor(function () { return $('input[data-ap="productType"][value="' + t + '"]').checked; }, 'เลือก ' + t); };
+    for (var t of ['cosmetic', 'hazard', 'food', 'herb']) {
+      await pick(t);
+      var must = t === 'food' || t === 'herb';
+      assert(!!field().querySelector('.req') === must, t + ': เครื่องหมายบังคับไม่ตรง');
+      assert(($('[data-ap="siteLicense"]').getAttribute('aria-required') === 'true') === must, t + ': aria-required ไม่ตรง');
+      assert(/เครื่องสำอางและวัตถุอันตรายไม่บังคับ/.test(field().textContent), t + ': ไม่มีคำแนะนำใต้ช่อง');
+      assert(qaFileRequired(App.award('annual').sections[0].items[1].files[0], t) === must, t + ': ไฟล์ใบอนุญาตสถานที่ผลิต');
+    }
+  });
+
   test('KBS-98 วันที่กรอกเป็น วัน / เดือนไทย / ปี พ.ศ. · ระบบเก็บเป็น ค.ศ. เหมือนเดิม · ไม่มีวันที่ที่ไม่มีจริง', async function () {
     function pick(sel, v) { var e = $(sel); assert(e, 'ไม่พบ ' + sel); e.value = String(v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }
     var g = '#ap-establishedDate-g';
