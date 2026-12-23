@@ -457,11 +457,11 @@ test('ยังไม่ใส่ adminEmails หรือส่งอีเม�
 /* ---------------- เลขคำขอหลังล้างข้อมูลทดสอบ ---------------- */
 
 test('ลืมล้างแท็บใดแท็บหนึ่งแล้วเริ่มนับเลขใหม่ → ข้ามเลขที่ยังมีแถวค้าง ผู้สมัครจริงไม่เห็นไฟล์หรือสถานะของคำขอทดสอบ', () => {
-  const tabs = { 'ไฟล์แนบ': 0, 'การให้คะแนน': 0, 'ประวัติการให้คะแนน': 3, 'ขอเอกสารเพิ่ม': 0 };
+  const tabs = { 'ไฟล์แนบ': 0, 'การให้คะแนน': 0, 'ประวัติการให้คะแนน': 3, 'ขอเอกสารเพิ่ม': 0, 'ตรวจประวัติคดี': 0 };
   for (const [name, idCol] of Object.entries(tabs)) {
     const { g, tok, id } = setup();
     assert.equal(id, 'QA70-A-0001');
-    const C = g.ctx, cols = { 'ไฟล์แนบ': C.FILE_COLS, 'การให้คะแนน': C.REVIEW_COLS, 'ประวัติการให้คะแนน': C.REVIEW_LOG_COLS, 'ขอเอกสารเพิ่ม': C.DOC_REQ_COLS }[name];
+    const C = g.ctx, cols = { 'ไฟล์แนบ': C.FILE_COLS, 'การให้คะแนน': C.REVIEW_COLS, 'ประวัติการให้คะแนน': C.REVIEW_LOG_COLS, 'ขอเอกสารเพิ่ม': C.DOC_REQ_COLS, 'ตรวจประวัติคดี': C.CASE_COLS }[name];
     const sh = g.sheets.get(name) || C.ss_().insertSheet(name);
     if (!sh.rows.length) sh.appendRow(cols.map((c) => c[1]));
     for (const old of ['QA70-A-0001', 'QA70-A-0002']) sh.rows.push(cols.map((c, i) => (i === idCol ? old : 'x')));

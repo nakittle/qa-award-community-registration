@@ -23,7 +23,7 @@ function apiPresentList(token, awardCode, opts) {
       return { id: a.id, name: a.name || '', product: a.product, province: a.province, region: a.province ? qaRegionOf_(a.province) : 0,
         total: a.total, result: a.result || '', upd: a.upd || '', secs: (a.secs || []).map(function (s) { return s[1]; }) };
     });
-  var nq = function (a) { return a.result === 'notQualified' ? 1 : 0; };
+  var nq = function (a) { return a.result === 'notQualified' ? 2 : a.result === 'casePending' ? 1 : 0; }; // รอตรวจประวัติคดีก็ยังไม่มีอันดับ (KBS-142)
   apps.sort(function (x, y) { return nq(x) - nq(y) || y.total - x.total || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0); });
   return {
     generatedAt: full.generatedAt, award: { code: award.code, title: award.title, short: award.short },
@@ -100,6 +100,7 @@ function apiPresentApp(token, appId) {
   var ax = presentAccess_(token, appId);
   var items = readJson_(ax.rec.obj.items), canEdit = ax.staff.role === 'admin';
   if (!items || typeof items !== 'object' || Array.isArray(items)) throw new Error('อ่านคะแนนของคำขอ ' + ax.id + ' ไม่ได้ กรุณาแจ้งผู้ดูแลระบบ');
+  items = caseMerge_(ax.award, items, ax.kase);
   var files = reviewFilesMap_(ax.id, docReqFirstAt_(docReqRows_(ax.tabs.docs, ax.id)));
   var self = reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt), slots = reviewSlots_(ax.award, ax.data, files, ax.app.submittedAt);
   var sum = reviewSummary_(ax.award, items, ax.productType);
@@ -130,7 +131,8 @@ function apiPresentApp(token, appId) {
           out.dq = !!(r && r.disqualify);
           out.self = { lo: s.lo || 0, hi: s.hi || 0, answered: !!s.answered };
         }
-        if (canEdit) out.edit = presentEdit_(it, v, ax.productType);
+        if (it.adminCheck) out.byAdmin = v ? 'done' : 'wait'; // แก้ที่เมนู "ตรวจประวัติคดี" ไม่ใช่บนสไลด์
+        else if (canEdit) out.edit = presentEdit_(it, v, ax.productType);
         return out;
       })
     };

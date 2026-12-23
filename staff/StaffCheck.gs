@@ -93,7 +93,7 @@ function checkAppTabs_(p) {
 
 function checkReviewTabs_(p) {
   var ss = staffSs_(), missing = [];
-  [[SHEET_REVIEWS, REVIEW_COLS], [SHEET_REVIEW_LOG, REVIEW_LOG_COLS], [SHEET_DOC_REQ, DOC_REQ_COLS]].forEach(function (t) {
+  [[SHEET_REVIEWS, REVIEW_COLS], [SHEET_REVIEW_LOG, REVIEW_LOG_COLS], [SHEET_DOC_REQ, DOC_REQ_COLS], [SHEET_CASES, CASE_COLS]].forEach(function (t) {
     var sh = ss.getSheetByName(t[0]);
     if (!sh || sh.getLastRow() === 0) { missing.push('"' + t[0] + '"'); return; }
     var plan = tabColsPlan_(sh, t[1]);
@@ -247,7 +247,7 @@ function checkDashboards_(p) {
 /** แถวที่ไม่สอดคล้องกับใบสมัครหรือรายชื่อเจ้าหน้าที่ เช่น แถวทดสอบที่ลืมลบ */
 function checkAssignments_(p) {
   var ss = staffSs_(), tabs = {};
-  var shifted = [[SHEET_REVIEWS, REVIEW_COLS], [SHEET_REVIEW_LOG, REVIEW_LOG_COLS], [SHEET_DOC_REQ, DOC_REQ_COLS]].some(function (t) {
+  var shifted = [[SHEET_REVIEWS, REVIEW_COLS], [SHEET_REVIEW_LOG, REVIEW_LOG_COLS], [SHEET_DOC_REQ, DOC_REQ_COLS], [SHEET_CASES, CASE_COLS]].some(function (t) {
     var sh = ss.getSheetByName(t[0]);
     if (!sh || sh.getLastRow() < 2) return false;
     tabs[t[0]] = sh;
@@ -275,7 +275,7 @@ function checkAssignments_(p) {
   say(SHEET_REVIEWS, away, 'กรรมการปิดใช้งานหรือไม่อยู่ในรายชื่อ — มอบหมายใหม่');
   say(SHEET_REVIEWS, odd, 'อ่านช่อง "สถานะ" ไม่ออก — ระบบถือว่ายังไม่เริ่ม');
   if (ss.getSheetByName(SHEET_FILES)) tabs[SHEET_FILES] = sheet_(SHEET_FILES);
-  [[SHEET_FILES, FILE_COLS], [SHEET_REVIEW_LOG, REVIEW_LOG_COLS], [SHEET_DOC_REQ, DOC_REQ_COLS]].forEach(function (t) {
+  [[SHEET_FILES, FILE_COLS], [SHEET_REVIEW_LOG, REVIEW_LOG_COLS], [SHEET_DOC_REQ, DOC_REQ_COLS], [SHEET_CASES, CASE_COLS]].forEach(function (t) {
     var sh = tabs[t[0]], lost = [];
     if (!sh || sh.getLastRow() < 2) return;
     sh.getRange(2, colIndex_(t[1], 'appId') + 1, sh.getLastRow() - 1, 1).getValues().forEach(function (r, i) {

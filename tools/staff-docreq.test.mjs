@@ -4,6 +4,7 @@ process.env.TZ = 'Asia/Bangkok';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeStaffGas } from './staff-files.mjs';
+import { allClean } from './case-helper.mjs';
 import { seedState } from './seed.mjs';
 
 const END_DAY = '2026-12-18';
@@ -15,6 +16,7 @@ const APP = SENT.find((m) => m.award === 'A');
 async function staffGas() {
   const g = await makeStaffGas({ fakeClock: true });
   g.importState(JSON.parse(STATE));
+  allClean(g);
   g.clock.offset = Date.parse(END_DAY + 'T12:00:00+07:00') - Date.now();
   g.sheets.get('เจ้าหน้าที่').rows.push(['other@example.com', 'ทดสอบ กรรมการ อื่น', 'reviewer', '', 'TRUE', '']);
   return g;
@@ -111,6 +113,7 @@ test('ขอเอกสาร: บันทึกแท็บ "ขอเอก�
   const award = g.ctx.QA_AWARDS.annual;
   const items = {};
   for (const s of award.sections) for (const it of s.items) {
+    if (it.adminCheck) continue; // ข้อของผู้ดูแล (KBS-142)
     if (it.type === 'gate') items[it.id] = { pass: true };
     else if (it.type === 'checks') items[it.id] = { checks: it.options.map((x) => x.id) };
     else if (it.type === 'level') items[it.id] = { level: it.levels[0].id, score: it.levels[0].hi, note: 'ทดสอบ' };

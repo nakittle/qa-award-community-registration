@@ -4,6 +4,7 @@ process.env.TZ = 'Asia/Bangkok';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeStaffGas } from './staff-files.mjs';
+import { allClean } from './case-helper.mjs';
 import { seedState } from './seed.mjs';
 
 const END_DAY = '2026-12-18';
@@ -15,6 +16,7 @@ const firstOf = (code) => SENT.find((m) => m.award === code);
 async function staffGas() {
   const g = await makeStaffGas({ fakeClock: true });
   g.importState(JSON.parse(STATE));
+  allClean(g);
   g.clock.offset = Date.parse(END_DAY + 'T12:00:00+07:00') - Date.now();
   g.sheets.get('เจ้าหน้าที่').rows.push(['other@example.com', 'ทดสอบ กรรมการ อื่น', 'reviewer', '', 'TRUE', '']);
   return g;
@@ -46,6 +48,7 @@ async function setup(code = 'A') {
 function full(award, pick = 'top') {
   const out = {};
   for (const s of award.sections) for (const it of s.items) {
+    if (it.adminCheck) continue; // ข้อของผู้ดูแล (KBS-142)
     if (it.type === 'gate') out[it.id] = { pass: true };
     else if (it.type === 'checks') out[it.id] = { checks: pick === 'top' ? it.options.map((o) => o.id) : [it.options[it.options.length - 1].id] };
     else if (it.type === 'level') { const lv = it.levels[pick === 'top' ? 0 : it.levels.length - 1]; out[it.id] = { level: lv.id, score: pick === 'top' ? lv.hi : lv.lo, note: 'ทดสอบ' }; }
@@ -59,7 +62,7 @@ test('เปิดคำขอ: เฉพาะกรรมการที่ไ
   assert.equal(open.app.id, app.id);
   assert.equal(open.app.award, 'A');
   assert.equal(open.review.status, 'todo');
-  assert.deepEqual(open.review.items, {});
+  assert.deepEqual(open.review.items, { 1.6: { pass: true } }, 'ยังไม่มีคะแนน มีแค่ผลตรวจประวัติคดีของผู้ดูแล');
   assert.ok(open.review.updatedAt);
   assert.equal(open.canEdit, true);
   for (const k of ['phone', 'coordinator', 'email']) assert.equal(k in open.app.applicant, false, 'ไม่ส่ง ' + k);

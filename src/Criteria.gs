@@ -263,7 +263,7 @@ var QA_AWARDS = {
             desc: 'หลักฐานการผลิตเพื่อจำหน่ายในประเทศ และระยะเวลาประกอบการติดต่อกันอย่างน้อย 2 ปี',
             files: [qaFile_('1.5a', 'หลักฐานการจำหน่ายและระยะเวลาประกอบการ', true)] },
           { id: '1.6', type: 'gate', title: 'ไม่เคยถูกดำเนินคดี (คดีสิ้นสุด) หรือถูกกล่าวหาตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี',
-            desc: QA_CASE_DESC, phoNotice: true,
+            desc: QA_CASE_DESC, phoNotice: true, adminCheck: true,
             options: [{ id: 'certify', label: QA_CASE_NO }, { id: 'case', label: QA_CASE_YES, disqualify: true }] }
         ]
       },
@@ -473,7 +473,7 @@ var QA_AWARDS = {
             ],
             files: [qaFile_('5a', 'ใบอนุญาตผลิตภัณฑ์ / หลักฐานการจำหน่าย', false)] },
           { id: '6', type: 'choice', title: 'ไม่เคยถูกดำเนินคดี (คดีสิ้นสุด) หรือถูกกล่าวหาตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี', max: 10, requireAnswer: true,
-            desc: QA_CASE_DESC, phoNotice: true,
+            desc: QA_CASE_DESC, phoNotice: true, adminCheck: true,
             options: [
               { id: 'clean', label: QA_CASE_NO, points: 10 },
               { id: 'case', label: QA_CASE_YES, points: 0, disqualify: true }
@@ -583,14 +583,14 @@ var QA_AWARDS = {
           { id: '1.3', type: 'gate', title: 'ผลิตภัณฑ์มีการผลิตเพื่อจำหน่ายในประเทศ',
             files: [qaFile_('1.3a', 'หลักฐานการจำหน่ายในประเทศ เช่น ภาพถ่ายการจำหน่ายสินค้า', true)] },
           { id: '1.4', type: 'gate', title: 'ไม่เคยถูกลงโทษ (คดีสิ้นสุด) ตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี',
-            desc: QA_CASE_DESC, phoNotice: true,
+            desc: QA_CASE_DESC, phoNotice: true, adminCheck: true,
             options: QA_PUNISH_OPTIONS }
         ]
       },
       {
         id: 'general', title: 'เกณฑ์ทั่วไป', short: 'ทั่วไป', max: 25,
         items: [
-          { id: '2.1', type: 'choice', title: 'ประวัติการถูกกล่าวหา/ดำเนินคดี ย้อนหลัง 1 ปี', max: 15,
+          { id: '2.1', type: 'choice', title: 'ประวัติการถูกกล่าวหา/ดำเนินคดี ย้อนหลัง 1 ปี', max: 15, adminCheck: true,
             desc: 'พิจารณาจากการรับรองตนเองของผู้สมัครในข้อ 1.4',
             options: [
               { id: 'clean', label: 'ไม่เคยถูกกล่าวหา/ดำเนินคดี', points: 15 },
@@ -779,14 +779,14 @@ var QA_AWARDS = {
           { id: '1.3', type: 'gate', title: 'ผลิตภัณฑ์มีการผลิตเพื่อจำหน่ายในประเทศ',
             files: [qaFile_('1.3a', 'หลักฐานการจำหน่ายในประเทศ เช่น ภาพถ่ายการจำหน่ายสินค้า', true)] },
           { id: '1.4', type: 'gate', title: 'ไม่เคยถูกลงโทษ (คดีสิ้นสุด) ตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี',
-            desc: QA_CASE_DESC, phoNotice: true,
+            desc: QA_CASE_DESC, phoNotice: true, adminCheck: true,
             options: QA_PUNISH_OPTIONS }
         ]
       },
       {
         id: 'general', title: 'เกณฑ์ทั่วไป', short: 'ทั่วไป', max: 25,
         items: [
-          { id: '2.1', type: 'choice', title: 'ประวัติการถูกกล่าวหา/ดำเนินคดี ย้อนหลัง 1 ปี', max: 15,
+          { id: '2.1', type: 'choice', title: 'ประวัติการถูกกล่าวหา/ดำเนินคดี ย้อนหลัง 1 ปี', max: 15, adminCheck: true,
             desc: 'พิจารณาจากการรับรองตนเองของผู้สมัครในข้อ 1.4',
             options: [
               { id: 'clean', label: 'ไม่เคยถูกกล่าวหา/ดำเนินคดี', points: 15 },

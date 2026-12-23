@@ -71,7 +71,7 @@
     .is-collapsed :is(.s-brand-row, .who, button) { justify-content: center; padding-inline: 0; }
     .is-collapsed #s-collapse .icon { transform: rotate(180deg); }
   }
-  /* จอเตี้ย (โน้ตบุ๊ก 1366×768 หรือ 1080p ที่ขยาย 125–150%): เมนู 6 รายการของผู้ดูแลเห็นครบโดยไม่ต้องเลื่อน */
+  /* จอเตี้ย (โน้ตบุ๊ก 1366×768 หรือ 1080p ที่ขยาย 125–150%): เมนูของผู้ดูแลเห็นครบโดยไม่ต้องเลื่อน */
   @media (max-height: 44rem) {
     .staff-sidebar { gap: var(--space-2); padding-block: var(--space-2); }
     .staff-sidebar.is-collapsed { padding-inline: var(--space-2); }
@@ -80,11 +80,15 @@
     .s-nav button { min-height: var(--control-height); }
     .s-user { gap: var(--space-2); padding-top: var(--space-2); }
   }
-  /* เมนูผู้ดูแล 7 รายการ (KBS-105) ยังพอดีจอสูง 510px โดยปุ่มยังสูง 44px: ลดเฉพาะช่องว่างระหว่างปุ่มและส่วนต่าง ๆ */
-  @media (max-height: 34rem) and (min-width: 1280px) {
+  /* เมนูผู้ดูแล 8 รายการ (KBS-142) พอดีจอสูง 590px โดยปุ่มยังสูง 44px: ลดเฉพาะช่องว่างระหว่างปุ่มและส่วนต่าง ๆ */
+  @media (max-height: 37.5rem) and (min-width: 1280px) {
     .staff-sidebar { gap: var(--space-1); }
     .s-brand-row { padding-block: 0 var(--space-1); }
     .s-nav { gap: 0; }
+  }
+  /* จอสูง 510px: เมนูที่พับแล้วซ่อนตรา เพื่อให้เห็นถึงปุ่มออกจากระบบ */
+  @media (max-height: 34rem) and (min-width: 1280px) {
+    .is-collapsed .s-brand-row { display: none; }
   }
   @media not all and (min-width: 1280px) {
     #app > .s-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--staff-gutter); }
@@ -298,6 +302,7 @@
   .r-head > div:first-child { flex: 1 1 24rem; }
   .r-lead { margin: var(--space-1) 0 0; color: var(--muted-text); }
   .r-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .r-kpis.r-k3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .r-filters { margin-bottom: var(--staff-gap); gap: var(--space-4); }
   .r-filters .s-filters { margin: 0; }
   .r-frow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
@@ -351,6 +356,7 @@
   .m-score small { display: block; font-size: var(--text-meta); }
   .m-pass { color: var(--success-text); }
   .m-fail { color: var(--error-text); }
+  .m-wait { color: var(--info-text); }
   .m-tbl td.m-act { min-width: 15rem; }
   .m-act > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .m-act .btn { white-space: nowrap; }
@@ -392,6 +398,7 @@
   }
   @media (max-width: 767px) {
     .r-kpis:not(.r-cards) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .r-k3 > :last-child { grid-column: 1 / -1; }
     .r-item, .r-frow { grid-template-columns: minmax(0, 1fr); }
     .r-bar-rev, .r-bar-why { flex-basis: 100%; }
     .r-actions .btn { padding-inline: var(--space-2); font-size: var(--text-label); }
@@ -610,6 +617,9 @@
   .sc-ask-it:has(:checked), .sc-ask-it:hover { background: var(--info-bg); }
   .sc-ask-it input { width: 18px; height: 18px; margin-top: var(--space-1); flex: none; accent-color: var(--c-sapphire); }
   .sc-ask-due { max-width: 26rem; }
+  .c-opt { display: flex; align-items: flex-start; gap: var(--space-2); min-height: var(--control-height); padding: var(--space-2) 0; cursor: pointer; }
+  .c-opt input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--link-text); }
+  .c-opt small { display: block; font-size: var(--text-meta); color: var(--muted-text); }
   .sc-hint-s { font-size: var(--text-meta); color: var(--muted-text); margin: var(--space-1) 0 0; }
   .sc-mail-to { font-size: var(--text-label); color: var(--body-text); }
   .sc-mail { border: 1px solid var(--divider); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); background: var(--page-bg); overflow-wrap: anywhere; }
@@ -680,6 +690,7 @@
   .p-items td.p-low { color: var(--error-text); font-weight: 600; }
   .p-items tfoot tr.p-avg > * { background: var(--page-bg); font-weight: 600; border-top: 2px solid var(--divider); }
   .p-sub { display: block; font-weight: 400; color: var(--muted-text); font-size: var(--text-meta); max-width: 280px; }
+  .p-group.wait td { background: var(--info-bg); color: var(--info-text); }
   .p-group td { background: var(--error-bg); color: var(--error-text); font-size: var(--text-label); font-weight: 600; white-space: normal; }
   .p-legend { font-size: var(--text-meta); color: var(--muted-text); margin: 0 0 var(--space-2); display: flex; align-items: center; gap: var(--space-1); }
   .p-line-key { display: inline-block; height: 14px; border-left: 2px dashed var(--chart-cutoff); }
@@ -788,6 +799,7 @@
   .pr-res { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: var(--radius-pill); font-family: var(--font-ui); font-size: var(--text-meta); font-weight: 700; white-space: nowrap; }
   .pr-res.pass { background: var(--success-bg); color: var(--success-text); }
   .pr-res.fail { background: var(--warning-bg); color: var(--warning-text); }
+  .pr-res.casePending { background: var(--info-bg); color: var(--info-text); }
   .pr-res.notQualified { background: var(--error-bg); color: var(--error-text); }
   body.pr-open { overflow: hidden; }
   .pr-deck { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--page-bg); color: var(--body-text); outline: none; }
@@ -910,6 +922,7 @@
   .pr-items .pr-id, .pr-items .pr-rv { white-space: nowrap; }
   .pr-items tr.low td { background: var(--warning-bg); }
   .pr-cut { display: inline-block; margin-left: var(--space-1); padding: 0 var(--space-1); border-radius: var(--radius-control); background: var(--error-bg); color: var(--error-text); font-size: var(--pr-small); font-weight: 700; }
+  .pr-cut.wait { background: var(--info-bg); color: var(--info-text); }
   .pr-panel .pr-cut { margin: var(--space-1) var(--space-1) 0 0; padding: 2px var(--space-2); }
   .pr-talk { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: clamp(var(--space-4), 2.5vw, var(--space-8)); align-items: start; }
   .pr-talk section { background: var(--surface-bg); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: var(--space-5); }

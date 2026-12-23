@@ -907,7 +907,7 @@
     noOverflow();
     // ยืนยันตามที่ผู้สมัครเลือก: บันทึก ไปข้อถัดไป แถบข้อและคะแนนรวมเปลี่ยนตาม
     var all = Score.flat(), i = all.findIndex(function (x, n) {
-      if (n >= all.length - 1 || x.it.type === 'gate' || d().review.items[x.it.id] || !(d().self[x.it.id] || {}).hi) return false;
+      if (n >= all.length - 1 || x.it.type === 'gate' || x.it.adminCheck || d().review.items[x.it.id] || !(d().self[x.it.id] || {}).hi) return false;
       Score.goItem(n);
       return !!$('#sc-ok');
     });
@@ -934,7 +934,7 @@
 
   test('แก้จากอีกหน้าจอพร้อมกัน: ไม่เขียนทับ แสดงคำเตือน โหลดข้อมูลล่าสุดได้', async function () {
     var d = scoreOpen().data;
-    var other = Score.flat().filter(function (x) { return x.it.type === 'choice' && !d.review.items[x.it.id]; });
+    var other = Score.flat().filter(function (x) { return x.it.type === 'choice' && !x.it.adminCheck && !d.review.items[x.it.id]; });
     assert(other.length >= 2, 'ต้องมีข้อ choice ที่ยังไม่ตรวจ 2 ข้อ');
     var a = other[0].it, b = other[1].it;
     // อีกหน้าจอบันทึกข้อ b ไปก่อน
@@ -959,7 +959,7 @@
     var d = scoreOpen().data, items = {};
     d.criteria.sections.forEach(function (s) {
       s.items.forEach(function (it) {
-        if (d.review.items[it.id]) return;
+        if (it.adminCheck || d.review.items[it.id]) return; // ข้อประวัติคดีผู้ดูแลตรวจ (KBS-142)
         if (it.type === 'gate') items[it.id] = { pass: true };
         else if (it.type === 'checks') items[it.id] = { checks: it.options.map(function (o) { return o.id; }) };
         else if (it.type === 'level') items[it.id] = { level: it.levels[0].id, score: it.levels[0].hi };
@@ -979,7 +979,8 @@
     click('[data-sec="review"]');
     await waitFor(function () { return $('#sc-submit'); }, 'หน้าตรวจทาน');
     var rows = $$('.sc-rv-tbl tbody tr');
-    assert(rows.length === d.criteria.sections.length && rows.every(function (row) {
+    assert(rows.length === d.criteria.sections.length && rows.every(function (row, i) {
+      if (d.criteria.sections[i].items.some(function (it) { return it.adminCheck; })) return /รอผู้ดูแลตรวจ/.test(row.innerText);
       var status = row.querySelector('.sc-complete');
       return status && status.querySelector('svg.icon[aria-hidden="true"]') && status.innerText.trim() === 'ครบ';
     }) && !/ยังขาด/.test(text('.sc-rv-tbl')), 'ต้องให้คะแนนครบทุกด้าน');
@@ -1327,7 +1328,7 @@
     cards();
     noContact();
     noOverflow();
-    var res = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
+    var res = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ', casePending: 'รอตรวจประวัติคดี' };
     await card('done');
     manageRows().forEach(function (r) {
       var a = byId[rowId(r)], t = r.innerText;
@@ -1773,8 +1774,9 @@
     await presentPage();
     var apps = Present.P.data.apps;
     assert(apps.length, 'ต้องมีคำขอที่ส่งผลแล้วอย่างน้อย 1 ประเภท');
-    var out = function (a) { return a.result === 'notQualified'; }, ranked = apps.filter(function (a) { return !out(a); });
-    assert(apps.every(function (a, i) { var b = apps[i - 1]; return !i || (out(a) === out(b) ? b.total >= a.total : out(a)); }), 'เรียงคะแนนมากไปน้อย ไม่ผ่านคุณสมบัติอยู่ท้าย (KBS-138)');
+    // มีอันดับ → รอตรวจประวัติคดี (KBS-142) → ไม่ผ่านคุณสมบัติ (KBS-138)
+    var out = function (a) { return a.result === 'notQualified' ? 2 : a.result === 'casePending' ? 1 : 0; }, ranked = apps.filter(function (a) { return !out(a); });
+    assert(apps.every(function (a, i) { var b = apps[i - 1]; return !i || (out(a) === out(b) ? b.total >= a.total : out(a) > out(b)); }), 'เรียงคะแนนมากไปน้อย รอตรวจและไม่ผ่านคุณสมบัติอยู่ท้าย');
     var want = Math.min(20, ranked.length);
     assert($$('[data-pick]:checked').length === want && text('#pr-count') === String(want), 'ค่าเริ่มต้นเลือก ' + want + ' อันดับแรก');
     if (ranked.length > 1) {
@@ -1966,6 +1968,121 @@
   });
 
   /* ---------------- บทบาท + session ---------------- */
+
+  /* ---------------- ตรวจประวัติคดี (KBS-142) ---------------- */
+  part('cases');
+  var caseId = '';
+  async function casesPage() {
+    click('[data-nav="cases"]');
+    entering('ตรวจประวัติคดี');
+    await waitFor(function () { return $('.r-tbl [data-case]') && !$('#c-reload').disabled; }, 'รายการตรวจประวัติคดีโหลด', 12000);
+  }
+  function caseRow(id) { return $('tr[data-id="' + id + '"]'); }
+  /** เลือกผล (key) ใส่รายละเอียด (note) แล้วกดบันทึก · key ว่าง = ไม่เลือก */
+  async function caseModal(key, note) {
+    await waitFor(function () { return $('.sc-modal input[name="c-res"]'); }, 'กล่องผลตรวจ');
+    if (key) $('.sc-modal input[value="' + key + '"]').click();
+    if (note) type('#c-note', note);
+    click('.sc-modal [data-m="1"]');
+  }
+
+  test('ตรวจประวัติคดี (ผู้ดูแล): การ์ดกรองได้ บันทึกหลายคำขอพร้อมกัน พบคดีต้องมีรายละเอียด แก้และล้างผลได้', async function () {
+    await dev('reviews-clear');
+    await dev('clear-otp');
+    await login('admin@example.com');
+    await casesPage();
+    var all = Cases.C.data.apps, a = all.filter(function (x) { return x.award === 'A'; }), told = all.filter(function (x) { return x.told; }).length;
+    caseId = a[0].id;
+    assert(kpi('ยังไม่ตรวจ') === nf(all.length) && kpi('ไม่พบประวัติ') === '0' && kpi('พบประวัติ') === '0', 'การ์ดเริ่มต้น ' + kpi('ยังไม่ตรวจ') + ' ≠ ' + all.length);
+    assert(!told || text('.r-k3').indexOf('ผู้สมัครแจ้งว่าเคยมีคดี ' + told) >= 0, 'ต้องบอกจำนวนที่ผู้สมัครแจ้งเอง');
+    click('[data-award="A"]');
+    assert($$('.r-tbl tbody tr').length === Math.min(a.length, 100), 'กรองประเภท A');
+    a.slice(0, 3).forEach(function (x) { $('[data-pick="' + x.id + '"]').click(); });
+    assert(/เลือก 3 รายการ/.test(text('.r-bar')), 'แถบต้องบอกจำนวนที่เลือก');
+    click('#c-go');
+    await caseModal('');
+    await waitFor(function () { return /กรุณาเลือกผลตรวจ/.test(text('#sc-m-err')); }, 'ต้องเลือกผลก่อน');
+    assert(!/ไม่อยู่ในตัวกรอง/.test(text('.sc-modal')), 'ทุกคำขอที่เลือกเห็นอยู่ ไม่ต้องเตือน');
+    click('.sc-modal [data-m="0"]');
+    click('[data-award="B"]');
+    click('#c-go');
+    await waitFor(function () { return /มี 3 คำขอที่เลือกไว้แต่ไม่อยู่ในตัวกรอง/.test(text('.sc-modal')); }, 'เตือนคำขอที่เลือกไว้แต่มองไม่เห็น');
+    assert(!$('.sc-modal input[value="accused"]'), 'ประเภท A ไม่มีผล "เคยถูกกล่าวหา" ที่ไม่ตัดสิทธิ์');
+    noOverflow();
+    await caseModal('clean');
+    await waitFor(function () { return /บันทึกผล "ไม่พบประวัติ" แล้ว 3 รายการ/.test(text('.r-result')); }, 'ผลการบันทึก', 12000);
+    await waitFor(function () { return kpi('ไม่พบประวัติ') === '3' && kpi('ยังไม่ตรวจ') === nf(all.length - 3); }, 'การ์ดหลังบันทึก', 12000);
+    assert(!$('.r-bar'), 'บันทึกแล้วต้องล้างที่เลือก');
+    click('[data-award="A"]');
+
+    click('[data-case="' + a[1].id + '"]');
+    await caseModal('case');
+    await waitFor(function () { return /เลขที่หนังสือหรือรายละเอียดของคดี/.test(text('#sc-m-err')) && document.activeElement === $('#c-note'); }, 'พบคดีต้องมีรายละเอียด');
+    await caseModal('case', 'ทดสอบ หนังสือเลขที่ 1');
+    await waitFor(function () { return kpi('พบประวัติ') === '1' && /มีคดีที่ตัดสิทธิ์/.test(caseRow(a[1].id).innerText); }, 'บันทึกว่าพบคดี', 12000);
+    assert(/ทดสอบ หนังสือเลขที่ 1/.test(caseRow(a[1].id).innerText), 'แถวต้องแสดงรายละเอียด');
+    click('[data-card="found"]');
+    assert($$('.r-tbl tbody tr').length === 1, 'กรองด้วยการ์ด');
+    click('[data-card="found"]');
+    click('[data-case="' + a[1].id + '"]');
+    await caseModal('clean');
+    await waitFor(function () { return kpi('พบประวัติ') === '0' && kpi('ไม่พบประวัติ') === '3'; }, 'แก้ผล', 12000);
+
+    click('[data-case="' + caseId + '"]');
+    await waitFor(function () { return $('.sc-modal #c-note'); }, 'กล่องผลตรวจ');
+    $('.sc-modal input[name="c-res"][value=""]').click();
+    type('#c-note', 'ทดสอบ บันทึกผิดคำขอ');
+    click('.sc-modal [data-m="1"]');
+    await waitFor(function () { return kpi('ไม่พบประวัติ') === '2' && /ยังไม่ตรวจ/.test(caseRow(caseId).innerText); }, 'ล้างผล', 12000);
+    noContact();
+    noOverflow();
+  });
+
+  test('กรรมการไม่ให้คะแนนข้อประวัติคดี ส่งผลได้ก่อน · ผู้ดูแลตรวจแล้วจึงได้ผลรางวัล', async function () {
+    var base = await server('apiAssign', Staff.S.token, [{ id: caseId, from: '' }], 'reviewer@example.com', '');
+    assert(base.assigned === 1, 'มอบหมายคำขอทดสอบ');
+    await login('reviewer@example.com');
+    await waitFor(function () { return $('[data-open="' + caseId + '"]'); }, 'งานของฉัน', 12000);
+    assert(!$('[data-nav="cases"]'), 'กรรมการไม่มีเมนูตรวจประวัติคดี');
+    var err = '';
+    try { await server('apiCaseList', Staff.S.token); } catch (e) { err = e.message; }
+    assert(/ไม่มีสิทธิ์/.test(err), 'เซิร์ฟเวอร์ต้องปฏิเสธกรรมการ: ' + err);
+    click('[data-open="' + caseId + '"]');
+    await scoreReady();
+    var x = await toItem(function (y) { return y.it.adminCheck; });
+    assert(/ผลตรวจของผู้ดูแล/.test(text('#sc-score')) && /รอผู้ดูแลตรวจ/.test(text('#sc-score')) && !$('#sc-score input, #sc-score textarea'), 'ข้อ ' + x.id + ' ต้องไม่มีช่องให้คะแนน: ' + text('#sc-score'));
+    await scoreRest();
+    click('#sc-back');
+    await waitFor(function () { return !Review.W.loading && $('[data-open="' + caseId + '"]'); }, 'กลับงานของฉัน', 12000);
+    click('[data-open="' + caseId + '"]');
+    await scoreReady();
+    click('[data-sec="review"]');
+    await waitFor(function () { return $('#sc-submit'); }, 'หน้าตรวจทาน');
+    assert(!$('#sc-submit').disabled && /รอผู้ดูแลตรวจ/.test(text('.sc-rv-tbl')), 'ส่งผลได้โดยไม่ต้องรอผู้ดูแล');
+    click('#sc-submit');
+    await waitFor(function () { return $('.sc-modal [data-m="1"]'); }, 'กล่องยืนยัน');
+    assert(/รอผู้ดูแลตรวจประวัติคดี/.test(text('.sc-modal')), 'กล่องยืนยันต้องบอกว่ารอผลตรวจ: ' + text('.sc-modal'));
+    click('.sc-modal [data-m="1"]');
+    await waitFor(function () { return /ส่งผลแล้ว/.test(text('.sc-head')); }, 'ส่งผล', 12000);
+
+    await login('admin@example.com');
+    var res = async function () {
+      await progressPage();
+      click('#p-refresh');
+      await waitFor(function () { return Progress.P.data && !Progress.P.loading && Progress.P.data.apps.some(function (a) { return a.id === caseId && a.st === 'done'; }); }, 'ติดตามการให้คะแนน', 15000);
+      return Progress.P.data.apps.filter(function (a) { return a.id === caseId; })[0].result;
+    };
+    var r = await res();
+    assert(r === 'casePending', 'ยังไม่ตรวจ = รอตรวจประวัติคดี ได้ ' + r);
+    assert(/รอผู้ดูแลตรวจประวัติคดี/.test(text('#card-rank')), 'ตารางผลเบื้องต้นแยกกลุ่มที่รอตรวจ: ' + text('#card-rank').slice(0, 300));
+    await casesPage();
+    click('[data-case="' + caseId + '"]');
+    await caseModal('clean');
+    await waitFor(function () { return /ไม่พบประวัติ/.test(caseRow(caseId).innerText); }, 'บันทึกผลตรวจ', 12000);
+    r = await res();
+    assert(r === 'pass', 'ตรวจแล้วต้องได้ผลรางวัล ได้ ' + r);
+    await dev('reviews-clear');
+  });
 
   /* ---------------- มอบหมายตามเขตสุขภาพ (KBS-141) ---------------- */
   part('region');
