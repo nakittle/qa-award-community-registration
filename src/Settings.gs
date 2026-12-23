@@ -156,7 +156,7 @@ function contentFromRows_(rows) {
 /** ค่าที่หน้าเว็บต้องใช้ (ไม่รวมค่าลับ) */
 function publicSettings_(s) {
   var keys = ['siteTitle', 'siteSubtitle', 'orgName', 'awardYear', 'isOpen', 'openDate', 'closeDate', 'logoUrl',
-    'heroTitle', 'heroTagline', 'heroNote', 'contactAddress', 'contactPhone', 'contactEmail', 'contactLine', 'footerNote', 'sampleShipTo'];
+    'heroTitle', 'heroTagline', 'heroTheme', 'heroNote', 'contactAddress', 'contactPhone', 'contactEmail', 'contactLine', 'footerNote', 'sampleShipTo'];
   var o = {};
   keys.forEach(function (k) { o[k] = s[k] || ''; });
   // วันที่ส่งเป็นข้อความไทยพร้อมแสดง: ในแท็บตั้งค่าพิมพ์ได้หลายรูปแบบ (KBS-140)

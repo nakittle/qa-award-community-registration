@@ -18,11 +18,11 @@ const block = (source, at) => { // เนื้อในวงเล็บปี
 
 const QA_SCENES = runInNewContext(read('src/landing_img.html').replace(/<!--[^]*?-->|<\/?script>/g, '') + '\n;QA_SCENES');
 
-function renderLanding(open = true, scenes = QA_SCENES, content = {}) {
+function renderLanding(open = true, scenes = QA_SCENES, content = {}, settings = {}) {
   const App = {
     esc: v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     icon: () => '', medal: () => '<span class="medal-art"></span>', S: {},
-    B: { settings: { heroTitle: 'อย. ควอลิตี้ อวอร์ด' }, window: { open }, awards: [], content, criteriaPdf: {}, maxFileMb: 10, maxFiles: 100 }
+    B: { settings: { heroTitle: 'อย. ควอลิตี้ อวอร์ด', ...settings }, window: { open }, awards: [], content, criteriaPdf: {}, maxFileMb: 10, maxFiles: 100 }
   };
   const context = { App, window: { QA_SCENES: scenes }, document: { addEventListener() {} } };
   runInNewContext(read('src/js_history.html').replace(/<\/?script>/g, '') + '\n' + read('src/js_landing.html').replace(/<\/?script>/g, '') + '\n;globalThis.Landing = Landing;', context);
@@ -50,6 +50,24 @@ test('KBS-119 แต่ละส่วนเล่าคนละเรื่อ
   assert.match(bare, /<h2>ประเภทรางวัล<\/h2>/);
 });
 
+test('KBS-145 ธีมประจำปีอยู่เฉพาะหน้าแรก: ชื่อธีมอังกฤษกับคำไทยมาจากค่าตั้งค่า ว่างไว้กลับไปใช้ข้อความรอง', () => {
+  const config = read('src/Config.gs');
+  assert.match(config, /\['heroTheme', 'Local to Global · จากชุมชนสู่สากล', /);
+  assert.match(read('src/Settings.gs'), /'heroTagline', 'heroTheme', 'heroNote'/, 'publicSettings_ ต้องส่ง heroTheme ให้หน้าเว็บ');
+  const themed = renderLanding(true, QA_SCENES, {}, { heroTheme: 'Local to Global · จากชุมชนสู่สากล', heroTagline: 'คุณภาพ ปลอดภัย ใส่ใจสังคม' });
+  assert.match(themed, /<h1>อย\. ควอลิตี้ อวอร์ด<\/h1><p class="hero-tag hero-theme"><span lang="en">Local to Global<\/span><span>จากชุมชนสู่สากล<\/span><\/p>/);
+  assert.doesNotMatch(themed, /คุณภาพ ปลอดภัย ใส่ใจสังคม/, 'ธีมแทนข้อความรองบนหน้าแรก');
+  // ไม่มีจุดกลาง: ทั้งข้อความเป็นคำไทย ไม่มีส่วนภาษาอังกฤษ · อักขระพิเศษถูก escape
+  assert.match(renderLanding(true, QA_SCENES, {}, { heroTheme: 'ชุมชน <b>' }), /<p class="hero-tag hero-theme"><span>ชุมชน &lt;b&gt;<\/span><\/p>/);
+  const plain = renderLanding(true, QA_SCENES, {}, { heroTheme: '', heroTagline: 'คุณภาพ ปลอดภัย ใส่ใจสังคม' });
+  assert.match(plain, /<p class="hero-tag">คุณภาพ ปลอดภัย ใส่ใจสังคม<\/p>/);
+  assert.doesNotMatch(plain + renderLanding(), /hero-theme/);
+  // หน้าเข้าสู่ระบบและหน้าทำงานไม่แสดงธีม
+  for (const file of ['src/js_portal.html', 'src/js_form.html', 'src/js_core.html', 'src/js_about.html']) assert.doesNotMatch(read(file), /heroTheme/, file);
+  assert.match(css, /\.hero-theme \[lang="en"\] \{[^}]*font-family: var\(--font-display\)/);
+  assert.match(css, /\.hero-theme \[lang="en"\] \+ span \{[^}]*color: var\(--inverse-text\)/, 'คำไทยอยู่บนพื้นกรมท่าด้วยสีตัวอักษรกลับด้าน');
+});
+
 test('KBS-119 ภาพเป็นของประดับ ฝังในหน้า ตรงกับต้นฉบับ ไม่เกิน 380 KB และระบบเจ้าหน้าที่ไม่ต้องโหลด', () => {
   const html = renderLanding();
   const art = Array.from(html.matchAll(/<picture[^]*?<\/picture>|<span class="spot[^]*?<\/span>/g), m => m[0]);
@@ -59,7 +77,7 @@ test('KBS-119 ภาพเป็นของประดับ ฝังใน�
     assert.match(a, /<img src="data:image\/webp;base64,[^"]+" alt=""/);
     assert.doesNotMatch(a, /https?:/);
   }
-  const files = { hero: 'hero', heroSmall: 'hero-small', isan: 'isan', ayutthaya: 'ayutthaya', sukhothai: 'sukhothai', kite: 'kite', lantern: 'lantern', gong: 'gong', fish: 'fish' };
+  const files = { hero: 'trade', heroSmall: 'trade-small', isan: 'isan', ayutthaya: 'ayutthaya', sukhothai: 'sukhothai', kite: 'kite', lantern: 'lantern', gong: 'gong', fish: 'fish' };
   assert.deepEqual(Object.keys(QA_SCENES), Object.keys(files));
   for (const [key, file] of Object.entries(files)) {
     assert.equal(QA_SCENES[key], 'data:image/webp;base64,' + readFileSync(new URL('../assets/landing/' + file + '.webp', import.meta.url)).toString('base64'), file + ': รัน npm run assets');

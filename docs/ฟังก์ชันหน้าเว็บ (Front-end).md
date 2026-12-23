@@ -8,7 +8,7 @@
 - ฝังแทนการลิงก์ เพราะเว็บ อย. ไม่ให้เว็บอื่นโหลดรูป (`Cross-Origin-Resource-Policy: same-origin`)
 
 ## landing_img.html — `QA_SCENES` (ภาพเอกลักษณ์ไทยของหน้าแรก)
-- ฉากใหญ่ `hero` `heroSmall` `isan` `ayutthaya` `sukhothai` · ของชิ้นเล็ก `kite` `lantern` `gong` `fish` สร้างจาก `assets/landing/*.webp` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**) ใช้เฉพาะแอปผู้สมัคร (KBS-112, KBS-119)
+- ฉากใหญ่ `hero` `heroSmall` (ภาพเปิดธีม Local to Global จาก `trade.webp` / `trade-small.webp` · KBS-145) `isan` `ayutthaya` `sukhothai` · ของชิ้นเล็ก `kite` `lantern` `gong` `fish` สร้างจาก `assets/landing/*.webp` ตามรายการ `SCENES` ใน `tools/assets.mjs` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**) ใช้เฉพาะแอปผู้สมัคร (KBS-112, KBS-119)
 
 ## js_history.html — `HistoryForm` · forms.html — `QA_FORMS` (KBS-114)
 - `kindOf(award)` A, B = `place` (รางวัลสถานประกอบการ) · P, E = `product` (รางวัลผลิตภัณฑ์) · `landing(awards)` ส่วนในหน้าแรก · `slot(award)` กล่องในช่องแนบ · `close()` ปิดตัวอย่างเมื่อเปลี่ยนหน้า
@@ -26,7 +26,7 @@
 - `medal()` ใช้ภาพจริงร่วมกันบนหน้าแรกและหน้าเข้าระบบ `render()` เรียก `Landing.unmount()` ก่อนเปลี่ยนเนื้อหา และใส่ class `view-enter` ให้ `#app` เฉพาะตอน `S.view` เปลี่ยนหรือเพิ่งเข้าระบบ เพื่อให้เนื้อหาหน้าใหม่เลื่อนขึ้นครั้งเดียว (KBS-78) `go(view)` เปลี่ยนหน้า และ `start()` เปิดหน้าเริ่มต้น
 
 ## js_landing.html — `Landing` (หน้าแรก)
-- `hero()` ใช้ข้อความและปีจากการตั้งค่า สถานะจาก `B.window` และเหรียญจาก `App.medal()` ต่อด้วย `process()` อธิบายเส้นทางตั้งแต่ยืนยันอีเมลจนถึงติดตามคำขอ
+- `hero()` ใช้ข้อความและปีจากการตั้งค่า สถานะจาก `B.window` และเหรียญจาก `App.medal()` · `heroTag()` แสดงธีมประจำปีจากค่าตั้งค่า `heroTheme` (“ชื่อธีมภาษาอังกฤษ · คำไทย” · KBS-145) ว่างไว้จึงใช้ `heroTagline` ต่อด้วย `process()` อธิบายเส้นทางตั้งแต่ยืนยันอีเมลจนถึงติดตามคำขอ
 - `awards()` / `awardCard(a)` แสดงประเภทและเกณฑ์จาก `B.awards` ปุ่มสมัครส่งตัวเลือกผ่าน `data-award` ไปเน้นในหน้าคำขอ
 - `schedule()` คงวันที่ตามข้อความในแท็บเนื้อหาเว็บ `prepare()` / `documents(a)` แยกรายการไฟล์ตาม `required` ในเกณฑ์ แสดง `maxFileMb`, `maxFiles` และไฟล์ดาวน์โหลด
 - `banners()`, `news()` และ `faq()` ใช้รายการจาก `B.content` จบด้วย `cta()` ไปยังระบบสมัคร

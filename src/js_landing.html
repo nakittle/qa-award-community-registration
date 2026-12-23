@@ -4,7 +4,8 @@ var Landing = (function () {
   var esc = App.esc, icon = App.icon, B = App.B;
 
   // ภาพเอกลักษณ์ไทย (KBS-112, KBS-119 · ภาพโดย Codex) ฝังใน src/landing_img.html · ประดับเท่านั้น โปรแกรมอ่านจอข้าม
-  // ทุกฉากรวมสถานที่ ผู้คน กิจกรรม และประเพณี ไม่ใช้สถานที่ซ้ำ · ไม่ใช้อาหารสดหรืองานหัตถกรรม เพราะไม่ใช่ผลิตภัณฑ์ที่ อย. รับสมัคร
+  // ภาพเปิด (KBS-145): ตลาดชุมชนริมน้ำ เรือและเครื่องบิน ถึงร้านในต่างประเทศ สินค้าในภาพเป็นผลิตภัณฑ์สุขภาพบรรจุเสร็จฉลากเปล่า
+  // ฉากอื่นรวมสถานที่ ผู้คน กิจกรรม และประเพณี ไม่ใช้สถานที่ซ้ำ · ไม่ใช้อาหารสดหรืองานหัตถกรรม เพราะไม่ใช่ผลิตภัณฑ์ที่ อย. รับสมัคร
   function scene(name, small) {
     var img = window.QA_SCENES || {};
     if (!img[name]) return '';
@@ -23,6 +24,16 @@ var Landing = (function () {
     return '<div class="section-banner">' + scene(name) + '<div class="banner-copy"><h2>' + title + '</h2><p>' + lead + '</p></div></div>';
   }
 
+  // ธีมประจำปี (KBS-145): ค่าตั้งค่า heroTheme รูปแบบ "ชื่อธีมภาษาอังกฤษ · คำไทย" ใช้เฉพาะหน้าแรก
+  // ว่างไว้ = หน้าแรกกลับไปใช้ heroTagline ซึ่งหน้าเข้าสู่ระบบใช้อยู่เสมอ
+  function heroTag(st) {
+    var theme = String(st.heroTheme || ''), at = theme.indexOf('·');
+    if (!theme) return st.heroTagline ? '<p class="hero-tag">' + esc(st.heroTagline) + '</p>' : '';
+    var en = at < 0 ? '' : theme.slice(0, at).trim(), th = (at < 0 ? theme : theme.slice(at + 1)).trim();
+    return '<p class="hero-tag hero-theme">' + (en ? '<span lang="en">' + esc(en) + '</span>' : '') +
+      (th ? '<span>' + esc(th) + '</span>' : '') + '</p>';
+  }
+
   function hero() {
     var st = B.settings, win = B.window || {};
     return '<section class="hero">' + scene('hero', 'heroSmall') + '<div class="wrap">' +
@@ -32,7 +43,7 @@ var Landing = (function () {
       (win.open ? 'เปิดรับสมัครออนไลน์' : esc(win.reason || 'ปิดรับสมัคร')) + '</span></div>' +
       '<div class="hero-title" lang="en">ORYOR QUALITY <span>AWARD</span></div>' +
       '<h1>' + esc(st.heroTitle) + '</h1>' +
-      (st.heroTagline ? '<p class="hero-tag">' + esc(st.heroTagline) + '</p>' : '') +
+      heroTag(st) +
       (st.heroNote ? '<p class="hero-note">' + esc(st.heroNote) + '</p>' : '') +
       '<div class="hero-actions">' +
       '<button class="btn btn-gold btn-lg" data-go="portal">สมัครรางวัลออนไลน์' + icon('arrow-right') + '</button>' +

@@ -23,7 +23,8 @@ console.log('src/assets.html', out.length, 'bytes');
 
 // ภาพเอกลักษณ์ไทยของหน้าแรก (KBS-112, KBS-119) แยกไฟล์เพราะใช้เฉพาะแอปผู้สมัคร ระบบเจ้าหน้าที่จึงไม่ต้องโหลด
 // สร้างด้วยเครื่องมือสร้างภาพของ Codex ไม่ได้มาจากเว็บ · ต้นฉบับย่อและบีบอัดเป็น WebP แล้ว
-const SCENES = { hero: 'hero.webp', heroSmall: 'hero-small.webp', isan: 'isan.webp', ayutthaya: 'ayutthaya.webp', sukhothai: 'sukhothai.webp',
+// ภาพเปิด (KBS-145 ธีม Local to Global): ตลาดชุมชนริมน้ำถึงร้านในต่างประเทศ · ภาพสี่ภาคเดิม hero.webp / hero-small.webp เก็บไว้ใน assets/landing/ สำหรับย้อนกลับ
+const SCENES = { hero: 'trade.webp', heroSmall: 'trade-small.webp', isan: 'isan.webp', ayutthaya: 'ayutthaya.webp', sukhothai: 'sukhothai.webp',
   kite: 'kite.webp', lantern: 'lantern.webp', gong: 'gong.webp', fish: 'fish.webp' };
 const scenes = {};
 for (const [key, file] of Object.entries(SCENES)) {

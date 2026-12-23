@@ -292,6 +292,11 @@
     content: ""; width: 28%; height: 1px; background: linear-gradient(90deg, var(--c-gold), transparent);
   }
   .hero .hero-tag { margin-top: var(--space-1); color: var(--c-gold-light); font-weight: 600; font-size: var(--text-card); }
+  /* ธีมประจำปี (KBS-145): เส้นทอง ชื่อธีมภาษาอังกฤษด้วยตัวแสดงผล แล้วคำไทย · จอเล็กเรียงสองบรรทัดกึ่งกลาง */
+  .hero .hero-theme { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin-top: var(--space-3); line-height: var(--leading-heading); }
+  .hero-theme::before { content: ""; flex: none; width: var(--space-7); height: 1px; background: var(--accent-bg); }
+  .hero-theme [lang="en"] { font-family: var(--font-display); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+  .hero-theme [lang="en"] + span { padding-left: var(--space-3); border-left: 1px solid var(--c-gold); color: var(--inverse-text); }
   .hero .hero-note { max-width: 60ch; margin-top: var(--space-2); color: var(--divider); }
   .hero-actions { flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-6); }
   .hero-actions .btn-ghost { background: var(--inverse-bg); border-color: var(--c-gold); color: var(--inverse-text); }
@@ -337,6 +342,9 @@
     .hero-title span { gap: var(--space-3); }
     .hero-title span::before, .hero-title span::after { content: ""; width: 12%; height: 1px; background: var(--c-gold); }
     .hero .hero-note { margin-inline: auto; text-wrap: pretty; }
+    .hero .hero-theme { flex-direction: column; font-size: var(--text-body); }
+    .hero-theme::before { width: var(--space-8); }
+    .hero-theme [lang="en"] + span { padding: 0; border: 0; }
     .hero-actions { margin-top: var(--space-5); }
   }
   @media (max-width: 419px) { .hero-actions .btn { width: 100%; } }
@@ -482,10 +490,11 @@
   .scene img { position: absolute; display: block; right: 0; bottom: 0; width: 100%; height: auto; }
   /* ขอบบนของภาพกลืนกับพื้นกรมท่า ไม่เห็นรอยต่อทุกความสูง · จบก่อนถึงยอดของสิ่งในภาพเสมอ */
   .scene img { mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)); -webkit-mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)); }
-  .scene-hero { --scene-fade: 38%; }
+  /* ภาพเปิด (KBS-145): หลังคาแผงและชั้นวางสูงถึง 2 ใน 3 ของภาพ จึงเว้นที่ใต้ปุ่มมากกว่าภาพสถานที่เดิม */
+  .scene-hero { --scene-fade: 34%; }
   .scene-sukhothai { --scene-fade: 11%; }
-  /* เว้นที่ใต้ปุ่มตามความสูงของสถานที่ในภาพ ซึ่งโตตามความกว้างจอ */
-  .hero .wrap { padding-bottom: clamp(var(--space-9), 11vw, 14rem); }
+  /* เว้นที่ใต้ปุ่มตามความสูงของสิ่งในภาพ ซึ่งโตตามความกว้างจอ */
+  .hero .wrap { padding-bottom: min(23vw, 27.5rem); }
   .section-banner {
     position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: center;
     min-height: clamp(11rem, 19vw, 14.5rem); border-radius: var(--radius-panel); background: var(--inverse-bg);
@@ -518,8 +527,8 @@
     .landing .cta-band .scene img { height: auto; width: 130%; max-width: none; right: -15%; }
   }
   @media (max-width: 767px) {
-    .hero .wrap { padding-bottom: 46vw; }
-    .scene-hero { --scene-fade: 25%; }
+    .hero .wrap { padding-bottom: 54vw; }
+    .scene-hero { --scene-fade: 27%; }
     .section-banner { align-items: flex-start; }
     .banner-copy { width: 100%; padding: var(--space-5) var(--space-5) 34vw; }
     .section-banner .scene img { height: auto; width: 185%; max-width: none; }
