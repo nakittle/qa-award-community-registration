@@ -185,7 +185,7 @@ function intakeStats_() {
   var facts = [], skipped = [], unreadable = [];
   rows.forEach(function (r) {
     var o = rowToObj_(APP_COLS, r);
-    if (!o.id) return;
+    if (!o.id || o.status === STATUS_DELETED) return; // แบบร่างที่ผู้สมัครลบเอง (KBS-131)
     var award = intakeAward_(o);
     if (!award) { skipped.push(String(o.id)); return; }
     var files = filesBy[String(o.id)] || [];

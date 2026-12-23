@@ -55,7 +55,7 @@ test('ข้อความแจ้งเตือนของผู้สม�
 test('หน้าเว็บรู้จักข้อความ "ส่งแล้ว" ของเซิร์ฟเวอร์ ทั้งคำใหม่และคำเดิม (KBS-121)', () => {
   const re = runInNewContext(read('src/js_form.html').match(/var SENT_RE = (\/.*\/);/)[1]);
   const sent = [...(read('src/Api.gs') + read('src/DocReturn.gs')).matchAll(/new Error\('([^']*นี้ส่งแล้ว[^']*)'\)/g)].map((m) => m[1]);
-  assert.equal(sent.length, 5, 'บันทึก ส่ง ลบไฟล์ แนบเพิ่ม ลบไฟล์เดิม');
+  assert.equal(sent.length, 6, 'บันทึก ส่ง ลบไฟล์ แนบเพิ่ม ลบไฟล์เดิม ลบแบบร่าง');
   for (const m of sent) { assert.match(m, /^ใบสมัครนี้ส่งแล้ว/); assert.match(m, re); }
   assert.match('คำขอนี้ส่งแล้ว แก้ไขไม่ได้', re, 'หลัง deploy หน้าเว็บกับเซิร์ฟเวอร์อาจต่างรุ่นกันชั่วครู่');
   assert.doesNotMatch('ใบสมัครนี้ยังไม่ได้ส่ง', re);

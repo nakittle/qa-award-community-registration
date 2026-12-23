@@ -53,6 +53,7 @@ var FILE_COLS = [
 
 var STATUS_DRAFT = 'ร่าง';
 var STATUS_SUBMITTED = 'ส่งแล้ว';
+var STATUS_DELETED = 'ลบแล้ว'; // ผู้สมัครลบแบบร่างเอง: เหลือเลขคำขอ ประเภท อีเมล เวลา ข้อมูลอื่นล้างหมด (KBS-131)
 
 /** Google Sheet ที่เปิดไว้ใช้ตลอดช่วงที่ถือล็อก ({ss}) · null = ไม่ได้ถือล็อก เปิดใหม่ทุกครั้ง (KBS-89) */
 var lockSs_ = null;
@@ -208,17 +209,18 @@ function findApp_(id) {
   throw new Error('แท็บใบสมัครกำลังถูกแก้ไข กรุณาลองใหม่อีกครั้ง');
 }
 
-/** คำขอของอีเมลนี้ (ไม่อ่านคอลัมน์ JSON ซึ่งใหญ่ — ใช้ทำรายการเท่านั้น) */
-function appsByEmail_(email) {
+/** คำขอของอีเมลนี้ (ไม่อ่านคอลัมน์ JSON ซึ่งใหญ่ — ใช้ทำรายการเท่านั้น) · withDeleted = รวมแบบร่างที่ผู้สมัครลบแล้ว */
+function appsByEmail_(email, withDeleted) {
   var sh = sheet_(SHEET_APPS);
   var last = sh.getLastRow();
   if (last < 2) return [];
   var cols = APP_COLS.slice(0, APP_COLS.length - 1); // ทุกคอลัมน์ยกเว้น json (คอลัมน์สุดท้าย)
   var vals = sh.getRange(2, 1, last - 1, cols.length).getValues();
-  var ei = colIndex_(APP_COLS, 'email');
+  var ei = colIndex_(APP_COLS, 'email'), si = colIndex_(APP_COLS, 'status');
   var out = [];
   for (var i = 0; i < vals.length; i++) {
-    if (String(cellValue_(vals[i][ei])).trim().toLowerCase() === email) out.push(rowToObj_(cols, vals[i]));
+    if (String(cellValue_(vals[i][ei])).trim().toLowerCase() !== email) continue;
+    if (withDeleted || cellValue_(vals[i][si]) !== STATUS_DELETED) out.push(rowToObj_(cols, vals[i]));
   }
   return out;
 }
@@ -327,6 +329,12 @@ function markFileDeleted_(rec) {
     row = again.row;
   }
   sh.getRange(row, sc).setValue(cellSafe_('ลบแล้ว'));
+}
+
+/** ทำเครื่องหมายลบทุกไฟล์ของคำขอในคำสั่งเดียว (เรียกในล็อก) */
+function markAllFilesDeleted_(appId) {
+  var recs = filesOf_(appId), col = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.charAt(colIndex_(FILE_COLS, 'state'));
+  if (recs.length) sheet_(SHEET_FILES).getRangeList(recs.map(function (f) { return col + f.row; })).setValue(cellSafe_('ลบแล้ว'));
 }
 
 /** {slotKey: [{id,name,sizeKb}]} — ไม่ส่งลิงก์ Drive ไปหน้าเว็บ (ผู้สมัครไม่มีสิทธิ์เปิดไฟล์ของเจ้าของระบบ) */

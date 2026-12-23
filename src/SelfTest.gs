@@ -160,6 +160,20 @@ function selfTestRun_() {
     check('ส่งใบสมัครที่ไม่ครบถูกปฏิเสธ', function () {
       expectError(function () { apiSubmit(tok, id, { applicant: {}, answers: {}, consent: true }, apiGetApp(tok, id).updatedAt); }, /ยังไม่ครบ/);
     });
+    check('ลบแบบร่างพร้อมโฟลเดอร์ไฟล์แนบ', function () { // KBS-131
+      var del = created.filter(function (x) { return findApp_(x).obj.award === 'product'; })[0];
+      var pdf = Utilities.base64Encode(Utilities.newBlob('%PDF-1.4 selftest', 'application/pdf').getBytes());
+      apiSaveApp(tok, del, { applicant: { productType: 'food', name: '=ทดสอบระบบ', province: 'นนทบุรี' }, answers: {} }, apiGetApp(tok, del).updatedAt);
+      var fs = ['1.1a', '3.5a'].map(function (slot) { return apiUpload(tok, del, slot, 'selftest.pdf', 'application/pdf', pdf).file.id; });
+      var folder = DriveApp.getFolderById(folderIdOf_(findApp_(del).obj));
+      expectError(function () { apiDeleteApp(otherTok, del); }, /ไม่พบใบสมัคร/);
+      apiDeleteApp(tok, del);
+      if (!folder.isTrashed()) throw new Error('โฟลเดอร์ยังไม่ถูกย้ายไปถังขยะ');
+      if (!DriveApp.getFileById(fs[1]).isTrashed()) throw new Error('ไฟล์ประวัติยังไม่ถูกย้ายไปถังขยะ');
+      if (filesOf_(del).length || findApp_(del).obj.name || findApp_(del).obj.json) throw new Error('ข้อมูลในแท็บยังไม่ถูกล้าง');
+      expectError(function () { apiGetApp(tok, del); }, /ถูกลบแล้ว/);
+      if (apiLogin(tok).apps.some(function (a) { return a.id === del; })) throw new Error('ยังอยู่ในรายการใบสมัคร');
+    });
     check('ไม่รับไฟล์เมื่อโฟลเดอร์ถูกลบไปอยู่ในถังขยะ', function () { // ทำท้ายสุด: ลบโฟลเดอร์สถานประกอบการของคำขอทดสอบ
       var appId = folderIdOf_(findApp_(id).obj), est = parentOf_(DriveApp.getFolderById(appId));
       if (!est || est.getName() !== '=ทดสอบระบบ') throw new Error('ไม่พบโฟลเดอร์ของคำขอทดสอบ');

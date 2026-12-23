@@ -995,6 +995,7 @@
   .request-dates div + div { margin-top: var(--space-2); }
   .request-score b { font-size: var(--text-card); color: var(--c-royal); }
   .request-stage .badge, .application-tracking :is(.badge, .pill) { white-space: normal; max-width: 100%; }
+  .row-actions { display: inline-flex; flex-direction: column; gap: var(--space-2); }
   .request-action .btn { padding-inline: var(--space-2); }
   .request-progress { list-style: none; display: flex; max-width: 9rem; margin: var(--space-3) 0 0; padding: 0; }
   .request-progress li { display: flex; align-items: center; }
@@ -1040,7 +1041,8 @@
       border-top: 1px solid var(--divider); padding-top: var(--space-3); margin-top: auto;
     }
     .request-progress { flex: 1 1 7rem; margin: 0; }
-    .request-action .btn { width: 100%; }
+    .row-actions { display: flex; flex-flow: row wrap; }
+    .request-action .btn { flex: 1 1 8rem; }
   }
   @media (max-width: 767px) {
     .account-header .wrap { flex-direction: column; align-items: stretch; }

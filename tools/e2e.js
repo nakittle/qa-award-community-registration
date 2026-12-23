@@ -1119,6 +1119,48 @@
     } finally { window.fetch = realFetch; }
   });
 
+  test('KBS-131 ลบแบบร่าง: ถามก่อน เริ่มที่ปุ่มยกเลิก · ลบแล้วหายจากรายการพร้อมไฟล์ · ใบที่ส่งแล้วไม่มีปุ่มลบ', async function () {
+    var id = await readyCopy(productId), t = tok(EMAIL);
+    App.S.apps = null; App.go('portal');
+    var del = '[data-delete="' + id + '"]';
+    await waitFor(function () { return $(del); }, 'ปุ่มลบแบบร่าง', 15000);
+    var rows = $$('.app-row');
+    rows.forEach(function (r) {
+      var draft = !!r.querySelector('.badge-draft');
+      assert(!!r.querySelector('[data-delete]') === draft, 'ปุ่มลบต้องมีเฉพาะร่าง: ' + r.innerText);
+    });
+    assert(rows.some(function (r) { return !r.querySelector('[data-delete]'); }), 'ต้องมีใบที่ส่งแล้วให้ตรวจ');
+    var files = (await server('apiGetApp', t, id)).files, n = 0;
+    Object.keys(files).forEach(function (k) { n += files[k].length; });
+    click(del);
+    await waitFor(function () { return $('.modal'); }, 'กล่องยืนยัน');
+    assert(text('.modal').indexOf(id) >= 0 && /กู้คืนไม่ได้/.test(text('.modal-notice')) && text('.modal-notice').indexOf(n + ' ไฟล์') >= 0, 'บอกเลขและจำนวนไฟล์: ' + text('.modal'));
+    assert(document.activeElement === $('.modal [data-ans="0"]') && $('.modal [data-ans="1"]').classList.contains('btn-danger'), 'เริ่มที่ปุ่มยกเลิก ปุ่มลบสีแดง');
+    click('.modal [data-ans="0"]');
+    await sleep(100);
+    assert($(del) && !$(del).disabled, 'ยกเลิกแล้วต้องไม่ลบ');
+    click(del);
+    await okModal();
+    await waitFor(function () { return !$(del); }, 'หายจากรายการ', 15000);
+    assert(toastText().indexOf('ลบแบบร่าง ' + id + ' แล้ว') >= 0, 'แจ้งว่าลบแล้ว: ' + toastText());
+    assert($$('.app-row').length === rows.length - 1 && document.activeElement === $('#list-title'), 'ใบอื่นอยู่ครบ และโฟกัสอยู่ที่หัวรายการ');
+    var gone = '';
+    try { await server('apiGetApp', t, id); } catch (e) { gone = e.message; }
+    assert(/ถูกลบแล้ว/.test(gone), 'เซิร์ฟเวอร์ต้องลบแล้ว: ' + gone);
+    clearToast();
+  });
+
+  test('KBS-131 อีกหน้าจอลบแบบร่างที่เปิดค้างอยู่: กลับไปหน้ารายการ บอกว่าถูกลบ ไม่ลองบันทึกซ้ำ', async function () {
+    var id = await readyCopy(productId);
+    await openDraft(id);
+    await server('apiDeleteApp', tok(EMAIL), id);
+    type('[data-ap="nameEn"]', 'After Delete');
+    await waitFor(function () { return /ถูกลบจากหน้าจออื่นแล้ว/.test(toastText()); }, 'แจ้งว่าถูกลบ', 15000);
+    await waitFor(function () { return $('.choose-grid') && !$('.form-band'); }, 'กลับหน้ารายการ', 15000);
+    assert(!$('[data-open="' + id + '"]') && !Form.busy(), 'ต้องไม่มีใบนี้ และไม่มีงานบันทึกค้าง');
+    clearToast();
+  });
+
   test('ระบบไม่ว่าง: หน้าเว็บรอคิวแล้วส่งซ้ำเอง ทุกคำสั่งสำเร็จ ไม่ซ้ำ และบอกว่ากำลังรอคิว (KBS-94)', async function () {
     var realFetch = window.fetch, calls = {}, busy = {}, realRandom = Math.random, sawQueue = {};
     var THAI = 'Exception: มีการส่งคำขอพร้อมกันมากเกินไป: สเปรดชีต', OURS = 'Error: ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง (รหัสอ้างอิง AB12CD)';

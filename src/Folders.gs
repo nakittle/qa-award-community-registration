@@ -129,6 +129,60 @@ function trashIfEmpty_(folder) {
   return true;
 }
 
+/** เปิดไฟล์/โฟลเดอร์ใน Drive · หายไปแล้ว (ผู้ดูแลลบถาวร) = null */
+function driveItem_(kind, id) {
+  if (!id) return null;
+  try {
+    return kind === 'folder' ? DriveApp.getFolderById(id) : DriveApp.getFileById(id);
+  } catch (err) {
+    if (isMissingFileError_(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * ย้ายไฟล์ทั้งหมดของคำขอไปถังขยะ (KBS-131): ทั้งโฟลเดอร์คำขอ + ไฟล์ประวัติ/ภาพถ่ายของคำขอนี้ในโฟลเดอร์รวมของสถานประกอบการ
+ * ช่อง "โฟลเดอร์ไฟล์" ชี้ไปโฟลเดอร์อื่น (มีคนแก้เซลล์) → ย้ายทีละไฟล์ ไม่แตะโฟลเดอร์นั้น
+ * ล้มกลางทาง → กู้ของที่ย้ายไปแล้วกลับมา แล้วส่งข้อผิดพลาดต่อ · คืนโฟลเดอร์สถานประกอบการ หรือ null
+ */
+function trashAppFiles_(obj, award, recs) {
+  var moved = [], est = null;
+  function trash(item) {
+    if (!item || item.isTrashed()) return;
+    item.setTrashed(true);
+    moved.push(item);
+  }
+  try {
+    var folder = driveItem_('folder', folderIdOf_(obj));
+    var own = !!folder && folder.getName().indexOf(obj.id + ' ') === 0;
+    recs.forEach(function (r) { if (!own || isProfileSlot_(award, r.slot)) trash(driveItem_('file', r.fileId)); });
+    if (own) {
+      est = parentOf_(folder);
+      trash(folder);
+    }
+  } catch (err) {
+    moved.forEach(function (item) { try { item.setTrashed(false); } catch (e) { console.warn('กู้คืนจากถังขยะไม่ได้ ' + obj.id, e); } });
+    throw err;
+  }
+  return est;
+}
+
+/**
+ * ทิ้งโฟลเดอร์สถานประกอบการที่ไม่เหลือโฟลเดอร์คำขอแล้ว (เรียกในล็อก: คำขอใหม่สร้างโฟลเดอร์ในล็อกเดียวกัน จึงไม่ชนกัน)
+ * ยังมีคำขออื่น = ไม่แตะอะไรเลย แม้โฟลเดอร์ประวัติจะว่าง เพราะคำขอนั้นอาจกำลังแนบไฟล์อยู่
+ */
+function trashUnusedEstablishment_(est) {
+  if (!est || est.isTrashed() || est.getId() === PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID')) return;
+  var it = est.getFolders(), profile = null;
+  while (it.hasNext()) {
+    var f = it.next();
+    if (f.isTrashed()) continue;
+    if (f.getName() !== PROFILE_FOLDER_NAME) return;
+    profile = f;
+  }
+  if (!profile || trashIfEmpty_(profile)) trashIfEmpty_(est);
+}
+
 /**
  * ย้ายโฟลเดอร์คำขอไปอยู่ใต้สถานประกอบการตามข้อมูลล่าสุด พร้อมไฟล์ประวัติ/ภาพถ่ายของคำขอนี้
  * แล้วทิ้งโฟลเดอร์สถานประกอบการเดิมถ้าว่าง — คืน true ถ้ามีการย้าย
