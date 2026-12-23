@@ -73,7 +73,7 @@ test('Best of the best: เงื่อนไขเคยได้รับร�
   const B = boot(g);
   const best = B.awards.find((a) => a.id === 'best');
   assert.match(best.notice, /สถานประกอบการดีเด่น ประเภทผลิตภัณฑ์สุขภาพชุมชน/);
-  assert.match(best.notice, /อย่างน้อย 3 ปี/);
+  assert.match(best.notice, /อย่างน้อย 3 ปี \(ครั้ง\)$/);
   assert.ok(B.awards.filter((a) => a.id !== 'best').every((a) => !a.notice), 'ประเภทอื่นไม่มีเงื่อนไขนี้');
   const html = landing(B);
   const notice = '<div class="notice amber award-notice" role="note">';
@@ -89,4 +89,16 @@ test('ยื่นคำขอ Best of the best: popup แจ้งเงื่�
   assert.match(core, /notice \? '<div class="notice amber modal-notice" role="note"[^']*' \+ (App\.)?icon\('alert-triangle'\)/);
   // การ์ดเลือกประเภทในหน้า "ใบสมัครของฉัน" ก็แสดงเงื่อนไข
   assert.match(portal, /a\.notice \? '<strong class="choose-notice">/);
+});
+
+test('KBS-146 หน้ายื่นสมัครใหม่: ลิงก์ดูและดาวน์โหลดเกณฑ์ของแต่ละประเภท อยู่นอกปุ่มสมัคร · ยังไม่ใส่ลิงก์ = ไม่แสดง', () => {
+  const src = read('src/js_portal.html');
+  const fn = src.slice(src.indexOf('function criteriaLinks('), src.indexOf('function chooser('));
+  const pdf = { annual: { view: 'https://x.test/v?a=1&b=2', download: 'https://x.test/d' } };
+  const links = runInNewContext('(' + fn.trim() + ')', { B: { criteriaPdf: pdf }, esc, App: { icon: () => '' } });
+  const html = links({ id: 'annual', code: 'A' });
+  assert.ok(html.includes('href="https://x.test/v?a=1&amp;b=2"') && html.includes('href="https://x.test/d"'), html);
+  assert.equal(html.replace(/<[^>]+>/g, ''), 'ดูเกณฑ์ (PDF) ประเภท Aดาวน์โหลดเกณฑ์ ประเภท A');
+  assert.equal(links({ id: 'best', code: 'B' }), '');
+  assert.match(src, /'<\/button>' \+ criteriaLinks\(a\) \+ '<\/div>'/, 'ลิงก์ซ้อนในปุ่มไม่ได้');
 });

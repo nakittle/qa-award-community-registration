@@ -82,7 +82,7 @@ test('ผู้ประกอบการเศรษฐกิจฐานร�
   for (const [k, id, file] of [['annual', '1.1', '1.1a'], ['best', '1', '1a'], ['product', '3.1', '3.1a'], ['export', '3.1', '3.1a']]) {
     const it = item(k, id), files = { [file]: [1] };
     assert.equal(it.multi, true, k);
-    assert.equal(it.options.find((o) => o.id === 'nonfactory').label, 'ไม่เข้าข่ายโรงงาน เช่น สหกรณ์ OTOP ศูนย์การเรียนรู้');
+    assert.equal(it.options.find((o) => o.id === 'nonfactory').label, 'ไม่เข้าข่ายโรงงาน', k + ' ไม่มีตัวอย่างต่อท้าย (KBS-146)');
     const gate = (a) => plain(C.qaGateResult(it, a, files, AP));
     assert.deepEqual(gate({}), { ok: false, reason: 'ยังไม่ได้เลือกตัวเลือก' }, k);
     assert.deepEqual(gate({ checks: [] }), { ok: false, reason: 'ยังไม่ได้เลือกตัวเลือก' }, k);
@@ -146,9 +146,9 @@ test('A 4.1 · P 3.5 · E 3.10 แนบประวัติ โลโก้ �
     assert.deepEqual(plain(C.qaProfileSlots(aw)), [], k);
     assert.equal((aw.photos || []).length, 0, k);
     const none = slots(k, id, {});
-    const base = k === 'annual' ? [hist, logo, 'ph-product', 'ph-product1', 'ph-sign', 'ph-wide'] : [hist, 'ph-product', 'ph-sign', 'ph-wide'];
+    const base = { annual: [hist, logo, 'ph-product', 'ph-product1', 'ph-sign', 'ph-wide'], product: [hist, logo, 'ph-product', 'ph-sign', 'ph-wide'], export: [hist, 'ph-product', 'ph-sign', 'ph-wide'] }[k];
     assert.deepEqual(must(none), base, k + ' บังคับเสมอแม้ยังไม่ติ๊กตัวเลือก');
-    if (k !== 'annual') assert.ok(none[logo].show && !none[logo].must, k + ' โลโก้ยังไม่บังคับ'); // A บังคับแนบโลโก้ (KBS-144)
+    if (k === 'export') assert.ok(none[logo].show && !none[logo].must, k + ' โลโก้บังคับเมื่อติ๊ก'); // A (KBS-144) และ P (KBS-146) บังคับเสมอ
     assert.equal(item(k, id).files.find((f) => f.key === logo).image, true, k + ' โลโก้รับเฉพาะรูปภาพ');
     const sum = C.qaSummary(aw, { applicant: AP, answers: {}, files: {} }, REF, C.QA_LEVEL_PCT);
     assert.deepEqual(plain(sum.missingProfile), [], k);
@@ -162,8 +162,8 @@ test('B ไม่มีข้อประวัติในเกณฑ์: แ�
   const best = C.QA_AWARDS.best;
   assert.deepEqual([...C.qaProfileSlots(best)].map((s) => s.key), ['1b', 'ph-logo', 'ph-product', 'ph-product1', 'ph-product2', 'ph-product3', 'ph-sign', 'ph-wide']);
   const sum = (ap) => plain(C.qaSummary(best, { applicant: ap, answers: {}, files: {} }, REF, C.QA_LEVEL_PCT).missingProfile);
-  assert.deepEqual(sum({ ...AP, productName2: 'แกงไตปลา' }), ['แบบฟอร์มประวัติความเป็นมา', 'ภาพผลิตภัณฑ์ทั้งหมดที่ได้รับอนุญาตและมีการผลิต',
-    'ภาพผลิตภัณฑ์ อันดับ 1 · น้ำพริกเผา', 'ภาพผลิตภัณฑ์ อันดับ 2 · แกงไตปลา', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ภาพสถานที่ผลิต มุมกว้าง'], 'โลโก้ไม่บังคับ');
+  assert.deepEqual(sum({ ...AP, productName2: 'แกงไตปลา' }), ['แบบฟอร์มประวัติความเป็นมา', 'ไฟล์โลโก้', 'ภาพผลิตภัณฑ์ทั้งหมดที่ได้รับอนุญาตและมีการผลิต',
+    'ภาพผลิตภัณฑ์ อันดับ 1 · น้ำพริกเผา', 'ภาพผลิตภัณฑ์ อันดับ 2 · แกงไตปลา', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ภาพสถานที่ผลิต มุมกว้าง'], 'โลโก้บังคับ (KBS-146)');
 });
 
 test('ช่องที่เลิกใช้ (ภาพชุดเดิมของ A 4.1, P 3.5, E 3.10) แสดงเฉพาะใบที่เคยแนบไว้', () => {
@@ -330,7 +330,7 @@ test('ระบบเจ้าหน้าที่: หน้าให้คะ
   const st = plain(S.reviewSlots_(S.QA_AWARDS.annual, { applicant: ap, answers: { '4.6': { choice: 'simple' } } }, {}, ''));
   assert.deepEqual([st['1.2a'].show, st['1.2b'].must, st['1.3b'].label, st['4.6a'].must, st['4.7a'].must], [false, true, 'ภาพฉลากทุกด้าน อันดับ 2 · สบู่', true, false]);
   const b = plain(S.reviewSlots_(S.QA_AWARDS.best, { applicant: ap, answers: {} }, {}, ''));
-  assert.ok(b['ph-product2'].must && !b['ph-product3'].show && b['ph-logo'].show);
+  assert.ok(b['ph-product2'].must && !b['ph-product3'].show && b['ph-logo'].must);
   const self = S.reviewSelf_(S.QA_AWARDS.annual, { applicant: ap, answers: { '1.1': { checks: ['community', 'sme'] } } }, { '1.1a': [1] }, '');
   assert.equal(self['1.1'].ok, true);
   assert.equal(S.presentSelfLabel_(S.QA_AWARDS.annual.sections[0].items[0], { checks: ['community', 'nonfactory'] }, {}, null).split(' · ').length, 2);
