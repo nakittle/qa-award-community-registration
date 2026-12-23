@@ -534,6 +534,11 @@
     assert(pages.length === 3 && pages[2].getAttribute('aria-label') === 'หน้า 3 จาก 3', 'ครบทุกหน้า: ' + pages.length);
     assert(/3 หน้า/.test(text('#fv-title')), 'หัวกล่องบอกจำนวนหน้า: ' + text('#fv-title'));
     assert(view.scrollWidth <= view.clientWidth && view.scrollHeight > view.clientHeight && view.tabIndex === 0, 'เต็มความกว้าง เลื่อนอ่านในกรอบได้ด้วยแป้นพิมพ์');
+    // จอเตี้ย: กล่องสูงไม่พอ ต้องเลื่อนเฉพาะในกรอบ PDF ไม่มีแถบเลื่อนซ้อนสองแถบ (KBS-129)
+    var modal = $('.modal.file-view'), body = $('.file-view .fv-body');
+    modal.style.maxHeight = '400px';
+    assert(body.scrollHeight <= body.clientHeight && view.scrollHeight > view.clientHeight && view.clientHeight > 100, 'จอเตี้ยต้องเลื่อนในกรอบ PDF ที่เดียว: ' + [body.scrollHeight, body.clientHeight, view.clientHeight].join('/'));
+    modal.style.maxHeight = '';
     view.scrollTop = view.scrollHeight;
     await waitFor(function () { return inked(pages[2]); }, 'หน้าสุดท้ายของ PDF', 10000);
     assert($('.fv-actions a[target="_blank"]') && $('.fv-actions a[download]'), 'PDF มีปุ่มเปิดในแท็บใหม่และดาวน์โหลด');
