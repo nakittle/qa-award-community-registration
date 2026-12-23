@@ -145,7 +145,10 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
     if (!herbForm) delete ap.herbForm;
     // A, B: ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 2 และ 3 (ถ้ามี) → มีช่องแนบภาพและฉลากเพิ่มตามรายการ (KBS-139)
     const more = award.moreProducts ? R.int(0, 2) : 0;
-    for (let k = 0; k < more; k++) ap[award.moreProducts[k].key] = `ทดสอบ ผลิตภัณฑ์ ${num} อันดับ ${k + 2}`;
+    for (let k = 0; k < more; k++) {
+      ap[award.moreProducts[k].key] = `ทดสอบ ผลิตภัณฑ์ ${num} อันดับ ${k + 2}`;
+      ap[award.moreProducts[k].regKey] = `TEST-REG-${num}-${k + 2}`; // เลขสารบบบังคับเมื่อกรอกชื่อ (KBS-144)
+    }
     if (stage === 'applicant') {
       const keys = R.shuffle(['productType', 'chairman', 'address', 'province', 'siteLicense', 'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone']);
       const drop = keys.slice(0, R.int(1, 4));

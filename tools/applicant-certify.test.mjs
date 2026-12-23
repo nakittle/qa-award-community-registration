@@ -60,7 +60,7 @@ test('KBS-130 ผลของข้อ 1.4: ยังไม่ตอบ = ยั
 test('KBS-140 เลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่ต้องกรอก อาหารและสมุนไพรยังบังคับ', () => {
   const C = setup();
   const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], missingFields: [], disqualify: [], missingRequiredFiles: [] };
-  const probs = (ap) => [...C.submitProblems_(C.QA_AWARDS.annual, { applicant: ap, consent: true }, sum)];
+  const probs = (ap) => [...C.submitProblems_(C.QA_AWARDS.annual, { applicant: ap, consent: true, sampleAck: true }, sum)];
   const one = /ข้อมูลผู้สมัครยังไม่ครบ \(1 ช่อง\)/;
   for (const productType of ['cosmetic', 'hazard']) {
     assert.deepEqual(probs({ ...AP, productType, siteLicense: '' }), [], productType);

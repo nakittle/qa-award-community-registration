@@ -73,7 +73,7 @@ function fullAnnual(g, email = EMAIL) {
     },
     answers: { '1.1': { choice: 'community' }, '1.6': { choice: 'certify' }, '2.1': { pct: '96' }, '2.2': { pct: '96' }, '2.3': { pct: '96' }, '2.4': { pct: '96' }, '2.5': { pct: '96' }, // 2.1–2.5 ต้องตอบ (KBS-52)
        '3.2': { choice: 'ok' }, '4.2': { choice: 'y10' }, '4.6': { choice: 'balance' } },
-    consent: true
+    consent: true, sampleAck: true // A ส่งผลิตภัณฑ์อย่างละ 1 ชิ้น (KBS-144)
   };
   g.call('apiSaveApp', email, id, data); // หน้าเว็บบันทึกข้อมูลผู้สมัครก่อนแนบไฟล์
   attachAll(g, email, id, 'annual', data);
@@ -296,7 +296,7 @@ test('ข้อที่ตัดสิทธิ์ และข้อที่�
   const g = fresh();
   const { id } = placed(g, EMAIL, 'best');
   const ap = { productType: 'cosmetic', name: 'n', chairman: 'c', address: 'a', province: 'นนทบุรี', siteLicense: 's', establishedDate: '2000-01-01', productName: 'x', productRegNo: 'r', coordinator: 'c', phone: '1' };
-  const base = { applicant: ap, consent: true };
+  const base = { applicant: ap, consent: true, sampleAck: true };
   const req = { '1': { choice: 'sme' }, '4': { choice: 'good' }, '5': { date: '2010-01-01' }, '6': { choice: 'clean' }, '7': { choice: 'y3' } };
   // ข้อคุณสมบัติ (3) และข้อที่ได้คะแนน (5) ต้องแนบ (KBS-139)
   attachAll(g, EMAIL, id, 'best', { ...base, answers: req }, ['3a', '5a']);
@@ -767,11 +767,11 @@ test('อัปโหลดไฟล์: ตรวจเนื้อไฟล์
   const { id } = placed(g, EMAIL, 'annual');
   const up = (slot, name, mime, body) => g.call('apiUpload', EMAIL, id, slot, name, mime, body);
   // .ai รุ่นเก่าหรือบันทึกแบบไม่ฝัง PDF ขึ้นต้นด้วย %!PS-Adobe
-  up('1.3a', 'ฉลาก.ai', AI, Buffer.from('%!PS-Adobe-3.0 \n%%Creator: Adobe Illustrator').toString('base64'));
+  up('1.5a', 'ฉลาก.ai', AI, Buffer.from('%!PS-Adobe-3.0 \n%%Creator: Adobe Illustrator').toString('base64'));
   const before = g.drive.files.size;
-  throws(() => up('1.3a', 'ฉลาก.ai', AI, OOXML), /ไม่ใช่ไฟล์ AI จริง/);
-  throws(() => up('1.3a', 'ฉลาก.ai', AI, Buffer.from('MZ %!PS-Adobe-3.0').toString('base64')), /ไม่ใช่ไฟล์ AI จริง/);
-  throws(() => up('1.3a', 'ฉลาก.pdf', 'application/pdf', Buffer.from('%!PS-Adobe-3.0').toString('base64')), /ไม่ใช่ไฟล์ PDF จริง/);
+  throws(() => up('1.5a', 'ฉลาก.ai', AI, OOXML), /ไม่ใช่ไฟล์ AI จริง/);
+  throws(() => up('1.5a', 'ฉลาก.ai', AI, Buffer.from('MZ %!PS-Adobe-3.0').toString('base64')), /ไม่ใช่ไฟล์ AI จริง/);
+  throws(() => up('1.5a', 'ฉลาก.pdf', 'application/pdf', Buffer.from('%!PS-Adobe-3.0').toString('base64')), /ไม่ใช่ไฟล์ PDF จริง/);
   // ZIP ทั่วไปหรือ PDF ที่เปลี่ยนชื่อเป็น .docx → ปฏิเสธ
   throws(() => up('4.1a', 'x.docx', M.docx, ZIP), /ไม่ใช่ไฟล์ Word จริง/);
   throws(() => up('4.1a', 'x.docx', M.docx, PDF), /ไม่ใช่ไฟล์ Word จริง/);

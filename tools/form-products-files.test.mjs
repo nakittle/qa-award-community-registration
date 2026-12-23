@@ -38,8 +38,8 @@ test('รางวัลสถานประกอบการกรอกผ�
     const aw = C.QA_AWARDS[k];
     assert.equal(aw.productLabel, 'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 1', k);
     assert.deepEqual(plain(aw.moreProducts), [
-      { key: 'productName2', label: 'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 2 (ถ้ามี)' },
-      { key: 'productName3', label: 'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 3 (ถ้ามี)' }], k);
+      { key: 'productName2', label: 'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 2 (ถ้ามี)', regKey: 'productRegNo2' },
+      { key: 'productName3', label: 'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 3 (ถ้ามี)', regKey: 'productRegNo3' }], k);
   }
   for (const k of ['product', 'export']) assert.equal(C.QA_AWARDS[k].moreProducts, undefined, k);
 });
@@ -59,7 +59,13 @@ test('เซิร์ฟเวอร์เก็บผลิตภัณฑ์�
   assert.equal(g.ctx.findApp_(p).obj.productName, 'น้ำพริกเผา', 'รางวัลผลิตภัณฑ์มีรายการเดียว');
   assert.equal(plain(g.call('apiGetApp', tok, p)).data.applicant.productName2, undefined);
   const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], disqualify: [], missingRequiredFiles: [], missingFields: [] };
-  assert.deepEqual(plain(C.submitProblems_(C.QA_AWARDS.annual, { applicant: AP, consent: true }, sum)), []);
+  assert.deepEqual(plain(C.submitProblems_(C.QA_AWARDS.annual, { applicant: AP, consent: true, sampleAck: true }, sum)), []);
+  // เลขสารบบของอันดับ 2, 3 บังคับเมื่อกรอกชื่อ (KBS-144)
+  const regProbs = (more) => plain(C.submitProblems_(C.QA_AWARDS.annual, C.cleanData_(C.QA_AWARDS.annual, { applicant: { ...AP, ...more }, consent: true, sampleAck: true }), sum));
+  assert.deepEqual(regProbs({ productName2: 'แกงไตปลา' }), ['กรอกข้อมูลผู้สมัครยังไม่ครบ (1 ช่อง)']);
+  assert.deepEqual(regProbs({ productName2: 'แกงไตปลา', productRegNo2: '12-1-2', productName3: 'กะปิ' }), ['กรอกข้อมูลผู้สมัครยังไม่ครบ (1 ช่อง)']);
+  assert.deepEqual(regProbs({ productName2: 'แกงไตปลา', productRegNo2: '12-1-2', productName3: 'กะปิ', productRegNo3: '12-1-3' }), []);
+  assert.deepEqual(regProbs({ productRegNo3: '12-1-3' }), [], 'มีเลขแต่ไม่มีชื่อ ไม่บังคับ');
 });
 
 test('หน้าฟอร์ม: เลือกประเภทผลิตภัณฑ์ก่อนเลขที่ใบอนุญาตสถานที่ผลิต', () => {
@@ -140,9 +146,10 @@ test('A 4.1 · P 3.5 · E 3.10 แนบประวัติ โลโก้ �
     assert.deepEqual(plain(C.qaProfileSlots(aw)), [], k);
     assert.equal((aw.photos || []).length, 0, k);
     const none = slots(k, id, {});
-    const base = k === 'annual' ? [hist, 'ph-product', 'ph-product1', 'ph-sign', 'ph-wide'] : [hist, 'ph-product', 'ph-sign', 'ph-wide'];
+    const base = k === 'annual' ? [hist, logo, 'ph-product', 'ph-product1', 'ph-sign', 'ph-wide'] : [hist, 'ph-product', 'ph-sign', 'ph-wide'];
     assert.deepEqual(must(none), base, k + ' บังคับเสมอแม้ยังไม่ติ๊กตัวเลือก');
-    assert.ok(none[logo].show && !none[logo].must, k + ' โลโก้ยังไม่บังคับ');
+    if (k !== 'annual') assert.ok(none[logo].show && !none[logo].must, k + ' โลโก้ยังไม่บังคับ'); // A บังคับแนบโลโก้ (KBS-144)
+    assert.equal(item(k, id).files.find((f) => f.key === logo).image, true, k + ' โลโก้รับเฉพาะรูปภาพ');
     const sum = C.qaSummary(aw, { applicant: AP, answers: {}, files: {} }, REF, C.QA_LEVEL_PCT);
     assert.deepEqual(plain(sum.missingProfile), [], k);
     assert.ok(sum.missingRequiredFiles.includes(id + ' แบบฟอร์มประวัติความเป็นมา'), k);
@@ -276,6 +283,7 @@ test('ทุกข้อที่ให้คะแนนและมีช่�
   let n = 0;
   for (const k of ORDER) for (const it of allItems(k)) {
     if (it.type === 'gate' || it.type === 'level' || !(it.files || []).length || it.requireAnswer) continue;
+    if (it.noApplicantNone) continue; // A 3.3: ผู้สมัครไม่มีตัวเลือก "ไม่มีข้อมูล" (KBS-144) — ตรวจในเทสต์ถัดไป
     if (it.files.some((f) => f.required)) continue; // แบบฟอร์มประวัติและภาพ: บังคับเสมอ
     const zero = it.type === 'checks' ? (it.none ? 'none' : null) : (it.options.find((o) => !o.points) || {}).id;
     assert.ok(zero, `${k} ${it.id} ต้องมีตัวเลือก 0 คะแนน`);
@@ -292,7 +300,11 @@ test('ทุกข้อที่ให้คะแนนและมีช่�
 
 test('"ไม่มีข้อมูล" ไม่ปนกับคำตอบจริง: ติ๊กรายการแล้ว none หาย · ข้อคำนวณไม่เก็บตัวเลขค้าง · ข้อบังคับตอบไม่มีตัวเลือกนี้', () => {
   assert.deepEqual(plain(C.cleanAnswer_(item('annual', '3.1'), { choice: 'none', checks: [item('annual', '3.1').options[0].id, 'none'] })), { checks: [item('annual', '3.1').options[0].id] });
-  assert.deepEqual(plain(C.cleanAnswer_(item('annual', '3.3'), { choice: 'none', total: '4', passed: '4' })), { choice: 'none' });
+  assert.deepEqual(plain(C.cleanAnswer_(item('product', '3.14'), { choice: 'none', price: '4', qty: '4' })), { choice: 'none' });
+  // A 3.3 ผู้สมัครเลือก "ไม่มีข้อมูล" ไม่ได้แล้ว: เซิร์ฟเวอร์ไม่เก็บ none เก็บตัวเลขที่กรอก (KBS-144)
+  assert.equal(item('annual', '3.3').noApplicantNone, true);
+  assert.deepEqual(plain(C.cleanAnswer_(item('annual', '3.3'), { choice: 'none', total: '4', passed: '4' })), { total: '4', passed: '4' });
+  assert.ok(item('annual', '3.3').options.some((o) => o.id === 'none'), 'กรรมการยังเลือกไม่มีข้อมูลได้ ใบเดิมยังเปิดดูได้');
   // ตัวเลขที่ค้างอยู่ในหน้าเว็บก่อนบันทึก ไม่ทำให้ได้คะแนนหรือขึ้นข้อผิดพลาด
   const r = plain(C.qaItemResult(item('annual', '3.3'), { choice: 'none', total: 'x', passed: '4' }, ctxOf(AP), C.QA_LEVEL_PCT));
   assert.deepEqual([r.hi, r.answered, r.invalid], [0, true, undefined]);

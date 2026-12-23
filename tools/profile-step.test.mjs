@@ -67,7 +67,7 @@ test('ส่งไม่ได้จนกว่าจะแนบแบบฟ�
     },
     answers: { '1.1': { choice: 'community' }, '1.6': { choice: 'certify' }, '2.1': { pct: '96' }, '2.2': { pct: '96' }, '2.3': { pct: '96' }, '2.4': { pct: '96' }, '2.5': { pct: '96' },
       '3.2': { choice: 'ok' }, '4.6': { choice: 'balance' } },
-    consent: true
+    consent: true, sampleAck: true
   };
   g.call('apiSaveApp', tok, id, data, g.ctx.findApp_(id).obj.updatedAt);
   attachRequired(g.ctx, 'annual', data, (...f) => g.call('apiUpload', tok, id, ...f), { skip: ['4.1a'] });

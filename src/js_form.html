@@ -19,23 +19,30 @@ var Form = (function () {
     { key: 'province', label: 'จังหวัด', req: true, select: 'provinces', hint: 'ใช้จัดเก็บไฟล์แนบตามเขตสุขภาพและจังหวัด' },
     { key: 'address', label: 'ที่ตั้งสถานที่ผลิต (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)', req: true, full: true, area: true },
     { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true },
-    { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาตครั้งแรก', req: true, type: 'date', hint: 'วันที่ตามเอกสารจดทะเบียนหรือใบอนุญาตฉบับแรก' },
+    { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาต', req: true, type: 'date', hint: 'วันที่ตามเอกสารจดทะเบียนหรือใบอนุญาต' },
     { key: 'productName', label: null, req: true },
     { key: 'productRegNo', label: 'เลขสารบบ / เลขที่อนุญาตผลิตภัณฑ์', req: true },
     { key: 'coordinator', label: 'ชื่อผู้ประสานงาน', req: true },
-    { key: 'phone', label: 'เบอร์โทรศัพท์', req: true, type: 'tel' }
+    { key: 'phone', label: 'เบอร์โทรศัพท์', req: true, type: 'tel', hint: 'กรอกได้เฉพาะตัวเลขและเครื่องหมาย - เช่น 081-234-5678' }
   ];
   /**
    * ช่องข้อมูลของใบนี้: A, B มีชื่อผลิตภัณฑ์อันดับ 2 และ 3 ต่อจากอันดับ 1 (KBS-139)
+   * แต่ละอันดับมีเลขสารบบคู่กัน บังคับเมื่อกรอกชื่อผลิตภัณฑ์อันดับนั้น (KBS-144)
    * เครื่องสำอางและวัตถุอันตรายไม่มีช่องเลขที่ใบอนุญาตสถานที่ผลิต (KBS-140)
    */
+  var REG_LABEL = 'เลขสารบบ / เลขที่อนุญาตผลิตภัณฑ์';
   function applicantFields() {
     var more = AW.moreProducts, list = APPLICANT_FIELDS.filter(function (f) { return !qaApplicantHidden(f.key, ap()); });
     if (!more) return list;
     var out = [];
     list.forEach(function (f) {
-      if (f.key === 'productName') out = out.concat({ key: f.key, label: f.label, req: true, full: true }, more.map(function (m) { return { key: m.key, label: m.label, full: true }; }));
-      else if (f.key === 'productRegNo') out.push({ key: f.key, label: f.label, req: true, hint: 'ของผลิตภัณฑ์อันดับ 1' });
+      if (f.key === 'productName') {
+        out.push({ key: f.key, label: f.label, req: true }, { key: 'productRegNo', label: REG_LABEL, req: true, hint: 'ของผลิตภัณฑ์อันดับ 1' });
+        more.forEach(function (m, i) {
+          out.push({ key: m.key, label: m.label });
+          if (m.regKey) out.push({ key: m.regKey, label: REG_LABEL, req: 'if', of: m.key, hint: 'ของผลิตภัณฑ์อันดับ ' + (i + 2) + ' · ต้องกรอกเมื่อกรอกชื่อผลิตภัณฑ์' });
+        });
+      } else if (f.key === 'productRegNo') return;
       else out.push(f);
     });
     return out;
@@ -492,8 +499,9 @@ var Form = (function () {
     var a = ap(), id = 'ap-' + f.key, hint = f.hint ? 'hint-' + f.key : '';
     var req = f.req;
     var descriptions = [hint, req ? 'err-' + f.key : ''].filter(Boolean).join(' ');
+    var must = req === 'if' ? condRequired(f) : !!req; // req: 'if' = บังคับเมื่อกรอกช่อง f.of (KBS-144)
     var attrs = ' class="input" id="' + id + '" data-ap="' + f.key + '"' +
-      (descriptions ? ' aria-describedby="' + descriptions + '"' : '') + (req ? ' aria-required="true"' : '') + dis();
+      (descriptions ? ' aria-describedby="' + descriptions + '"' : '') + (must ? ' aria-required="true"' : '') + dis();
     var input = f.type === 'date'
       ? QaDate.html({ id: id, value: a[f.key], min: '1950-01-01', max: todayIso(), attrs: ' data-ap="' + f.key + '"',
           required: req, describedby: descriptions, disabled: locked() })
@@ -502,9 +510,11 @@ var Form = (function () {
         PROVINCES.map(function (p) { return '<option value="' + esc(p) + '"' + (a[f.key] === p ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>'
       : f.area
       ? '<textarea' + attrs + ' rows="2" maxlength="500">' + esc(a[f.key]) + '</textarea>'
+      : f.type === 'tel'
+      ? '<input' + attrs + ' type="tel" inputmode="tel" autocomplete="tel" value="' + esc(a[f.key]) + '" maxlength="40">'
       : '<input' + attrs + ' type="text" value="' + esc(a[f.key]) + '" maxlength="500">';
     return '<div class="field' + (f.full ? ' full' : '') + '"><label for="' + id + (f.type === 'date' ? '-d' : '') + '">' + esc(f.label || AW.productLabel) +
-      (req ? requiredMark() : '') + '</label>' + input +
+      (req === 'if' ? '<span data-req-of="' + f.key + '"' + (must ? '' : ' hidden') + '>' + requiredMark() + '</span>' : req ? requiredMark() : '') + '</label>' + input +
       (hint ? '<div class="hint" id="' + hint + '">' + esc(f.hint) + '</div>' : '') + (req ? fieldError(f.key) : '') + '</div>';
   }
   function stepApplicant() {
@@ -534,7 +544,18 @@ var Form = (function () {
       '<div class="hint" id="hint-email">อีเมลที่ใช้เข้าสู่ระบบ ใช้รับการแจ้งเตือน</div></div></div></section>' +
       (locked() ? '' : '<p class="hint">ข้อมูลนี้ใช้ติดต่อกลับ แสดงในเอกสารนำเสนอคณะทำงาน และใช้จัดเก็บไฟล์แนบตามจังหวัด</p>') + profileSection() + '</div>';
   }
+  /** ช่องบังคับตามเงื่อนไข: เลขสารบบบังคับเมื่อกรอกชื่อผลิตภัณฑ์อันดับนั้น (KBS-144) */
+  function condRequired(f) { return !!String(ap()[f.of] || '').trim(); }
+  function refreshCondRequired() {
+    applicantFields().forEach(function (f) {
+      if (f.req !== 'if') return;
+      var must = condRequired(f), mark = document.querySelector('[data-req-of="' + f.key + '"]'), el = document.getElementById('ap-' + f.key);
+      if (mark) mark.hidden = !must;
+      if (el) { if (must) el.setAttribute('aria-required', 'true'); else el.removeAttribute('aria-required'); }
+    });
+  }
   function refreshApplicantErrors() {
+    refreshCondRequired();
     if (!S.apGate || locked() || S.step !== 0) return;
     var missing = applicantMissing(), gate = document.getElementById('ap-gate');
     if (gate) {
@@ -545,7 +566,8 @@ var Form = (function () {
       var msg = document.getElementById('err-' + key);
       if (!msg) return;
       var invalid = missing.indexOf(key) >= 0;
-      msg.textContent = invalid ? (/^(province|productType|herbForm)$/.test(key) ? 'กรุณาเลือก' : 'กรุณากรอก') + AP_LABELS[key] : '';
+      msg.textContent = !invalid ? '' : key === 'phone' && String(ap().phone || '').trim() ? PHONE_MSG :
+        (/^(province|productType|herbForm)$/.test(key) ? 'กรุณาเลือก' : 'กรุณากรอก') + AP_LABELS[key];
       Array.prototype.forEach.call(document.querySelectorAll('[data-ap="' + key + '"]'), function (el) {
         el.setAttribute('aria-invalid', String(invalid));
         // ช่องวันที่ (KBS-98): ช่องซ่อนเก็บค่า ช่องเลือก วัน/เดือน/ปี แสดงสถานะผิด
@@ -590,7 +612,9 @@ var Form = (function () {
     return '<label class="opt" for="' + id + '"><input id="' + id + '" type="checkbox" data-none="' + esc(item.id) + '"' +
       ((A.data.answers[item.id] || {}).choice === 'none' ? ' checked' : '') + dis() + '><span>ไม่มีข้อมูล</span><span class="pts">0 คะแนน</span></label>';
   }
-  function hasNone(item) { return !!item.none || (item.options || []).some(function (o) { return o.id === 'none'; }); }
+  function hasNone(item) { return !item.noApplicantNone && (!!item.none || (item.options || []).some(function (o) { return o.id === 'none'; })); }
+  /** ผู้สมัครเลือก "ไม่มีข้อมูล" ไว้ (ข้อที่ไม่มีตัวเลือกนี้แล้ว = ยังไม่ได้ตอบ — KBS-144) */
+  function choseNone(item, a) { return hasNone(item) && (a || {}).choice === 'none'; }
 
   function fieldsHtml(item, uid) {
     var a = A.data.answers[item.id] || {};
@@ -603,7 +627,7 @@ var Form = (function () {
 
   function calcOut(item) {
     var a = A.data.answers[item.id] || {};
-    var cv = qaCalcValue(item, a, refMs()), none = a.choice === 'none';
+    var cv = qaCalcValue(item, a, refMs()), none = choseNone(item, a);
     var c = item.calc, txt;
     var ir = qaItemResult(item, a, ctx(), B.levelPct);
     if (none) txt = 'ไม่มีข้อมูล 0 คะแนน';
@@ -624,7 +648,7 @@ var Form = (function () {
 
   function calcHtml(item, uid) {
     var a = A.data.answers[item.id] || {};
-    var none = a.choice === 'none', off = none ? ' disabled' : dis();
+    var none = choseNone(item, a), off = none ? ' disabled' : dis();
     var inputs = '<div class="inline-row">' + item.calc.inputs.map(function (inp) {
       var id = 'calc-' + uid + '-' + esc(inp.key);
       if (inp.type === 'date') {
@@ -666,7 +690,8 @@ var Form = (function () {
     if (!item.guide) return '';
     return '<div class="score-guide"><button type="button" class="btn btn-outline" data-guide="' + esc(item.id) + '" aria-expanded="' + open + '" aria-controls="guide-' + id + '">' +
       App.icon('info') + 'ดูวิธีการให้คะแนน' + App.icon('chevron-down', 16) + '</button>' +
-      '<div id="guide-' + id + '" class="score-guide-body"' + (open ? '' : ' hidden') + '><p><b>' + esc(typeLabel(pt)) + '</b> ' + esc(item.guide) + '</p>' +
+      '<div id="guide-' + id + '" class="score-guide-body"' + (open ? '' : ' hidden') + '>' +
+      (item.guide === item.desc ? '' : '<p><b>' + esc(typeLabel(pt)) + '</b> ' + esc(item.guide) + '</p>') + // ข้อที่แสดงรายละเอียดในข้อแล้วไม่ซ้ำ (KBS-144)
       (ref ? '<p>ดูคะแนนจาก: ' + esc(ref) + ' พร้อมภาพประกอบ</p>' : '') +
       '<table class="data-table compact"><caption class="sr">วิธีการให้คะแนนข้อ ' + esc(item.id) + ' ' + esc(typeLabel(pt)) + '</caption><thead><tr><th scope="col">ระดับ</th>' +
       (th ? '<th scope="col">ผลตรวจประเมิน</th>' : '') + '<th scope="col" class="numeric">คะแนน</th></tr></thead><tbody>' +
@@ -683,7 +708,7 @@ var Form = (function () {
     if (!pt) return '<div class="notice amber">เลือกประเภทผลิตภัณฑ์ในขั้นตอน "ข้อมูลผู้สมัคร" ก่อน</div>';
     var rk = refKey();
     var ref = rk && item.refs ? item.refs[rk] : '';
-    var html = ref ? '<div class="ref">อ้างอิง: ' + esc(ref) + '</div>' : (pt === 'herb' ? '<div class="notice amber">เลือกรูปแบบผลิตภัณฑ์สมุนไพร (ใช้ภายนอก/ภายใน) ในขั้นตอนข้อมูลผู้สมัคร</div>' : '');
+    var html = ref ? '<div class="ref"><b>กรณี' + esc(typeLabel(pt)) + '</b> : พิจารณาตาม' + esc(ref) + '</div>' : (pt === 'herb' ? '<div class="notice amber">เลือกรูปแบบผลิตภัณฑ์สมุนไพร (ใช้ภายนอก/ภายใน) ในขั้นตอนข้อมูลผู้สมัคร</div>' : '');
     html += guideHtml(item, id, ref);
     var th = B.levelPct[pt];
     if (th) {
@@ -916,26 +941,34 @@ var Form = (function () {
 
   /** ช่องที่ต้องกรอกก่อนไปขั้นถัดไป (เหมือน REQUIRED_APPLICANT ใน Api.gs) */
   var AP_LABELS = { name: 'ชื่อสถานประกอบการ', chairman: 'ประธาน/ผู้รับอนุญาต', address: 'ที่ตั้ง', province: 'จังหวัด',
-    productType: 'ประเภทผลิตภัณฑ์', herbForm: 'รูปแบบผลิตภัณฑ์สมุนไพร', siteLicense: 'เลขใบอนุญาตสถานที่ผลิต', establishedDate: 'วันที่จัดตั้ง', productName: 'ชื่อผลิตภัณฑ์', productRegNo: 'เลขสารบบ/อนุญาต', coordinator: 'ผู้ประสานงาน', phone: 'โทรศัพท์' };
+    productType: 'ประเภทผลิตภัณฑ์', herbForm: 'รูปแบบผลิตภัณฑ์สมุนไพร', siteLicense: 'เลขใบอนุญาตสถานที่ผลิต', establishedDate: 'วันที่จัดตั้ง', productName: 'ชื่อผลิตภัณฑ์', productRegNo: 'เลขสารบบ/อนุญาต', productRegNo2: 'เลขสารบบผลิตภัณฑ์อันดับ 2', productRegNo3: 'เลขสารบบผลิตภัณฑ์อันดับ 3',
+    coordinator: 'ผู้ประสานงาน', phone: 'โทรศัพท์' };
 
   /** ช่องข้อมูลผู้สมัครที่ยังไม่ครบ (จังหวัดต้องเลือกจากรายการ — ใช้จัดโฟลเดอร์ไฟล์แนบ KBS-31) */
+  var PHONE_MSG = 'เบอร์โทรศัพท์กรอกได้เฉพาะตัวเลขและเครื่องหมาย -';
+  /** เลขสารบบของผลิตภัณฑ์อันดับ 2, 3 → ช่องชื่อของอันดับนั้น (KBS-144) */
+  function regNameKey(k) { var m = (AW.moreProducts || []).filter(function (p) { return p.regKey === k; })[0]; return m ? m.key : ''; }
   function applicantMissing() {
     var a = ap();
     return Object.keys(AP_LABELS).filter(function (k) {
       if (qaApplicantHidden(k, a)) return false;
+      if (/^productRegNo\d$/.test(k)) return !!regNameKey(k) && !!String(a[regNameKey(k)] || '').trim() && !String(a[k] || '').trim();
+      if (k === 'phone' && String(a.phone || '').trim()) return !qaPhoneOk(a.phone);
       if (k === 'herbForm') return a.productType === 'herb' && !a.herbForm;
       if (k === 'province') return PROVINCES.indexOf(a.province) < 0;
       return !String(a[k] || '').trim();
     });
   }
+  /** ชื่อช่องในรายการที่ยังไม่ครบ · เบอร์โทรที่กรอกแล้วแต่มีตัวอักษรอื่นบอกเหตุ (KBS-144) */
+  function apMissingLabel(k) { return k === 'phone' && String(ap().phone || '').trim() ? 'เบอร์โทรศัพท์ (เฉพาะตัวเลขและ -)' : AP_LABELS[k]; }
   function applicantMissingText() {
-    return 'กรอกข้อมูลผู้สมัครให้ครบก่อน จึงจะไปขั้นถัดไปและแนบไฟล์ได้: ' + applicantMissing().map(function (k) { return AP_LABELS[k]; }).join(', ');
+    return 'กรอกข้อมูลผู้สมัครให้ครบก่อน จึงจะไปขั้นถัดไปและแนบไฟล์ได้: ' + applicantMissing().map(apMissingLabel).join(', ');
   }
 
   function sectionProblems(sm) {
     var out = [];
     var miss = applicantMissing();
-    if (miss.length) out.push({ step: 0, text: 'ข้อมูลผู้สมัครยังไม่ครบ: ' + miss.map(function (k) { return AP_LABELS[k]; }).join(', ') });
+    if (miss.length) out.push({ step: 0, text: 'ข้อมูลผู้สมัครยังไม่ครบ: ' + miss.map(apMissingLabel).join(', ') });
     function add(id, text) { out.push({ step: stepOfItem(id), item: id, text: text }); }
     sm.gates.issues.forEach(function (g) { add(g.id, 'ข้อ ' + g.id + ' — ' + g.reason); });
     sm.missingRequiredFiles.forEach(function (m) { add(m.split(' ')[0], 'ข้อ ' + m + ' — ยังไม่ได้แนบไฟล์'); });
@@ -993,21 +1026,24 @@ var Form = (function () {
   function submitDisabled(probs) {
     return !!(submitting === A || probs.length || !A.data.consent || (AW.samples && !A.data.sampleAck) || (B.window && !B.window.open));
   }
-  /** รางวัลผลิตภัณฑ์ (P, E): แจ้งให้ส่งผลิตภัณฑ์ 3 ชิ้น พร้อมที่อยู่ และช่องรับทราบก่อนส่ง (KBS-100) */
+  /**
+   * แจ้งให้ส่งผลิตภัณฑ์ พร้อมที่อยู่ และช่องรับทราบก่อนส่ง
+   * P, E = ผลิตภัณฑ์ที่สมัคร 3 ชิ้น (KBS-100) · A = ผลิตภัณฑ์อันดับ 1–3 ที่กรอก อย่างละ 1 ชิ้น (KBS-144)
+   */
   function sampleShip() {
     if (!AW.samples) return '';
-    var name = String(ap().productName || '').trim(), n = AW.samples, to = String(B.settings.sampleShipTo || '').trim();
+    var names = qaSampleProducts(AW, ap()), qty = qaSampleQty(AW, names.length), to = String(B.settings.sampleShipTo || '').trim();
     var due = B.settings.sampleDueText, contact = String(B.settings.sampleContact || '').trim();
-    var what = name ? '<strong>"' + esc(name) + '"</strong>' : 'ที่สมัคร';
+    var what = names.length ? '<strong>' + esc(qaSampleNamesText(names)) + '</strong>' : 'ที่สมัคร';
     return '<div class="notice amber sample-ship" id="sample-ship"><h4>' + App.icon('package') + ' ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา</h4>' +
-      '<p>รางวัลประเภทนี้ต้องส่งผลิตภัณฑ์ ' + what + ' จำนวน <strong>' + n + ' ชิ้น</strong> (ต่อผลิตภัณฑ์ ต่อรางวัล) ' +
+      '<p>รางวัลประเภทนี้ต้องส่งผลิตภัณฑ์ ' + what + ' <strong>' + esc(qty) + '</strong>' + (names.length > 1 ? ' ตามที่กรอกไว้ ' : ' (ต่อผลิตภัณฑ์ ต่อรางวัล) ') +
       (due ? '<strong>ภายในวันที่ ' + esc(due) + '</strong> ' : '') + 'โดยเขียนเลขคำขอ <strong>' + esc(A.id) + '</strong> ไว้บนกล่องพัสดุ ส่งมาที่</p>' +
       (to ? '<address class="ship-to">' + esc(to) + '</address>' : '') +
-      '<p>ผลิตภัณฑ์ที่มีวันหมดอายุสั้นยังไม่ต้องส่ง โปรดติดต่อ <strong>' + esc(contact) + '</strong> เพื่อนัดวันส่ง</p>' +
+      '<p>หากผลิตภัณฑ์มีอายุการเก็บรักษาสั้น ยังไม่ต้องส่ง โปรดติดต่อ <strong>' + esc(contact) + '</strong> เพื่อนัดวันส่ง</p>' +
       '<p class="hint">หลังกดส่งใบสมัคร ระบบจะส่งรายละเอียดนี้ไปทางอีเมลด้วย</p></div>' +
       '<label class="consent" for="sample-ack"><input type="checkbox" id="sample-ack" aria-describedby="sample-ship"' +
       (submitting === A ? ' disabled' : '') + (A.data.sampleAck ? ' checked' : '') + '>' +
-      '<span>ข้าพเจ้ารับทราบและจะส่งผลิตภัณฑ์ ' + (name ? '"' + esc(name) + '"' : 'ที่สมัคร') + ' จำนวน ' + n + ' ชิ้น ตามที่อยู่และกำหนดเวลาข้างต้น</span></label>';
+      '<span>ข้าพเจ้ารับทราบและจะส่งผลิตภัณฑ์ ' + esc(qaSampleNamesText(names)) + ' ' + esc(qty) + ' ตามที่อยู่และกำหนดเวลาข้างต้น</span></label>';
   }
   function stepReview(sm) {
     var rows = sm.sections.map(function (s) {
@@ -1015,7 +1051,7 @@ var Form = (function () {
         '–') + '</td><td class="n">' + esc(s.max || 'ผ่าน/ไม่ผ่าน') + '</td></tr>';
     }).join('');
     var html = '<section class="item"><table class="score-table data-table"><caption>สรุปคะแนนประเมินตนเอง</caption>' +
-      '<thead><tr><th scope="col">ด้าน</th><th scope="col" class="n">คะแนนที่ได้</th><th scope="col" class="n">เต็ม</th></tr></thead><tbody>' +
+      '<thead><tr><th scope="col">ด้าน</th><th scope="col" class="n">คะแนนที่ได้</th><th scope="col" class="n">คะแนนเต็ม</th></tr></thead><tbody>' +
       rows + '</tbody><tfoot><tr class="total"><th scope="row">รวม</th><td class="n">' + esc(App.range(sm.lo, sm.hi)) +
       '</td><td class="n">' + esc(sm.max) + '</td></tr></tfoot></table>' +
       '<p class="hint">ช่วงคะแนน (เช่น 9–10) มาจากเกณฑ์ระดับ ซึ่งคณะทำงานจะพิจารณาคะแนนจริงจากหลักฐาน</p></section>';
@@ -1432,6 +1468,7 @@ var Form = (function () {
     root.addEventListener('input', function (ev) {
       if (S.view !== 'form' || locked()) return;
       var t = ev.target;
+      if (t.getAttribute('data-ap') === 'phone' && /[^0-9-]/.test(t.value)) t.value = t.value.replace(/[^0-9-]/g, ''); // KBS-144
       if (t.hasAttribute('data-ap') && t.type !== 'radio') { ap()[t.getAttribute('data-ap')] = t.value; markDirty(); refreshApplicantErrors(); refreshProfileGate(); refreshSlots(); refreshPanel(); return; }
       var key = t.getAttribute('data-key');
       var id = t.getAttribute('data-field') || t.getAttribute('data-calc') || t.getAttribute('data-pct');

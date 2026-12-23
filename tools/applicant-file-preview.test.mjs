@@ -50,7 +50,7 @@ test('เจ้าของคำขอเปิดไฟล์ที่แน�
 
 test('ไฟล์ AI: แบบที่ฝัง PDF ดูได้ในหน้าเหมือน PDF และดาวน์โหลดได้ชื่อ .ai · แบบ PostScript ดาวน์โหลด (KBS-126)', () => {
   const { g, owner, id } = setup();
-  const up = (name, text) => g.call('apiUpload', owner, id, '1.3a', name, 'application/illustrator', Buffer.from(text).toString('base64')).file;
+  const up = (name, text) => g.call('apiUpload', owner, id, '1.5a', name, 'application/illustrator', Buffer.from(text).toString('base64')).file;
   const pick = (f) => { const r = g.call('apiGetFile', owner, id, f.id); return [r.name, r.mime, r.preview]; };
   assert.deepEqual(pick(up('ฉลาก.ai', '%PDF-1.6 illustrator')), ['ฉลาก.ai', 'application/pdf', true]);
   assert.deepEqual(pick(up('ฉลากเก่า.ai', '%!PS-Adobe-3.0')), ['ฉลากเก่า.ai', 'application/illustrator', false]);

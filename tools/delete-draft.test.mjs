@@ -71,7 +71,7 @@ test('KBS-131 ลบใบหนึ่งไม่กระทบใบอื่
   assert.equal(folderOf(keep).trashed, false);
   assert.equal(g.drive.folders.get(folderOf(keep).parent).trashed, false, 'โฟลเดอร์สถานประกอบการยังมีคำขออื่น');
   assert.equal(JSON.stringify([row(keep), row(theirs), files(keep), files(theirs)]), before);
-  upload(keep, '3.5b'); // ยังแนบไฟล์ต่อได้
+  upload(keep, '3.6a'); // ยังแนบไฟล์ต่อได้
 });
 
 test('KBS-131 ลบได้เฉพาะเจ้าของ และเฉพาะร่างที่ไม่เคยส่ง', () => {
