@@ -18,7 +18,7 @@ var Form = (function () {
     { key: 'chairman', label: 'ชื่อประธานกลุ่ม / ผู้รับอนุญาต', req: true },
     { key: 'province', label: 'จังหวัด', req: true, select: 'provinces', hint: 'ใช้จัดเก็บไฟล์แนบตามเขตสุขภาพและจังหวัด' },
     { key: 'address', label: 'ที่ตั้งสถานที่ผลิต (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)', req: true, full: true, area: true },
-    { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต (กรณีเครื่องสำอางไม่ต้องระบุ)', req: true },
+    { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', hint: 'ไม่บังคับ เครื่องสำอางไม่ต้องกรอก' },
     { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาตครั้งแรก', req: true, type: 'date', hint: 'ใช้คำนวณอายุกิจการ' },
     { key: 'productName', label: null, req: true },
     { key: 'productRegNo', label: 'เลขสารบบ / เลขที่อนุญาตผลิตภัณฑ์', req: true },
@@ -473,13 +473,12 @@ var Form = (function () {
   }
   function applicantField(f) {
     var a = ap(), id = 'ap-' + f.key, hint = f.hint ? 'hint-' + f.key : '';
-    var req = f.req && !qaApplicantOptional(f.key, a);
-    var descriptions = [hint, req ? 'err-' + f.key : ''].filter(Boolean).join(' ');
+    var descriptions = [hint, f.req ? 'err-' + f.key : ''].filter(Boolean).join(' ');
     var attrs = ' class="input" id="' + id + '" data-ap="' + f.key + '"' +
-      (descriptions ? ' aria-describedby="' + descriptions + '"' : '') + (req ? ' aria-required="true"' : '') + dis();
+      (descriptions ? ' aria-describedby="' + descriptions + '"' : '') + (f.req ? ' aria-required="true"' : '') + dis();
     var input = f.type === 'date'
       ? QaDate.html({ id: id, value: a[f.key], min: '1950-01-01', max: todayIso(), attrs: ' data-ap="' + f.key + '"',
-          required: req, describedby: descriptions, disabled: locked() })
+          required: f.req, describedby: descriptions, disabled: locked() })
       : f.select
       ? '<select' + attrs + '><option value="">— เลือกจังหวัด —</option>' +
         PROVINCES.map(function (p) { return '<option value="' + esc(p) + '"' + (a[f.key] === p ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>'
@@ -487,8 +486,8 @@ var Form = (function () {
       ? '<textarea' + attrs + ' rows="2" maxlength="500">' + esc(a[f.key]) + '</textarea>'
       : '<input' + attrs + ' type="text" value="' + esc(a[f.key]) + '" maxlength="500">';
     return '<div class="field' + (f.full ? ' full' : '') + '"><label for="' + id + (f.type === 'date' ? '-d' : '') + '">' + esc(f.label || AW.productLabel) +
-      (req ? requiredMark() : '') + '</label>' + input +
-      (hint ? '<div class="hint" id="' + hint + '">' + esc(f.hint) + '</div>' : '') + (req ? fieldError(f.key) : '') + '</div>';
+      (f.req ? requiredMark() : '') + '</label>' + input +
+      (hint ? '<div class="hint" id="' + hint + '">' + esc(f.hint) + '</div>' : '') + (f.req ? fieldError(f.key) : '') + '</div>';
   }
   function stepApplicant() {
     var groups = [
@@ -840,8 +839,9 @@ var Form = (function () {
 
   /* ---------- ตรวจทานและส่ง ---------- */
 
+  /** ช่องที่ต้องกรอกก่อนไปขั้นถัดไป (เหมือน REQUIRED_APPLICANT ใน Api.gs) */
   var AP_LABELS = { productType: 'ประเภทผลิตภัณฑ์', herbForm: 'รูปแบบผลิตภัณฑ์สมุนไพร', name: 'ชื่อสถานประกอบการ', chairman: 'ประธาน/ผู้รับอนุญาต', address: 'ที่ตั้ง', province: 'จังหวัด',
-    siteLicense: 'เลขใบอนุญาตสถานที่ผลิต', establishedDate: 'วันที่จัดตั้ง', productName: 'ชื่อผลิตภัณฑ์', productRegNo: 'เลขสารบบ/อนุญาต', coordinator: 'ผู้ประสานงาน', phone: 'โทรศัพท์' };
+    establishedDate: 'วันที่จัดตั้ง', productName: 'ชื่อผลิตภัณฑ์', productRegNo: 'เลขสารบบ/อนุญาต', coordinator: 'ผู้ประสานงาน', phone: 'โทรศัพท์' };
 
   /** ช่องข้อมูลผู้สมัครที่ยังไม่ครบ (จังหวัดต้องเลือกจากรายการ — ใช้จัดโฟลเดอร์ไฟล์แนบ KBS-31) */
   function applicantMissing() {
@@ -849,7 +849,6 @@ var Form = (function () {
     return Object.keys(AP_LABELS).filter(function (k) {
       if (k === 'herbForm') return a.productType === 'herb' && !a.herbForm;
       if (k === 'province') return PROVINCES.indexOf(a.province) < 0;
-      if (qaApplicantOptional(k, a)) return false;
       return !String(a[k] || '').trim();
     });
   }
