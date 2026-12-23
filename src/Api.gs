@@ -10,7 +10,7 @@ var MAX_FILE_BYTES = 10 * 1024 * 1024;
 var MAX_APPS_PER_EMAIL = 20;
 var MAX_DELETED_PER_EMAIL = 20; // แบบร่างที่ลบได้ต่ออีเมล กันสร้างแล้วลบวนจนแท็บใบสมัครยาวไม่จบ (KBS-131)
 var DELETED_MSG = 'ใบสมัครนี้ถูกลบแล้ว';
-var TERMS_VERSION = '2570-1'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
+var TERMS_VERSION = '2570-2'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
 var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 36 ช่อง/ประเภท
 var MAX_FILES_PER_REQUEST = 30; // ไฟล์ที่แนบเพิ่มได้ต่อการขอเอกสาร 1 รอบ แยกจาก 100 ไฟล์แรก: ส่งแล้วลบไฟล์เดิมไม่ได้ ถ้านับรวมจะส่งเอกสารที่ขอไม่ได้เลย (KBS-94)
 var STORAGE_WARN_RATIO = 0.9; // ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือนผู้ดูแล 1 ครั้ง (KBS-36)
@@ -34,7 +34,7 @@ var WORD_MSG = 'ช่องนี้รับเฉพาะไฟล์ ' + AL
 var MACRO_MSG = 'ไฟล์นี้มีมาโคร ระบบไม่รับเพื่อความปลอดภัย กรุณาบันทึกเป็น PDF หรือ Word แบบใหม่ที่ไม่มีมาโคร (.docx) แล้วแนบอีกครั้ง';
 var APPLICANT_KEYS = ['productType', 'herbForm', 'name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense',
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
-// siteLicense ยกเว้นตามประเภทผลิตภัณฑ์ใน qaApplicantOptional (KBS-136)
+// siteLicense ไม่ถามบางประเภทผลิตภัณฑ์ ดู qaApplicantHidden (KBS-140)
 var REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'province', 'siteLicense',
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
 var MAXLEN_APPLICANT = 500;
@@ -195,6 +195,7 @@ function cleanData_(award, data) {
   // ประเภทผลิตภัณฑ์/รูปแบบสมุนไพรต้องเป็นค่าในรายการ — ค่าแปลกทำให้ข้ามเกณฑ์ร้อยละและข้อตัดสิทธิ์ได้ (KBS-34)
   if (cleanAp.productType != null && !inList_(QA_PRODUCT_TYPES, cleanAp.productType)) cleanAp.productType = '';
   if (cleanAp.herbForm != null && !inList_(QA_HERB_FORMS, cleanAp.herbForm)) cleanAp.herbForm = '';
+  APPLICANT_KEYS.forEach(function (k) { if (cleanAp[k] && qaApplicantHidden(k, cleanAp)) cleanAp[k] = ''; }); // กรอกไว้ก่อนเปลี่ยนประเภท (KBS-140)
 
   var items = Object.create(null);
   award.sections.forEach(function (s) { s.items.forEach(function (it) { items[it.id] = it; }); });
@@ -305,7 +306,7 @@ function apiSaveApp_(token, id, data, baseUpdatedAt) {
 /** รายการที่ยังส่งไม่ได้ (ใช้ตรวจตอนส่ง) */
 function submitProblems_(award, clean, sum) {
   var out = [];
-  var missing = REQUIRED_APPLICANT.filter(function (k) { return !qaApplicantOptional(k, clean.applicant) && !String(clean.applicant[k] || '').trim(); });
+  var missing = REQUIRED_APPLICANT.filter(function (k) { return !qaApplicantHidden(k, clean.applicant) && !String(clean.applicant[k] || '').trim(); });
   if (clean.applicant.productType === 'herb' && !clean.applicant.herbForm) missing.push('herbForm');
   if (missing.length) out.push('กรอกข้อมูลผู้สมัครยังไม่ครบ (' + missing.length + ' ช่อง)');
   else if (!qaProvinceOf_(clean.applicant.province)) out.push('จังหวัดไม่อยู่ในรายการ กรุณาเลือกจังหวัดใหม่ในขั้นที่ 1');
@@ -347,15 +348,23 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
 /** ส่วนของอีเมลยืนยันที่บอกให้ส่งผลิตภัณฑ์ (รางวัลผลิตภัณฑ์ P, E — KBS-100) · รางวัลอื่นไม่มี */
 function sampleMailLines_(obj, award) {
   if (!award.samples) return [];
+  var due = thaiDateText_(getSetting_('sampleDueDate', ''));
   return [
     '',
-    'สิ่งที่ต้องทำต่อ: ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา',
+    'สิ่งที่ต้องทำต่อ: ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา' + (due ? ' ภายในวันที่ ' + due : ''),
     'โปรดส่งผลิตภัณฑ์ "' + obj.productName + '" จำนวน ' + award.samples + ' ชิ้น ตามที่รับทราบไว้ตอนส่งใบสมัคร',
+    'ผลิตภัณฑ์ที่มีวันหมดอายุสั้นยังไม่ต้องส่ง โปรดติดต่อ ' + sampleContact_() + ' เพื่อนัดวันส่ง',
     'เขียนเลขคำขอ ' + obj.id + ' ไว้บนกล่องพัสดุ เพื่อให้คณะทำงานจับคู่กับใบสมัครได้ถูกต้อง',
     '',
     'ส่งถึง:',
     String(getSetting_('sampleShipTo', '')).trim()
   ];
+}
+
+/** ส่วนของอีเมลยืนยันที่บอกให้แจ้ง สสจ. (KBS-140) */
+function phoMailLines_(obj) {
+  var text = qaPhoNotice(qaProvinceOf_(obj.province) || '');
+  return text ? ['', 'สิ่งที่ต้องทำต่อ: แจ้งสำนักงานสาธารณสุขจังหวัด', text] : [];
 }
 
 /** อีเมลผู้ดูแลจากแท็บ "ตั้งค่า" */
@@ -377,7 +386,7 @@ function notifySubmitted_(obj, award, sum) {
     'จำนวนไฟล์แนบ: ' + obj.fileCount,
     '',
     'คะแนนข้างต้นเป็นการประเมินตนเองเบื้องต้น คณะทำงานจะตรวจสอบหลักฐานและพิจารณาคะแนนจริงอีกครั้ง'
-  ].concat(sampleMailLines_(obj, award), [
+  ].concat(phoMailLines_(obj), sampleMailLines_(obj, award), [
     '',
     title + ' — ' + getSetting_('orgName', '')
   ]).join('\n');

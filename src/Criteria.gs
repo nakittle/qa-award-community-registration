@@ -263,7 +263,7 @@ var QA_AWARDS = {
             desc: 'หลักฐานการผลิตเพื่อจำหน่ายในประเทศ และระยะเวลาประกอบการติดต่อกันอย่างน้อย 2 ปี',
             files: [qaFile_('1.5a', 'หลักฐานการจำหน่ายและระยะเวลาประกอบการ', true)] },
           { id: '1.6', type: 'gate', title: 'ไม่เคยถูกดำเนินคดี (คดีสิ้นสุด) หรือถูกกล่าวหาตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี',
-            desc: QA_CASE_DESC,
+            desc: QA_CASE_DESC, phoNotice: true,
             options: [{ id: 'certify', label: QA_CASE_NO }, { id: 'case', label: QA_CASE_YES, disqualify: true }] }
         ]
       },
@@ -473,7 +473,7 @@ var QA_AWARDS = {
             ],
             files: [qaFile_('5a', 'ใบอนุญาตผลิตภัณฑ์ / หลักฐานการจำหน่าย', false)] },
           { id: '6', type: 'choice', title: 'ไม่เคยถูกดำเนินคดี (คดีสิ้นสุด) หรือถูกกล่าวหาตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี', max: 10, requireAnswer: true,
-            desc: QA_CASE_DESC,
+            desc: QA_CASE_DESC, phoNotice: true,
             options: [
               { id: 'clean', label: QA_CASE_NO, points: 10 },
               { id: 'case', label: QA_CASE_YES, points: 0, disqualify: true }
@@ -583,7 +583,7 @@ var QA_AWARDS = {
           { id: '1.3', type: 'gate', title: 'ผลิตภัณฑ์มีการผลิตเพื่อจำหน่ายในประเทศ',
             files: [qaFile_('1.3a', 'หลักฐานการจำหน่ายในประเทศ เช่น ภาพถ่ายการจำหน่ายสินค้า', true)] },
           { id: '1.4', type: 'gate', title: 'ไม่เคยถูกลงโทษ (คดีสิ้นสุด) ตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี',
-            desc: QA_CASE_DESC,
+            desc: QA_CASE_DESC, phoNotice: true,
             options: QA_PUNISH_OPTIONS }
         ]
       },
@@ -779,7 +779,7 @@ var QA_AWARDS = {
           { id: '1.3', type: 'gate', title: 'ผลิตภัณฑ์มีการผลิตเพื่อจำหน่ายในประเทศ',
             files: [qaFile_('1.3a', 'หลักฐานการจำหน่ายในประเทศ เช่น ภาพถ่ายการจำหน่ายสินค้า', true)] },
           { id: '1.4', type: 'gate', title: 'ไม่เคยถูกลงโทษ (คดีสิ้นสุด) ตามกฎหมายผลิตภัณฑ์สุขภาพ ย้อนหลัง 1 ปี',
-            desc: QA_CASE_DESC,
+            desc: QA_CASE_DESC, phoNotice: true,
             options: QA_PUNISH_OPTIONS }
         ]
       },
@@ -1143,9 +1143,19 @@ function qaItemResult(item, ans, ctx, pctTable) {
   return res;
 }
 
-/** ช่องข้อมูลผู้สมัครที่ไม่ต้องกรอกตามประเภทผลิตภัณฑ์: เครื่องสำอางและวัตถุอันตรายไม่บังคับเลขที่ใบอนุญาตสถานที่ผลิต (KBS-136) */
-function qaApplicantOptional(key, ap) {
+/** ช่องข้อมูลผู้สมัครที่ไม่ถามตามประเภทผลิตภัณฑ์: เครื่องสำอางและวัตถุอันตรายไม่มีช่องเลขที่ใบอนุญาตสถานที่ผลิต (KBS-136, KBS-140) */
+function qaApplicantHidden(key, ap) {
   return key === 'siteLicense' && !!ap && ['cosmetic', 'hazard'].indexOf(ap.productType) >= 0;
+}
+
+/**
+ * ข้อความให้ผู้สมัครแจ้ง สสจ. ของจังหวัดที่ตั้ง (KBS-140) — ใช้ทั้งในใบสมัครและอีเมลยืนยัน
+ * กรุงเทพมหานครไม่มี สสจ. จึงไม่แสดง ('')
+ */
+function qaPhoNotice(province) {
+  if (province === 'กรุงเทพมหานคร') return '';
+  return 'โปรดแจ้งสำนักงานสาธารณสุขจังหวัด' + (province ? province + ' (สสจ.)' : 'ที่สถานประกอบการตั้งอยู่ (สสจ.)') +
+    ' ว่าสมัครรางวัลนี้ เพราะ สสจ. ต้องทำหนังสือยืนยันประวัติการดำเนินคดีส่งให้ อย.';
 }
 
 /** ตัวเลือกที่ผู้สมัครเลือกในข้อ → [id] · ข้อที่เปลี่ยนเป็นเลือกได้หลายรายการ (multi) ใบเดิมเก็บไว้ใน choice (KBS-139) */

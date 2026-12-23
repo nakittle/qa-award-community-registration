@@ -359,7 +359,7 @@ function apiReviewOpen(token, appId) {
     thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_(),
     criteria: reviewCriteria_(ax.award), origItems: reviewOrigItems_(ax.tabs.log, ax.id, ax.rec.obj, st.review.adminItems),
     due: reviewDue_(), fileMaxMb: REVIEW_FILE_MAX_BYTES / 1024 / 1024,
-    docReqs: docReqPublic_(docRows, ax.staff), docReqDays: docReqDefaultDays_(), today: docReqToday_()
+    docReqs: docReqPublic_(docRows, ax.staff), docReqDays: docReqDefaultDays_(), docReqLast: docRequestLast_(), today: docReqToday_()
   };
 }
 
@@ -616,7 +616,7 @@ function reviewMailReviewer_(email, subject, lines, tail) {
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('โควตาอีเมลวันนี้หมด');
     var site = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570');
     var body = ['เรียน ' + (to.name || 'กรรมการ'), ''].concat(lines, '');
-    if (due) body.push('ครบกำหนดส่งผลคะแนน: ' + docReqThaiDate_(due), '');
+    if (due) body.push('ครบกำหนดส่งผลคะแนน: ' + thaiDateText_(due), '');
     body.push(reviewMailOpen_('งานของฉัน'), '');
     if (tail) body = body.concat(tail, '');
     body.push('อีเมลนี้ส่งจากระบบอัตโนมัติ', site);

@@ -596,7 +596,6 @@
     click($$('.r-item').filter(function (r) { return r.innerText.indexOf(scoreId) >= 0; })[0].querySelector('[data-open]'));
     await scoreReady();
   }
-  function fmt7() { return Staff.fmt.addDays(scoreOpen().data.today, scoreOpen().data.docReqDays); }
 
   test('กรรมการเปิดหน้าให้คะแนนจาก "งานของฉัน": เกณฑ์ หลักฐาน ช่องคะแนน ยังไม่ให้คะแนน ≠ 0', async function () {
     await login('reviewer@example.com');
@@ -1063,9 +1062,10 @@
     assert($('.sc-modal').getAttribute('role') === 'dialog', 'ต้องเป็น dialog');
     var checked = $$('[name="sc-ask-item"]').filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
     assert(JSON.stringify(checked) === JSON.stringify([it.id]), 'ข้อปัจจุบันต้องถูกเลือกไว้ให้: ' + checked);
-    assert($('#sc-ask-due').value === fmt7(), 'กำหนดส่งเริ่มต้น 7 วัน: ' + $('#sc-ask-due').value);
+    var last = scoreOpen().data.docReqLast;
+    assert(last > scoreOpen().data.today && $('#sc-ask-due').value === last, 'กำหนดส่งเริ่มต้นเป็นวันสุดท้ายที่ผู้สมัครส่งเอกสารเพิ่มได้ (KBS-140): ' + $('#sc-ask-due').value + ' / ' + last);
     hintClear('#sc-ask-due-g');
-    assert($$('#sc-ask-due-g select').length === 3 && $('#sc-ask-due-g [data-qadate="y"]').selectedOptions[0].text === String(Number(fmt7().slice(0, 4)) + 543), 'กำหนดส่งเลือกเป็น วัน / เดือน / ปี พ.ศ. (KBS-98)');
+    assert($$('#sc-ask-due-g select').length === 3 && $('#sc-ask-due-g [data-qadate="y"]').selectedOptions[0].text === String(Number(last.slice(0, 4)) + 543), 'กำหนดส่งเลือกเป็น วัน / เดือน / ปี พ.ศ. (KBS-98)');
     assert(!$('.sc-modal input[type="date"]'), 'ไม่มีช่องวันที่ของเบราว์เซอร์');
     click(modalBtn('1'));
     await waitFor(function () { return /ข้อความ/.test(text('#sc-m-err')); }, 'แจ้งให้พิมพ์ข้อความ');

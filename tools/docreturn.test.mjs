@@ -122,6 +122,27 @@ test('แนบเอกสารเพิ่ม: เฉพาะข้อที
   throws(() => a.call('apiUpload', o.token, other.id, slotOf(o.award, '2.1'), 'x.pdf', 'application/pdf', PDF), /ส่งแล้ว แนบไฟล์เพิ่มไม่ได้/);
 });
 
+test('KBS-140 วันสุดท้ายส่งเอกสารเพิ่ม: ในวันนั้นยังส่งได้ถึงเที่ยงคืน หลังจากนั้นแนบ ลบ และส่งไม่ได้', async () => {
+  const { s } = await requested();
+  const a = applicantFrom(s.exportState(), s.clock.offset);
+  a.setSetting('docRequestLastDate', '20/12/2569');
+  const me = applicantOf(a, APP.id);
+  const up = () => a.call('apiUpload', me.token, APP.id, slotOf(me.award, '2.1'), 'a.pdf', 'application/pdf', PDF);
+  const at = (iso) => { a.clock.offset = Date.parse(iso) - Date.now(); me.token = applicantOf(a, APP.id).token; };
+  at('2026-12-20T23:30:00+07:00');
+  assert.equal(a.call('apiGetApp', me.token, APP.id).review.request.closed, false);
+  const f = up();
+  at('2026-12-21T00:10:00+07:00');
+  assert.equal(a.call('apiGetApp', me.token, APP.id).review.request.closed, true);
+  const re = /พ้นกำหนดส่งเอกสารเพิ่มเติมแล้ว \(วันสุดท้าย 20 ธันวาคม 2569\)/;
+  throws(up, re);
+  throws(() => a.call('apiDeleteFile', me.token, APP.id, f.file.id), re);
+  throws(() => a.call('apiDocReturn', me.token, APP.id), re);
+  a.setSetting('docRequestLastDate', ''); // ผู้ดูแลเปลี่ยนวันในแท็บตั้งค่าได้
+  assert.equal(a.call('apiGetApp', me.token, APP.id).review.request.closed, false);
+  assert.ok(up());
+});
+
 test('ส่งเอกสารเพิ่มกลับ → เจ้าหน้าที่: ส่งกลับแล้ว · กำลังให้คะแนน · ไฟล์ "ส่งเพิ่ม" · อีเมลถึงกรรมการ · ส่งผลได้', async () => {
   const { s, reviewer: before } = await requested();
   const page = s.call('apiReviewOpen', before, APP.id).review.updatedAt; // หน้ากรรมการที่เปิดค้างไว้ก่อนผู้สมัครส่งกลับ

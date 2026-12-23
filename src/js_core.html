@@ -317,6 +317,7 @@ var App = (function () {
     if (st.contactPhone) lines.push(icon('phone') + 'โทร. ' + esc(st.contactPhone));
     if (st.contactEmail) lines.push(icon('mail') + 'อีเมล ' + esc(st.contactEmail));
     if (st.contactLine) lines.push(esc(st.contactLine));
+    lines.push(icon('building') + 'หรือสำนักงานสาธารณสุขจังหวัดที่สถานประกอบการตั้งอยู่'); // KBS-140
     return '<footer class="site-footer" id="contact" tabindex="-1"><div class="wrap">' +
       '<div class="foot-grid"><div class="foot-brand">' + logo() + '<div><b>' + esc(st.siteTitle) + '</b>' +
       '<p>' + esc(st.siteSubtitle) + '</p><p>' + esc(st.orgName) + '</p></div></div>' +

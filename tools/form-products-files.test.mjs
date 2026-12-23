@@ -65,7 +65,8 @@ test('เซิร์ฟเวอร์เก็บผลิตภัณฑ์�
 test('หน้าฟอร์ม: เลือกประเภทผลิตภัณฑ์ก่อนเลขที่ใบอนุญาตสถานที่ผลิต', () => {
   const js = read('src/js_form.html');
   const fn = js.slice(js.indexOf('function stepApplicant'), js.indexOf('function refreshApplicantErrors'));
-  assert.match(fn, /f\.key === 'siteLicense'[\s\S]{0,80}productOptions\('productType'/);
+  assert.match(fn, /f\.key === 'address'[\s\S]{0,80}productOptions\('productType'/);
+  assert.ok(js.indexOf("key: 'address'") < js.indexOf("key: 'siteLicense'"), 'ที่ตั้ง → ประเภท → เลขที่ใบอนุญาต');
   assert.doesNotMatch(fn, /group\.start[\s\S]*f\.key === 'productName'\) \{\s*html \+= productOptions/);
 });
 

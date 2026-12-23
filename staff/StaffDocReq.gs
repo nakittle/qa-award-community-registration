@@ -80,15 +80,11 @@ function docReqClean_(award, req) {
   if (!d || Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM-dd') !== due) throw new Error('กำหนดส่งไม่ถูกต้อง');
   var today = docReqToday_();
   if (due <= today) throw new Error('กำหนดส่งต้องเป็นวันหลังจากวันนี้');
+  var last = docRequestLast_();
+  if (last && last <= today) throw new Error('พ้นกำหนดส่งเอกสารเพิ่มเติมแล้ว (วันสุดท้าย ' + thaiDateText_(last) + ') ขอเอกสารเพิ่มไม่ได้');
+  if (last && due > last) throw new Error('กำหนดส่งต้องไม่เกินวันที่ ' + thaiDateText_(last));
   if (daysBetween_(today, due) > DOC_REQ_DAYS_MAX) throw new Error('กำหนดส่งต้องไม่เกิน ' + DOC_REQ_DAYS_MAX + ' วันนับจากวันนี้');
   return { items: order.filter(function (id) { return picked[id]; }), message: message, due: due };
-}
-
-/** วันที่ภาษาไทย เช่น 26 ธันวาคม 2569 */
-function docReqThaiDate_(key) {
-  var M = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
-  var p = key.split('-');
-  return (+p[2]) + ' ' + M[+p[1] - 1] + ' ' + (+p[0] + 543);
 }
 
 /** อีเมลถึงผู้สมัคร (ไม่มีคะแนน ไม่มีชื่อกรรมการ) */
@@ -108,7 +104,7 @@ function docReqMail_(ax, clean) {
       ' ' + map[id].title));
   });
   lines.push('', 'ข้อความจากคณะกรรมการ:', clean.message, '',
-    'กรุณาส่งเอกสารภายในวันที่ ' + docReqThaiDate_(clean.due),
+    'กรุณาส่งเอกสารภายในวันที่ ' + thaiDateText_(clean.due),
     '',
     'วิธีส่ง: เข้าระบบรับสมัครด้วยอีเมลนี้ เปิดคำขอ ' + ax.id + ' แนบไฟล์ในข้อที่ขอ แล้วกด "ส่งเอกสารเพิ่มเติม"');
   if (/^https:\/\//.test(url)) lines.push(url);

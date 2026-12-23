@@ -71,7 +71,10 @@ var Score = (function () {
   function rangeTxt(lo, hi) { return lo === hi ? fmt.n(lo) : fmt.n(lo) + '–' + fmt.n(hi); }
   /** การขอเอกสารที่ค้างรอผู้สมัคร (ค้างได้ครั้งละ 1 — KBS-50) */
   function openReq() { return (P.data.docReqs || []).filter(function (r) { return r.status === 'open'; })[0] || null; }
-  function canAsk() { var st = P.data.review.status; return P.data.canEdit && st !== 'done' && st !== 'withdraw' && !openReq() && !P.conflict; }
+  function mayAsk() { var st = P.data.review.status; return P.data.canEdit && st !== 'done' && st !== 'withdraw' && !openReq() && !P.conflict; }
+  /** พ้นวันสุดท้ายที่ผู้สมัครส่งเอกสารเพิ่มได้ (docRequestLastDate — KBS-140) */
+  function askClosed() { return !!P.data.docReqLast && P.data.docReqLast <= P.data.today; }
+  function canAsk() { return mayAsk() && !askClosed(); }
   function productType() { return (P.data.app.applicant || {}).productType || ''; }
   function isAdmin() { return P.data.role === 'admin'; }
 
@@ -680,13 +683,14 @@ var Score = (function () {
     return '<div class="sc-ask" role="status"><div class="sc-ask-t"><b>ขอเอกสารเพิ่มเติมแล้ว · รอผู้สมัคร</b>' + (r.overdue ? ' <span class="pill pill-stale">' + Staff.icon('alert-triangle', 16) + ' เลยกำหนด</span>' : '') +
       '<span>' + askedLinks(r.items) + ' · กำหนดส่ง <b>' + esc(fmt.date(r.due)) + '</b> · ขอโดย ' + esc(r.by) + ' เมื่อ ' + esc(fmt.dateShort(r.at.slice(0, 10))) + '</span>' +
       '<details><summary>' + Staff.icon('chevron-right', 16) + ' ข้อความถึงผู้สมัคร</summary><p class="sc-ask-msg">' + esc(r.message) + '</p></details>' +
-      (r.overdue ? '<span class="sc-ask-hint">เลยกำหนดแล้ว ระบบไม่ปิดเอง — ' + (isAdmin() ? 'ตัดสินใจรอต่อ หรือยกเลิกการขอแล้วให้คะแนนจากหลักฐานที่มี' : 'แจ้งผู้ดูแลเพื่อตัดสินใจ') + '</span>' : '') + '</div>' +
+      (r.overdue ? '<span class="sc-ask-hint">' + (P.data.docReqLast && P.data.docReqLast < P.data.today ? 'พ้นวันสุดท้ายแล้ว ผู้สมัครส่งไม่ได้อีก — ' : 'เลยกำหนดแล้ว ระบบไม่ปิดเอง — ') + (isAdmin() ? 'ตัดสินใจรอต่อ หรือยกเลิกการขอแล้วให้คะแนนจากหลักฐานที่มี' : 'แจ้งผู้ดูแลเพื่อตัดสินใจ') + '</span>' : '') + '</div>' +
       (P.data.canEdit && P.data.review.status !== 'withdraw' && !P.conflict ? '<button class="btn btn-sm btn-danger" type="button" id="sc-ask-cancel">ยกเลิกการขอ</button>' : '') + '</div>';
   }
 
   function secondaryActions() {
     if (P.busy) return ''; // กำลังส่งผล
-    return (canAsk() ? '<button class="btn btn-outline" type="button" data-ask="1">' + Staff.icon('mail') + ' ขอเอกสารเพิ่มเติม</button>' : '') +
+    return (canAsk() ? '<button class="btn btn-outline" type="button" data-ask="1">' + Staff.icon('mail') + ' ขอเอกสารเพิ่มเติม</button>' :
+      mayAsk() ? '<p class="sc-hint-s">พ้นกำหนดส่งเอกสารเพิ่มเติมแล้ว (' + esc(fmt.date(P.data.docReqLast)) + ')</p>' : '') +
       (P.data.role === 'reviewer' && P.data.canEdit ? '<button class="btn btn-danger sc-wd" type="button" id="sc-wd">มีส่วนได้เสีย / ขอถอนตัว</button>' : '');
   }
 
@@ -1093,6 +1097,11 @@ var Score = (function () {
     });
   }
   /* ---------------- ขอเอกสารเพิ่มเติม (KBS-50) ---------------- */
+  /** กำหนดส่งไกลสุด: วันสุดท้ายของโครงการ แต่ไม่เกิน 60 วัน */
+  function askMax() {
+    var far = fmt.addDays(P.data.today, 60), last = P.data.docReqLast;
+    return last && last < far ? last : far;
+  }
   function askForm(v) {
     var secs = P.data.criteria.sections.map(function (s) {
       var its = s.items.filter(function (it) { return (it.files || []).length; }); // ข้อที่ไม่มีช่องแนบ ผู้สมัครส่งเอกสารเพิ่มไม่ได้ (KBS-110 #11)
@@ -1105,18 +1114,19 @@ var Score = (function () {
     var ph = (P.data.criteria.photos || []).filter(function (p) { return slotOf(p).show; });
     if (ph.length) secs += '<fieldset class="sc-ask-sec"><legend>' + PHOTOS_LABEL + '</legend><label class="sc-ask-it"><input type="checkbox" name="sc-ask-item" value="' + PHOTOS + '"' +
       (v.items.indexOf(PHOTOS) >= 0 ? ' checked' : '') + '><span>ขอภาพใหม่ <small>(' + ph.map(function (p) { return esc(slotOf(p).label); }).join(' · ') + ') บอกในข้อความว่าต้องการภาพใด</small></span></label></fieldset>';
-    var min = fmt.addDays(P.data.today, 1), max = fmt.addDays(P.data.today, 60);
+    var min = fmt.addDays(P.data.today, 1), max = askMax();
     return '<p>ระบบส่งอีเมลถึงผู้สมัคร (อีเมลที่ใช้เข้าระบบรับสมัคร) ไม่มีคะแนนและไม่มีชื่อกรรมการ · ผู้สมัครแนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ</p>' +
       '<div class="sc-note-l" id="sc-ask-items-l">ข้อที่ต้องการเอกสารเพิ่ม *</div><div class="sc-ask-items" role="group" aria-labelledby="sc-ask-items-l">' + secs + '</div>' +
       '<label class="sc-note-l" for="sc-ask-msg">ข้อความถึงผู้สมัคร * <small>(บอกว่าต้องการเอกสารอะไร)</small></label>' +
       '<textarea id="sc-ask-msg" aria-required="true" class="sc-note input" rows="4" maxlength="2000">' + esc(v.message) + '</textarea>' +
       '<label class="sc-note-l" for="sc-ask-due-d">กำหนดส่ง *</label>' + QaDate.html({ id: 'sc-ask-due', value: v.due, min: min, max: max, required: true, cls: 'sc-ask-due' }) +
-      '<p class="sc-hint-s">ค่าเริ่มต้น ' + esc(P.data.docReqDays) + ' วัน (เปลี่ยนได้ไม่เกิน 60 วัน) · เลยกำหนดแล้วระบบไม่ปิดเอง</p>';
+      '<p class="sc-hint-s">' + (P.data.docReqLast ? 'ผู้สมัครส่งเอกสารเพิ่มได้ถึงวันที่ ' + esc(fmt.date(P.data.docReqLast)) + ' ตั้งให้ส่งก่อนวันนั้นได้' :
+        'ค่าเริ่มต้น ' + esc(P.data.docReqDays) + ' วัน (เปลี่ยนได้ไม่เกิน 60 วัน) · เลยกำหนดแล้วระบบไม่ปิดเอง') + '</p>';
   }
   function askDocs(v) {
     if (!canAsk()) return;
     var cur = P.idx >= 0 ? itemAt(P.idx).it.id : '';
-    v = v || { items: cur ? [cur] : [], message: '', due: fmt.addDays(P.data.today, P.data.docReqDays) };
+    v = v || { items: cur ? [cur] : [], message: '', due: P.data.docReqLast ? askMax() : fmt.addDays(P.data.today, P.data.docReqDays) };
     settle().then(function (ok) {
       if (!ok) return;
       modal({

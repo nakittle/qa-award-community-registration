@@ -70,6 +70,7 @@ test('ส่งใบสมัครผลิตภัณฑ์โดยไม�
   assert.match(mail.subject, /ยื่นใบสมัครเรียบร้อย/);
   assert.match(mail.body, /ส่งผลิตภัณฑ์ "น้ำยาล้างจานสมุนไพร" จำนวน 3 ชิ้น/);
   assert.match(mail.body, new RegExp('เขียนเลขคำขอ ' + id + ' '));
+  assert.match(mail.body, /ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา ภายในวันที่ 12 กุมภาพันธ์ 2570/);
   assert.ok(mail.body.includes(g.ctx.getSetting_('sampleShipTo', '')), 'มีที่อยู่จัดส่งจากแท็บตั้งค่า');
 });
 
@@ -85,6 +86,27 @@ test('รางวัลสถานประกอบการไม่ต้�
   g.mails.length = 0;
   g.ctx.notifySubmitted_({ id: 'QA70-A-0001', email: EMAIL, name: 'n', productName: 'x', fileCount: 1 }, A, { lo: 1, hi: 1 });
   assert.doesNotMatch(g.mails[0].body, /จำนวน 3 ชิ้น/);
+});
+
+test('KBS-140 วันสุดท้ายส่งตัวอย่างและผู้ติดต่อของผลิตภัณฑ์หมดอายุสั้นมาจากแท็บตั้งค่า', () => {
+  const g = fresh(), C = g.ctx;
+  const boot = () => { C.settingsCache_ = null; return C.publicSettings_(C.getSettings_()); };
+  const mail = () => { C.settingsCache_ = null; return C.sampleMailLines_({ id: 'QA70-P-0001', productName: 'x' }, C.QA_AWARDS.product).join('\n'); };
+  assert.equal(boot().sampleDueText, '12 กุมภาพันธ์ 2570');
+  assert.equal(boot().docLastText, '21 กุมภาพันธ์ 2570');
+  // ยังไม่ใส่ชื่อผู้ติดต่อ = เบอร์กลาง · ไม่มีเบอร์กลาง = ทีมงาน
+  g.setSetting('contactPhone', '');
+  assert.equal(boot().sampleContact, 'ทีมงาน');
+  g.setSetting('contactPhone', '0 0000 0000');
+  assert.match(mail(), /วันหมดอายุสั้นยังไม่ต้องส่ง โปรดติดต่อ โทร\. 0 0000 0000 เพื่อนัดวันส่ง/);
+  g.setSetting('sampleContact', 'ผู้ประสานงานทดสอบ โทร. 000');
+  assert.equal(boot().sampleContact, 'ผู้ประสานงานทดสอบ โทร. 000');
+  assert.match(mail(), /ผู้ประสานงานทดสอบ โทร\. 000/);
+  for (const v of ['', 'กลางเดือน']) { // ไม่มีวันหรืออ่านไม่ได้ = ไม่พูดถึงวัน
+    g.setSetting('sampleDueDate', v);
+    assert.equal(boot().sampleDueText, '');
+    assert.doesNotMatch(mail(), /ภายในวันที่/);
+  }
 });
 
 test('หน้าตรวจทาน: ช่องรับทราบการส่งผลิตภัณฑ์อยู่ก่อนปุ่มส่ง และไม่ติ๊ก = ปุ่มส่งกดไม่ได้', () => {

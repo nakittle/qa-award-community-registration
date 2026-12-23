@@ -121,6 +121,24 @@ test('ขอเอกสาร: บันทึกแท็บ "ขอเอก�
   throws(() => g.call('apiReviewSubmit', reviewer, APP.id, s.review.updatedAt), /รอเอกสารเพิ่ม.*ยกเลิก/);
 });
 
+test('KBS-140 วันสุดท้ายที่ผู้สมัครส่งเอกสารเพิ่มได้: กำหนดส่งเกินไม่ได้ และพ้นวันแล้วขอใหม่ไม่ได้', async () => {
+  const { g, reviewer, open } = await setup();
+  const set = (v) => { g.setSetting('docRequestLastDate', v); g.ctx.settingsCache_ = null; };
+  const ask = (due) => g.call('apiDocRequest', reviewer, APP.id, { ...REQ, due }, open.review.updatedAt, true);
+  set('25/12/2569');
+  assert.equal(g.call('apiReviewOpen', reviewer, APP.id).docReqLast, '2026-12-25');
+  assert.match(ask('2026-12-25').body, /25 ธันวาคม 2569/, 'ตรงวันสุดท้ายได้');
+  throws(() => ask('2026-12-26'), /ไม่เกินวันที่ 25 ธันวาคม 2569/);
+  set(END_DAY);
+  throws(() => ask('2026-12-19'), /พ้นกำหนดส่งเอกสารเพิ่มเติมแล้ว.*18 ธันวาคม 2569/);
+  for (const v of ['', 'กลางเดือนหน้า']) { // ว่างหรืออ่านไม่ได้ = ไม่จำกัด
+    set(v);
+    assert.equal(g.call('apiReviewOpen', reviewer, APP.id).docReqLast, '', v);
+    assert.ok(ask('2027-02-10'), v);
+  }
+  assert.equal(g.ctx.DEFAULT_SETTINGS.find((r) => r[0] === 'docRequestLastDate')[1], '2027-02-21');
+});
+
 test('ข้อมูลไม่ถูกต้อง / สิทธิ์ / สถานะ: ไม่บันทึกและไม่ส่งอีเมล', async () => {
   const { g, admin, reviewer, open } = await setup();
   const base = open.review.updatedAt;
@@ -136,6 +154,8 @@ test('ข้อมูลไม่ถูกต้อง / สิทธิ์ / �
   bad({ ...REQ, due: '2026-12-01' }, /หลังจากวันนี้/);
   bad({ ...REQ, due: '2027-02-30' }, /กำหนดส่งไม่ถูกต้อง/);
   bad({ ...REQ, due: '25/12/2569' }, /กำหนดส่งไม่ถูกต้อง/);
+  bad({ ...REQ, due: '2027-01-28' }, /ไม่เกินวันที่ 27 มกราคม 2570/); // docRequestLastDate (KBS-140)
+  g.setSetting('docRequestLastDate', '');
   bad({ ...REQ, due: '2027-03-01' }, /ไม่เกิน 60 วัน/);
   throws(() => g.call('apiDocRequest', reviewer, APP.id, REQ, 'old'), /อีกหน้าจอ/);
   throws(() => g.call('apiDocRequest', login(g, 'viewer@example.com'), APP.id, REQ, base), /ไม่มีสิทธิ์/);

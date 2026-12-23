@@ -18,19 +18,22 @@ var Form = (function () {
     { key: 'chairman', label: 'ชื่อประธานกลุ่ม / ผู้รับอนุญาต', req: true },
     { key: 'province', label: 'จังหวัด', req: true, select: 'provinces', hint: 'ใช้จัดเก็บไฟล์แนบตามเขตสุขภาพและจังหวัด' },
     { key: 'address', label: 'ที่ตั้งสถานที่ผลิต (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)', req: true, full: true, area: true },
-    { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true, hint: 'เครื่องสำอางและวัตถุอันตรายไม่บังคับ' },
+    { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true },
     { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาตครั้งแรก', req: true, type: 'date', hint: 'วันที่ตามเอกสารจดทะเบียนหรือใบอนุญาตฉบับแรก' },
     { key: 'productName', label: null, req: true },
     { key: 'productRegNo', label: 'เลขสารบบ / เลขที่อนุญาตผลิตภัณฑ์', req: true },
     { key: 'coordinator', label: 'ชื่อผู้ประสานงาน', req: true },
     { key: 'phone', label: 'เบอร์โทรศัพท์', req: true, type: 'tel' }
   ];
-  /** ช่องข้อมูลของรางวัลนี้: A, B มีชื่อผลิตภัณฑ์อันดับ 2 และ 3 ต่อจากอันดับ 1 (KBS-139) */
+  /**
+   * ช่องข้อมูลของใบนี้: A, B มีชื่อผลิตภัณฑ์อันดับ 2 และ 3 ต่อจากอันดับ 1 (KBS-139)
+   * เครื่องสำอางและวัตถุอันตรายไม่มีช่องเลขที่ใบอนุญาตสถานที่ผลิต (KBS-140)
+   */
   function applicantFields() {
-    var more = AW.moreProducts;
-    if (!more) return APPLICANT_FIELDS;
+    var more = AW.moreProducts, list = APPLICANT_FIELDS.filter(function (f) { return !qaApplicantHidden(f.key, ap()); });
+    if (!more) return list;
     var out = [];
-    APPLICANT_FIELDS.forEach(function (f) {
+    list.forEach(function (f) {
       if (f.key === 'productName') out = out.concat({ key: f.key, label: f.label, req: true, full: true }, more.map(function (m) { return { key: m.key, label: m.label, full: true }; }));
       else if (f.key === 'productRegNo') out.push({ key: f.key, label: f.label, req: true, hint: 'ของผลิตภัณฑ์อันดับ 1' });
       else out.push(f);
@@ -55,8 +58,8 @@ var Form = (function () {
   /* ---------- เอกสารเพิ่มเติม (KBS-51): ส่งใบสมัครแล้ว คณะทำงานขอเอกสาร → แนบได้เฉพาะข้อที่ขอ ---------- */
   /** การขอที่รอผู้สมัคร {items, message, due, overdue} หรือ null */
   function docReq() { return locked() && A.review && A.review.stage === 'docs' ? A.review.request : null; }
-  function asked(itemId) { var r = docReq(); return !!r && r.items.indexOf(itemId) >= 0; }
-  function isNewFile(fid) { return !!docReq() && (A.review.newFiles || []).indexOf(fid) >= 0; }
+  function asked(itemId) { var r = docReq(); return !!r && !r.closed && r.items.indexOf(itemId) >= 0; }
+  function isNewFile(fid) { return !!docReq() && !docReq().closed && (A.review.newFiles || []).indexOf(fid) >= 0; }
   function tracking() {
     var stage = A.review && A.review.stage, done = stage === 'done', docs = stage === 'docs';
     var summaryStep = S.step === steps.length - 1;
@@ -78,16 +81,18 @@ var Form = (function () {
       (done ? milestone('done', 'check-circle', 'เสร็จสิ้น', '<p>คณะทำงานพิจารณาเสร็จแล้ว รอประกาศผลอย่างเป็นทางการ</p>') :
         milestone('pending', 'clock', 'รอการพิจารณาเสร็จสิ้น')) + '</ol>' +
       (summaryStep && !docs ? '<p class="tracking-note">ระบบส่งอีเมลยืนยันไปที่ ' + esc(S.email) +
-        ' หากต้องการแก้ไขโปรดติดต่อผู้ดูแลระบบ</p>' : '') + docBanner() + '</section>';
+        ' ใบสมัครที่ส่งแล้วแก้ไขไม่ได้ หากเอกสารไม่ครบ เจ้าหน้าที่จะแจ้งทางอีเมล</p>' : '') + docBanner() + '</section>';
   }
   function docBanner() {
     var r = docReq();
     if (!r) return '';
     var n = (A.review.newFiles || []).length;
+    if (r.closed) return '<div class="notice amber doc-req" id="doc-req" role="region" aria-label="ขอเอกสารเพิ่มเติม"><b class="doc-req-h">พ้นกำหนดส่งเอกสารเพิ่มเติมแล้ว</b>' +
+      '<p>วันสุดท้ายคือ ' + esc(B.settings.docLastText) + ' คณะทำงานจะพิจารณาจากเอกสารที่มี</p></div>'; // KBS-140
     return '<div class="notice amber doc-req" id="doc-req" role="region" aria-label="ขอเอกสารเพิ่มเติม"><b class="doc-req-h">คณะทำงานขอเอกสารเพิ่มเติม</b>' +
       '<p class="doc-req-msg">' + esc(r.message) + '</p>' +
       '<p>ข้อที่ขอ: ' + r.items.map(function (id) { return '<a href="#" data-ask-item="' + esc(id) + '">' + esc(id === PHOTO_ITEM.id ? PHOTO_ITEM.title : 'ข้อ ' + id) + '</a>'; }).join(', ') +
-      (r.due ? ' · กำหนดส่ง <b>' + esc(App.thDate(r.due)) + '</b>' : '') + (r.overdue ? ' <span class="pill pill-red">เลยกำหนดแล้ว — ยังส่งได้</span>' : '') + '</p>' +
+      (r.due ? ' · กำหนดส่ง <b>' + esc(App.thDate(r.due)) + '</b>' : '') + (r.overdue ? ' <span class="pill pill-red">เลยกำหนดแล้ว — ยังส่งได้' + (B.settings.docLastText ? 'ถึง ' + esc(B.settings.docLastText) : '') + '</span>' : '') + '</p>' +
       '<p class="muted">แนบไฟล์ได้เฉพาะข้อที่ขอ (แก้คำตอบหรือลบไฟล์เดิมไม่ได้) แล้วกด "ส่งเอกสารเพิ่มเติม" · แนบเพิ่มแล้ว <b id="doc-req-n" aria-live="polite">' + esc(n) + '</b> ไฟล์</p>' +
       '<button class="btn btn-forest" id="doc-return" type="button"' + (n ? '' : ' disabled') + '>ส่งเอกสารเพิ่มเติม</button></div>';
   }
@@ -485,7 +490,7 @@ var Form = (function () {
   }
   function applicantField(f) {
     var a = ap(), id = 'ap-' + f.key, hint = f.hint ? 'hint-' + f.key : '';
-    var req = f.req && !qaApplicantOptional(f.key, a);
+    var req = f.req;
     var descriptions = [hint, req ? 'err-' + f.key : ''].filter(Boolean).join(' ');
     var attrs = ' class="input" id="' + id + '" data-ap="' + f.key + '"' +
       (descriptions ? ' aria-describedby="' + descriptions + '"' : '') + (req ? ' aria-required="true"' : '') + dis();
@@ -517,12 +522,12 @@ var Form = (function () {
         if (i) html += '</div></section>';
         html += '<section><h3>' + App.icon(group.icon) + esc(group.title) + '</h3><div class="fgrid">';
       });
-      // เลือกประเภทก่อนกรอกเลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่บังคับเลข (KBS-139)
-      if (f.key === 'siteLicense') {
+      html += applicantField(f);
+      // เลือกประเภทก่อน: เลขที่ใบอนุญาตสถานที่ผลิตถามเฉพาะบางประเภท (KBS-139, KBS-140)
+      if (f.key === 'address') {
         html += productOptions('productType', B.productTypes);
         if (ap().productType === 'herb') html += productOptions('herbForm', B.herbForms);
       }
-      html += applicantField(f);
     });
     return html + '<div class="field full"><label for="ap-email">อีเมลผู้ประสานงาน</label>' +
       '<input id="ap-email" class="input" aria-describedby="hint-email" value="' + esc(S.email) + '" disabled>' +
@@ -824,6 +829,12 @@ var Form = (function () {
       '<ul class="files file-list" aria-live="polite">' + files + '</ul></fieldset>';
   }
 
+  /** ให้ผู้สมัครแจ้ง สสจ. ของจังหวัดที่ตั้ง: แสดงที่ข้อประวัติคดีและก่อนส่งใบสมัคร (KBS-140) */
+  function phoNotice() {
+    var text = locked() ? '' : qaPhoNotice(ap().province || '');
+    return text ? '<div class="notice blue pho-notice">' + esc(text) + '</div>' : '';
+  }
+
   function itemHtml(item, uid, slotId) {
     var pt = ap().productType;
     var body = '';
@@ -845,7 +856,7 @@ var Form = (function () {
     }).join('');
     return '<div class="item' + (asked(item.id) ? ' item-asked' : '') + '" data-item="' + esc(item.id) + '"><div class="item-h"><h3 id="title-' + uid + '"><span class="no">' + esc(item.id) + '</span>' + esc(item.title) + (item.requireAnswer ? requiredMark() : '') + '</h3>' +
       '<span aria-live="polite" data-pts="' + esc(item.id) + '">' + ptsPill(item) + '</span></div>' +
-      (item.desc ? '<p class="desc">' + esc(item.desc) + '</p>' : '') + body + '</div>';
+      (item.desc ? '<p class="desc">' + esc(item.desc) + '</p>' : '') + (item.phoNotice ? phoNotice() : '') + body + '</div>';
   }
 
   // แยก id สำหรับ label และ ARIA ต่อการวาดหนึ่งขั้น คงรหัสเกณฑ์จริงใน data-* เสมอ
@@ -911,7 +922,7 @@ var Form = (function () {
   function applicantMissing() {
     var a = ap();
     return Object.keys(AP_LABELS).filter(function (k) {
-      if (qaApplicantOptional(k, a)) return false;
+      if (qaApplicantHidden(k, a)) return false;
       if (k === 'herbForm') return a.productType === 'herb' && !a.herbForm;
       if (k === 'province') return PROVINCES.indexOf(a.province) < 0;
       return !String(a[k] || '').trim();
@@ -986,15 +997,17 @@ var Form = (function () {
   function sampleShip() {
     if (!AW.samples) return '';
     var name = String(ap().productName || '').trim(), n = AW.samples, to = String(B.settings.sampleShipTo || '').trim();
+    var due = B.settings.sampleDueText, contact = String(B.settings.sampleContact || '').trim();
     var what = name ? '<strong>"' + esc(name) + '"</strong>' : 'ที่สมัคร';
     return '<div class="notice amber sample-ship" id="sample-ship"><h4>' + App.icon('package') + ' ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา</h4>' +
       '<p>รางวัลประเภทนี้ต้องส่งผลิตภัณฑ์ ' + what + ' จำนวน <strong>' + n + ' ชิ้น</strong> (ต่อผลิตภัณฑ์ ต่อรางวัล) ' +
-      'โดยเขียนเลขคำขอ <strong>' + esc(A.id) + '</strong> ไว้บนกล่องพัสดุ ส่งมาที่</p>' +
+      (due ? '<strong>ภายในวันที่ ' + esc(due) + '</strong> ' : '') + 'โดยเขียนเลขคำขอ <strong>' + esc(A.id) + '</strong> ไว้บนกล่องพัสดุ ส่งมาที่</p>' +
       (to ? '<address class="ship-to">' + esc(to) + '</address>' : '') +
+      '<p>ผลิตภัณฑ์ที่มีวันหมดอายุสั้นยังไม่ต้องส่ง โปรดติดต่อ <strong>' + esc(contact) + '</strong> เพื่อนัดวันส่ง</p>' +
       '<p class="hint">หลังกดส่งใบสมัคร ระบบจะส่งรายละเอียดนี้ไปทางอีเมลด้วย</p></div>' +
       '<label class="consent" for="sample-ack"><input type="checkbox" id="sample-ack" aria-describedby="sample-ship"' +
       (submitting === A ? ' disabled' : '') + (A.data.sampleAck ? ' checked' : '') + '>' +
-      '<span>ข้าพเจ้ารับทราบและจะส่งผลิตภัณฑ์ ' + (name ? '"' + esc(name) + '"' : 'ที่สมัคร') + ' จำนวน ' + n + ' ชิ้น ไปตามที่อยู่ข้างต้น</span></label>';
+      '<span>ข้าพเจ้ารับทราบและจะส่งผลิตภัณฑ์ ' + (name ? '"' + esc(name) + '"' : 'ที่สมัคร') + ' จำนวน ' + n + ' ชิ้น ตามที่อยู่และกำหนดเวลาข้างต้น</span></label>';
   }
   function stepReview(sm) {
     var rows = sm.sections.map(function (s) {
@@ -1024,7 +1037,7 @@ var Form = (function () {
       '<label class="consent" for="consent"><input type="checkbox" id="consent"' + (submitting === A ? ' disabled' : '') + (A.data.consent ? ' checked' : '') + '>' +
       '<span>ข้าพเจ้ารับรองว่าข้อมูลและเอกสารที่แนบเป็นความจริง และยินยอมให้สำนักงานคณะกรรมการอาหารและยาและสำนักงานสาธารณสุขจังหวัดเก็บและใช้ข้อมูลส่วนบุคคลนี้ตามข้อกำหนดและเงื่อนไขการยื่นใบสมัคร</span></label>' +
       '<div class="disclosures terms-again"><details><summary>อ่านข้อกำหนดและเงื่อนไขอีกครั้ง' + App.icon('chevron-down') + '</summary>' + Terms.list() + '</details></div>' +
-      sampleShip() +
+      phoNotice() + sampleShip() +
       (B.window && !B.window.open ? '<div class="notice red">' + esc(B.window.reason || 'ปิดรับสมัคร') + '</div>' : '') +
       '<button class="btn btn-forest btn-lg" id="submit"' + (submitting === A ? ' disabled aria-busy="true"' : (submitDisabled(probs) ? ' disabled' : '')) +
       '>' + (submitting === A ? 'กำลังส่ง…' : 'ส่งใบสมัคร') + '</button><p class="hint">เมื่อส่งแล้วจะแก้ไขไม่ได้</p></section>';

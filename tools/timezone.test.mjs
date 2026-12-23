@@ -64,6 +64,12 @@ inZones('KBS-39 อายุกิจการนับตามปฏิทิ�
   assert.equal(yrs('2024/01/01', BKK(2027, 3, 1)), null);
 });
 
+inZones('KBS-140 วันที่ภาษาไทยจากค่าตั้งค่าไม่เลื่อนวันตามเขตเวลา', () => {
+  const g = makeGas();
+  for (const v of ['2027-02-12', '12/02/2570', '12/2/2027']) assert.equal(g.ctx.thaiDateText_(v), '12 กุมภาพันธ์ 2570', v);
+  for (const v of ['', null, '31/02/2570', 'กลางเดือน']) assert.equal(g.ctx.thaiDateText_(v), '', String(v));
+});
+
 inZones('KBS-39 วันอ้างอิงนับปี = วันเปิดรับ (เที่ยงคืนกรุงเทพ)', () => {
   const g = makeGas();
   g.asOwner(() => g.ctx.setup());
