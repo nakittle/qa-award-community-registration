@@ -12,7 +12,8 @@ var Progress = (function () {
     waiting: ['รอเอกสารเพิ่ม', 'st-wait'], done: ['ส่งผลแล้ว', 'st-done'], withdraw: ['ขอถอนตัว', 'st-wd']
   };
   var DOC = { open: ['รอผู้สมัคร', 'st-wait'], overdue: ['เลยกำหนด', 'st-wd'], returned: ['ส่งกลับแล้ว รอกรรมการเปิด', 'st-doing'] };
-  var RES = { pass: ['ผ่านเกณฑ์', 'st-done'], fail: ['ไม่ผ่านเกณฑ์', 'st-none'], notQualified: ['ไม่ผ่านคุณสมบัติ', 'st-wd'] };
+  var RES = { pass: ['ผ่านเกณฑ์', 'st-done'], fail: ['ไม่ผ่านเกณฑ์', 'st-none'], notQualified: ['ไม่ผ่านคุณสมบัติ', 'st-wd'], casePending: ['รอตรวจประวัติคดี', 'st-wait'] };
+  var RANKED = { pass: 1, fail: 1 }; // ไม่ผ่านคุณสมบัติ และรอตรวจประวัติคดี = ไม่มีอันดับ (KBS-142)
   var STALE_MS = (B.cacheSeconds || 120) * 1000;
   var productLabel = {};
   B.productGroups.forEach(function (p) { productLabel[p.key] = p.label; });
@@ -233,7 +234,7 @@ var Progress = (function () {
 
   function nearCard(list) {
     var th = P.data.thresholds, near = P.data.near;
-    var rows = list.filter(function (a) { return a.st === 'done' && a.total != null && a.result !== 'notQualified' && Math.abs(a.total - th[a.award]) <= near; })
+    var rows = list.filter(function (a) { return a.st === 'done' && a.total != null && RANKED[a.result] && Math.abs(a.total - th[a.award]) <= near; })
       .sort(function (a, b) { return Math.abs(a.total - th[a.award]) - Math.abs(b.total - th[b.award]); });
     return card('near', 's-span-12 s-order-3', 'ใกล้เส้นรางวัล (±' + near + ' คะแนน)', fmt.n(rows.length) + ' คำขอที่ส่งผลแล้ว · ผู้ดูแลทบทวนก่อนยืนยัน (แก้คะแนนได้ ต้องใส่เหตุผล)', '', function () {
       if (!rows.length) return '<div class="s-empty">ไม่มีคำขอที่คะแนนห่างเส้นรางวัลไม่เกิน ' + esc(near) + ' คะแนน</div>';
@@ -271,18 +272,19 @@ var Progress = (function () {
   function rankCard(list, aw) {
     var th = P.data.thresholds[aw];
     var done = list.filter(function (a) { return a.award === aw && a.st === 'done' && a.total != null; });
-    var ok = done.filter(function (a) { return a.result !== 'notQualified'; }).sort(function (a, b) { return b.total - a.total || (a.id < b.id ? -1 : 1); });
+    var ok = done.filter(function (a) { return RANKED[a.result]; }).sort(function (a, b) { return b.total - a.total || (a.id < b.id ? -1 : 1); });
     var nq = done.filter(function (a) { return a.result === 'notQualified'; });
+    var wait = done.filter(function (a) { return !RANKED[a.result] && a.result !== 'notQualified'; }).sort(function (a, b) { return b.total - a.total || (a.id < b.id ? -1 : 1); });
     var pass = ok.filter(function (a) { return a.result === 'pass'; }).length;
     return card('rank', 's-span-8 s-order-5', 'ผลเบื้องต้น · ' + aw + ' ' + AWARD_CHIP[aw],
-      'เส้นรางวัล ' + esc(th) + ' คะแนน · ผ่านเกณฑ์ ' + fmt.n(pass) + ' จาก ' + fmt.n(done.length) + ' คำขอที่ส่งผลแล้ว' + (nq.length ? ' · ไม่ผ่านคุณสมบัติ ' + fmt.n(nq.length) : ''), '', function () {
+      'เส้นรางวัล ' + esc(th) + ' คะแนน · ผ่านเกณฑ์ ' + fmt.n(pass) + ' จาก ' + fmt.n(done.length) + ' คำขอที่ส่งผลแล้ว' + (wait.length ? ' · รอตรวจประวัติคดี ' + fmt.n(wait.length) : '') + (nq.length ? ' · ไม่ผ่านคุณสมบัติ ' + fmt.n(nq.length) : ''), '', function () {
         if (!done.length) return '<div class="s-empty">ยังไม่มีคำขอประเภทนี้ที่ส่งผลคะแนน</div>';
         var row = function (a, i) {
           return '<tr><td class="n tnum">' + (i == null ? '—' : fmt.n(i + 1)) + '</td><th scope="row" class="r-id">' + esc(a.id) + (a.name ? '<small class="p-sub">' + esc(a.name) + '</small>' : '') + '</th>' +
             '<td class="n tnum">' + scoreBar(a.total, th) + '</td>' + td(pill(RES, a.result)) + (isAdmin() ? td(openBtn(a.id)) : '') + '</tr>';
         };
         return '<p class="p-legend"><span class="p-line-key"></span>เส้นประ = เกณฑ์ ' + esc(th) + ' คะแนน · ใช้คำว่า "ผลเบื้องต้น" จนกว่าจะประกาศ</p>' +
-          table([{ t: 'อันดับ', n: 1 }, 'คำขอ', { t: 'คะแนน (เต็ม 100)', n: 1 }, 'ผล'].concat(isAdmin() ? [{ t: 'คะแนนรายข้อ' }] : []), ok.map(row).concat(nq.length ? ['<tr class="p-group"><td colspan="' + (isAdmin() ? 5 : 4) + '">ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร</td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); })), 'p-tbl p-rank');
+          table([{ t: 'อันดับ', n: 1 }, 'คำขอ', { t: 'คะแนน (เต็ม 100)', n: 1 }, 'ผล'].concat(isAdmin() ? [{ t: 'คะแนนรายข้อ' }] : []), ok.map(row).concat(wait.length ? ['<tr class="p-group wait"><td colspan="' + (isAdmin() ? 5 : 4) + '">รอผู้ดูแลตรวจประวัติคดี — คะแนนยังไม่รวมข้อที่รอตรวจ จึงยังไม่มีอันดับ</td></tr>'] : []).concat(wait.map(function (a) { return row(a, null); })).concat(nq.length ? ['<tr class="p-group"><td colspan="' + (isAdmin() ? 5 : 4) + '">ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร</td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); })), 'p-tbl p-rank');
       });
   }
 
@@ -291,8 +293,9 @@ var Progress = (function () {
     var cols = (P.data.items || {})[aw] || [];
     var secs = (P.data.sections || {})[aw] || [];
     var done = list.filter(function (a) { return a.award === aw && a.st === 'done' && a.total != null && a.it; });
-    var ok = done.filter(function (a) { return a.result !== 'notQualified'; }).sort(function (a, b) { return b.total - a.total || (a.id < b.id ? -1 : 1); });
+    var ok = done.filter(function (a) { return RANKED[a.result]; }).sort(function (a, b) { return b.total - a.total || (a.id < b.id ? -1 : 1); });
     var nq = done.filter(function (a) { return a.result === 'notQualified'; });
+    var wait = done.filter(function (a) { return !RANKED[a.result] && a.result !== 'notQualified'; }).sort(function (a, b) { return b.total - a.total || (a.id < b.id ? -1 : 1); });
     var adm = isAdmin();
     return card('items', 's-span-12 s-order-5', 'คะแนนรายข้อ · ' + aw + ' ' + AWARD_CHIP[aw],
       'คะแนนที่กรรมการให้แต่ละข้อ ' + fmt.n(cols.length) + ' ข้อ · ' + fmt.n(done.length) + ' คำขอที่ส่งผลแล้ว เรียงตามอันดับ', '', function () {
@@ -320,7 +323,7 @@ var Progress = (function () {
         });
         var foot = '<tr class="p-avg"><td></td><th scope="row" class="r-id">เฉลี่ย ' + fmt.n(done.length) + ' คำขอ</th><td class="n tnum">' +
           fmt.d1(done.reduce(function (s, a) { return s + a.total; }, 0) / done.length) + '</td>' + avg.map(function (v, k) { return cell(v == null ? null : Math.round(v * 10) / 10, cols[k]); }).join('') + (adm ? '<td></td>' : '') + '</tr>';
-        var body = ok.map(row).concat(nq.length ? ['<tr class="p-group"><td colspan="' + (cols.length + 3 + (adm ? 1 : 0)) + '"><span>ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์</span></td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); }));
+        var body = ok.map(row).concat(wait.length ? ['<tr class="p-group wait"><td colspan="' + (cols.length + 3 + (adm ? 1 : 0)) + '"><span>รอผู้ดูแลตรวจประวัติคดี</span></td></tr>'] : []).concat(wait.map(function (a) { return row(a, null); })).concat(nq.length ? ['<tr class="p-group"><td colspan="' + (cols.length + 3 + (adm ? 1 : 0)) + '"><span>ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์</span></td></tr>'] : []).concat(nq.map(function (a) { return row(a, null); }));
         return '<ul class="p-secs">' + secLine + '</ul><p class="p-legend">ตัวเลขสีแดง = ได้ไม่ถึงครึ่งของคะแนนเต็มข้อนั้น · ชี้ที่เลขข้อเพื่อดูชื่อข้อ · เลื่อนตารางไปทางขวาเพื่อดูข้อที่เหลือ</p>' +
           '<div class="scroll table-scroll" role="region" tabindex="0" aria-label="' + esc('คะแนนรายข้อ ประเภท ' + aw) + '"><table class="s-tbl data-table compact p-tbl p-items"><caption class="sr">' +
           esc('คะแนนรายข้อของคำขอประเภท ' + aw + ' ที่ส่งผลแล้ว เรียงตามอันดับ') + '</caption><thead>' + head + '</thead><tbody>' + body.join('') + '</tbody><tfoot>' + foot + '</tfoot></table></div>';

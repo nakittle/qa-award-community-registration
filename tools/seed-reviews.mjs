@@ -24,6 +24,7 @@ function scoreItems(award, R, bias, failGate) {
   const out = {};
   const pick = (arr) => arr[Math.min(arr.length - 1, Math.max(0, Math.floor((1 - Math.min(1, Math.max(0, bias + (R.next() - 0.5) * 0.6))) * arr.length)))];
   for (const s of award.sections) for (const it of s.items) {
+    if (it.adminCheck) continue; // ผู้ดูแลตรวจที่ "ตรวจประวัติคดี" (KBS-142)
     if (it.type === 'gate') { out[it.id] = failGate && it === failGate ? { pass: false, note: 'ทดสอบ หลักฐานไม่ครบ' } : { pass: true }; continue; }
     if (it.type === 'checks') { const n = Math.max(1, Math.round(it.options.length * Math.min(1, bias + R.next() * 0.4))); out[it.id] = { checks: it.options.slice(0, n).map((o) => o.id), note: 'ทดสอบ' }; continue; }
     if (it.type === 'level') { const lv = pick(it.levels); out[it.id] = { level: lv.id, score: R.int(lv.lo, lv.hi), note: 'ทดสอบ' }; continue; }
@@ -36,13 +37,21 @@ function scoreItems(award, R, bias, failGate) {
 export function seedReviews(g, { seed = 30 } = {}) {
   const R = rng(seed);
   const C = g.ctx;
-  for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม', 'ส่งออกผลคะแนน']) g.sheets.delete(t);
+  for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม', 'ส่งออกผลคะแนน', 'ตรวจประวัติคดี']) g.sheets.delete(t);
   const staff = g.sheets.get('เจ้าหน้าที่');
   for (const [email, name, regions] of REVIEWERS) if (!staff.rows.some((r) => String(r[0]).toLowerCase() === email)) staff.rows.push([email, name, 'reviewer', regions, 'TRUE', 'ข้อมูลทดสอบ']);
   const admin = token(g, 'admin@example.com');
   const tok = Object.fromEntries(REVIEWERS.map(([e]) => [e, token(g, e)]));
   const awardOf = Object.fromEntries(C.QA_AWARD_ORDER.map((k) => [C.QA_AWARDS[k].code, C.QA_AWARDS[k]]));
   const list = g.call('apiAssignList', admin).apps;
+  // ผลตรวจประวัติคดี: ส่วนใหญ่ไม่พบประวัติ · บางส่วนยังไม่ตรวจ · 2 รายมีคดี · 1 รายเคยถูกกล่าวหา (P/E)
+  const Q = rng(seed + 1), checked = list.filter(() => Q.chance(0.85)), saveCase = (apps, key, note) => {
+    for (let i = 0; i < apps.length; i += C.CASE_SAVE_MAX) g.call('apiCaseSave', admin, apps.slice(i, i + C.CASE_SAVE_MAX).map((a) => ({ id: a.id, saw: '' })), key, note);
+  };
+  const cases = checked.slice(0, 2), told = checked.slice(2).filter((a) => a.award === 'P' || a.award === 'E').slice(0, 1);
+  saveCase(cases, 'case', 'ทดสอบ หนังสือ สสจ. พบคดีสิ้นสุดย้อนหลัง 1 ปี');
+  saveCase(told, 'accused', 'ทดสอบ หนังสือ สสจ. พบว่าเคยถูกกล่าวหา');
+  saveCase(checked.filter((a) => !cases.includes(a) && !told.includes(a)), 'clean', '');
   const plan = [];
   for (const a of list) {
     if (R.chance(0.1)) continue; // ยังไม่มอบหมาย
@@ -64,14 +73,14 @@ export function seedReviews(g, { seed = 30 } = {}) {
     const t = tok[p.who];
     const open = g.call('apiReviewOpen', t, p.a.id);
     if (p.st === 'withdraw') { g.call('apiReviewWithdraw', t, p.a.id, 'ทดสอบ มีส่วนได้เสีย', open.review.updatedAt); return; }
-    const gates = award.sections.flatMap((s) => s.items).filter((i) => i.type === 'gate');
+    const gates = award.sections.flatMap((s) => s.items).filter((i) => i.type === 'gate' && !i.adminCheck);
     const failGate = p.st === 'done' && R.chance(0.07) ? R.pick(gates) : null;
     let items = scoreItems(award, R, R.weighted([[0.35, 1], [0.6, 3], [0.8, 3], [0.95, 1]]), failGate);
     if (p.st !== 'done') { const keys = Object.keys(items); items = Object.fromEntries(keys.slice(0, R.int(1, keys.length - 1)).map((k) => [k, items[k]])); }
     let r = g.call('apiReviewSave', t, p.a.id, { items }, open.review.updatedAt);
     if (p.st === 'done') g.call('apiReviewSubmit', t, p.a.id, r.review.updatedAt);
     if (p.st === 'waiting') {
-      const asks = award.sections.flatMap((s) => s.items).filter((i) => i.type !== 'gate').slice(0, 6);
+      const asks = award.sections.flatMap((s) => s.items).filter((i) => i.type !== 'gate' && !i.adminCheck).slice(0, 6);
       g.call('apiDocRequest', t, p.a.id, { items: [R.pick(asks).id], message: 'ทดสอบ ขอเอกสารเพิ่มเติม', due: addDays(today, R.int(2, 7)) }, r.review.updatedAt);
     }
   }

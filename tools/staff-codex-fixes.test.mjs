@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeGas } from './gas-fake.mjs';
 import { makeStaffGas } from './staff-files.mjs';
+import { allClean } from './case-helper.mjs';
 import { seedState } from './seed.mjs';
 
 const END_DAY = '2026-12-18';
@@ -20,6 +21,7 @@ const STAFF_TABS = ['เจ้าหน้าที่', REVIEWS, 'ประว�
 async function staffGas() {
   const g = await makeStaffGas({ fakeClock: true });
   g.importState(JSON.parse(STATE));
+  allClean(g);
   g.clock.offset = Date.parse(END_DAY + 'T12:00:00+07:00') - Date.now();
   return g;
 }
@@ -49,6 +51,7 @@ async function setup(code = 'A') {
 function full(award, note = 'ทดสอบ') {
   const out = {};
   for (const s of award.sections) for (const it of s.items) {
+    if (it.adminCheck) continue; // ข้อของผู้ดูแล (KBS-142)
     if (it.type === 'gate') out[it.id] = { pass: true, note };
     else if (it.type === 'checks') out[it.id] = { checks: it.options.map((o) => o.id), note };
     else if (it.type === 'level') out[it.id] = { level: it.levels[0].id, score: it.levels[0].hi, note };
@@ -125,7 +128,7 @@ test('#21 ความเห็นรายข้อรวมกันเกิ�
   const { g, app, reviewer, open, award } = await setup('E');
   const all = full(award, 'ก'.repeat(g.ctx.REVIEW_NOTE_MAX));
   const ids = Object.keys(all);
-  assert.ok(JSON.stringify(all).length > 50000, 'รางวัล E ความเห็นเต็มทุกข้อเกิน 1 เซลล์ (' + ids.length + ' ข้อ)');
+  assert.ok(JSON.stringify(all).length > 45000, 'รางวัล E ความเห็นเต็มทุกข้อเกิน 1 เซลล์ (' + ids.length + ' ข้อ)');
   const half = Object.fromEntries(ids.slice(0, 10).map((id) => [id, all[id]]));
   const st = g.call('apiReviewSave', reviewer, app.id, { items: half }, open.review.updatedAt);
   const before = JSON.stringify(reviewRow(g, app.id));

@@ -145,7 +145,7 @@ function progressStats_() {
   var today = Utilities.formatDate(new Date(nowMs), 'Asia/Bangkok', 'yyyy-MM-dd');
   var ss = staffSs_();
   var revSh = ss.getSheetByName(SHEET_REVIEWS), logSh = ss.getSheetByName(SHEET_REVIEW_LOG), docSh = ss.getSheetByName(SHEET_DOC_REQ);
-  var rv = revSh && revSh.getLastRow() > 0 ? reviewRows_(revSh) : { byId: bag_(), list: [] };
+  var rv = revSh && revSh.getLastRow() > 0 ? reviewRows_(revSh) : { byId: bag_(), list: [] }, cases = caseRows_();
   var docs = progressDocReqs_(docSh);
   var staff = [];
   try { staff = staffList_(); } catch (err) { staff = []; }
@@ -211,7 +211,7 @@ function progressStats_() {
     }
     if (ro && a.st === 'done') {
       try {
-        var items = reviewItemsOf_(ro); // อ่านไม่ออก = นับใน unreadable ไม่ใช่ 0 คะแนน (KBS-110 #8)
+        var items = caseMerge_(award, reviewItemsOf_(ro), cases[id]); // อ่านไม่ออก = นับใน unreadable ไม่ใช่ 0 คะแนน (KBS-110 #8)
         var sum = reviewSummary_(award, items, ap.productType);
         a.total = round1_(sum.total);
         a.result = sum.result || '';
@@ -250,7 +250,7 @@ function progressActivity_(sh, names) {
   var last = sh.getLastRow(), n = Math.min(PROGRESS_LOG_SCAN, last - 1);
   var rows = sh.getRange(last - n + 1, 1, n, REVIEW_LOG_COLS.length).getValues();
   var out = [];
-  var fixed = { 'กรรมการ': 'มอบหมายกรรมการ', 'ส่งผลคะแนน': 'ส่งผลคะแนน', 'ปลดล็อก': 'ปลดล็อก', 'ขอถอนตัว': 'ขอถอนตัว',
+  var fixed = { 'กรรมการ': 'มอบหมายกรรมการ', 'ส่งผลคะแนน': 'ส่งผลคะแนน', 'ประวัติคดี': 'แก้ผลตรวจประวัติคดี', 'ปลดล็อก': 'ปลดล็อก', 'ขอถอนตัว': 'ขอถอนตัว',
     'ขอเอกสารเพิ่ม': 'ขอเอกสารเพิ่ม', 'ยกเลิกขอเอกสารเพิ่ม': 'ยกเลิกขอเอกสารเพิ่ม', 'ส่งเอกสารเพิ่มกลับ': 'ผู้สมัครส่งเอกสารเพิ่ม' };
   for (var i = rows.length - 1; i >= 0 && out.length < PROGRESS_ACTIVITY; i--) {
     var o = rowToObj_(REVIEW_LOG_COLS, rows[i]);
@@ -325,7 +325,7 @@ function apiProgressExport(token, filter) {
   });
   var prodLabel = {};
   STAFF_PRODUCT_GROUPS.forEach(function (p) { prodLabel[p.key] = p.label; });
-  var resLabel = { pass: REVIEW_RESULT.pass, fail: REVIEW_RESULT.fail, notQualified: REVIEW_RESULT.notQualified };
+  var resLabel = { pass: REVIEW_RESULT.pass, fail: REVIEW_RESULT.fail, notQualified: REVIEW_RESULT.notQualified, casePending: REVIEW_RESULT.casePending };
   // ประเภทเดียว: ต่อท้ายด้วยคะแนนกรรมการรายข้อ (หลายประเภทรวมกัน ข้อไม่ตรงกัน จึงไม่ใส่ — KBS-103)
   var itemCols = f.award === 'all' ? [] : (full.items || {})[f.award] || [];
   var cols = [ // [หัวคอลัมน์, ความกว้าง px ตอนสร้างแท็บ]

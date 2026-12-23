@@ -4,7 +4,7 @@
 var Manage = (function () {
   var esc = Staff.esc, fmt = Staff.fmt, R = Review, A = Review.A;
   var DRIVE = 'https://drive.google.com/drive/folders/';
-  var RESULT = { pass: ['ผ่านเกณฑ์', 'm-pass'], fail: ['ไม่ผ่านเกณฑ์', 'r-muted'], notQualified: ['ไม่ผ่านคุณสมบัติ', 'm-fail'] };
+  var RESULT = { pass: ['ผ่านเกณฑ์', 'm-pass'], fail: ['ไม่ผ่านเกณฑ์', 'r-muted'], notQualified: ['ไม่ผ่านคุณสมบัติ', 'm-fail'], casePending: ['รอตรวจประวัติคดี', 'm-wait'] };
   // ปุ่มที่วาดใหม่แล้วต้องได้โฟกัสคืน
   var KEYS = ['data-card', 'data-award', 'data-assign', 'data-score'];
 

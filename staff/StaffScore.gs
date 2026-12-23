@@ -7,6 +7,7 @@
  *   checks        {checks: [<option id>], note}   รวมคะแนนไม่เกินคะแนนเต็มของข้อ (เหมือน Criteria.gs)
  *   level         {level: <level id>|'below', score: <จำนวนเต็มในช่วงของระดับ>, note}
  * คะแนนเต็ม ช่วงระดับ และข้อตัดสิทธิ์ใช้ Criteria.gs ชุดเดียวกับผู้สมัคร (ไม่มีเกณฑ์ 2 ชุด)
+ * ข้อประวัติคดี (adminCheck) ไม่อยู่ใน JSON นี้ ผู้ดูแลบันทึกแยกที่ StaffCase.gs แล้วรวมตอนคิดผลด้วย caseMerge_ (KBS-142)
  *
  * สิทธิ์: กรรมการแก้ได้เฉพาะคำขอที่ได้รับมอบหมาย และก่อนส่งผล · ผู้ดูแลแก้ได้ทั้งก่อนและหลังส่ง (D2) ทุกข้อที่แก้ต้องมีเหตุผล
  *        ผู้ดูแลที่ได้รับมอบหมายคำขอเอง ทำงานแบบกรรมการจนกว่าจะส่งผล แล้วกลับเป็นผู้ดูแล (reviewActing_ — KBS-83)
@@ -17,7 +18,7 @@ var REVIEW_NOTE_MAX = 2000;
 var REVIEW_COMMENT_MAX = 5000;
 // คะแนนรายข้อทั้งคำขอเก็บใน 1 เซลล์ (Sheets รับไม่เกิน 50,000 ตัวอักษร) — ความเห็นข้อละ 2,000 × 25 ข้อ (รางวัล E) เกินได้ (KBS-56)
 var REVIEW_ITEMS_JSON_MAX = 45000;
-var REVIEW_RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
+var REVIEW_RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ', casePending: 'รอตรวจประวัติคดี' };
 var REVIEW_APPLICANT_HIDDEN = ['phone', 'coordinator', 'email']; // กรรมการไม่ติดต่อผู้สมัครเอง (ขอเอกสารผ่านระบบ)
 var MSG_REVIEW_STALE = ' กรุณาโหลดข้อมูลล่าสุดก่อนแก้ต่อ (ระบบไม่ได้บันทึกครั้งนี้)';
 var MSG_REVIEW_CONFLICT = 'มีการแก้ไขจากอีกหน้าจอ' + MSG_REVIEW_STALE;
@@ -102,30 +103,35 @@ function reviewThreshold_(code) {
   return isFinite(n) && n > 0 ? n : def;
 }
 
-/** ผลรางวัล: '' (ยังไม่ครบ) | notQualified | pass | fail */
+/** ผลรางวัล: '' (กรรมการยังให้ไม่ครบ) | notQualified | casePending (ผู้ดูแลยังไม่ตรวจประวัติคดี) | pass | fail */
 function reviewResult_(code, s) {
   if (!s.complete) return '';
   if (s.gates.fail.length || s.disqualify.length) return 'notQualified';
+  if (s.casePending) return 'casePending';
   return s.total >= reviewThreshold_(code) ? 'pass' : 'fail';
 }
 
-/** สรุปคะแนนกรรมการทั้งคำขอ */
+/**
+ * สรุปคะแนนทั้งคำขอ · items ต้องรวมผลตรวจประวัติคดีแล้ว (caseMerge_)
+ * complete = ส่วนของกรรมการครบ · casePending = ข้อที่ผู้ดูแลตรวจยังไม่มีผล (ไม่นับเป็นข้อที่กรรมการขาด)
+ */
 function reviewSummary_(award, items, productType) {
-  var out = { sections: [], total: 0, max: 0, gates: { total: 0, pass: 0, fail: [] }, disqualify: [], missing: [], checked: 0, complete: false, result: '' };
+  var out = { sections: [], total: 0, max: 0, gates: { total: 0, pass: 0, fail: [] }, disqualify: [], missing: [], checked: 0, complete: false, casePending: false, result: '' };
   award.sections.forEach(function (sec) {
     var sr = { id: sec.id, title: sec.short || sec.title, max: sec.max, score: 0, scored: 0, answered: 0 };
     sec.items.forEach(function (it) {
       var v = items[it.id];
-      if (v) out.checked++;
+      if (v && !it.adminCheck) out.checked++;
+      if (!v && it.adminCheck) out.casePending = true;
       if (it.type === 'gate') {
         out.gates.total++;
-        if (!v) out.missing.push(it.id);
+        if (!v) { if (!it.adminCheck) out.missing.push(it.id); }
         else if (v.pass) out.gates.pass++;
         else out.gates.fail.push(it.id);
         return;
       }
       sr.scored++;
-      if (!v) { out.missing.push(it.id); return; }
+      if (!v) { if (!it.adminCheck) out.missing.push(it.id); return; }
       sr.answered++;
       var r = reviewItemScore_(it, v, productType);
       sr.score += r.score;
@@ -235,7 +241,7 @@ function reviewCanEdit_(me, status) {
 }
 
 /**
- * ตรวจสิทธิ์ + อ่านคำขอ → {staff, me, id, tabs, rec, app, data, award, productType}
+ * ตรวจสิทธิ์ + อ่านคำขอ → {staff, me, id, tabs, rec, app, data, award, productType, kase (ผลตรวจประวัติคดี)}
  * กรรมการ: เฉพาะคำขอที่ได้รับมอบหมาย · ผู้ดูแล: ทุกคำขอที่มอบหมายแล้ว
  * staff = ผู้เรียกตามรายชื่อเจ้าหน้าที่ · me = คนเดียวกันในบทบาทที่ใช้กับคำขอนี้ (reviewActing_)
  */
@@ -255,7 +261,8 @@ function reviewAccess_(token, appId, roles) {
   // อ่านไม่ออก = มีคนแก้เซลล์ · ห้ามให้คะแนนจากคำตอบว่าง (KBS-88)
   if (!data || typeof data !== 'object') throw new Error('อ่านข้อมูลของคำขอ ' + id + ' ไม่ได้ ยังให้คะแนนไม่ได้ กรุณาแจ้งผู้ดูแลระบบ: ' + ADMIN_FIX.data);
   var ap = data.applicant && typeof data.applicant === 'object' ? data.applicant : {};
-  return { staff: staff, me: reviewActing_(staff, rec.obj), id: id, tabs: tabs, rec: rec, app: found.obj, data: data, applicant: ap, award: award, productType: ap.productType };
+  return { staff: staff, me: reviewActing_(staff, rec.obj), id: id, tabs: tabs, rec: rec, app: found.obj, data: data, applicant: ap, award: award, productType: ap.productType,
+    kase: caseRows_()[id] };
 }
 
 /** อ่านแถวล่าสุดภายใน lock แล้วตรวจ updatedAt ที่หน้าเว็บถือไว้ · ปรับ ax.me ตามแถวล่าสุด */
@@ -266,6 +273,7 @@ function reviewFresh_(ax, base) {
   if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + ax.id + ' ยังไม่ได้มอบหมายให้กรรมการ');
   if (ax.staff.role === 'reviewer' && rec.obj.reviewer !== ax.staff.email) throw new Error('คำขอ ' + ax.id + ' ไม่ได้รับมอบหมายให้คุณแล้ว');
   ax.me = reviewActing_(ax.staff, rec.obj);
+  ax.kase = caseRows_()[ax.id];
   var seen = String(base == null ? '' : base);
   if (seen !== String(rec.obj.updatedAt || '')) {
     // ผู้สมัครส่งเอกสารกลับหลังหน้านี้โหลด → บอกตรง ๆ กรรมการจะได้รู้ว่าเอกสารที่รอมาแล้ว (KBS-79)
@@ -298,17 +306,24 @@ function reviewRowNow_(sh, row, id) {
   return again.row;
 }
 
+/** สรุปคะแนน → คอลัมน์สรุปในแท็บ "การให้คะแนน" */
+function reviewCells_(s) {
+  return {
+    total: s.checked ? s.total : '',
+    bySection: s.sections.filter(function (x) { return x.max > 0; }).map(function (x) { return x.title + ' ' + x.score + '/' + x.max; }).join(' · '),
+    gates: 'ผ่าน ' + s.gates.pass + '/' + s.gates.total + (s.gates.fail.length ? ' · ไม่ผ่าน ' + s.gates.fail.join(', ') : ''),
+    disqualify: s.disqualify.join(', '),
+    result: REVIEW_RESULT[s.result] || ''
+  };
+}
+
 /** เขียนแถว (ตรวจว่าแถวนั้นยังเป็นคำขอเดิม — ผู้ดูแลอาจเรียง/ลบแถวระหว่างนั้น) + คอลัมน์สรุป */
 function reviewWrite_(ax, rec, o, items) {
   // ผู้สมัครส่งเอกสารกลับพร้อมกับที่หน้านี้บันทึก (คนละโปรเจกต์ lock ไม่กันกัน) → ไม่เขียน "รอเอกสารเพิ่ม" ทับ
   if (o.status === REVIEW_STATUS.waiting && !docReqOpen_(docReqRows_(ax.tabs.docs, ax.id))) o.status = REVIEW_STATUS.doing;
-  var s = reviewSummary_(ax.award, items, ax.productType);
-  o.items = reviewItemsJson_(items);
-  o.total = s.checked ? s.total : '';
-  o.bySection = s.sections.filter(function (x) { return x.max > 0; }).map(function (x) { return x.title + ' ' + x.score + '/' + x.max; }).join(' · ');
-  o.gates = 'ผ่าน ' + s.gates.pass + '/' + s.gates.total + (s.gates.fail.length ? ' · ไม่ผ่าน ' + s.gates.fail.join(', ') : '');
-  o.disqualify = s.disqualify.join(', ');
-  o.result = REVIEW_RESULT[s.result] || '';
+  var s = reviewSummary_(ax.award, caseMerge_(ax.award, items, ax.kase), ax.productType), cells = reviewCells_(s);
+  o.items = reviewItemsJson_(caseMerge_(ax.award, items)); // ข้อประวัติคดีเก็บแยก (StaffCase.gs)
+  Object.keys(cells).forEach(function (k) { o[k] = cells[k]; });
   var sh = ax.tabs.reviews, row = reviewRowNow_(sh, rec.row, ax.id);
   var copy = {};
   REVIEW_COLS.forEach(function (c) { copy[c[0]] = o[c[0]] === undefined || o[c[0]] === null ? '' : o[c[0]]; });
@@ -320,6 +335,7 @@ function reviewWrite_(ax, rec, o, items) {
 function reviewState_(ax, o, summary) {
   o.statusKey = reviewStatusKey_(o.status);
   var pub = reviewPublic_(o), me = reviewActing_(ax.staff, o);
+  pub.items = caseMerge_(ax.award, pub.items, ax.kase);
   if (ax.staff.role !== 'admin') pub.adminEditedBy = ''; // กรรมการรู้ว่าผู้ดูแลแก้ แต่ไม่ส่งอีเมลผู้ดูแล (KBS-74)
   return { review: pub, summary: summary || reviewSummary_(ax.award, pub.items, ax.productType), canEdit: reviewCanEdit_(me, pub.status), role: me.role };
 }
@@ -450,6 +466,7 @@ function apiReviewSave(token, appId, patch, base) {
   var clean = {};
   Object.keys(patch.items || {}).forEach(function (id) {
     if (!map[id]) throw new Error('ไม่มีข้อ ' + id + ' ในเกณฑ์ประเภทนี้');
+    if (map[id].adminCheck) throw new Error('ข้อ ' + id + ' ผู้ดูแลบันทึกผลที่เมนู "ตรวจประวัติคดี"');
     clean[id] = reviewClean_(map[id], patch.items[id]);
   });
   var comment = patch.comment === undefined ? undefined : String(patch.comment == null ? '' : patch.comment).trim();
@@ -480,7 +497,7 @@ function apiReviewSave(token, appId, patch, base) {
     // ตรวจก่อนเขียนประวัติ/แถว (ล้มที่นี่ = ไม่มีอะไรถูกเขียน)
     if (st === 'done' && changes.length) {
       // ผู้ดูแลแก้ผลที่ส่งแล้ว ต้องยังครบ — ล้างข้อ หรือเปลี่ยนคุณสมบัติเป็นผ่านแล้วข้ออื่นว่าง → ปฏิเสธ (KBS-56)
-      var after = reviewSummary_(ax.award, items, ax.productType);
+      var after = reviewSummary_(ax.award, caseMerge_(ax.award, items, ax.kase), ax.productType);
       if (!after.complete) {
         throw new Error('ส่งผลคะแนนแล้ว ต้องมีคะแนนครบทุกข้อ (ถ้าบันทึกจะขาดข้อ ' + after.missing.join(', ') +
           ') — ถ้าต้องการให้กรรมการให้คะแนนใหม่ ให้กด "ปลดล็อก" ก่อน (ระบบไม่ได้บันทึกครั้งนี้)');
@@ -528,9 +545,9 @@ function apiReviewSubmit(token, appId, base) {
     // ถือแท็บ "ขอเอกสารเพิ่ม" เป็นหลัก (แอปผู้สมัครอยู่คนละโปรเจกต์ lock ไม่กันกัน — สถานะในแท็บนี้อาจค้าง "รอเอกสารเพิ่ม")
     if (docReqOpen_(docReqRows_(ax.tabs.docs, ax.id))) throw new Error('ยังรอเอกสารเพิ่มจากผู้สมัคร — ยกเลิกการขอเอกสารก่อนจึงส่งผลได้');
     var items = reviewItemsOf_(o);
-    var s = reviewSummary_(ax.award, items, ax.productType);
+    var s = reviewSummary_(ax.award, caseMerge_(ax.award, items, ax.kase), ax.productType);
     if (!s.complete) throw new Error('ยังให้คะแนนไม่ครบ ' + s.missing.length + ' ข้อ: ข้อ ' + s.missing.join(', '));
-    if (reviewNoteBelowSelfOn_()) Object.keys(items).forEach(function (id) { if (map[id]) reviewCheckNote_(map[id], items[id], self[id], ax.productType); });
+    if (reviewNoteBelowSelfOn_()) Object.keys(items).forEach(function (id) { if (map[id] && !map[id].adminCheck) reviewCheckNote_(map[id], items[id], self[id], ax.productType); });
     var now = reviewStamp_(o.updatedAt);
     o.status = REVIEW_STATUS.done;
     o.submittedAt = now;

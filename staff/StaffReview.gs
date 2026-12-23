@@ -203,17 +203,17 @@ function reviewLog_(sh, by, appId, item, from, to, reason) {
   progressCacheClear_(); // มอบหมาย/ส่งผล/ปลดล็อก/ขอเอกสาร ฯลฯ → Dashboard ติดตามคะแนนเห็นทันที (KBS-30)
 }
 
-/** จำนวนข้อที่กรรมการต้องตรวจในรางวัลนี้ (คุณสมบัติ + ข้อคะแนน) */
+/** จำนวนข้อที่กรรมการต้องตรวจในรางวัลนี้ (คุณสมบัติ + ข้อคะแนน ไม่รวมข้อที่ผู้ดูแลตรวจ — KBS-142) */
 function reviewItemCount_(award) {
   var n = 0;
-  award.sections.forEach(function (s) { n += s.items.length; });
+  award.sections.forEach(function (s) { n += s.items.filter(function (it) { return !it.adminCheck; }).length; });
   return n;
 }
 
 /** จำนวนข้อที่กรรมการให้คะแนนแล้ว (จาก JSON รายข้อ — อ่านไม่ได้ = 0) */
-function reviewChecked_(json) {
+function reviewChecked_(json, award) {
   var o = readJson_(json);
-  return o && typeof o === 'object' ? Object.keys(o).length : 0;
+  return o && typeof o === 'object' ? Object.keys(award ? caseMerge_(award, o) : o).length : 0;
 }
 
 /** ข้อความที่ผู้สมัครพิมพ์ → บรรทัดเดียว ไม่เกิน REVIEW_LABEL_MAX ตัวอักษร */
@@ -294,7 +294,7 @@ function apiAssignList(token) {
   var tabs = reviewTabs_();
   var plan = regionPlan_(), list = submittedApps_(true);
   var rv = regionSync_(list, plan); // เขตที่มีกรรมการคนเดียว: มอบหมายก่อนอ่านรายการ (KBS-141)
-  var gone = reviewWithdrawn_(tabs.log);
+  var gone = reviewWithdrawn_(tabs.log), cases = caseRows_();
   var load = bag_();
   var apps = list.map(function (a) {
     var r = rv.byId[a.id];
@@ -305,13 +305,13 @@ function apiAssignList(token) {
     a.status = o && o.reviewer ? o.statusKey : 'none';
     if (a.status === 'none' && regionTeamOf_(plan, a).length > 1) a.pool = true;
     a.assignedAt = o ? dayKey_(o.assignedAt) : '';
-    a.checked = a.status === 'none' ? 0 : reviewChecked_(o.items);
+    a.checked = a.status === 'none' ? 0 : reviewChecked_(o.items, award);
     a.items = reviewItemCount_(award);
     a.score = null;
     a.result = '';
     if (a.status === 'done') {
       var scored = readJson_(o.items);
-      var sum = reviewSummary_(award, scored && typeof scored === 'object' ? scored : {}, a.product);
+      var sum = reviewSummary_(award, caseMerge_(award, scored && typeof scored === 'object' ? scored : {}, cases[a.id]), a.product);
       a.score = round1_(sum.total);
       a.result = sum.result;
     }
@@ -514,7 +514,7 @@ function apiMyWork(token) {
     var it = {
       id: o.appId, award: a.award, product: a.product, status: o.statusKey,
       assignedAt: dayKey_(o.assignedAt), startedAt: dayKey_(o.startedAt), submittedAt: dayKey_(o.submittedAt),
-      checked: reviewChecked_(o.items), total: reviewItemCount_(QA_AWARDS[awardIdOf_(a.award)])
+      checked: reviewChecked_(o.items, QA_AWARDS[awardIdOf_(a.award)]), total: reviewItemCount_(QA_AWARDS[awardIdOf_(a.award)])
     };
     // ส่งต่อให้คนในเขตได้: คำขอของเขตที่ตัวเองดูแล และยังไม่ส่งผล
     if (region && o.statusKey !== 'done' && regionShared_(plan, me, a)) it.pass = a.region;

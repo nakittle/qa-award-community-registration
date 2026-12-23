@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeStaffGas } from './staff-files.mjs';
+import { allClean } from './case-helper.mjs';
 import { seedState } from './seed.mjs';
 
 const END_DAY = '2026-12-18';
@@ -20,6 +21,7 @@ function login(g, email) {
 function full(award, pick) {
   const out = {};
   for (const s of award.sections) for (const it of s.items) {
+    if (it.adminCheck) continue; // ข้อของผู้ดูแล (KBS-142)
     if (it.type === 'gate') out[it.id] = { pass: true };
     else if (it.type === 'checks') out[it.id] = { checks: pick === 'top' ? it.options.map((o) => o.id) : [it.options[it.options.length - 1].id] };
     else if (it.type === 'level') { const lv = it.levels[pick === 'top' ? 0 : it.levels.length - 1]; out[it.id] = { level: lv.id, score: pick === 'top' ? lv.hi : lv.lo }; }
@@ -33,6 +35,7 @@ const scored = (award) => JSON.parse(JSON.stringify(award.sections.filter((s) =>
 async function setup() {
   const g = await makeStaffGas({ fakeClock: true });
   g.importState(JSON.parse(STATE));
+  allClean(g);
   g.clock.offset = Date.parse(END_DAY + 'T12:00:00+07:00') - Date.now();
   const admin = login(g, 'admin@example.com');
   const rev = login(g, 'reviewer@example.com');

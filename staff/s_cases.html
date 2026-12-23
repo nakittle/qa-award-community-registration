@@ -1,0 +1,220 @@
+<script>
+/* ===== ตรวจประวัติคดี (KBS-142): ผู้ดูแลบันทึกผลจากหนังสือของ สสจ. แทนกรรมการ =====
+   ใช้ตัวกรองและแถบล่างแบบเดียวกับหน้า "มอบหมายงาน" · ข้อมูลและการบันทึกอยู่ที่ StaffCase.gs */
+var Cases = (function () {
+  var esc = Staff.esc, fmt = Staff.fmt, R = Review;
+  var CLS = { clean: 'st-done', accused: 'st-wait', case: 'st-wd' };
+  var KEYS = ['data-card', 'data-award', 'data-case', 'data-pick'];
+
+  function blankF() { return { card: 'all', award: 'all', region: 'all', province: 'all', q: '' }; }
+  var C = { req: 0 };
+  function reset() { C.req++; C.data = null; C.loading = false; C.error = ''; C.f = blankF(); C.shown = R.PAGE; C.sel = {}; C.result = null; }
+  reset();
+  Staff.onReset(reset);
+
+  function group(a) { return !a.res ? 'wait' : a.res.key === 'clean' ? 'clean' : 'found'; }
+  function filtered() {
+    var f = C.f;
+    return C.data.apps.filter(function (a) {
+      return (f.card === 'all' || group(a) === f.card) && (f.award === 'all' || a.award === f.award) && R.inRegion(a, f.region) &&
+        (f.province === 'all' || (a.province || 'none') === f.province) && R.hit(a, f.q);
+    });
+  }
+  function selected() { return C.data ? C.data.apps.filter(function (a) { return C.sel[a.id]; }) : []; }
+  function provinces() {
+    var has = {};
+    C.data.apps.forEach(function (a) { if (R.inRegion(a, C.f.region)) has[a.province || 'none'] = true; });
+    return Object.keys(has).sort(function (a, b) { return (a === 'none') - (b === 'none') || a.localeCompare(b, 'th'); });
+  }
+
+  /* ---------------- วาด ---------------- */
+  function cards() {
+    var n = { wait: 0, clean: 0, found: 0, told: 0 };
+    C.data.apps.forEach(function (a) { var g = group(a); n[g]++; if (g === 'wait' && a.told) n.told++; });
+    return '<div class="s-kpis r-kpis r-k3" role="group" aria-label="กรองตามผลตรวจ">' + [
+      ['wait', 'clock', 'ยังไม่ตรวจ', n.told ? 'ผู้สมัครแจ้งว่าเคยมีคดี ' + fmt.n(n.told) : 'รอหนังสือจาก สสจ.'],
+      ['clean', 'check-circle', 'ไม่พบประวัติ', 'จาก ' + fmt.n(C.data.apps.length) + ' คำขอที่ส่งแล้ว'],
+      ['found', 'alert-circle', 'พบประวัติ', 'ถูกกล่าวหา ดำเนินคดี หรือตัดสิทธิ์']
+    ].map(function (c) {
+      return Staff.kpi(c[1], c[2], fmt.n(n[c[0]]), c[3], ' r-card', { key: c[0], pressed: C.f.card === c[0] });
+    }).join('') + '</div>';
+  }
+  function filters() {
+    var f = C.f;
+    return '<section class="s-card r-filters">' + R.awardChips(f.award) + '<div class="r-frow">' +
+      '<label>เขตสุขภาพ<select class="input" id="c-f-region">' + R.regionOptions(f.region, C.data.apps) + '</select></label>' +
+      '<label>จังหวัด<select class="input" id="c-f-province">' + R.opt('all', 'ทุกจังหวัด', f.province) +
+      provinces().map(function (p) { return R.opt(p, p === 'none' ? 'ไม่ระบุ' : p, f.province); }).join('') + '</select></label>' +
+      '<label>ค้นหาเลขคำขอหรือชื่อ<input class="input" id="c-f-q" type="search" inputmode="search" autocomplete="off" placeholder="เช่น 0042" value="' + esc(f.q) + '"></label>' +
+      '</div></section>';
+  }
+  function row(a) {
+    var id = esc(a.id), r = a.res;
+    return '<tr data-id="' + id + '"' + (C.sel[a.id] ? ' class="sel"' : '') + '><td class="r-ck"><label><input type="checkbox" data-pick="' + id + '"' + (C.sel[a.id] ? ' checked' : '') + ' aria-label="เลือก ' + id + '"></label></td>' +
+      '<th scope="row"><b class="r-id tnum">' + id + '</b>' + R.awardCell(a.award) + '</th>' +
+      '<td class="r-name">' + R.orNone(a.name) + '<small class="p-sub">' + R.orNone(a.productName) + '</small></td>' +
+      '<td>' + R.orNone(a.province) + (a.region ? '<small class="p-sub">' + esc(R.regionText(a)) + '</small>' : '') + '</td>' +
+      '<td>' + (a.told ? '<span class="pill r-pill st-wait">แจ้งว่าเคย</span>' : '<span class="r-muted">ไม่เคย</span>') + '</td>' +
+      '<td class="r-name">' + (r ? '<span class="pill r-pill ' + CLS[r.key] + '">' + esc(C.data.results[r.key]) + '</span>' + (r.note ? '<small class="p-sub">' + esc(r.note) + '</small>' : '') +
+        '<small class="p-sub">' + esc(r.by) + ' · ' + esc(fmt.date(String(r.at).slice(0, 10))) + '</small>' : '<span class="pill r-pill st-none">ยังไม่ตรวจ</span>') + '</td>' +
+      '<td><button class="btn btn-sm btn-outline" type="button" data-case="' + id + '" aria-label="' + (r ? 'แก้ผล' : 'บันทึกผล') + 'คำขอ ' + id + '">' + (r ? 'แก้ผล' : 'บันทึกผล') + '</button></td></tr>';
+  }
+  function list() {
+    var all = filtered(), allSel = all.length > 0 && all.every(function (a) { return C.sel[a.id]; });
+    return '<section class="s-card r-list" aria-labelledby="c-list-h"><div class="s-card-h"><div class="grow"><h2 id="c-list-h">คำขอที่ส่งแล้ว</h2><p id="c-count">แสดง ' +
+      fmt.n(Math.min(C.shown, all.length)) + ' จาก ' + fmt.n(all.length) + ' รายการที่ตรงตัวกรอง</p></div></div>' +
+      (all.length ? '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="c-list-h"><table class="s-tbl r-tbl data-table compact"><caption class="sr">ผลตรวจประวัติคดีของคำขอที่ส่งแล้ว</caption><thead><tr>' +
+        '<th class="r-ck" scope="col"><label><input type="checkbox" id="c-all"' + (allSel ? ' checked' : '') + ' aria-label="เลือกทั้งหมดที่ตรงตัวกรอง (' + fmt.n(all.length) + ' รายการ)"></label></th>' +
+        ['เลขคำขอ', 'สถานประกอบการ / ผลิตภัณฑ์', 'จังหวัด', 'ผู้สมัครแจ้งเอง', 'ผลตรวจ', 'จัดการ'].map(function (t) { return '<th scope="col">' + t + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        all.slice(0, C.shown).map(row).join('') + '</tbody></table></div>' +
+        (all.length > C.shown ? '<div class="r-more"><button class="btn btn-ghost" type="button" id="c-more">แสดงเพิ่มอีก ' + fmt.n(Math.min(R.PAGE, all.length - C.shown)) + ' รายการ</button></div>' : '')
+        : '<div class="s-empty">' + (C.data.apps.length ? 'ไม่มีคำขอที่ตรงตัวกรอง' : 'ยังไม่มีคำขอที่ส่งแล้ว') + '</div>') + '</section><div id="c-bar-slot">' + bar() + '</div>';
+  }
+  function bar() {
+    var n = selected().length;
+    return !n ? '' : '<div class="s-card r-bar" role="region" aria-label="บันทึกผลของคำขอที่เลือก"><div class="r-bar-in">' +
+      '<b class="r-bar-n tnum" aria-live="polite">' + Staff.icon('list-checks') + ' เลือก ' + fmt.n(n) + ' รายการ</b>' +
+      '<div class="r-actions"><button class="btn btn-ghost" type="button" id="c-clear">ล้างที่เลือก</button>' +
+      '<button class="btn btn-primary" type="button" id="c-go">บันทึกผลตรวจ</button></div></div></div>';
+  }
+  function draw() {
+    if (Staff.S.view !== 'cases') return;
+    var el = document.activeElement, y = window.scrollY;
+    Staff.shell(R.pageHead('ตรวจประวัติคดี', 'บันทึกผลจากหนังสือยืนยันของ สสจ. คำขอที่ยังไม่ตรวจจะยังไม่มีผลรางวัลและอันดับ', 'c-reload', C.loading) +
+      (C.data ? cards() + filters() + (C.result ? R.resultBox(C.result, C.result.text) : '') + list() : C.error ? R.errBox(C.error) : R.loadingBox('กำลังโหลดรายการคำขอ…')));
+    window.scrollTo(0, y);
+    bind();
+    if (el && el.isConnected === false) R.restoreFilter(el, KEYS.filter(function (k) { return el.hasAttribute(k); })[0]);
+  }
+  function redrawBar() {
+    var slot = document.getElementById('c-bar-slot');
+    if (slot) { slot.innerHTML = bar(); bindBar(); }
+  }
+  function on(id, ev, fn) { var el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
+  function each(attr, ev, fn) { Array.prototype.forEach.call(document.querySelectorAll('#main [' + attr + ']'), function (b) { b.addEventListener(ev, function () { fn(b.getAttribute(attr), b); }); }); }
+  function bindBar() {
+    on('c-clear', 'click', function () { C.sel = {}; draw(); });
+    on('c-go', 'click', function () { dialog(selected()); });
+  }
+  function bind() {
+    var filter = function (key, value) { C.f[key] = value; C.shown = R.PAGE; draw(); };
+    on('c-reload', 'click', load);
+    each('data-retry', 'click', load);
+    each('data-card', 'click', function (k) { filter('card', C.f.card === k ? 'all' : k); });
+    each('data-award', 'click', function (c) { filter('award', c); });
+    on('c-f-region', 'change', function (e) { C.f.province = 'all'; filter('region', e.target.value); });
+    on('c-f-province', 'change', function (e) { filter('province', e.target.value); });
+    var wait;
+    on('c-f-q', 'input', function (e) {
+      C.f.q = e.target.value; clearTimeout(wait);
+      wait = setTimeout(function () {
+        filter('q', C.f.q);
+        var q = document.getElementById('c-f-q');
+        if (q && q === document.activeElement) q.setSelectionRange(q.value.length, q.value.length);
+      }, 250);
+    });
+    on('c-more', 'click', function () { C.shown += R.PAGE; draw(); });
+    on('r-result-x', 'click', function () { C.result = null; draw(); });
+    on('c-all', 'change', function (e) {
+      filtered().forEach(function (a) { if (e.target.checked) C.sel[a.id] = true; else delete C.sel[a.id]; });
+      draw();
+    });
+    each('data-pick', 'change', function (id, box) {
+      if (box.checked) C.sel[id] = true; else delete C.sel[id];
+      box.closest('tr').classList.toggle('sel', box.checked);
+      var all = document.getElementById('c-all');
+      if (all) all.checked = filtered().every(function (a) { return C.sel[a.id]; });
+      redrawBar();
+    });
+    each('data-case', 'click', function (id) { dialog(C.data.apps.filter(function (a) { return a.id === id; })); });
+    bindBar();
+  }
+  function load() {
+    var my = ++C.req;
+    C.loading = true; C.error = '';
+    draw();
+    return Staff.call('apiCaseList').then(function (d) {
+      if (my !== C.req) return;
+      C.loading = false; C.data = d;
+      var have = {};
+      d.apps.forEach(function (a) { have[a.id] = true; });
+      Object.keys(C.sel).forEach(function (id) { if (!have[id]) delete C.sel[id]; });
+      draw();
+    }, function (e) {
+      if (e.stale || my !== C.req) return;
+      C.loading = false; C.error = e.message || 'โหลดรายการไม่สำเร็จ';
+      if (C.data) Staff.toast(C.error, true);
+      draw();
+    });
+  }
+
+  /* ---------------- บันทึกผล ---------------- */
+  /** ผลที่เลือกได้พร้อมผลต่อคะแนน · "เคยถูกกล่าวหา" มีเมื่อทุกคำขอที่เลือกเป็นรางวัลที่ข้อ 2.1 แยกจากคุณสมบัติ */
+  function choices(apps) {
+    var items = C.data.items, many = apps.length > 1, ids = {}, split = apps.every(function (a) { return items[a.award].accused; });
+    apps.forEach(function (a) { ids[items[a.award].ids] = true; });
+    var no = Object.keys(ids).length === 1 ? 'ข้อ ' + Object.keys(ids)[0] : 'ข้อประวัติคดี';
+    return [['clean', no + ' ผ่านและได้คะแนนเต็ม']].concat(split ? [['accused', 'ข้อ 1.4 ผ่าน · ข้อ 2.1 ได้ 0 คะแนน']] : [], [['case', 'ไม่ผ่านคุณสมบัติ']],
+      !many && apps[0].res ? [['', 'กลับเป็นยังไม่ตรวจ']] : []);
+  }
+  function dialog(apps) {
+    if (!apps.length) return;
+    if (C.result) { C.result = null; draw(); }
+    var one = apps.length === 1 ? apps[0] : null, cur = one && one.res, told = apps.filter(function (a) { return a.told; }).length;
+    var again = one ? 0 : apps.filter(function (a) { return a.res; }).length, seen = {};
+    filtered().forEach(function (a) { seen[a.id] = true; });
+    var hidden = one ? 0 : apps.filter(function (a) { return !seen[a.id]; }).length;
+    Staff.modal({
+      title: one ? 'ผลตรวจประวัติคดี คำขอ ' + one.id : 'ผลตรวจประวัติคดี ' + fmt.n(apps.length) + ' คำขอ',
+      body: (one ? '<p>' + R.orNone(one.name) + '</p>' : '') +
+        (told ? '<p class="m-note">' + Staff.icon('alert-triangle', 16) + ' ' + (one ? 'ผู้สมัครแจ้งเองว่าเคยถูกกล่าวหาหรือดำเนินคดี' : 'มี ' + fmt.n(told) + ' คำขอที่ผู้สมัครแจ้งเองว่าเคยถูกกล่าวหาหรือดำเนินคดี') + '</p>' : '') +
+        (again ? '<p class="m-note">' + Staff.icon('alert-triangle', 16) + ' มี ' + fmt.n(again) + ' คำขอที่ตรวจแล้ว ผลใหม่จะแทนผลเดิม</p>' : '') +
+        (hidden ? '<p class="m-note">' + Staff.icon('alert-triangle', 16) + ' มี ' + fmt.n(hidden) + ' คำขอที่เลือกไว้แต่ไม่อยู่ในตัวกรองตอนนี้</p>' : '') +
+        '<fieldset class="sc-fs"><legend>ผลตรวจ *</legend>' + choices(apps).map(function (c) {
+          return '<label class="c-opt"><input type="radio" name="c-res" value="' + c[0] + '"' + (cur && cur.key === c[0] ? ' checked' : '') + '><span>' + esc(C.data.results[c[0]] || 'ล้างผลตรวจ') + '<small>' + esc(c[1]) + '</small></span></label>';
+        }).join('') + '</fieldset>' +
+        '<label class="sc-note-l" for="c-note">เลขที่หนังสือหรือรายละเอียด</label><textarea class="sc-note input" id="c-note" rows="2" maxlength="500" aria-describedby="c-note-h sc-m-err">' + esc(cur ? cur.note : '') + '</textarea>' +
+        '<p class="sc-hint-s" id="c-note-h">ต้องใส่เมื่อพบประวัติหรือล้างผล · กรรมการที่ตรวจคำขอนี้เห็นข้อความนี้</p>',
+      ok: 'บันทึกผล', focus: cur ? 'input[name="c-res"]:checked' : 'input[name="c-res"]',
+      onOk: function (box) {
+        var pick = box.querySelector('input[name="c-res"]:checked'), note = box.querySelector('#c-note');
+        note.removeAttribute('aria-invalid');
+        if (!pick) throw Object.assign(new Error('กรุณาเลือกผลตรวจ'), { focus: 'input[name="c-res"]' });
+        if (pick.value !== 'clean' && !note.value.trim()) {
+          note.setAttribute('aria-invalid', 'true');
+          throw Object.assign(new Error(pick.value ? 'กรุณาใส่เลขที่หนังสือหรือรายละเอียดของคดี' : 'กรุณาใส่เหตุผลที่ล้างผลตรวจ'), { focus: '#c-note' });
+        }
+        return save(apps, pick.value, note.value.trim());
+      }
+    });
+  }
+  /** ส่งทีละชุด (เซิร์ฟเวอร์รับครั้งละ data.max) · ชุดหลังล้มเหลว = บอกจำนวนที่บันทึกไปแล้ว */
+  function save(apps, key, note) {
+    var saved = 0, skipped = [], max = C.data.max, label = C.data.results[key] || 'ล้างผลตรวจ';
+    var step = function (at) {
+      if (at >= apps.length) return finish('');
+      return Staff.call('apiCaseSave', apps.slice(at, at + max).map(function (a) { return { id: a.id, saw: a.res ? a.res.at : '' }; }), key, note).then(function (r) {
+        saved += r.saved; skipped = skipped.concat(r.skipped);
+        return step(at + max);
+      }, function (e) {
+        if (e.stale || !saved) throw e;
+        return finish(' · หยุดกลางทาง: ' + e.message);
+      });
+    };
+    var finish = function (tail) {
+      C.sel = {};
+      C.result = { skipped: skipped, mailError: '', text: 'บันทึกผล "' + label + '" แล้ว ' + fmt.n(saved) + ' รายการ' + (skipped.length ? ' · ข้าม ' + fmt.n(skipped.length) + ' รายการ' : '') + tail };
+      Staff.announce(C.result.text);
+      Review.A.data = null; // หน้า "จัดการคำขอ" แสดงผลจากรายการที่โหลดไว้ → โหลดใหม่
+      load();
+    };
+    return step(0);
+  }
+
+  Staff.views.cases = {
+    show: function () { C.result = null; load(); },
+    leave: function () { C.req++; C.loading = false; }
+  };
+  return { C: C };
+})();
+</script>

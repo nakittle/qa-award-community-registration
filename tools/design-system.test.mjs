@@ -84,7 +84,7 @@ test('staff shell keeps role menus, names, icons and the score parent', () => {
   assert.equal(icon('constructor'), '');
   assert.equal(icon('menu', '24" onclick="bad'), icon('menu', 20));
   for (const [role, ids] of Object.entries({
-    admin: ['intake', 'manage', 'assign', 'mywork', 'progress', 'stats', 'present'], viewer: ['intake', 'progress', 'stats', 'present'], reviewer: ['mywork', 'progress']
+    admin: ['intake', 'manage', 'assign', 'cases', 'mywork', 'progress', 'stats', 'present'], viewer: ['intake', 'progress', 'stats', 'present'], reviewer: ['mywork', 'progress']
   })) {
     S.me = { role, email: 'a"b', name: '<b>', roleLabel: role };
     for (const id of ids) {
@@ -172,7 +172,7 @@ test('วันที่จัดตั้งที่กรอกปี พ.ศ
 test('staff assignment, work and scoring use registered Lucide icons', () => {
   const context = { window: { BOOT: {}, addEventListener() {} } };
   runInNewContext(read('staff/s_core.html').replace(/<\/?script>/g, ''), context);
-  for (const file of ['staff/s_review.html', 'staff/s_manage.html', 'staff/s_score.html', 'staff/s_stats.html']) {
+  for (const file of ['staff/s_review.html', 'staff/s_manage.html', 'staff/s_cases.html', 'staff/s_score.html', 'staff/s_stats.html']) {
     const source = read(file);
     const calls = [...source.matchAll(/\bStaff\.icon\s*\(\s*([^,)]+)/g)];
     assert.ok(calls.length, file);
@@ -195,7 +195,7 @@ function staffPages(boot) {
     setTimeout() {}, clearTimeout() {}
   };
   runInNewContext(SHARED_JS, context);
-  for (const page of ['staff/s_core', 'staff/s_review', 'staff/s_manage', 'src/pdf', 'staff/s_score', 'staff/s_progress', 'staff/s_stats']) {
+  for (const page of ['staff/s_core', 'staff/s_review', 'staff/s_manage', 'staff/s_cases', 'src/pdf', 'staff/s_score', 'staff/s_progress', 'staff/s_stats']) {
     runInNewContext(read(page + '.html').replace(/<\/?script>/g, ''), context);
   }
   context.Staff.shell = markup => { html = markup; };

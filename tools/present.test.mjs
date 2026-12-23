@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { gunzipSync } from 'node:zlib';
 import { makeStaffGas } from './staff-files.mjs';
+import { allClean } from './case-helper.mjs';
 import { seedState } from './seed.mjs';
 import { makeDom, escH, flush } from './dom-fake.mjs';
 
@@ -26,6 +27,7 @@ function login(g, email) {
 function full(award, pick) {
   const out = {};
   for (const s of award.sections) for (const it of s.items) {
+    if (it.adminCheck) continue; // ข้อของผู้ดูแล (KBS-142)
     if (it.type === 'gate') out[it.id] = { pass: true };
     else if (it.type === 'checks') out[it.id] = { checks: pick === 'top' ? it.options.map((o) => o.id) : [it.options[it.options.length - 1].id] };
     else if (it.type === 'level') { const lv = it.levels[pick === 'top' ? 0 : it.levels.length - 1]; out[it.id] = { level: lv.id, score: pick === 'top' ? lv.hi : lv.lo }; }
@@ -44,6 +46,7 @@ const filesOf = (g, id) => {
 async function setup() {
   const g = await makeStaffGas({ fakeClock: true, fileBytes: () => [0xff, 0xd8, 0xff, 0xe0, 0, 0x10] });
   g.importState(JSON.parse(STATE));
+  allClean(g);
   g.clock.offset = Date.parse(END_DAY + 'T12:00:00+07:00') - Date.now();
   const admin = login(g, 'admin@example.com');
   const rev = login(g, 'reviewer@example.com');
@@ -379,13 +382,13 @@ test('สไลด์ (16): คุณสมบัติ 3 สถานะ (ผ�
   g.call('apiReviewSubmit', rev, A[2].id, r.review.updatedAt);
   const d = plain(g.call('apiPresentApp', admin, A[2].id));
   const gi = d.sections.flatMap((s) => s.items).filter((x) => x.type === 'gate');
-  assert.deepEqual(gi.map((x) => x.pass), [true, false, null, null, null, null], 'ข้อที่ไม่ได้ประเมินเป็น null');
+  assert.deepEqual(gi.map((x) => x.pass), [true, false, null, null, null, true], 'ข้อที่ไม่ได้ประเมินเป็น null · ข้อ 1.6 ผู้ดูแลตรวจแล้ว (KBS-142)');
   assert.equal(d.result, 'notQualified');
 
   const ui = presentUi(g, admin);
   await ui.open([A[2].id]);
   await ui.to(0);
-  assert.match(ui.slide(), /ไม่ได้ประเมิน 4 ข้อ/, 'ภาพรวมบอกจำนวนข้อที่ไม่ได้ประเมิน');
+  assert.match(ui.slide(), /ไม่ได้ประเมิน 3 ข้อ/, 'ภาพรวมบอกจำนวนข้อที่ไม่ได้ประเมิน');
   await ui.to(0, 'items');
   const html = ui.slide();
   assert.match(html, new RegExp('<span class="ok">' + gates[0] + ' ผ่าน</span>'));
@@ -818,7 +821,10 @@ test('ปรับคะแนน (KBS-134): เซิร์ฟเวอร์�
   const { g, admin, viewer, A } = await setup();
   const d = plain(g.call('apiPresentApp', admin, A[0].id)), v = plain(g.call('apiPresentApp', viewer, A[0].id)), open = plain(g.call('apiReviewOpen', admin, A[0].id));
   assert.deepEqual(d.edit, { base: open.review.updatedAt, noteBelowSelf: false });
-  for (const s of d.sections) for (const x of s.items) assert.deepEqual(x.edit.v, open.review.items[x.id], x.id);
+  for (const s of d.sections) for (const x of s.items) {
+    if (x.byAdmin) assert.equal(x.edit, undefined, x.id + ' แก้ที่เมนูตรวจประวัติคดีเท่านั้น');
+    else assert.deepEqual(x.edit.v, open.review.items[x.id], x.id);
+  }
   const lv = critOf(g, '2.1').levels;
   assert.deepEqual(itemOf(d, '2.1').edit.levels, lv.map((l) => ({ id: l.id, label: l.label, lo: l.lo, hi: l.hi })));
   assert.equal(JSON.stringify(d).includes('@'), false, 'ไม่มีอีเมล');

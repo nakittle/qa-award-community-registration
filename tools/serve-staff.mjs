@@ -224,7 +224,7 @@ createServer(async (req, res) => {
       if (url.pathname === '/dev/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('intake:v1'); gg.ctx.progressCacheClear_(); }
       if (url.pathname === '/dev/mail-quota') { const left = Number(form.get('n')); gg.ctx.MailApp.getRemainingDailyQuota = () => left; } // KBS-80: โควตาอีเมลหมด
       if (url.pathname === '/dev/clear-otp') clearOtp(gg, form.get('only') === 'day');
-      if (url.pathname === '/dev/reviews-clear') for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม']) { gg.sheets.delete(t); gg.ctx.progressCacheClear_(); } // KBS-47
+      if (url.pathname === '/dev/reviews-clear') for (const t of ['การให้คะแนน', 'ประวัติการให้คะแนน', 'ขอเอกสารเพิ่ม', 'ตรวจประวัติคดี']) { gg.sheets.delete(t); gg.ctx.progressCacheClear_(); } // KBS-47
       if (url.pathname === '/dev/seed-reviews') seedReviews(gg); // KBS-30: มอบหมาย/คะแนน/ขอเอกสารจำลอง
       if (url.pathname === '/dev/age-cache') { // เหมือนรอ 11 วินาทีจริง: ให้ปุ่มรีเฟรชคำนวณใหม่ได้ (เซิร์ฟเวอร์ใช้ข้อมูลเดิมถ้ารีเฟรชถี่กว่า 10 วินาที)
         const e = gg.cache.get('intake:v1');

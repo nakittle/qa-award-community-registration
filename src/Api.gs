@@ -152,7 +152,8 @@ function nextAppId_(award) {
   var yy = String(getSetting_('awardYear', '2570')).slice(-2);
   var used = {}, ss = ss_();
   [[SHEET_APPS, APP_COLS, 'id'], [SHEET_FILES, FILE_COLS, 'appId'], [SHEET_REVIEWS, REVIEW_COLS, 'appId'],
-    [SHEET_REVIEW_LOG, REVIEW_LOG_COLS, 'appId'], [SHEET_DOC_REQ, DOC_REQ_COLS, 'appId']].forEach(function (t) {
+    [SHEET_REVIEW_LOG, REVIEW_LOG_COLS, 'appId'], [SHEET_DOC_REQ, DOC_REQ_COLS, 'appId'],
+    [SHEET_CASES, CASE_COLS, 'appId']].forEach(function (t) {
     var sh = ss.getSheetByName(t[0]), last = sh ? sh.getLastRow() : 0;
     if (last < 2) return;
     sh.getRange(2, colIndex_(t[1], t[2]) + 1, last - 1, 1).getValues().forEach(function (r) { used[String(cellValue_(r[0]))] = true; });

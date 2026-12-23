@@ -11,8 +11,8 @@ var Present = (function () {
   var MAX_BUSY = 6, EXTRA_BUSY = 3, KEEP_BYTES = 1024 * 1048576;
   var ZOOMS = [1, 1.25, 1.5, 2, 3, 4]; // ระดับซูม (1 = พอดีจอ)
   var MAX_SIDE = 8192, MAX_AREA = 16e6; // พิกเซลของ canvas ที่วาด PDF (ใหญ่กว่านี้บางเครื่องได้ภาพว่าง) เกินแล้ววาดเท่าเพดานและยืดบนจอ
-  var RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
-  var NOT_RANKED = '<span class="pr-cut">' + RESULT.notQualified + '</span>'; // แทนอันดับบนสไลด์
+  var RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ', casePending: 'รอตรวจประวัติคดี' };
+  function notRanked(a) { return '<span class="pr-cut' + (a.result === 'casePending' ? ' wait' : '') + '">' + esc(RESULT[a.result] || RESULT.notQualified) + '</span>'; } // แทนอันดับบนสไลด์
 
   // pick[award] = {id: true} ที่เลือกไว้ (จำแยกประเภท) · deck = กำลังนำเสนอ · det/F = รายละเอียดและไฟล์ที่โหลดแล้ว
   // det[id] = {state, award, ver, d, steps|msg, old (บันทึกแล้วแต่อ่านคะแนนใหม่ไม่ได้)} · F[fileId] = {state, app, blob, url, mime, pages, doc (PDF), no (แสดงไม่ได้เพราะ)…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
@@ -62,7 +62,7 @@ var Present = (function () {
   function picked() { return P.data ? P.data.apps.filter(function (a) { return P.pick[P.award][a.id]; }) : []; }
   /** เรียงและให้อันดับแบบเดียวกับหน้าติดตามการให้คะแนน (KBS-138): ไม่ผ่านคุณสมบัติ = ไม่มีอันดับ (rank 0) อยู่ท้าย ไม่ว่าคะแนนเท่าไร */
   function rankApps(apps) {
-    var nq = function (a) { return a.result === 'notQualified' ? 1 : 0; };
+    var nq = function (a) { return a.result === 'notQualified' ? 2 : a.result === 'casePending' ? 1 : 0; };
     apps.sort(function (x, y) { return nq(x) - nq(y) || y.total - x.total || (x.id < y.id ? -1 : 1); }); // เรียงแบบเดียวกับ apiPresentList
     apps.forEach(function (a, i) { a.rank = nq(a) ? 0 : i + 1; });
   }
@@ -82,8 +82,9 @@ var Present = (function () {
     }
     var rows = d.apps.map(function (a, i) {
       var on = !!sel[a.id];
-      var group = !a.rank && (!i || d.apps[i - 1].rank); // รายแรกที่ไม่มีอันดับ → แถวหัวข้อคั่นแบบหน้าติดตามการให้คะแนน
-      return (group ? '<tr class="p-group"><td colspan="6">ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่มีอันดับ ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร</td></tr>' : '') +
+      var group = !a.rank && (!i || d.apps[i - 1].rank || d.apps[i - 1].result !== a.result); // รายแรกของกลุ่มที่ไม่มีอันดับ → แถวหัวข้อคั่นแบบหน้าติดตามการให้คะแนน
+      return (group ? '<tr class="p-group' + (a.result === 'casePending' ? ' wait' : '') + '"><td colspan="6">' + (a.result === 'casePending' ? 'รอผู้ดูแลตรวจประวัติคดี — คะแนนยังไม่รวมข้อที่รอตรวจ จึงยังไม่มีอันดับ' :
+        'ไม่ผ่านคุณสมบัติ / เข้าข้อตัดสิทธิ์ — ไม่มีอันดับ ไม่ได้รางวัลไม่ว่าคะแนนเท่าไร') + '</td></tr>' : '') +
         '<tr' + (on ? ' class="is-picked"' : '') + '><td class="pr-ck"><input type="checkbox" data-pick="' + esc(a.id) + '" id="pr-ck-' + esc(a.id) + '"' + (on ? ' checked' : '') + '></td>' +
         '<td class="n tnum">' + (a.rank || '—') + '</td>' +
         '<th scope="row" class="r-name"><label for="pr-ck-' + esc(a.id) + '"><b>' + R.orNone(a.name) + '</b><small>' + esc(a.id) + ' · ' + esc(R.productLabel[a.product] || a.product) + '</small></label></th>' +
@@ -457,19 +458,19 @@ var Present = (function () {
     return '<button class="btn btn-ghost" type="button" data-file="' + esc(f.id) + '" aria-label="เปิดไฟล์ ' + esc(f.name) + '"' + (busy ? ' aria-busy="true" disabled' : '') + '>' + icon('external-link', 16) + '<span>เปิดไฟล์</span></button>';
   }
   function topLine(a, d, kind) {
-    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span>' + (a.rank ? '<span>อันดับ <b class="tnum">' + a.rank + '</b> จาก ' + fmt.n(ranked().length) + '</span>' : NOT_RANKED) +
+    return '<div class="pr-top"><span class="pr-aw">' + esc(awardName(P.award)) + '</span>' + (a.rank ? '<span>อันดับ <b class="tnum">' + a.rank + '</b> จาก ' + fmt.n(ranked().length) + '</span>' : notRanked(a)) +
       '<span class="pr-kind">' + esc(kind) + '</span></div>' +
       '<h2 class="pr-name" id="pr-title">' + R.orNone(d ? d.app.name : a.name) + '</h2>' +
       '<p class="pr-sub">' + esc([d && d.app.productName, R.productLabel[a.product] || a.product, place(a)].filter(Boolean).join(' · ')) + '</p>';
   }
   /** ข้อคุณสมบัติ 3 สถานะ: กรรมการส่งผลได้ทันทีที่ไม่ผ่าน 1 ข้อ ข้อที่เหลือจึงเป็น null (ไม่ได้ประเมิน) ไม่ใช่ไม่ผ่าน */
-  var GATE = { ok: 'ผ่าน', no: 'ไม่ผ่าน', na: 'ไม่ได้ประเมิน' };
-  function gateKey(x) { return x.pass === true ? 'ok' : x.pass === false ? 'no' : 'na'; }
+  var GATE = { ok: 'ผ่าน', no: 'ไม่ผ่าน', na: 'ไม่ได้ประเมิน', wait: 'รอตรวจประวัติคดี' };
+  function gateKey(x) { return x.pass === true ? 'ok' : x.pass === false ? 'no' : x.byAdmin ? 'wait' : 'na'; }
   function gateLine(d) {
-    var n = { ok: 0, no: 0, na: 0 }, total = 0;
+    var n = { ok: 0, no: 0, na: 0, wait: 0 }, total = 0;
     d.sections.forEach(function (sec) { sec.items.forEach(function (x) { if (x.type === 'gate') { n[gateKey(x)]++; total++; } }); });
     return '<p class="pr-gate">' + icon('list-checks', 16) + ' คุณสมบัติผ่าน ' + fmt.n(n.ok) + '/' + fmt.n(total) + ' ข้อ' +
-      (n.no ? ' <span class="no">ไม่ผ่าน ' + fmt.n(n.no) + ' ข้อ</span>' : '') + (n.na ? ' <span class="na">ไม่ได้ประเมิน ' + fmt.n(n.na) + ' ข้อ</span>' : '') + '</p>';
+      (n.no ? ' <span class="no">ไม่ผ่าน ' + fmt.n(n.no) + ' ข้อ</span>' : '') + (n.wait ? ' <span class="na">รอตรวจประวัติคดี ' + fmt.n(n.wait) + ' ข้อ</span>' : '') + (n.na ? ' <span class="na">ไม่ได้ประเมิน ' + fmt.n(n.na) + ' ข้อ</span>' : '') + '</p>';
   }
   function slideSum(a, d) {
     var th = P.data.threshold;
@@ -496,16 +497,17 @@ var Present = (function () {
   function panelIn(x, E) {
     var row = function (k, v) { return v ? '<div class="pr-kv"><dt>' + esc(k) + '</dt><dd>' + v + '</dd></div>' : ''; }, g = gateKey(x), head;
     if (E) head = editHtml(x, E);
-    else if (x.type === 'gate') head = '<p class="pr-k">ผลคุณสมบัติ</p><p class="pr-verdict ' + g + '">' + (g === 'na' ? '' : icon(g === 'ok' ? 'check-circle' : 'alert-circle', 32)) + GATE[g] + '</p>';
+    else if (x.type === 'gate') head = '<p class="pr-k">ผลคุณสมบัติ</p><p class="pr-verdict ' + g + '">' + (g === 'na' ? '' : icon(g === 'ok' ? 'check-circle' : g === 'wait' ? 'clock' : 'alert-circle', 32)) + GATE[g] + '</p>';
     else head = '<p class="pr-k">คะแนน</p><p class="pr-pt"><span class="tnum">' + (x.rv === null ? '—' : fmt.d1(x.rv)) + '</span><small>/' + fmt.n(x.max) + '</small></p>' +
       (x.dq ? '<span class="pr-cut">ตัดสิทธิ์</span>' : '') + (isCut(x) ? '<span class="pr-cut">ต่ำกว่าที่ผู้สมัครประเมิน</span>' : '');
+    if (x.byAdmin) head += '<p class="pr-saved">' + (x.byAdmin === 'wait' ? 'รอผู้ดูแลบันทึกผลที่เมนู “ตรวจประวัติคดี”' : 'ผลตรวจประวัติคดีโดยผู้ดูแล') + '</p>';
     if (!E && x.edit) head += (P.deck.saved ? '<p class="pr-saved">' + icon('check-circle', 16) + ' บันทึกคะแนนแล้ว · คะแนนรวม ' + fmt.d1(P.deck.apps[P.deck.n].total) + '</p>' : '') +
       '<button class="btn btn-sm btn-ghost pr-adj" type="button" id="pr-adj">' + icon('pencil', 16) + ' ปรับคะแนน</button>';
     return head + '<dl>' +
-      (x.type === 'gate' ? '' : row('ที่กรรมการเลือก', esc(x.label)) + row('ผู้สมัครประเมินตนเอง', selfTxt(x) + (x.self && x.self.answered ? ' คะแนน' : ''))) +
+      (x.type === 'gate' ? '' : row(x.byAdmin ? 'ผลตรวจ' : 'ที่กรรมการเลือก', esc(x.label)) + row('ผู้สมัครประเมินตนเอง', selfTxt(x) + (x.self && x.self.answered ? ' คะแนน' : ''))) +
       (x.selfLabel !== x.label ? row(x.type === 'checks' ? 'ผู้สมัครเลือก แต่กรรมการไม่ได้เลือก' : 'ผู้สมัครเลือก', esc(x.selfLabel)) : '') +
       x.info.map(function (i) { return row(i.label, esc(i.text)); }).join('') +
-      row('ความเห็นกรรมการ', x.note && '<q>' + esc(x.note) + '</q>') + '</dl>';
+      row(x.byAdmin ? 'รายละเอียดผลตรวจ' : 'ความเห็นกรรมการ', x.note && '<q>' + esc(x.note) + '</q>') + '</dl>';
   }
   /** เนื้อในกรอบเอกสาร .pr-stage */
   function stage(page, x) {
@@ -569,7 +571,7 @@ var Present = (function () {
         D.loading ? '<div class="loading" aria-busy="true"><div class="spinner"></div>กำลังโหลดคะแนนล่าสุด…</div>' :
           '<p>สถานประกอบการที่นำเสนอ ' + fmt.n(n) + ' ราย · เส้นได้รางวัล ' + fmt.n(P.data.threshold) + ' คะแนน</p>' +
           '<ol class="pr-toc">' + D.apps.map(function (a, i) {
-            return '<li><button type="button" class="link-btn" data-jump="' + (i + 1) + '">' + R.orNone(a.name) + '</button> <span class="tnum">' + fmt.d1(a.total) + '</span>' + (a.rank ? '' : ' ' + NOT_RANKED) + '</li>';
+            return '<li><button type="button" class="link-btn" data-jump="' + (i + 1) + '">' + R.orNone(a.name) + '</button> <span class="tnum">' + fmt.d1(a.total) + '</span>' + (a.rank ? '' : ' ' + notRanked(a)) + '</li>';
           }).join('') + '</ol>') + '</div>';
   }
   function slideHtml(s, page) {

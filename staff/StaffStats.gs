@@ -31,7 +31,7 @@ function apiItemStats(token) {
  */
 function itemStats_(forAdmin) {
   var revSh = staffSs_().getSheetByName(SHEET_REVIEWS);
-  var rv = revSh && revSh.getLastRow() > 0 ? reviewRows_(revSh) : { byId: bag_() };
+  var rv = revSh && revSh.getLastRow() > 0 ? reviewRows_(revSh) : { byId: bag_() }, cases = caseRows_();
   var sh = sheet_(SHEET_APPS), last = sh.getLastRow();
   var filesBy = null, rows = [], unreadable = 0;
   (last < 2 ? [] : sh.getRange(2, 1, last - 1, APP_COLS.length).getValues()).forEach(function (r) {
@@ -49,6 +49,7 @@ function itemStats_(forAdmin) {
     try {
       var items = done ? readJson_(rec.obj.items) : {};
       if (!ok || !items || typeof items !== 'object' || Array.isArray(items)) throw new Error('ข้อมูล JSON เสีย');
+      if (done) items = caseMerge_(award, items, cases[id]);
       if (filesBy === null) filesBy = intakeFiles_();
       var fmap = bag_();
       (filesBy[id] || []).forEach(function (f) { (fmap[f.slot] = fmap[f.slot] || []).push(f); });
