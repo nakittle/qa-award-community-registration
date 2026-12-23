@@ -555,14 +555,6 @@ var Form = (function () {
     }).join('') + '</div>';
   }
 
-  /** ข้อรับรองตนเอง (KBS-96): ช่องติ๊กเดียว ติ๊ก = เลือกตัวเลือก ยกเลิก = ไม่ได้รับรอง */
-  function certifyHtml(item, uid) {
-    var o = item.options[0], id = 'opt-' + uid + '-0', on = (A.data.answers[item.id] || {}).choice === o.id;
-    return '<div class="opts"><label class="opt" for="' + id + '"><input id="' + id + '" type="checkbox" value="' + esc(o.id) +
-      '" data-certify="' + esc(item.id) + '" aria-describedby="title-' + uid + '"' + (on ? ' checked' : '') + dis() + '>' +
-      '<span>' + esc(o.label) + '</span></label></div>';
-  }
-
   function fieldsHtml(item, uid) {
     var a = A.data.answers[item.id] || {};
     return (item.fields || []).map(function (f) {
@@ -767,8 +759,7 @@ var Form = (function () {
       if (yrs !== null && yrs < item.warnYears) body += '<div class="notice amber">วันที่จัดตั้งที่กรอกไว้ (' + esc(App.thDate(ap().establishedDate)) + ') ยังไม่ถึง ' + esc(item.warnYears) + ' ปี — โปรดตรวจสอบคุณสมบัติข้อนี้</div>';
     }
     body += fieldsHtml(item, uid);
-    if (item.type === 'gate' && item.certify) body += certifyHtml(item, uid);
-    else if (item.type === 'gate' && item.options) body += optionsHtml(item, false, uid);
+    if (item.type === 'gate' && item.options) body += optionsHtml(item, false, uid);
     else if (item.type === 'choice') body += optionsHtml(item, false, uid);
     else if (item.type === 'checks') body += optionsHtml(item, true, uid) + '<div class="hint" id="limit-' + uid + '">คะแนนรวมไม่เกิน ' + esc(item.max) + ' คะแนน</div>';
     else if (item.type === 'calc') body += calcHtml(item, uid);
@@ -1313,13 +1304,6 @@ var Form = (function () {
         if (t.getAttribute('data-ap') === 'productType' && t.value !== 'herb') delete ap().herbForm;
         markDirty();
         renderWithFocus(t.id);
-        return;
-      }
-      if (t.hasAttribute('data-certify')) {
-        var cid = t.getAttribute('data-certify'), ca = ans(cid);
-        if (t.checked) ca.choice = t.value; else delete ca.choice;
-        markDirty();
-        refreshItemBits(cid);
         return;
       }
       if (t.hasAttribute('data-opt')) {
