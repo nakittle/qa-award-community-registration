@@ -240,3 +240,31 @@ function slotFolder_(obj, award, slot, appFolderId) {
   }
   return childFolder_(appFolder, sectionFolderName_(award, slot.section));
 }
+
+var SLOT_FOLDER_CACHE_S = 3600;
+
+/**
+ * slotFolder_ แบบจำผลไว้ 1 ชั่วโมง (KBS-149): slotFolder_ ถาม Drive ราว 10 ครั้งต่อไฟล์ ทั้งที่ไฟล์ถัดไปของหมวดเดิมลงโฟลเดอร์เดิม
+ * จำได้แล้วเหลือแค่เปิดโฟลเดอร์นั้นและดูว่าไม่อยู่ในถังขยะ — ลบโฟลเดอร์หลัก โฟลเดอร์คำขอ หรือลบใบสมัคร ของข้างในที่มีอยู่แล้ว
+ * ขึ้นว่าอยู่ในถังขยะทั้งหมด (KBS-88) จึงตรวจเจอ แล้วกลับไปเดินเส้นทางเต็มซึ่งแจ้งข้อผิดพลาดตามเดิม
+ * ชื่อสถานประกอบการและจังหวัดอยู่ในคีย์: แก้แล้วคีย์เปลี่ยน → เดินเส้นทางเต็ม (ย้ายโฟลเดอร์คำขอ และใช้โฟลเดอร์ประวัติของที่ใหม่)
+ * แคชอ่านหรือเขียนไม่ได้ = ทำแบบเดิม
+ */
+function slotFolderCached_(obj, award, slot, appFolderId) {
+  var cache = null, key = '', id = null;
+  try {
+    var place = placeOf_(obj) || {};
+    cache = CacheService.getScriptCache();
+    key = 'slotf:' + authSha_([obj.id, appFolderId, place.name, place.province, isProfileSlot_(award, slot.key) ? 'profile' : slot.section].join('|'));
+    id = cache.get(key);
+  } catch (e) { cache = null; }
+  if (id) {
+    try {
+      var hit = DriveApp.getFolderById(id);
+      if (!hit.isTrashed()) return hit;
+    } catch (e) { /* โฟลเดอร์หายไปแล้ว: เดินเส้นทางเต็ม */ }
+  }
+  var folder = slotFolder_(obj, award, slot, appFolderId);
+  try { if (cache) cache.put(key, folder.getId(), SLOT_FOLDER_CACHE_S); } catch (e) { /* ไม่ได้จำ ครั้งหน้าเดินเส้นทางเต็มอีกรอบ */ }
+  return folder;
+}

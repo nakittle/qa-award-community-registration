@@ -75,8 +75,8 @@ test('KBS-148 แนบไฟล์: ตรวจนอกล็อกแล้�
     C.apiSaveApp(tok, id, { applicant: { name: 'ก', province: 'ตราด' }, answers: {} }, C.apiGetApp(tok, id).updatedAt);
     const up = (n) => C.apiUpload(tok, id, '1.1a', n, 'application/pdf', PDF);
     up('a.pdf');
-    const slot = C.slotFolder_;
-    C.slotFolder_ = (...a) => { const f = slot(...a), hit = C.findApp_(id); change(C, hit); C.withLock_(() => C.writeApp_(hit.row, hit.obj)); return f; };
+    const slot = C.slotFolderCached_; // ไฟล์ที่สองใช้โฟลเดอร์ที่จำไว้ ไม่ผ่าน slotFolder_ แล้ว (KBS-149)
+    C.slotFolderCached_ = (...a) => { const f = slot(...a), hit = C.findApp_(id); change(C, hit); C.withLock_(() => C.writeApp_(hit.row, hit.obj)); return f; };
     assert.throws(() => up('b.pdf'), (e) => want.test(e.message));
     assert.equal([...g.drive.files.values()].filter((f) => f.blob.name.endsWith('b.pdf') && !f.trashed).length, 0);
     assert.equal(C.filesOf_(id).length, 1);

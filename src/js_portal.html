@@ -358,7 +358,9 @@ var Portal = (function () {
       if (S.token !== token) return;
       S.preAward = null;
       S.apps = null;
-      if (S.view === 'portal') openApp(r.id);
+      if (S.view !== 'portal') return;
+      // คำตอบมีใบสมัครที่เพิ่งสร้างมาด้วย: เปิดฟอร์มเลย ไม่เรียกเซิร์ฟเวอร์อีกรอบ (KBS-149 เดิมรอเพิ่มราว 3–4 วินาที)
+      if (r.app) Form.open(r.app); else openApp(r.id);
     }).catch(function (e) {
       if (S.token !== token) return;
       App.toast(App.errMsg(e), true);

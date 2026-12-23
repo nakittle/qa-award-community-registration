@@ -1335,8 +1335,9 @@
       await login('queue-' + RUN + '@example.com');
       assert(sawQueue.toast, 'ต้องบอกว่ากำลังรอคิว');
       assert(!/รอคิว/.test(toastText()), 'สำเร็จแล้วต้องเลิกบอกว่ารอคิว');
-      busy = { apiCreateApp: 1, apiGetApp: 1 };
+      busy = { apiCreateApp: 1 }; calls.apiGetApp = 0;
       var id = await create('annual');
+      assert(!calls.apiGetApp, 'สร้างแล้วต้องเปิดฟอร์มจากคำตอบเดียว ไม่เรียกเปิดใบสมัครซ้ำ (KBS-149)');
       var token = App.S.token;
       assert((await server('apiLogin', token)).apps.length === 1, 'ต้องได้คำขอเดียว');
       // บันทึกรอคิวระหว่างที่ยังแก้ต่อ → ส่งชุดล่าสุดครั้งเดียว
