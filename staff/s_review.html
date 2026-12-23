@@ -79,8 +79,8 @@ var Review = (function () {
   /** extra = HTML ของปุ่มอื่นก่อน "โหลดใหม่" */
   function pageHead(title, lead, id, loading, extra) {
     return '<div class="s-head r-head"><div><h1>' + esc(title) + '</h1><p class="r-lead">' + esc(lead) + '</p></div>' +
-      '<div class="s-upd app-header-actions" aria-live="polite">' + (extra || '') + '<button class="btn btn-sm btn-ghost" type="button" id="' + esc(id) + '"' +
-      (loading ? ' disabled aria-busy="true"' : '') + '>' + (loading ? 'กำลังโหลด…' : Staff.icon('refresh-cw', 16) + ' โหลดใหม่') + '</button></div></div>';
+      '<div class="s-upd app-header-actions" aria-live="polite">' + (extra || '') + (id ? '<button class="btn btn-sm btn-ghost" type="button" id="' + esc(id) + '"' +
+      (loading ? ' disabled aria-busy="true"' : '') + '>' + (loading ? 'กำลังโหลด…' : Staff.icon('refresh-cw', 16) + ' โหลดใหม่') + '</button>' : '') + '</div></div>';
   }
 
   function assignHead() {

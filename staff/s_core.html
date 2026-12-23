@@ -107,7 +107,7 @@ var Staff = (function () {
   function errText(err) {
     var m = String(err && err.message || err || 'เกิดข้อผิดพลาด');
     if (/NetworkError|HTTP 0|Failed to fetch|Load failed/i.test(m)) return 'เชื่อมต่ออินเทอร์เน็ตไม่ได้ กรุณาตรวจสอบสัญญาณ';
-    if (/too many|simultaneous|Service invoked|Service unavailable|timed? ?out/i.test(m)) return 'ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง';
+    if (/too many|simultaneous|Service invoked|Service unavailable|timed? ?out|พร้อมกัน.*มากเกินไป|มากเกินไป.*พร้อมกัน/i.test(m)) return 'ระบบกำลังทำงานหนัก กรุณาลองใหม่อีกครั้ง';
     return m.replace(/^\s*(?:(?:Error|Exception):\s*)+/, '');
   }
   /** เรียกฟังก์ชันฝั่งเซิร์ฟเวอร์ → Promise (session หมดอายุ → กลับหน้าเข้าระบบ) */
@@ -124,6 +124,7 @@ var Staff = (function () {
       run[name].apply(run, args);
     });
   }
+  function staleErr() { var e = new Error('คำตอบเก่า (ออกจากระบบหรือเปลี่ยนหน้าแล้ว)'); e.stale = true; return e; }
   /**
    * เรียก API ที่ต้องเข้าระบบ (ส่ง token เป็นอาร์กิวเมนต์แรก)
    * ถ้าระหว่างรอ session หรือหน้าที่เปิดเปลี่ยนไป → reject ด้วย error ที่มี stale = true (ผู้เรียกไม่ต้องแสดงอะไร)
@@ -132,10 +133,25 @@ var Staff = (function () {
     var args = Array.prototype.slice.call(arguments, 1);
     var gen = S.gen, nav = S.nav;
     var moved = function () { return gen !== S.gen || nav !== S.nav; };
-    var stale = function () { var e = new Error('คำตอบเก่า (ออกจากระบบหรือเปลี่ยนหน้าแล้ว)'); e.stale = true; return e; };
     return api.apply(null, [name, S.token].concat(args)).then(
-      function (r) { if (WRITES.test(name)) S.writes++; if (moved()) throw stale(); return r; },
-      function (e) { if (moved()) throw stale(); throw e; });
+      function (r) { if (WRITES.test(name)) S.writes++; if (moved()) throw staleErr(); return r; },
+      function (e) { if (moved()) throw staleErr(); throw e; });
+  }
+  /**
+   * อ่านข้อมูลหรือไฟล์แบบรอคิวให้เอง (KBS-143): "ระบบกำลังทำงานหนัก" → รอนานขึ้นทีละรอบ (สุ่ม ไม่ให้ทุกเครื่องส่งซ้ำพร้อมกัน) แล้วเรียกใหม่ ไม่เกิน READ_TRIES รอบ
+   * ใช้กับคำสั่งที่อ่านอย่างเดียว · เปลี่ยนหน้าระหว่างรอ → เลิก (stale)
+   */
+  var READ_TRIES = 5;
+  function read() {
+    var args = arguments, gen = S.gen, nav = S.nav, tries = 0;
+    var go = function () {
+      if (gen !== S.gen || nav !== S.nav) return Promise.reject(staleErr());
+      return call.apply(null, args).catch(function (e) {
+        if (!/^ระบบกำลังทำงานหนัก/.test(e.message) || ++tries > READ_TRIES) throw e;
+        return new Promise(function (r) { setTimeout(r, Math.min(15000, 1000 * Math.pow(2, tries)) * (0.5 + Math.random())); }).then(go);
+      });
+    };
+    return go();
   }
   /** ลงทะเบียนฟังก์ชันล้างข้อมูลของหน้า — เรียกเมื่อเข้า/ออกจากระบบ หมดเวลา หรือสิทธิ์เปลี่ยน */
   function onReset(fn) { resets.push(fn); }
@@ -471,7 +487,7 @@ var Staff = (function () {
       .catch(function () { saveToken(''); Login.show(); });
   }
 
-  return { B: B, S: S, api: api, call: call, onReset: onReset, esc: esc, icon: icon, kpi: kpi, toast: toast, announce: announce, modal: modal, fmt: fmt, shell: shell, go: go, views: views,
+  return { B: B, S: S, api: api, call: call, read: read, onReset: onReset, esc: esc, icon: icon, kpi: kpi, toast: toast, announce: announce, modal: modal, fmt: fmt, shell: shell, go: go, views: views,
     start: start, signedIn: signedIn, logout: logout, header: header };
 })();
 </script>
