@@ -380,8 +380,7 @@ var Score = (function () {
     if (it.type === 'gate') {
       if ((it.options || []).length) {
         var o = opt(it, a.choice);
-        if (it.certify) line('การรับรองตนเอง', o ? Staff.icon('check-circle', 16) + ' ' + esc(o.label) : '<span class="r-muted">ยังไม่ได้กดรับรอง</span>');
-        else line('ผู้สมัครเลือก', o ? esc(o.label) + (o.disqualify ? disqualifyBadge() : '') : '<span class="r-muted">ยังไม่ได้เลือก</span>');
+        line('ผู้สมัครเลือก', o ? esc(o.label) + (o.disqualify ? disqualifyBadge() : '') : '<span class="r-muted">ยังไม่ได้เลือก</span>');
       }
       line('ระบบตรวจตอนส่ง', self.ok ? Staff.icon('check-circle', 16) + ' ครบตามเงื่อนไข' : '<span class="sc-bad">' + Staff.icon('alert-circle', 16) + ' ' + esc(self.reason || 'ไม่ครบ') + '</span>');
       if (it.warnYears && P.data.app.applicant.establishedDate) line('วันที่จัดตั้ง', esc(fmt.date(String(P.data.app.applicant.establishedDate).slice(0, 10))));
