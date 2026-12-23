@@ -342,6 +342,7 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
     return { obj: obj, award: award, sum: sum };
   });
   notifySubmitted_(res.obj, res.award, res.sum); // ส่งอีเมลหลังปลดล็อก
+  notifyRegion_(res.obj, res.award);
   return { submittedAt: res.obj.submittedAt, updatedAt: res.obj.updatedAt, scoreLo: res.sum.lo, scoreHi: res.sum.hi };
 }
 
@@ -403,6 +404,38 @@ function notifySubmitted_(obj, award, sum) {
     } catch (err2) {
       console.warn('send admin mail failed: ' + err2);
     }
+  }
+}
+
+/**
+ * มีใบสมัครใหม่ → แจ้งกรรมการของเขตสุขภาพที่สถานประกอบการตั้งอยู่ (KBS-141) · บอกแค่เลขคำขอ ประเภทรางวัล และจังหวัด
+ * การมอบหมายทำที่ระบบเจ้าหน้าที่ (staff/StaffRegion.gs) · ก่อนวันเปิดรับหรือไม่ได้ตั้ง openDate = ไม่แจ้ง (ใบสมัครทดสอบ)
+ * ส่งแยกคนละฉบับ ไม่ให้เห็นอีเมลกัน · ส่งไม่สำเร็จไม่ทำให้การส่งใบสมัครล้ม
+ */
+function notifyRegion_(obj, award) {
+  try {
+    var province = qaProvinceOf_(obj.province), region = qaRegionOf_(province), from = openDateMs_();
+    if (!region || !from || Date.now() < from) return;
+    var to = regionStaff_(region);
+    // โควตาเหลือน้อย → เก็บไว้ให้รหัสและอีเมลยืนยันของผู้สมัคร กรรมการยังเห็นคำขอในระบบ
+    if (!to.length || MailApp.getRemainingDailyQuota() < AP_MIN_MAIL_QUOTA + to.length) return;
+    var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด'), url = String(getSetting_('staffUrl', '') || '').trim();
+    var body = [
+      'มีใบสมัครใหม่ในเขตสุขภาพที่ ' + region + ' ที่คุณดูแล',
+      '',
+      '- ' + obj.id + ' ' + award.title + ' จังหวัด' + province,
+      '',
+      to.length === 1 ? 'ระบบมอบหมายคำขอนี้ให้คุณ' : 'เขตนี้มีกรรมการ ' + to.length + ' คน คำขอนี้ยังไม่มีผู้ดูแล รับเองหรือมอบหมายให้คนในเขตได้',
+      'เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้ แล้วเปิดเมนู "งานของฉัน"' + (/^https:\/\//.test(url) ? '\n' + url : ''),
+      '',
+      'อีเมลนี้ส่งจากระบบอัตโนมัติ',
+      title
+    ].join('\n');
+    to.forEach(function (e) {
+      try { MailApp.sendEmail(e, '[' + title + '] ใบสมัครใหม่ในเขตสุขภาพที่ ' + region + ': ' + obj.id, body); } catch (err) { console.warn('send region mail failed: ' + err); }
+    });
+  } catch (err2) {
+    console.warn('notify region failed: ' + err2);
   }
 }
 

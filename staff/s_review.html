@@ -54,7 +54,7 @@ var Review = (function () {
     var f = A.f;
     return A.data.apps.filter(function (a) {
       if (f.award !== 'all' && a.award !== f.award) return false;
-      if (f.status === 'assigned' ? a.status === 'none' : f.status !== 'all' && a.status !== f.status) return false;
+      if (f.status === 'admin' ? a.status !== 'withdraw' && (a.status !== 'none' || a.pool) : f.status === 'assigned' ? a.status === 'none' : f.status !== 'all' && a.status !== f.status) return false;
       if (f.product !== 'all' && a.product !== f.product) return false;
       if (!inRegion(a, f.region)) return false;
       if (f.reviewer !== 'all' && a.reviewer !== f.reviewer) return false;
@@ -130,7 +130,16 @@ var Review = (function () {
   function orNone(v) { return v ? esc(v) : '<span class="r-muted">ไม่ระบุ</span>'; }
   function regionText(a) { return a.region ? 'เขต ' + a.region : ''; }
   function reviewerCell(a) {
-    return a.reviewer ? '<span class="r-rev">' + esc(revName(a.reviewer)) + '</span>' + (stuck(a) ? ' <span class="pill r-pill pill-amber">ไม่ใช้งาน</span>' : '') : '<span class="r-muted">—</span>';
+    return a.reviewer ? '<span class="r-rev">' + esc(revName(a.reviewer)) + '</span>' + (stuck(a) ? ' <span class="pill r-pill pill-amber">ไม่ใช้งาน</span>' : '') :
+      '<span class="r-muted">' + (a.pool ? 'กรรมการในเขตแบ่งกันเอง' : '—') + '</span>';
+  }
+  /** บอกผู้ดูแลว่าคำขอใดระบบจัดการตามเขตให้ และเขตใดต้องมอบหมายเอง (KBS-141) */
+  function regionNote() {
+    var r = A.data.region;
+    return '<p class="s-msg r-region">' + (r.from ?
+      'ใบสมัครที่ส่งตั้งแต่ ' + esc(fmt.date(r.from)) + ' มอบหมายตามเขตสุขภาพให้เอง: เขตที่มีกรรมการ 1 คน ระบบมอบหมายให้คนนั้น · เขตที่มีมากกว่า 1 คน กรรมการในเขตแบ่งกันเอง' +
+        (r.none.length ? ' · <b>เขต ' + esc(r.none.join(', ')) + ' ยังไม่มีกรรมการ ผู้ดูแลต้องมอบหมายเอง</b>' : '') :
+      'ยังไม่ได้ตั้งวันเปิดรับ (openDate) ในแท็บตั้งค่า ระบบจึงยังไม่มอบหมายตามเขตสุขภาพให้') + '</p>';
   }
 
   function assignBody() {
@@ -139,10 +148,10 @@ var Review = (function () {
       Staff.kpi('file-text', 'ส่งแล้วทั้งหมด', fmt.n(c.all), 'คำขอที่มอบหมายได้', ' accent') +
       Staff.kpi('clock', 'ยังไม่มอบหมาย', fmt.n(c.none), c.all ? fmt.pct(c.none, c.all) + ' ของทั้งหมด' : '—') +
       Staff.kpi('user', 'มอบหมายแล้ว', fmt.n(c.assigned), 'ส่งผลแล้ว ' + fmt.n(c.done)) +
-      Staff.kpi('alert-circle', 'ขอถอนตัว', fmt.n(c.withdraw), 'รอมอบหมายใหม่') + '</div>';
+      Staff.kpi('alert-circle', 'ขอถอนตัว', fmt.n(c.withdraw), 'รอมอบหมายใหม่') + '</div>' + regionNote();
 
     // ตัวกรอง
-    var stOpts = [['all', 'ทุกสถานะ'], ['none', 'ยังไม่มอบหมาย'], ['assigned', 'มอบหมายแล้ว (ทุกสถานะ)']].concat(
+    var stOpts = [['all', 'ทุกสถานะ'], ['none', 'ยังไม่มอบหมาย'], ['admin', 'ผู้ดูแลต้องมอบหมายเอง'], ['assigned', 'มอบหมายแล้ว (ทุกสถานะ)']].concat(
       ['todo', 'doing', 'waiting', 'done', 'withdraw'].map(function (k) { return [k, STATUS[k].label]; }));
     html += '<section class="s-card r-filters">' + awardChips(f.award) + '<div class="r-frow r-f5">' +
       '<label>สถานะ<select class="input" id="r-f-status">' + stOpts.map(function (o) { return opt(o[0], o[1], f.status); }).join('') + '</select></label>' +
@@ -365,8 +374,8 @@ var Review = (function () {
   };
 
   /* ======================= กรรมการ: งานของฉัน ======================= */
-  var W = { data: null, loading: false, error: '', req: 0, card: 'all', award: 'all' };
-  Staff.onReset(function () { W.req++; W.data = null; W.loading = false; W.error = ''; W.card = 'all'; W.award = 'all'; });
+  var W = { data: null, loading: false, error: '', req: 0, card: 'all', award: 'all', sel: {}, who: '', busy: false, result: null };
+  Staff.onReset(function () { W.req++; W.data = null; W.loading = false; W.error = ''; W.card = 'all'; W.award = 'all'; W.sel = {}; W.who = ''; W.busy = false; W.result = null; });
   // ขอถอนตัวแล้ว = ไม่ใช่งานที่ต้องทำ: ไม่นับในการ์ดใด เห็นใน "งานทั้งหมด" พร้อมป้ายสถานะ (KBS-68)
   var CARDS = [
     { key: 'todo', label: 'ยังไม่เริ่ม', has: ['todo'] },
@@ -382,6 +391,114 @@ var Review = (function () {
     return 'ครบกำหนดส่งผล <b>' + esc(fmt.date(d.due)) + '</b> <span class="pill ' + (d.daysLeft < 0 ? 'pill-stale' : 'r-pill st-todo') + '">' + esc(left) + '</span>';
   }
 
+  /* ---- แบ่งงานกันเองในเขตสุขภาพ (KBS-141) ---- */
+  function picked() { return W.data && W.data.region ? W.data.region.pool.filter(function (a) { return W.sel[a.id]; }) : []; }
+  /** คนในเขตที่ดูแลเขตของทุกคำขอที่เลือก · skipMe = ส่งต่อให้คนอื่น */
+  function mateOptions(regions, cur, skipMe) {
+    return opt('', '— เลือกคนในเขต —', cur) + W.data.region.mates.filter(function (m) { return !(skipMe && m.me); }).map(function (m) {
+      return opt(m.key, (m.me ? 'รับเอง' : m.name) + ' · งาน ' + m.load, cur, !regions.every(function (r) { return m.regions.indexOf(r) >= 0; }));
+    }).join('');
+  }
+  function mateName(key) { return W.data.region.mates.filter(function (m) { return m.key === key; }).map(function (m) { return m.me ? 'คุณ' : m.name; })[0] || ''; }
+  function poolBody() {
+    var r = W.data.region;
+    if (!r) return '';
+    var many = r.regions.length > 1;
+    var all = r.pool.length > 0 && r.pool.every(function (a) { return W.sel[a.id]; });
+    return '<section class="s-card r-list r-pool" aria-labelledby="w-pool-h"><div class="s-card-h"><div class="grow"><h2 id="w-pool-h">รอแบ่งงานในเขตสุขภาพที่ ' + esc(r.regions.join(', ')) + '</h2>' +
+      '<p>' + (r.pool.length ? fmt.n(r.pool.length) + ' คำขอยังไม่มีผู้ดูแล เลือกคำขอแล้วรับเองหรือมอบหมายให้คนในเขต' : 'ไม่มีคำขอที่รอแบ่ง') + '</p></div></div>' +
+      (r.pool.length ? '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="w-pool-h"><table class="s-tbl r-tbl data-table compact"><caption class="sr">คำขอที่รอแบ่งงานในเขต</caption><thead><tr>' +
+        '<th class="r-ck" scope="col"><label><input type="checkbox" id="w-all"' + (all ? ' checked' : '') + ' aria-label="เลือกทั้งหมด (' + fmt.n(r.pool.length) + ' รายการ)"></label></th>' +
+        '<th scope="col">เลขคำขอ</th><th scope="col">ประเภทผลิตภัณฑ์</th><th scope="col">จังหวัด</th>' + (many ? '<th scope="col">เขตสุขภาพ</th>' : '') + '<th class="n" scope="col">ส่งเมื่อ</th></tr></thead><tbody>' +
+        r.pool.map(function (a) {
+          return '<tr' + (W.sel[a.id] ? ' class="sel"' : '') + '><td class="r-ck"><label><input type="checkbox" data-wpick="' + esc(a.id) + '"' + (W.sel[a.id] ? ' checked' : '') + ' aria-label="เลือก ' + esc(a.id) + '"></label></td>' +
+            '<th scope="row"><b class="r-id tnum">' + esc(a.id) + '</b>' + awardCell(a.award) + '</th><td>' + esc(productLabel[a.product] || a.product) + '</td><td>' + orNone(a.province) + '</td>' +
+            (many ? '<td>' + orNone(regionText(a)) + '</td>' : '') + '<td class="n">' + esc(fmt.date(a.sent)) + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '') + '</section><div id="r-bar-slot">' + poolBar() + '</div>';
+  }
+  function poolBar() {
+    var sel = picked();
+    if (!sel.length) return '';
+    return '<div class="s-card r-bar" role="region" aria-label="แบ่งงานที่เลือก"><div class="r-bar-in">' +
+      '<b class="r-bar-n tnum" aria-live="polite">' + Staff.icon('list-checks') + ' เลือก ' + fmt.n(sel.length) + ' รายการ</b>' +
+      '<label class="r-bar-rev"><span class="sr">มอบหมายให้</span><select class="input" id="w-who">' + mateOptions(sel.map(function (a) { return a.region; }), W.who) + '</select></label>' +
+      '<div class="r-actions"><button class="btn btn-ghost" type="button" id="w-clear">ล้างที่เลือก</button>' +
+      '<button class="btn btn-primary" type="button" id="w-go"' + (W.busy ? ' disabled aria-busy="true"' : '') + '>' + (W.busy ? 'กำลังมอบหมาย…' : 'มอบหมาย') + '</button></div></div></div>';
+  }
+  function bindPool() {
+    var on = function (id, ev, fn) { var el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
+    var bar = function () {
+      var slot = document.getElementById('r-bar-slot');
+      if (slot) { slot.innerHTML = poolBar(); bindBar(); }
+    };
+    var bindBar = function () {
+      on('w-who', 'change', function (e) { W.who = e.target.value; });
+      on('w-clear', 'click', function () { W.sel = {}; drawWork(); });
+      on('w-go', 'click', function () {
+        if (!W.who) { Staff.toast('กรุณาเลือกคนในเขต', true); document.getElementById('w-who').focus(); return; }
+        W.busy = true; W.result = null; bar();
+        share(picked().map(function (a) { return a.id; }), W.who, '').catch(function (e) {
+          if (e.stale) return;
+          W.busy = false; bar();
+          Staff.toast(e.message || 'มอบหมายไม่สำเร็จ', true);
+        });
+      });
+    };
+    on('w-all', 'change', function (e) {
+      W.sel = {};
+      if (e.target.checked) W.data.region.pool.forEach(function (a) { W.sel[a.id] = true; });
+      drawWork();
+      restoreFilter(e.target);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-wpick]'), function (c) {
+      c.addEventListener('change', function () {
+        var id = c.getAttribute('data-wpick');
+        if (c.checked) W.sel[id] = true; else delete W.sel[id];
+        c.closest('tr').classList.toggle('sel', c.checked);
+        document.getElementById('w-all').checked = W.data.region.pool.every(function (a) { return W.sel[a.id]; });
+        bar();
+      });
+    });
+    on('r-result-x', 'click', function () { W.result = null; drawWork(); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-pass]'), function (b) {
+      b.addEventListener('click', function () { openPass(b.getAttribute('data-pass')); });
+    });
+    bindBar();
+  }
+  /** ส่งไปเซิร์ฟเวอร์ แล้วแสดงผลและโหลดงานใหม่ */
+  function share(ids, who, why) {
+    return Staff.call('apiRegionAssign', ids, who, why).then(function (r) {
+      var to = mateName(who);
+      W.busy = false; W.sel = {}; W.who = '';
+      r.text = (r.assigned ? 'มอบหมาย ' + fmt.n(r.assigned) + ' รายการให้' + (to === 'คุณ' ? '' : ' ') + to + 'แล้ว' : 'ยังไม่ได้มอบหมาย') + (r.mailed ? ' · ส่งอีเมลแจ้งแล้ว' : '') +
+        (r.skipped.length ? ' · ข้าม ' + fmt.n(r.skipped.length) + ' รายการ' : '');
+      W.result = r;
+      Staff.announce(r.text + (r.mailError ? ' · ' + r.mailError : ''));
+      loadWork();
+      return r;
+    });
+  }
+  /** งานของตัวเองที่ยังไม่ส่งผล → ให้คนอื่นในเขตดูแลต่อ */
+  function openPass(id) {
+    var it = W.data.items.filter(function (x) { return x.id === id; })[0];
+    if (!it) return;
+    var started = it.status === 'doing' || it.status === 'waiting';
+    Staff.modal({
+      title: 'ส่งต่อคำขอ ' + it.id,
+      body: (started ? '<p>ตรวจแล้ว ' + fmt.n(it.checked) + '/' + fmt.n(it.total) + ' ข้อ คนใหม่จะเริ่มให้คะแนนใหม่ทั้งหมด คะแนนเดิมเก็บไว้ในประวัติ</p>' : '') +
+        '<label class="sc-note-l" for="w-to">ให้คนในเขตดูแลต่อ *</label><select class="input" id="w-to" aria-required="true" aria-describedby="sc-m-err">' + mateOptions([it.pass], '', true) + '</select>' +
+        '<p class="sc-hint-s">ระบบส่งอีเมลแจ้งผู้ที่ได้รับงานทันที</p>',
+      ok: 'ส่งต่อ', focus: '#w-to', reason: started ? 'เหตุผลที่ส่งต่อ' : '',
+      onOk: function (box) {
+        var to = box.querySelector('#w-to').value, why = box.querySelector('#sc-m-why');
+        if (!to) throw Object.assign(new Error('กรุณาเลือกคนในเขต'), { focus: '#w-to' });
+        return share([it.id], to, why ? why.value.trim() : '').then(function (r) {
+          if (!r.assigned) throw new Error(r.skipped[0].reason);
+        });
+      }
+    });
+  }
+
   function workBody() {
     var d = W.data;
     var due = Staff.icon('calendar', 16) + dueLine(d);
@@ -391,7 +508,7 @@ var Review = (function () {
       var symbol = { todo: 'clock', doing: 'pencil', done: 'check-circle' }[c.key];
       return Staff.kpi(symbol, esc(c.label), fmt.n(cnt[c.key]), 'รายการ', c.key === 'done' ? ' r-card accent' : ' r-card',
         { key: c.key, pressed: W.card === c.key });
-    }).join('') + '</div>';
+    }).join('') + '</div>' + (W.result ? resultBox(W.result, W.result.text) : '') + poolBody();
 
     var awards = {};
     d.items.forEach(function (it) { awards[it.award] = true; });
@@ -422,7 +539,8 @@ var Review = (function () {
           '<div class="r-due"' + (i ? '' : ' id="r-due"') + '>' + due + '</div></div>' +
           '<div class="r-prog"><span>ตรวจแล้ว <b class="tnum">' + fmt.n(it.checked) + '/' + fmt.n(it.total) + '</b> ข้อ</span>' +
           '<span class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + esc(it.total) + '" aria-valuenow="' + esc(it.checked) + '" aria-label="ตรวจแล้ว ' + esc(it.checked) + ' จาก ' + esc(it.total) + ' ข้อ"><i style="width:' + pct + '%"></i></span></div>' +
-          '<button class="btn btn-primary" type="button" data-open="' + esc(it.id) + '">' + esc(act[it.status] || 'เปิด') + Staff.icon('chevron-right', 16) + '</button></li>';
+          '<div class="r-item-act"><button class="btn btn-primary" type="button" data-open="' + esc(it.id) + '">' + esc(act[it.status] || 'เปิด') + Staff.icon('chevron-right', 16) + '</button>' +
+          (it.pass ? '<button class="btn btn-ghost" type="button" data-pass="' + esc(it.id) + '" aria-label="ส่งต่อคำขอ ' + esc(it.id) + ' ให้คนในเขต">ส่งต่อให้คนในเขต</button>' : '') + '</div></li>';
       }).join('') + '</ul>' : '<div class="s-empty">ไม่มีรายการในสถานะนี้</div>') + '</section>';
     return html;
   }
@@ -436,6 +554,7 @@ var Review = (function () {
     Staff.shell(pageHead('งานของฉัน', 'เลือกสถานะเพื่อกรองงานที่ได้รับมอบหมาย แล้วเปิดคำขอเพื่อตรวจหลักฐานและให้คะแนน', 'r-wreload', W.loading) + body);
     var on = function (id, fn) { var el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
     on('r-wreload', loadWork);
+    bindPool();
     Array.prototype.forEach.call(document.querySelectorAll('[data-retry]'), function (b) { b.addEventListener('click', loadWork); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-card]'), function (b) {
       b.addEventListener('click', function () { var k = b.getAttribute('data-card'); W.card = W.card === k ? 'all' : k; drawWork(); restoreFilter(b, 'data-card'); });
@@ -456,6 +575,10 @@ var Review = (function () {
       W.data = d; W.loading = false;
       // งานของประเภทที่กรองไว้ถูกย้ายไปหมด และเหลือประเภทเดียวจึงไม่มีปุ่มตัวกรอง → แสดงงานที่เหลือ (KBS-95)
       if (!d.items.some(function (it) { return it.award === W.award; })) W.award = 'all';
+      // คงที่เลือกไว้เฉพาะคำขอที่ยังรอแบ่ง
+      var keep = {};
+      if (d.region) d.region.pool.forEach(function (a) { if (W.sel[a.id]) keep[a.id] = true; });
+      W.sel = keep;
       drawWork();
     }).catch(function (e) {
       if (e.stale || my !== W.req) return;
@@ -465,8 +588,8 @@ var Review = (function () {
     });
   }
   Staff.views.mywork = {
-    show: function () { loadWork(); },
-    leave: function () { W.req++; W.loading = false; }
+    show: function () { W.result = null; loadWork(); },
+    leave: function () { W.req++; W.loading = false; W.busy = false; }
   };
 
   return {

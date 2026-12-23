@@ -1967,6 +1967,111 @@
 
   /* ---------------- บทบาท + session ---------------- */
 
+  /* ---------------- มอบหมายตามเขตสุขภาพ (KBS-141) ---------------- */
+  part('region');
+  var REV = 'reviewer@example.com', MATE = 'viewer@example.com', area = null;
+  /** เขต a: กรรมการ 2 คน (MATE ถูกเปลี่ยนเป็นกรรมการชั่วคราว) · เขต b: REV คนเดียว */
+  async function areaOn() {
+    await dev('reviews-clear');
+    await login('admin@example.com');
+    await assignPage();
+    assert(/ยังไม่ได้ตั้งวันเปิดรับ/.test(text('.r-region')), 'ไม่ตั้ง openDate ต้องบอกว่ายังไม่มอบหมายตามเขต: ' + text('.r-region'));
+    var n = {};
+    Review.A.data.apps.forEach(function (a) { if (a.region) n[a.region] = (n[a.region] || 0) + 1; });
+    var top = Object.keys(n).map(Number).sort(function (x, y) { return n[y] - n[x]; });
+    assert(n[top[1]] >= 2 && n[top[0]] >= 3, 'ข้อมูลจำลองต้องมีเขตที่มีหลายคำขอ');
+    area = { a: top[0], b: top[1], na: n[top[0]], nb: n[top[1]], back: [] };
+    var set = async function (path, key, email, value) {
+      var p = { email: email }; p[key] = value;
+      var prev = (await (await dev(path, p)).json()).prev;
+      area.back.push(function () { var q = { email: email }; q[key] = prev; return dev(path, q); });
+    };
+    // กรรมการอื่นที่ระบุเขตไว้ (seed-reviews เพิ่มให้ 2 คน) ต้องไม่นับเป็นคนของเขต
+    var rest = Review.A.data.reviewers.filter(function (r) { return r.role === 'reviewer' && r.regions.length && r.email !== REV && r.email !== MATE; });
+    for (var i = 0; i < rest.length; i++) await set('staff-regions', 'regions', rest[i].email, '');
+    await set('staff-role', 'role', MATE, 'reviewer');
+    await set('staff-regions', 'regions', MATE, String(area.a));
+    await set('staff-regions', 'regions', REV, area.a + ', ' + area.b);
+    await dev('setting', { key: 'openDate', value: '2026-01-01' });
+    area.back.push(function () { return dev('setting', { key: 'openDate', value: '' }); });
+  }
+  async function areaOff() {
+    for (var i = 0; area && i < area.back.length; i++) await area.back[i]();
+    await dev('reviews-clear');
+    area = null;
+  }
+  async function workReady(n) {
+    await waitFor(function () { return Staff.S.view === 'mywork' && !Review.W.loading && Review.W.data && $$('.r-item').length === n; }, 'งานของฉัน ' + n + ' รายการ', 12000);
+  }
+  function poolRows() { return $$('.r-pool tbody tr'); }
+
+  test('มอบหมายตามเขตสุขภาพ: เขตที่มีกรรมการคนเดียวได้งานเอง เขตที่มีหลายคนแบ่งกันเอง ผู้ดูแลเห็นว่าต้องมอบหมายเองที่ใด', async function () {
+    await areaOn();
+    click('#r-reload');
+    await waitFor(function () { return !$('#r-reload').disabled && /ใบสมัครที่ส่งตั้งแต่/.test(text('.r-region')); }, 'โหลดรายการใหม่', 12000);
+    var apps = Review.A.data.apps;
+    var inA = apps.filter(function (a) { return a.region === area.a; }), inB = apps.filter(function (a) { return a.region === area.b; });
+    assert(inB.every(function (a) { return a.reviewer === REV && a.status === 'todo'; }), 'เขตที่มีคนเดียวต้องถูกมอบหมายแล้ว');
+    assert(inA.every(function (a) { return !a.reviewer && a.pool; }), 'เขตที่มีสองคนต้องรอแบ่งกัน');
+    var note = text('.r-region');
+    assert(/ยังไม่มีกรรมการ ผู้ดูแลต้องมอบหมายเอง/.test(note), 'ต้องบอกเขตที่ยังไม่มีกรรมการ: ' + note);
+    $('#r-f-region').value = String(area.a);
+    $('#r-f-region').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(function () { return assignRows().length === Math.min(area.na, 100); }, 'กรองเขต');
+    assert(assignRows().every(function (tr) { return /กรรมการในเขตแบ่งกันเอง/.test(tr.innerText); }), 'คอลัมน์กรรมการต้องบอกว่าแบ่งกันเอง');
+    $('#r-f-status').value = 'admin';
+    $('#r-f-status').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(function () { return !assignRows().length; }, 'เขตที่แบ่งกันเองไม่อยู่ในรายการที่ผู้ดูแลต้องมอบหมาย');
+    noContact();
+    noOverflow();
+  });
+
+  test('แบ่งงานในเขต: เลือกคำขอแล้วรับเอง · ส่งต่อให้คนในเขต · คนนั้นเห็นงาน ไม่เห็นอีเมลหรือชื่อผู้สมัคร', async function () {
+    try {
+      await login(REV);
+      await workReady(area.nb);
+      assert(poolRows().length === area.na && !$('.r-bar'), 'ต้องเห็นคำขอที่รอแบ่งทั้งเขต: ' + poolRows().length);
+      assert(!$('[data-pass]'), 'เขตที่ดูแลคนเดียวไม่มีปุ่มส่งต่อ');
+      $$('[data-wpick]').slice(0, 2).forEach(function (c) { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+      assert(/เลือก 2 รายการ/.test(text('.r-bar')), 'แถบต้องบอกจำนวนที่เลือก');
+      click('#w-go');
+      await waitFor(function () { return /กรุณาเลือกคนในเขต/.test(toastText()); }, 'ต้องเลือกคนก่อน');
+      clearToast();
+      var pick = function (sel, re) {
+        var o = Array.prototype.filter.call($(sel).options, function (x) { return re.test(x.textContent); })[0];
+        assert(o && !o.disabled, 'ไม่พบตัวเลือก ' + re + ' ใน ' + $(sel).innerText);
+        $(sel).value = o.value;
+        $(sel).dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      pick('#w-who', /^รับเอง/);
+      noOverflow();
+      click('#w-go');
+      await waitFor(function () { return /มอบหมาย 2 รายการให้คุณแล้ว/.test(text('.r-result')); }, 'ผลการรับงาน', 12000);
+      await workReady(area.nb + 2);
+      assert(poolRows().length === area.na - 2 && $$('[data-pass]').length === 2, 'รับแล้วหายจากรายการที่รอแบ่ง และส่งต่อได้');
+      noApplicantData();
+
+      var id = $('[data-pass]').getAttribute('data-pass');
+      click('[data-pass]');
+      await waitFor(function () { return $('.sc-modal #w-to'); }, 'กล่องส่งต่อ');
+      assert(!/รับเอง/.test($('#w-to').innerText), 'ส่งต่อให้ตัวเองไม่ได้');
+      click('.sc-modal [data-m="1"]');
+      await waitFor(function () { return /กรุณาเลือกคนในเขต/.test(text('#sc-m-err')); }, 'ต้องเลือกคนในกล่อง');
+      pick('#w-to', /ทดสอบ ผู้บริหาร/);
+      click('.sc-modal [data-m="1"]');
+      await waitFor(function () { return /มอบหมาย 1 รายการให้ ทดสอบ ผู้บริหารแล้ว · ส่งอีเมลแจ้งแล้ว/.test(text('.r-result')); }, 'ผลการส่งต่อ', 12000);
+      await workReady(area.nb + 1);
+
+      await login(MATE);
+      await workReady(1);
+      assert(text('.r-item').indexOf(id) >= 0 && poolRows().length === area.na - 2, 'คนที่รับต่อต้องเห็นงานและรายการที่รอแบ่งเดียวกัน');
+      noApplicantData();
+      noOverflow();
+    } finally {
+      await areaOff();
+    }
+  });
+
   part('session');
   test('ผู้บริหารดู Dashboard ได้', async function () {
     await login('viewer@example.com');

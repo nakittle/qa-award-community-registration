@@ -50,19 +50,50 @@ function siteAllows_(email) {
  * → true / false (ถูกปิดหรือไม่มีชื่อ) / null (ไม่มีแท็บหรือไม่พบหัวคอลัมน์)
  */
 function staffTabActive_(email) {
+  var t = staffTab_();
+  if (!t) return null;
+  for (var i = 0; i < t.rows.length; i++) {
+    if (t.email(t.rows[i]) === email) return t.active(t.rows[i]);
+  }
+  return false;
+}
+
+/** แท็บ "เจ้าหน้าที่" ตามชื่อหัวคอลัมน์ · ไม่มีแท็บ ไม่มีแถว หรือไม่พบหัวคอลัมน์ "อีเมล"/"ใช้งานอยู่" = null */
+function staffTab_() {
   var sh = ss_().getSheetByName('เจ้าหน้าที่');
   if (!sh || sh.getLastRow() < 2) return null;
   var width = sh.getLastColumn();
   var head = sh.getRange(1, 1, 1, width).getValues()[0].map(function (h) { return String(cellValue_(h)).trim(); });
   var iEmail = head.indexOf('อีเมล'), iActive = head.indexOf('ใช้งานอยู่');
   if (iEmail < 0 || iActive < 0) return null;
-  var rows = sh.getRange(2, 1, sh.getLastRow() - 1, width).getValues();
-  for (var i = 0; i < rows.length; i++) {
-    if (String(cellValue_(rows[i][iEmail]) || '').trim().toLowerCase() !== email) continue;
-    var v = rows[i][iActive];
-    return v === true || /^(true|ใช่|y|yes|1|✓)$/i.test(String(cellValue_(v) == null ? '' : cellValue_(v)).trim());
-  }
-  return false;
+  return {
+    sh: sh, head: head, rows: sh.getRange(2, 1, sh.getLastRow() - 1, width).getValues(),
+    email: function (r) { return String(cellValue_(r[iEmail]) || '').trim().toLowerCase(); },
+    active: function (r) {
+      var v = r[iActive];
+      return v === true || /^(true|ใช่|y|yes|1|✓)$/i.test(String(cellValue_(v) == null ? '' : cellValue_(v)).trim());
+    }
+  };
+}
+
+/**
+ * อีเมลกรรมการที่ใช้งานอยู่และระบุว่าดูแลเขตสุขภาพนี้ (KBS-141) — กติกาเดียวกับ regionPlan_ ของระบบเจ้าหน้าที่
+ * เว้นช่องเขตว่าง (ทุกเขต) และผู้ดูแล = ไม่ใช่ผู้รับผิดชอบเขต
+ */
+function regionStaff_(region) {
+  var t = staffTab_();
+  var iRole = t ? t.head.indexOf('บทบาท') : -1, iRegions = t ? t.head.indexOf('เขตสุขภาพที่ดูแล') : -1;
+  if (iRole < 0 || iRegions < 0) return [];
+  // "4, 5" ที่ Google Sheet เก็บเป็นวันที่ ต้องอ่านตามที่ช่องแสดง
+  var shown = t.sh.getRange(2, iRegions + 1, t.rows.length, 1).getDisplayValues();
+  var out = [];
+  t.rows.forEach(function (r, i) {
+    var email = t.email(r);
+    if (!email || out.indexOf(email) >= 0 || !t.active(r)) return;
+    if (!/^(reviewer|กรรมการ)$/i.test(String(cellValue_(r[iRole]) || '').trim())) return;
+    if (staffRegions_(shown[i][0]).list.indexOf(region) >= 0) out.push(email);
+  });
+  return out;
 }
 
 /** ข้อมูลหน้าเว็บขณะเปิดเฉพาะเจ้าหน้าที่: ชื่อระบบ ช่องทางติดต่อ (ไม่บอกวันเปิดรับ — KBS-115) · ชุดเต็มได้จาก apiLogin หลังเข้าระบบ */

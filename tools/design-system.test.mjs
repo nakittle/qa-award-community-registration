@@ -208,7 +208,7 @@ test('คำขอสมุนไพรที่เลือกรูปแบ�
   const { Staff, Score, Review, shown } = staffPages({ productGroups: g.ctx.STAFF_PRODUCT_GROUPS });
   const row = { id: 'QA70-A-0001', award: 'A', status: 'todo', product: 'herb', checked: 0, total: 1, assignedAt: '2026-12-19' };
   // แท็บใบสมัครบอกแค่ "สมุนไพร" — หน้ามอบหมายงานและงานของฉันไม่รู้รูปแบบ
-  Review.A.data = { apps: [row], reviewers: [] };
+  Review.A.data = { apps: [row], reviewers: [], region: { from: '', none: [] } };
   Staff.S.view = 'assign';
   Staff.views.assign.show();
   assert.match(shown(), /class="p-sub">สมุนไพร<\/small>/);
@@ -237,6 +237,7 @@ test('หน้าของผู้ดูแล: ชื่อที่ผู้
     folder: 'f' + n, reviewer: 'r@example.com', status: 'todo', checked: 0, items: 21, score: null, result: '', ...o });
   Staff.S.me = { email: 'me@example.com', role: 'admin' };
   Review.A.data = {
+    region: { from: '2026-12-28', none: [3, 13] },
     reviewers: [person('r@example.com', 'reviewer', true, [8], bad), person('old@example.com', 'reviewer', false, []), person('me@example.com', 'admin', true, [1, 4])],
     apps: [row(1, { name: bad, productName: bad, reviewer: '', status: 'none' }), row(2), row(3, { reviewer: 'me@example.com', status: 'doing', checked: 2 }),
       row(4, { status: 'done', score: 84.5, result: 'pass', checked: 21 }), row(5, { status: 'withdraw', withdrew: ['r@example.com'] }),
@@ -474,7 +475,7 @@ test('staff review markup keeps actions, locked states and escaped evidence', ()
   let html;
   Staff.shell = markup => { html = markup; };
   const row = { id: 'QA70-A-0001', award: 'A', status: 'doing', checked: 0, total: 1 };
-  Review.A.data = { apps: [row], reviewers: [] };
+  Review.A.data = { apps: [row], reviewers: [], region: { from: '', none: [] } };
   Review.A.sel[row.id] = true;
   Staff.S.view = 'assign';
   Staff.views.assign.show();

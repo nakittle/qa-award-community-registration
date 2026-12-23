@@ -286,21 +286,24 @@ function reviewWithdrawn_(logSh) {
  * checked / items: จำนวนข้อที่ให้คะแนนแล้ว / ทั้งหมด
  * score, result: เฉพาะคำขอที่ส่งผลแล้ว คิดจากคะแนนรายข้อด้วยเกณฑ์ชุดเดียวกับหน้าให้คะแนนและหน้าติดตาม (ไม่อ่านช่องสรุปใน Sheet)
  * withdrew: อีเมลกรรมการที่ขอถอนตัวจากคำขอนี้ไว้ (มีเฉพาะคำขอที่มีคนถอนตัว)
+ * pool: true = ยังไม่มีผู้ดูแล และกรรมการในเขตแบ่งกันเอง · region: {from: วันแรกที่มอบหมายตามเขต, none: เขตที่ยังไม่มีกรรมการ} (KBS-141)
  * reviewers: กรรมการทุกคน + ผู้ดูแลที่ใช้งานอยู่หรือยังมีงาน
  */
 function apiAssignList(token) {
   requireStaff_(token, ['admin']);
   var tabs = reviewTabs_();
-  var rv = reviewRows_(tabs.reviews);
+  var plan = regionPlan_(), list = submittedApps_(true);
+  var rv = regionSync_(list, plan); // เขตที่มีกรรมการคนเดียว: มอบหมายก่อนอ่านรายการ (KBS-141)
   var gone = reviewWithdrawn_(tabs.log);
   var load = bag_();
-  var apps = submittedApps_(true).map(function (a) {
+  var apps = list.map(function (a) {
     var r = rv.byId[a.id];
     var o = r ? r.obj : null;
     var award = QA_AWARDS[awardIdOf_(a.award)];
     if (o && o.reviewer) load[o.reviewer] = (load[o.reviewer] || 0) + 1;
     a.reviewer = o ? o.reviewer : '';
     a.status = o && o.reviewer ? o.statusKey : 'none';
+    if (a.status === 'none' && regionTeamOf_(plan, a).length > 1) a.pool = true;
     a.assignedAt = o ? dayKey_(o.assignedAt) : '';
     a.checked = a.status === 'none' ? 0 : reviewChecked_(o.items);
     a.items = reviewItemCount_(award);
@@ -321,7 +324,8 @@ function apiAssignList(token) {
   }).map(function (s) {
     return { email: s.email, name: s.name, role: s.role, regions: s.regions, active: s.active, load: load[s.email] || 0 };
   });
-  return { apps: apps, reviewers: reviewers, generatedAt: Date.now() };
+  var none = Object.keys(QA_REGIONS).map(Number).filter(function (r) { return !plan.teams[r]; });
+  return { apps: apps, reviewers: reviewers, region: { from: plan.from, none: none }, generatedAt: Date.now() };
 }
 
 /**
@@ -368,14 +372,19 @@ function driveRootOf_(folderId) {
  */
 function apiAssign(token, items, reviewerEmail, reason) {
   var me = requireStaff_(token, ['admin']);
-  if (!Array.isArray(items) || !items.length) throw new Error('กรุณาเลือกคำขออย่างน้อย 1 รายการ');
-  if (items.length > REVIEW_ASSIGN_MAX) throw new Error('มอบหมายได้ครั้งละไม่เกิน ' + REVIEW_ASSIGN_MAX + ' รายการ');
+  var wanted = assignWanted_(items);
   var email = String(reviewerEmail || '').trim().toLowerCase();
   var rev = null;
   staffList_().forEach(function (s) { if (s.email === email && REVIEWER_ROLES.indexOf(s.role) >= 0) rev = s; });
   if (!rev) throw new Error('ไม่พบกรรมการหรือผู้ดูแล ' + email + ' ในแท็บ "' + SHEET_STAFF + '"');
   if (!rev.active) throw new Error('กรรมการ ' + email + ' ถูกปิดใช้งานอยู่');
-  var why = String(reason == null ? '' : reason).trim().slice(0, REVIEW_REASON_MAX);
+  return assignTo_(me, rev, wanted, reason);
+}
+
+/** รายการที่หน้าเว็บส่งมา → ตัดซ้ำและจัดรูปแบบ (ดู apiAssign) */
+function assignWanted_(items) {
+  if (!Array.isArray(items) || !items.length) throw new Error('กรุณาเลือกคำขออย่างน้อย 1 รายการ');
+  if (items.length > REVIEW_ASSIGN_MAX) throw new Error('มอบหมายได้ครั้งละไม่เกิน ' + REVIEW_ASSIGN_MAX + ' รายการ');
   var wanted = [];
   var seen = bag_();
   items.forEach(function (it) {
@@ -384,7 +393,16 @@ function apiAssign(token, items, reviewerEmail, reason) {
     seen[id] = true;
     wanted.push({ id: id, from: String(it.from == null ? '' : it.from).trim().toLowerCase(), again: it.again === true, redo: it.redo === true, saw: String(it.saw == null ? '' : it.saw) });
   });
+  return wanted;
+}
 
+/**
+ * มอบหมาย wanted ให้ rev ในนาม me (ตรวจสิทธิ์แล้ว) — ใช้ทั้งผู้ดูแล (apiAssign) และกรรมการในเขต (apiRegionAssign)
+ * deny(คำขอ, กรรมการตอนนี้, สถานะ) → เหตุผลที่คนนี้มอบหมายคำขอนี้ไม่ได้ หรือ '' (มีเฉพาะกรรมการในเขต)
+ */
+function assignTo_(me, rev, wanted, reason, deny) {
+  var email = rev.email;
+  var why = String(reason == null ? '' : reason).trim().slice(0, REVIEW_REASON_MAX);
   var apps = bag_();
   submittedApps_().forEach(function (a) { apps[a.id] = a; });
   var allIds = appIds_(); // แยก "ยังไม่ได้ส่ง" ออกจาก "ไม่พบคำขอ"
@@ -407,13 +425,15 @@ function apiAssign(token, items, reviewerEmail, reason) {
       }
       var cur = rv.byId[w.id];
       var curRev = cur ? cur.obj.reviewer : '';
-      if (curRev !== w.from) return skip(w.id, 'มีการมอบหมายจากหน้าจออื่นแล้ว กรุณาโหลดรายการใหม่');
+      if (!deny && curRev !== w.from) return skip(w.id, 'มีการมอบหมายจากหน้าจออื่นแล้ว กรุณาโหลดรายการใหม่');
       var st = cur && curRev ? cur.obj.statusKey : 'todo';
+      var no = deny && deny(a, curRev, st);
+      if (no) return skip(w.id, no);
       if (w.saw && curRev && w.saw !== st) return skip(w.id, 'สถานะเปลี่ยนเป็น "' + REVIEW_STATUS[st] + '" แล้ว กรุณาโหลดรายการใหม่');
       var back = curRev === email && st === 'withdraw'; // คนเดิมที่ขอถอนตัว ได้งานคืน
       if (st === 'done' && !w.redo) return skip(w.id, 'ส่งผลคะแนนแล้ว เปลี่ยนกรรมการไม่ได้');
       if (curRev === email && !back) return skip(w.id, 'มอบหมายให้กรรมการคนนี้อยู่แล้ว');
-      if (!w.again && (back || (gone[w.id] || {})[email])) return skip(w.id, 'กรรมการคนนี้ขอถอนตัวจากคำขอนี้แล้ว เลือกคนอื่น หรือมอบหมายอีกครั้งเพื่อยืนยัน');
+      if (!w.again && (back || (gone[w.id] || {})[email])) return skip(w.id, 'กรรมการคนนี้ขอถอนตัวจากคำขอนี้แล้ว เลือกคนอื่น' + (deny ? '' : ' หรือมอบหมายอีกครั้งเพื่อยืนยัน'));
       plan.push({ id: w.id, cur: cur, curRev: curRev, back: back, done: st === 'done', started: st === 'doing' || st === 'waiting' || st === 'done' });
     });
     if (plan.some(function (p) { return p.started; }) && !why) {
@@ -436,17 +456,7 @@ function apiAssign(token, items, reviewerEmail, reason) {
         returned[p.id] = reviewChecked_(draft) ? ' (มอบหมายคืน คะแนนที่ให้ไว้ยังอยู่)' : ' (มอบหมายคืน)';
         return;
       }
-      var next = {};
-      REVIEW_COLS.forEach(function (c) { next[c[0]] = ''; });
-      next.appId = p.id;
-      next.reviewer = email;
-      next.assignedAt = now;
-      next.assignedBy = me.email;
-      next.status = REVIEW_STATUS.todo;
-      next.updatedAt = now;
-      var row = objToRow_(REVIEW_COLS, next);
-      if (p.cur) tabs.reviews.getRange(p.cur.row, 1, 1, REVIEW_COLS.length).setValues([row]);
-      else tabs.reviews.appendRow(row);
+      assignRow_(tabs.reviews, p.cur, p.id, email, me.email, now);
       reviewLog_(tabs.log, me, p.id, 'กรรมการ', p.curRev, email, why);
       // กรรมการใหม่เริ่มให้คะแนนใหม่ — คะแนนและความเห็นรวมของกรรมการเดิมเก็บไว้ในประวัติ ไม่หาย
       if (draft) reviewLog_(tabs.log, me, p.id, (p.done ? 'ผลคะแนน' : 'ร่างคะแนน') + REVIEW_OLD_SUFFIX, draft.slice(0, 45000), '', why);
@@ -456,41 +466,64 @@ function apiAssign(token, items, reviewerEmail, reason) {
     return out;
   });
   // เหตุผลที่เปลี่ยนกรรมการไม่ใส่ในอีเมล — อาจเป็นเรื่องส่วนตัวของกรรมการคนเดิม
-  res.mailError = !res.assigned ? '' : reviewMailReviewer_(email,
+  var tell = res.assigned > 0 && !(deny && email === me.email); // กรรมการรับงานเอง ไม่ต้องส่งอีเมลถึงตัวเอง
+  res.mailError = !tell ? '' : reviewMailReviewer_(email,
     'มอบหมายงานให้คะแนน ' + (res.assigned === 1 ? 'คำขอ ' + res.items[0].id : res.assigned + ' คำขอ'),
     ['คุณได้รับมอบหมายให้ประเมินคำขอต่อไปนี้', ''].concat(res.items.map(function (x) {
       return '- ' + x.id + ' ' + QA_AWARDS[awardIdOf_(apps[x.id].award)].title + (returned[x.id] || '');
     })),
     ['ถ้ามีส่วนได้เสียกับผู้สมัครรายใด ให้เปิดคำขอนั้นแล้วกด "มีส่วนได้เสีย / ขอถอนตัว" ผู้ดูแลจะมอบหมายให้กรรมการคนอื่น']);
-  res.mailed = !!res.assigned && !res.mailError;
+  res.mailed = tell && !res.mailError;
   return res;
+}
+
+/** เขียนแถวมอบหมายใหม่ (ยังไม่เริ่มให้คะแนน) ทับแถวเดิมของคำขอ หรือเพิ่มแถว */
+function assignRow_(sh, cur, id, email, by, now) {
+  var next = {};
+  REVIEW_COLS.forEach(function (c) { next[c[0]] = ''; });
+  next.appId = id;
+  next.reviewer = email;
+  next.assignedAt = now;
+  next.assignedBy = by;
+  next.status = REVIEW_STATUS.todo;
+  next.updatedAt = now;
+  var row = objToRow_(REVIEW_COLS, next);
+  if (cur) sh.getRange(cur.row, 1, 1, REVIEW_COLS.length).setValues([row]);
+  else sh.appendRow(row);
 }
 
 /* ---------------- กรรมการ: งานของฉัน ---------------- */
 
 /**
  * คำขอที่ได้รับมอบหมาย (เฉพาะของผู้เรียก) + วันครบกำหนดส่งผลจากแท็บตั้งค่า reviewDueDate (D8 — ไม่ตั้ง = ไม่แสดง)
+ * region: คำขอในเขตที่รอแบ่งกัน + คนในเขต (เฉพาะกรรมการของเขตที่มีมากกว่า 1 คน — KBS-141 ดู StaffRegion.gs)
  */
 function apiMyWork(token) {
   var me = requireStaff_(token, ['reviewer', 'admin']);
   guardReviews_();
-  var sh = staffSs_().getSheetByName(SHEET_REVIEWS);
-  var rv = sh ? reviewRows_(sh) : { list: [] };
+  var plan = regionPlan_(), list = submittedApps_();
+  var rv = regionSync_(list, plan);
   var mine = rv.list.filter(function (r) { return r.obj.reviewer === me.email; });
   var apps = bag_();
-  if (mine.length) submittedApps_().forEach(function (a) { apps[a.id] = a; });
+  list.forEach(function (a) { apps[a.id] = a; });
+  var region = regionWork_(me, plan, list, rv);
   var items = [];
   mine.forEach(function (r) {
     var o = r.obj, a = apps[o.appId];
     if (!a) return; // คำขอถูกลบ/ยังไม่ส่ง (แถวที่ผู้ดูแลพิมพ์เอง)
-    items.push({
+    var it = {
       id: o.appId, award: a.award, product: a.product, status: o.statusKey,
       assignedAt: dayKey_(o.assignedAt), startedAt: dayKey_(o.startedAt), submittedAt: dayKey_(o.submittedAt),
       checked: reviewChecked_(o.items), total: reviewItemCount_(QA_AWARDS[awardIdOf_(a.award)])
-    });
+    };
+    // ส่งต่อให้คนในเขตได้: คำขอของเขตที่ตัวเองดูแล และยังไม่ส่งผล
+    if (region && o.statusKey !== 'done' && regionShared_(plan, me, a)) it.pass = a.region;
+    items.push(it);
   });
   var due = reviewDue_();
-  return { items: items, due: due.due, daysLeft: due.daysLeft, dueInvalid: due.dueInvalid };
+  var out = { items: items, due: due.due, daysLeft: due.daysLeft, dueInvalid: due.dueInvalid };
+  if (region) out.region = region;
+  return out;
 }
 
 /** วันครบกำหนดส่งผลคะแนน (D8) จากแท็บตั้งค่า reviewDueDate → {due: 'yyyy-MM-dd'|null, daysLeft, dueInvalid} */
