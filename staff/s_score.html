@@ -1,12 +1,13 @@
 <script>
 /* ===== ระยะ 2.3 (KBS-49): หน้าให้คะแนน 1 คำขอ — เกณฑ์และคำตอบซ้าย หลักฐานกลาง ช่องคะแนนขวา (แผนหัวข้อ 5, 8.4, 8.5 · KBS-135) =====
  * ค่าที่กรอก: P.local (ค่าบนจอที่ยังไม่ผ่านการตรวจ) → P.pend (ผ่านแล้ว รอส่ง) → P.sending (ส่งแล้ว รอคำตอบ — KBS-95) → บันทึกอัตโนมัติ (apiReviewSave + updatedAt)
- * ไฟล์หลักฐานโหลดผ่านเว็บแอป (apiReviewFile) เป็น blob ในหน้า — ไม่มีลิงก์ Drive ไม่เปิดแชร์ไฟล์
+ * ไฟล์หลักฐานโหลดผ่านเว็บแอป (apiReviewFile) เป็น blob ในหน้า — ไม่มีลิงก์ Drive ไม่เปิดแชร์ไฟล์ · โหลดทั้งคำขอไว้เบื้องหลังตั้งแต่เข้าหน้า (KBS-143)
  */
 var Score = (function () {
   var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B, modal = Staff.modal;
   var SAVE_DELAY = 700, TEXT_DELAY = 1200, FILE_DELAY = 300;
-  var KEEP_BYTES = 150 * 1048576; // ไฟล์ที่เก็บไว้ในหน่วยความจำ
+  // ไฟล์ที่โหลดเบื้องหลังพร้อมกันต่อคน (กรรมการ 15 คน = 30 คำสั่ง เท่าเพดานของ Google ต่อบัญชีเจ้าของ) · ไฟล์ที่เก็บไว้ในหน่วยความจำ
+  var MAX_BUSY = 2, KEEP_BYTES = 150 * 1048576;
   var CONFLICT = /กรุณาโหลดข้อมูลล่าสุดก่อนแก้ต่อ/; // MSG_REVIEW_STALE ใน StaffScore.gs
   var P = blank();
   var tail = {}; // เลขคำขอ → Promise ของการบันทึกครั้งสุดท้ายหลังออกจากหน้า: เปิดคำขอเดิมใหม่ต้องรอให้จบก่อน (KBS-95)
@@ -14,7 +15,7 @@ var Score = (function () {
   function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   function blank() {
     return { id: '', from: 'mywork', data: null, error: '', req: 0, idx: 0, pend: {}, pendComment: undefined, local: {}, reasons: {},
-      timer: null, saving: false, sending: null, flight: null, save: { st: 'idle', at: 0, msg: '' }, conflict: '', files: {}, shown: {}, tick: 0, fileTimer: null, wide: false, pdfBox: null, pdfOff: null, busy: false, localComment: undefined };
+      timer: null, saving: false, sending: null, flight: null, save: { st: 'idle', at: 0, msg: '' }, conflict: '', files: {}, full: false, shown: {}, tick: 0, fileTimer: null, wide: false, pdfBox: null, pdfOff: null, busy: false, localComment: undefined };
   }
   /* ข้อมูลบน Sheet เปลี่ยนไปแล้ว (เซิร์ฟเวอร์ไม่บันทึก): หน้าล็อกจนกว่าจะโหลดใหม่ · P.conflict = สาเหตุ 'docs' | 'edit' (KBS-79) */
   function isConflict(e) {
@@ -43,14 +44,14 @@ var Score = (function () {
     if (f.doc) f.doc.destroy();
     delete P.files[fid];
   }
-  /** หน้านี้เปิดไฟล์ให้เองทุกข้อ (KBS-135): รวมเกิน KEEP_BYTES คืนไฟล์ที่ไม่ได้ดูนานที่สุดก่อน */
-  function evict() {
-    var sum = 0, now = shownFile(evItem());
+  /** รวมเกิน KEEP_BYTES คืนไฟล์ที่ไม่ได้ดูนานที่สุดก่อน · want = ไฟล์ที่คิวเบื้องหลังต้องใช้ ไม่คืน (ไม่เช่นนั้นจะโหลดซ้ำวนไป) */
+  function evict(want) {
+    var sum = 0, now = shownFile(evItem()), first = function (k) { return want[k] ? 1 : 0; };
     Object.keys(P.files).filter(function (k) { return P.files[k].state === 'ok'; })
-      .sort(function (a, b) { return P.files[b].used - P.files[a].used; })
+      .sort(function (a, b) { return first(b) - first(a) || P.files[b].used - P.files[a].used; })
       .forEach(function (k) {
         sum += P.files[k].size || 0;
-        if (sum > KEEP_BYTES && k !== now && !P.files[k].reading) drop(k);
+        if (sum > KEEP_BYTES && !want[k] && k !== now && !P.files[k].reading) drop(k);
       });
   }
   Staff.onReset(function () { clearTimeout(P.timer); clearTimeout(P.fileTimer); revokeAll(); P = blank(); });
@@ -291,24 +292,60 @@ var Score = (function () {
     return (ext || 'ไฟล์').toUpperCase().slice(0, 4);
   };
   function sizeTxt(kb) { return kb >= 1024 ? fmt.d1(kb / 1024) + ' MB' : fmt.n(Math.max(1, Math.round(kb))) + ' KB'; }
-  /** ไฟล์จากเซิร์ฟเวอร์เป็น blob ในหน้า (กดดูและดาวน์โหลดพร้อมกันใช้คำตอบเดียวกัน) */
-  function loadFile(fid) {
-    var f = P.files[fid], my = P.req;
-    if (f && f.state !== 'err') { f.used = ++P.tick; return f.wait; }
-    var x = P.files[fid] = { state: 'loading', used: ++P.tick };
-    x.wait = Staff.call('apiReviewFile', P.id, fid).then(function (r) {
-      if (my !== P.req) return null;
+  /** ไฟล์จากเซิร์ฟเวอร์เป็น blob ในหน้า (กดดูและดาวน์โหลดพร้อมกันใช้คำตอบเดียวกัน) · bg = คิวเบื้องหลังโหลดไว้ ผู้ใช้ยังไม่ได้เปิด
+      ไฟล์ผูกกับ P.files ไม่ใช่ P.req: กด "โหลดข้อมูลล่าสุด" ระหว่างรอแล้วไฟล์ยังใช้ได้ ไม่ค้างเป็นกำลังโหลด (KBS-143) */
+  function loadFile(fid, bg) {
+    var page = P, f = P.files[fid];
+    if (f && f.state !== 'err') { f.used = ++P.tick; if (!bg) f.bg = false; return f.wait; }
+    var x = P.files[fid] = { id: fid, state: 'loading', used: ++P.tick, bg: !!bg };
+    x.wait = Staff.read('apiReviewFile', P.id, fid).then(function (r) {
+      if (page.files[fid] !== x) return null;
       x.blob = new Blob([PdfView.bytesOf(r.b64)], { type: r.mime });
       x.url = URL.createObjectURL(x.blob); x.mime = r.mime; x.name = r.name; x.preview = r.preview; x.size = r.size;
       x.state = 'ok';
-      evict();
       return x;
     }).catch(function (e) {
-      if (e.stale || my !== P.req) return null;
+      if (e.stale || page.files[fid] !== x) return null;
       x.state = 'err'; x.msg = e.message || 'เปิดไฟล์ไม่ได้';
       return x;
     });
+    x.wait.then(preload);
     return x.wait;
+  }
+
+  /* ---------------- โหลดไฟล์ของทั้งคำขอไว้เบื้องหลัง (KBS-143) ---------------- */
+  /** ไฟล์ที่แสดงในหน้าได้ทั้งคำขอ: ข้อที่ดูอยู่ (ไฟล์ที่แสดงอยู่มาก่อน) → ข้อถัดไปจนหมด → ภาพประกอบ → วนกลับมาข้อแรก */
+  function queue() {
+    var stops = flat().map(function (x) { return x.it; }).concat({ id: PHOTOS, files: P.data.criteria.photos || [] });
+    var at = P.idx < 0 ? stops.length - 1 : P.idx, now = shownFile(evItem()), out = [];
+    stops.slice(at).concat(stops.slice(0, at)).forEach(function (it) {
+      filesOf(it).forEach(function (x) {
+        if (slotOf(x.slot).show && canShow(x.f.name)) out[x.f.id === now ? 'unshift' : 'push'](x.f);
+      });
+    });
+    return out;
+  }
+  /** เติมคิวให้ครบ MAX_BUSY · รวมถึง KEEP_BYTES แล้วหยุด ไปต่อเมื่อเปลี่ยนข้อ · ไฟล์ที่ไม่สำเร็จไม่วนโหลดเอง (ลองใหม่เมื่อไปถึงข้อนั้น — autoShow) */
+  function preload() {
+    if (!P.data || filesLocked()) return;
+    var want = {}, sum = 0, busy = Object.keys(P.files).filter(function (k) { return P.files[k].state === 'loading'; }).length;
+    P.full = queue().some(function (f) {
+      sum += f.sizeKb * 1024;
+      if (sum > KEEP_BYTES) return true;
+      want[f.id] = true;
+      if (!P.files[f.id] && busy < MAX_BUSY) { busy++; loadFile(f.id, true); }
+      return false;
+    });
+    evict(want);
+    var el = document.getElementById('sc-load');
+    if (el) { el.textContent = loadText(); el.hidden = !el.textContent; }
+  }
+  function loadText() {
+    var all = filesLocked() ? [] : queue(), n = { ok: 0, err: 0 };
+    all.forEach(function (f) { var x = P.files[f.id]; if (x && x.state in n) n[x.state]++; });
+    if (!all.length) return '';
+    return (n.ok === all.length ? 'ไฟล์พร้อมดูครบ ' + fmt.n(n.ok) + ' ไฟล์' : 'โหลดไฟล์แล้ว ' + fmt.n(n.ok) + '/' + fmt.n(all.length)) +
+      (P.full ? ' · ที่เหลือโหลดเมื่อไปถึงข้อนั้น' : '') + (n.err ? ' · ไม่สำเร็จ ' + fmt.n(n.err) + ' ไฟล์' : '');
   }
   function isPdf(f) { return f.state === 'ok' && f.mime === 'application/pdf'; }
   /** อ่าน PDF ก่อนแสดงในหน้า (KBS-124) · ตัวอ่านเคยโหลดไม่สำเร็จ → กดดูอีกครั้งคือลองใหม่ */
@@ -316,9 +353,9 @@ var Score = (function () {
     if (f.pages || f.no && !f.noLib) return Promise.resolve();
     if (f.reading) return f.reading;
     if (f.noLib) { PdfView.retry(); f.no = ''; f.noLib = false; }
-    var my = P.req, end = function () { f.reading = null; };
+    var page = P, end = function () { f.reading = null; };
     f.reading = f.blob.arrayBuffer().then(function (buf) { return PdfView.read(f, new Uint8Array(buf), 'ในหน้านี้'); }).then(function () {
-      if (my !== P.req && f.doc) f.doc.destroy(); // ออกจากคำขอนี้ไประหว่างอ่าน
+      if (page.files[f.id] !== f && f.doc) f.doc.destroy(); // ออกจากคำขอนี้ไประหว่างอ่าน
     });
     f.reading.then(end, end);
     return f.reading;
@@ -360,14 +397,14 @@ var Score = (function () {
     var first = show.filter(function (x) { return KIND(x.f.name) !== 'AI'; })[0] || show[0] || all[0];
     return first ? first.f.id : '';
   }
-  /** เปิดหลักฐานของข้อให้เลย (KBS-135) · รอครู่หนึ่งก่อนโหลด เผื่อกำลังไล่ผ่านหลายข้อ */
+  /** เปิดหลักฐานของข้อให้เลย (KBS-135) · โหลดไว้แล้วเปิดทันที ยังไม่มีรอครู่หนึ่งก่อนแซงคิว เผื่อกำลังไล่ผ่านหลายข้อ */
   function autoShow() {
     clearTimeout(P.fileTimer);
     if (!document.getElementById('sc-evf') || filesLocked()) return;
     var it = evItem(), fid = shownFile(it), f = P.files[fid], meta = fid && fileMeta(fid);
     if (!meta || !canShow(meta.name)) return;
-    if (f && (f.state === 'err' || f.state === 'ok' && (!isPdf(f) || f.pages || f.no))) return;
-    P.fileTimer = setTimeout(function () { showFile(it.id, fid, true); }, FILE_DELAY);
+    if (f && (f.state === 'err' && !f.bg || f.state === 'ok' && (!isPdf(f) || f.pages || f.no))) return;
+    P.fileTimer = setTimeout(function () { showFile(it.id, fid, true); }, f && f.state === 'ok' ? 0 : FILE_DELAY);
   }
   function downloadFile(fid) {
     loadFile(fid).then(function (f) {
@@ -382,7 +419,9 @@ var Score = (function () {
     var fid = shownFile(it), meta = fid && fileMeta(fid);
     if (!meta) return '';
     var all = filesOf(it), at = all.map(function (x) { return x.f.id; }).indexOf(fid), photos = it.id === PHOTOS;
-    var f = P.files[fid] || { state: canShow(meta.name) ? 'loading' : 'no' }, pdf = isPdf(f);
+    var f = P.files[fid];
+    if (!f || f.state === 'err' && f.bg) f = { state: canShow(meta.name) ? 'loading' : 'no' }; // โหลดเบื้องหลังไม่สำเร็จ → autoShow กำลังจะลองใหม่
+    var pdf = isPdf(f);
     var step = function (id, d, label) {
       var to = all[at + d];
       return '<button class="btn btn-sm btn-ghost" type="button" id="' + id + '" aria-label="' + label + '"' + (to ? ' data-fgo="' + esc(to.f.id) + '"' : ' disabled') + '>' + (d < 0 ? Staff.icon('chevron-left', 16) : '') + '<span>' + label.replace('ไฟล์', '') + '</span>' + (d > 0 ? Staff.icon('chevron-right', 16) : '') + '</button>';
@@ -666,10 +705,11 @@ var Score = (function () {
     var lock = st === 'done' ? '<span class="pill r-pill st-done">' + Staff.icon('lock', 16) + ' ส่งผลแล้ว</span>' : st === 'withdraw' ? '<span class="pill r-pill st-wd">ขอถอนตัวแล้ว</span>' :
       oq ? '<span class="pill r-pill st-wait">รอเอกสารเพิ่ม · ครบกำหนด ' + esc(fmt.dateShort(oq.due)) + '</span>' : Review.pill(st);
     var due = d.due && d.due.due ? '<span class="sc-due">ครบกำหนด <b>' + esc(fmt.date(d.due.due)) + '</b>' + (d.due.daysLeft < 0 ? ' <span class="pill pill-stale">' + Staff.icon('alert-triangle', 16) + ' เลยกำหนด</span>' : '') + '</span>' : '';
-    var s = saveText();
+    var s = saveText(), files = loadText();
     return '<div class="s-card sc-head"><div class="sc-head-1"><button class="btn btn-sm btn-ghost" type="button" id="sc-back">' + Staff.icon('chevron-left', 16) + esc(P.from === 'assign' ? 'มอบหมายงาน' : P.from === 'manage' ? 'จัดการคำขอ' : P.from === 'progress' ? (Staff.S.me && Staff.S.me.role === 'reviewer' ? 'ความคืบหน้าของฉัน' : 'ติดตามการให้คะแนน') : 'งานของฉัน') + '</button>' +
       '<h1>คำขอ <span class="tnum">' + esc(d.app.id) + '</span></h1>' + Review.awardCell(d.app.award) +
       '<span class="r-sub">' + esc(productLabel[d.app.product] || d.app.product || '') + '</span>' + lock + '<span class="grow"></span>' + due +
+      '<span id="sc-load" class="sc-load tnum"' + (files ? '' : ' hidden') + '>' + files + '</span>' +
       '<span id="sc-save" class="sc-save ' + s.cls + '" aria-live="polite"><span class="t">' + saveLabel(s) + '</span> <button class="btn btn-sm btn-ghost" type="button" id="sc-retry"' + (showRetry() ? '' : ' hidden') + '>ลองอีกครั้ง</button></span></div></div>' +
       (P.conflict ? '<div class="s-error sc-conflict" role="alert"><span>' + conflictText() + ' ระบบไม่ได้บันทึกสิ่งที่คุณทำครั้งล่าสุด — โหลดข้อมูลล่าสุดแล้วตรวจอีกครั้งก่อนแก้ต่อ</span><button class="btn btn-sm" type="button" id="sc-reload">โหลดข้อมูลล่าสุด</button></div>' : '') +
       (!d.canEdit && st === 'done' ? '<p class="s-msg sc-locked">' + Staff.icon('lock', 16) + ' ส่งผลคะแนนแล้ว — อ่านอย่างเดียว' + (isAdmin() ? ' · ผู้ดูแลปลดล็อกได้ (ต้องใส่เหตุผล)' : ' · ถ้าต้องแก้ ติดต่อผู้ดูแลให้ปลดล็อก') + '</p>' : '') +
@@ -788,7 +828,7 @@ var Score = (function () {
     else body = '<div id="sc-top">' + headHtml() + '</div><div id="sc-tabs-slot">' + tabs() + '</div><div id="sc-body">' + (P.idx < 0 ? reviewHtml() : itemHtml()) + '</div>';
     Staff.shell('<div class="sc-page">' + body + '</div>');
     bind();
-    if (P.data) autoShow();
+    if (P.data) { autoShow(); preload(); }
   }
   /** วาดส่วนที่เปลี่ยนหลังบันทึก โดยไม่ล้างช่องที่กำลังพิมพ์ */
   function redrawSoft() {
@@ -1225,6 +1265,7 @@ var Score = (function () {
       var all = flat(), first = -1;
       for (var i = 0; i < all.length; i++) if (!saved(all[i].it.id)) { first = i; break; }
       P.idx = d.review.status === 'done' ? -1 : first < 0 ? -1 : first;
+      if (!filesLocked() && queue().some(function (f) { return /^(PDF|AI)$/.test(KIND(f.name)); })) PdfView.warm();
       draw();
     }).catch(function (e) {
       if (e.stale || page !== P || my !== P.req) return;
