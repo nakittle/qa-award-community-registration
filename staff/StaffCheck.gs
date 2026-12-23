@@ -155,6 +155,7 @@ function checkSettings_(p) {
   });
   ['passScore', 'passScoreB'].forEach(function (k) { if (used[k] > 100) p.warn(k + ' เกิน 100 — จะไม่มีคำขอใดได้รางวัล'); });
   if (due.dueInvalid) p.warn('reviewDueDate อ่านเป็นวันที่ไม่ได้ — พิมพ์แบบ 2027-05-31 หรือ 31/05/2570');
+  if (parseSettingDate_(getSetting_('docRequestLastDate', '')) === null) p.warn('docRequestLastDate อ่านเป็นวันที่ไม่ได้ — ตอนนี้ไม่มีวันสุดท้ายของการส่งเอกสารเพิ่ม พิมพ์แบบ 2027-02-21 หรือ 21/02/2570');
   if (checkOddBool_(getSetting_('reviewNoteBelowSelf', ''))) p.warn('reviewNoteBelowSelf อ่านไม่ออก — ระบบถือว่า FALSE (ไม่บังคับใส่ความเห็น)');
 
   var sh = staffSs_().getSheetByName(SHEET_SETTINGS);

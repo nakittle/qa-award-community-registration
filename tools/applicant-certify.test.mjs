@@ -57,7 +57,7 @@ test('KBS-130 ผลของข้อ 1.4: ยังไม่ตอบ = ยั
   }
 });
 
-test('KBS-136 เลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่บังคับ อาหารและสมุนไพรยังบังคับ', () => {
+test('KBS-140 เลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่ต้องกรอก อาหารและสมุนไพรยังบังคับ', () => {
   const C = setup();
   const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], missingFields: [], disqualify: [], missingRequiredFiles: [] };
   const probs = (ap) => [...C.submitProblems_(C.QA_AWARDS.annual, { applicant: ap, consent: true }, sum)];
@@ -68,7 +68,11 @@ test('KBS-136 เลขที่ใบอนุญาตสถานที่ผ
   }
   assert.ok(probs({ ...AP, productType: 'food', siteLicense: '' }).some((p) => one.test(p)));
   assert.ok(probs({ ...AP, productType: 'herb', herbForm: 'external', siteLicense: '' }).some((p) => one.test(p)));
-  assert.equal(C.qaApplicantOptional('siteLicense', {}), false, 'ยังไม่เลือกประเภท = ยังบังคับ');
+  assert.equal(C.qaApplicantHidden('siteLicense', {}), false, 'ยังไม่เลือกประเภท = ยังถาม');
+  // กรอกไว้ก่อนเปลี่ยนประเภท: ไม่เก็บค่าที่หน้าเว็บไม่แสดงแล้ว
+  const kept = (productType) => C.cleanData_(C.QA_AWARDS.annual, { applicant: { ...AP, productType, siteLicense: '12-1-1' } }).applicant.siteLicense;
+  for (const t of ['cosmetic', 'hazard']) assert.equal(kept(t), '', t);
+  for (const t of ['food', 'herb']) assert.equal(kept(t), '12-1-1', t);
 });
 
 test('KBS-136 ไฟล์ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่แนบก็ผ่านข้อคุณสมบัติ · ไฟล์อื่นของข้อยังบังคับ', () => {
@@ -89,7 +93,7 @@ test('KBS-136 ไฟล์ใบอนุญาตสถานที่ผลิ
     assert.deepEqual([...byType].map((f) => f.key), [slot], key);
   }
   // หน้าเว็บได้ฟังก์ชันชุดเดียวกัน
-  assert.match(C.sharedJs_(), /function qaApplicantOptional/);
+  assert.match(C.sharedJs_(), /function qaApplicantHidden/);
   assert.match(C.sharedJs_(), /function qaSlotState/);
 });
 
@@ -109,5 +113,6 @@ test('KBS-96 หน้าฟอร์ม: ข้อความช่องส�
   const js = read('src/js_form.html');
   assert.match(js, /label: 'ชื่อสถานประกอบการ \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
   assert.match(js, /label: 'ที่ตั้งสถานที่ผลิต \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
-  assert.match(js, /key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true, hint: 'เครื่องสำอางและวัตถุอันตรายไม่บังคับ' }/); // KBS-136
+  assert.match(js, /key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true }/);
+  assert.match(js, /APPLICANT_FIELDS\.filter\(function \(f\) \{ return !qaApplicantHidden\(f\.key, ap\(\)\); \}\)/); // KBS-140
 });

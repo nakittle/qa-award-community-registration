@@ -123,7 +123,8 @@
   async function fillApplicant(productType, herbForm) {
     click('input[data-ap="productType"][value="' + productType + '"]');
     if (herbForm) { await waitFor(function () { return $('input[data-ap="herbForm"]'); }, 'ตัวเลือกสมุนไพร'); click('input[data-ap="herbForm"][value="' + herbForm + '"]'); }
-    Object.keys(APPLICANT).forEach(function (k) { type('[data-ap="' + k + '"]', APPLICANT[k]); });
+    var ap = { productType: productType };
+    Object.keys(APPLICANT).forEach(function (k) { if (!qaApplicantHidden(k, ap)) type('[data-ap="' + k + '"]', APPLICANT[k]); });
   }
   /** คำ (คั่นด้วยช่องว่าง) ที่เบราว์เซอร์ตัดขึ้นบรรทัดใหม่กลางคำ */
   function brokenWords(el) {
@@ -384,15 +385,13 @@
     clearToast();
   });
 
-  test('KBS-136 เลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่บังคับ เลือกอาหารหรือสมุนไพรแล้วบังคับ', async function () {
-    var field = function () { return $('[data-ap="siteLicense"]').closest('.field'); };
+  test('KBS-140 เลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่มีช่องให้กรอก เลือกอาหารหรือสมุนไพรแล้วกลับมาบังคับ', async function () {
     var pick = async function (t) { click('input[data-ap="productType"][value="' + t + '"]'); await waitFor(function () { return $('input[data-ap="productType"][value="' + t + '"]').checked; }, 'เลือก ' + t); };
     for (var t of ['cosmetic', 'hazard', 'food', 'herb']) {
       await pick(t);
-      var must = t === 'food' || t === 'herb';
-      assert(!!field().querySelector('.req') === must, t + ': เครื่องหมายบังคับไม่ตรง');
-      assert(($('[data-ap="siteLicense"]').getAttribute('aria-required') === 'true') === must, t + ': aria-required ไม่ตรง');
-      assert(/เครื่องสำอางและวัตถุอันตรายไม่บังคับ/.test(field().textContent), t + ': ไม่มีคำแนะนำใต้ช่อง');
+      var must = t === 'food' || t === 'herb', inp = $('[data-ap="siteLicense"]');
+      assert(!!inp === must, t + ': ช่องเลขที่ใบอนุญาตต้อง' + (must ? 'มี' : 'ไม่มี'));
+      if (must) assert(inp.getAttribute('aria-required') === 'true' && inp.closest('.field').querySelector('.req'), t + ': ต้องเป็นช่องบังคับ');
       var st = qaSlotState(App.award('annual').sections[0].items[1].files[0], { productType: t }, {});
       assert(st.must === must && st.show === must, t + ': ช่องไฟล์ใบอนุญาตสถานที่ผลิต');
     }
@@ -750,6 +749,8 @@
 
   test('KBS-51 ขอเอกสารเพิ่มเติม: แถบเหลือง · แนบเฉพาะข้อที่ขอ · ลบได้เฉพาะไฟล์ใหม่ · ส่งกลับแล้วเป็นตรวจเอกสาร', async function () {
     // จำลองระบบเจ้าหน้าที่ขอเอกสาร (แท็บ "ขอเอกสารเพิ่ม" ใน Sheet เดียวกัน)
+    var last = function (v) { return fetch('/admin/setting', { method: 'POST', body: new URLSearchParams({ key: 'docRequestLastDate', value: v }) }); };
+    await last('31/12/2590');
     await sleep(1100); // ภาพเพิ่งแนบก่อนส่งใบสมัคร: ให้เวลาขอเป็นคนละวินาที ภาพเดิมจึงไม่นับเป็นไฟล์ส่งเพิ่ม (KBS-111)
     await fetch('/admin/docreq', { method: 'POST', body: new URLSearchParams({ id: annualId, items: '1.2, 2.1, 4.1', message: 'ขอภาพถ่ายพื้นที่บรรจุเพิ่มเติม', due: '2026-12-31' }) });
     await login(EMAIL);
@@ -774,6 +775,16 @@
     click('[data-ask-item="2.1"]');
     await waitFor(function () { return $('[data-item="2.1"] [data-up]'); }, 'ลิงก์ไปข้อ 2.1');
     assert(/ขอเอกสารเพิ่มเติม/.test(text('#doc-req')), 'ทุกขั้นตอนมีแถบขอเอกสาร');
+    // พ้นวันสุดท้าย (KBS-140): เห็นข้อความแทนปุ่ม แนบไม่ได้ · เลื่อนวันแล้วแนบต่อได้
+    await last('01/01/2560');
+    await backToList();
+    click('[data-open="' + annualId + '"]');
+    await waitFor(function () { return $('#doc-req'); }, 'เปิดใบสมัครหลังพ้นวันสุดท้าย', 12000);
+    assert(/พ้นกำหนดส่งเอกสารเพิ่มเติมแล้ว/.test(text('#doc-req')) && !$('#doc-return') && !$('[data-up]') && !$('[data-del]'), 'พ้นวันสุดท้ายแล้วต้องแนบ ลบ หรือส่งไม่ได้: ' + text('#doc-req'));
+    await last('31/12/2590');
+    await backToList();
+    click('[data-open="' + annualId + '"]');
+    await waitFor(function () { return $('#doc-return'); }, 'เลื่อนวันสุดท้ายแล้วส่งได้อีก', 12000);
     // ขอภาพใหม่ที่ข้อ 4.1 (KBS-139): เปิดเฉพาะช่องที่ใช้กับใบนี้ของข้อนั้น
     click('[data-ask-item="4.1"]');
     await waitFor(function () { return $('[data-item="4.1"] [data-up]'); }, 'ลิงก์ไปข้อ 4.1');
@@ -918,6 +929,8 @@
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#sample-ack'); }, 'ช่องรับทราบการส่งผลิตภัณฑ์');
     var box = text('#sample-ship');
+    assert(/ภายในวันที่ 12 กุมภาพันธ์ 2570/.test(box) && /วันหมดอายุสั้นยังไม่ต้องส่ง โปรดติดต่อ/.test(box), 'ต้องบอกวันสุดท้ายและผู้ติดต่อของผลิตภัณฑ์หมดอายุสั้น (KBS-140): ' + box);
+    assert(/แจ้งสำนักงานสาธารณสุขจังหวัด/.test(text('#step-body .pho-notice')), 'ก่อนส่งต้องบอกให้แจ้ง สสจ.');
     assert(/3 ชิ้น/.test(box) && box.indexOf(productId) >= 0 && box.indexOf(APPLICANT.productName) >= 0, 'ต้องบอกจำนวน เลขคำขอ และชื่อผลิตภัณฑ์: ' + box);
     assert(/ติวานนท์/.test(text('#sample-ship .ship-to')) && getComputedStyle($('#sample-ship .ship-to')).whiteSpace === 'pre-line', 'ที่อยู่จัดส่งแสดงตามบรรทัด');
     assert($('#sample-ack').getAttribute('aria-describedby') === 'sample-ship' && $('label[for="sample-ack"]'), 'ช่องติ๊กมี label และผูกกับคำอธิบาย');

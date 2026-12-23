@@ -227,7 +227,7 @@ test('ตัวตรวจระบบ: ไม่มีผู้ดูแล �
 
 test('ตัวตรวจระบบ: ค่าตั้งค่าที่พิมพ์ผิด (ระบบใช้ค่าเริ่มต้นแทนโดยไม่แจ้ง) บอกชื่อค่าและค่าที่ใช้จริง', async () => {
   const bad = { passScore: ['เจ็ดสิบ', /ใช้ 70/], passScoreB: ['80%', /ใช้ 80/], docRequestDays: ['90', /ใช้ 7/], staffCodesPerEmailDay: ['0', /ใช้ 5/],
-    staffCodesPerDay: ['ไม่จำกัด', /ใช้ 50/], reviewDueDate: ['31 พ.ค. 2570', /วันที่/], reviewNoteBelowSelf: ['บังคับ', /FALSE/] };
+    staffCodesPerDay: ['ไม่จำกัด', /ใช้ 50/], reviewDueDate: ['31 พ.ค. 2570', /วันที่/], docRequestLastDate: ['21 ก.พ. 70', /ไม่มีวันสุดท้าย/], reviewNoteBelowSelf: ['บังคับ', /FALSE/] };
   for (const [key, [value, re]] of Object.entries(bad)) {
     const g = await readyGas();
     g.setSetting(key, value);
@@ -238,7 +238,7 @@ test('ตัวตรวจระบบ: ค่าตั้งค่าที่
     assert.match(p.details[0], re, key);
   }
   const good = await readyGas();
-  for (const [k, v] of Object.entries({ passScore: '75', passScoreB: '85.5', docRequestDays: '14', staffCodesPerEmailDay: '20', staffCodesPerDay: '1,000', reviewDueDate: '31/05/2570', reviewNoteBelowSelf: 'FALSE' })) good.setSetting(k, v);
+  for (const [k, v] of Object.entries({ passScore: '75', passScoreB: '85.5', docRequestDays: '14', staffCodesPerEmailDay: '20', staffCodesPerDay: '1,000', reviewDueDate: '31/05/2570', docRequestLastDate: '21/02/2570', reviewNoteBelowSelf: 'FALSE' })) good.setSetting(k, v);
   const ok = part(check(good), 'ค่าตั้งค่า');
   assert.equal(ok.mark, '✓', ok.details.join('\n'));
   assert.match(ok.text, /75.*85\.5.*14 วัน.*2027-05-31/);

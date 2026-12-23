@@ -150,7 +150,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
       const keys = R.shuffle(['productType', 'chairman', 'address', 'province', 'siteLicense', 'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone']);
       const drop = keys.slice(0, R.int(1, 4));
       if (productType === 'herb' && R.chance(0.3)) drop.splice(0, drop.length, 'herbForm');
-      // เครื่องสำอางและวัตถุอันตรายไม่บังคับเลขที่ใบอนุญาตสถานที่ผลิต (KBS-136) → เว้นช่องอื่นแทน (ไม่ดึงเลขสุ่มเพิ่ม ข้อมูลชุดเดิมจึงไม่เลื่อน)
+      // เครื่องสำอางและวัตถุอันตรายไม่มีช่องเลขที่ใบอนุญาตสถานที่ผลิต (KBS-140) → เว้นช่องอื่นแทน (ไม่ดึงเลขสุ่มเพิ่ม ข้อมูลชุดเดิมจึงไม่เลื่อน)
       const at = drop.indexOf('siteLicense');
       if (at >= 0 && ['cosmetic', 'hazard'].includes(productType) && !drop.includes('productType')) drop[at] = keys.find((k) => k !== 'siteLicense' && !drop.includes(k));
       for (const k of drop) delete ap[k];
@@ -255,6 +255,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
   // ค่าตั้งค่า + รายชื่อเจ้าหน้าที่ทดสอบ
   const closeDate = addDays(endDay, closeInDays);
   g.setSetting('closeDate', closeDate);
+  g.setSetting('docRequestLastDate', addDays(endDay, 40)); // วันสุดท้ายส่งเอกสารเพิ่ม (KBS-140) ให้อยู่หลังวันของข้อมูลจำลองเสมอ
   const sh = g.sheets.get('เจ้าหน้าที่') || g.ctx.ss_().insertSheet('เจ้าหน้าที่');
   sh.appendRow(['อีเมล', 'ชื่อ', 'บทบาท', 'เขตสุขภาพที่ดูแล', 'ใช้งานอยู่', 'หมายเหตุ']);
   for (const s of STAFF_SEED) sh.appendRow([s.email, s.name, s.role, s.regions, s.active ? 'TRUE' : 'FALSE', 'ข้อมูลทดสอบ']);

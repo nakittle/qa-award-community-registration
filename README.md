@@ -70,6 +70,7 @@ npx clasp login
    · ไฟล์ PDF เกณฑ์ 4 ประเภท: อัปโหลดขึ้น Google Drive แชร์แบบ "ทุกคนที่มีลิงก์" ดูได้ แล้ววางลิงก์ที่ `criteriaPdfA` / `criteriaPdfB` / `criteriaPdfP` / `criteriaPdfE` หน้าแรกจะมีปุ่มดูและดาวน์โหลด (KBS-97) · ว่างไว้ = ไม่แสดงปุ่ม
    · แบบฟอร์มประวัติความเป็นมาและตัวอย่างที่กรอกแล้วฝังในระบบ 2 ชุด (รางวัลสถานประกอบการ A/B · รางวัลผลิตภัณฑ์ P/E) ไม่ต้องใส่ลิงก์ (KBS-114) · แถว `historyFormUrl` เดิมในแท็บตั้งค่าไม่ใช้แล้ว ลบได้
    · `sampleShipTo` ที่อยู่จัดส่งผลิตภัณฑ์ 3 ชิ้นของรางวัลผลิตภัณฑ์ (P, E) แสดงก่อนกดส่งใบสมัครและในอีเมลยืนยัน (KBS-100) · ขึ้นบรรทัดใหม่ในช่องด้วย Ctrl+Enter
+   · `sampleDueDate` วันสุดท้ายที่ส่งตัวอย่าง (12 ก.พ. 2570) · `sampleContact` ผู้ติดต่อนัดส่งผลิตภัณฑ์ที่มีวันหมดอายุสั้น (ว่าง = ใช้ `contactPhone`) · `docRequestLastDate` วันสุดท้ายที่ส่งเอกสารเพิ่มเติม (21 ก.พ. 2570)
 5. **Deploy** ใน Apps Script: Deploy > New deployment > Web app
    Execute as: **Me** · Who has access: **Anyone** → คัดลอก URL `/exec` ไปใส่ในแท็บ "ตั้งค่า" เพิ่มแถว key `applicantUrl`
 6. **ทดสอบ** เมนู **QA Award > ทดสอบระบบ** ต้องผ่านทุกข้อ แล้วทำ UAT ตาม [docs/TESTING.md](docs/TESTING.md)

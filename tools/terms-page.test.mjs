@@ -105,6 +105,41 @@ test('ข้อความตรงกับกติกาของระบ�
   assert.doesNotMatch(t, /(?<!เลข)คำขอ/, 'ฝั่งผู้สมัครใช้คำว่า ใบสมัคร (KBS-118)');
 });
 
+test('KBS-140 ข้อกำหนดบอกวันสุดท้ายของตัวอย่างและเอกสารเพิ่ม และให้แจ้ง สสจ.', () => {
+  const t = plain(page('product').html);
+  assert.match(t, /ภายในวันที่ 12 กุมภาพันธ์ 2570 ยกเว้นผลิตภัณฑ์ที่มีวันหมดอายุสั้น/);
+  assert.match(t, /ไม่เกินวันที่ 21 กุมภาพันธ์ 2570/);
+  assert.match(t, /ต้องแจ้งสำนักงานสาธารณสุขจังหวัด \(สสจ\.\) ที่สถานประกอบการตั้งอยู่/);
+});
+
+test('KBS-140 แจ้ง สสจ.: ระบุจังหวัดในใบสมัครและอีเมล · กรุงเทพมหานครไม่มี สสจ. ไม่แสดง', () => {
+  const { g } = server(), C = g.ctx;
+  assert.match(C.qaPhoNotice('น่าน'), /แจ้งสำนักงานสาธารณสุขจังหวัดน่าน \(สสจ\.\) ว่าสมัครรางวัลนี้/);
+  assert.match(C.qaPhoNotice(''), /สำนักงานสาธารณสุขจังหวัดที่สถานประกอบการตั้งอยู่/);
+  assert.equal(C.qaPhoNotice('กรุงเทพมหานคร'), '');
+  assert.match(C.sharedJs_(), /function qaPhoNotice/);
+  const body = (province) => { g.mails.length = 0; C.notifySubmitted_({ id: 'QA70-A-0001', email: EMAIL, name: 'n', province, productName: 'x', fileCount: 1 }, C.QA_AWARDS.annual, { lo: 1, hi: 1 }); return g.mails.find((m) => m.to === EMAIL).body; };
+  assert.match(body('น่าน'), /แจ้งสำนักงานสาธารณสุขจังหวัดน่าน/);
+  assert.doesNotMatch(body('กรุงเทพมหานคร'), /สาธารณสุขจังหวัด/);
+  // ทุกข้อที่ถามประวัติคดีมีข้อความนี้ และแสดงอีกครั้งก่อนส่ง
+  for (const [k, aw] of Object.entries(C.QA_AWARDS)) {
+    const its = aw.sections.flatMap((s) => [...s.items]);
+    assert.ok(its.some((it) => it.phoNotice), k);
+    assert.ok(its.filter((it) => it.phoNotice).every((it) => /คดี|ลงโทษ/.test(it.title)), k);
+  }
+  const form = read('src/js_form.html');
+  assert.match(form, /item\.phoNotice \? phoNotice\(\) : ''/);
+  assert.match(form, /phoNotice\(\) \+ sampleShip\(\)/);
+});
+
+test('KBS-140 เนื้อหาเริ่มต้น: กำหนดการจริง และ FAQ บอกว่าส่งแล้วแก้ไม่ได้', () => {
+  const { g } = server();
+  const all = JSON.stringify(g.ctx.DEFAULT_CONTENT);
+  for (const d of ['28 ธันวาคม 2569', '12 กุมภาพันธ์ 2570', '21 กุมภาพันธ์ 2570']) assert.ok(all.includes(d), d);
+  assert.doesNotMatch(all, /หากต้องการแก้ไขโปรดติดต่อ/);
+  assert.match(read('src/js_core.html'), /หรือสำนักงานสาธารณสุขจังหวัดที่สถานประกอบการตั้งอยู่/);
+});
+
 test('ขั้นตรวจทานเปิดอ่านข้อกำหนดเดิมได้ และคำรับรองไม่ขัดกับข้อกำหนด', () => {
   const form = read('src/js_form.html');
   assert.match(form, /Terms\.list\(\)/);

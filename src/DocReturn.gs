@@ -13,6 +13,15 @@ var STAGE_LABEL = { review: 'ตรวจเอกสาร', docs: 'ขอเ�
 var DOC_RETURN_NEW_MSG = 'เจ้าหน้าที่ขอเอกสารรอบใหม่แล้ว กรุณาตรวจรายการที่ขอล่าสุดก่อนกดส่ง';
 var DOC_RETURN_NONE_MSG = 'ไม่มีการขอเอกสารเพิ่มที่รอส่งอยู่ (อาจส่งแล้ว หรือเจ้าหน้าที่ยกเลิกการขอแล้ว) กรุณาโหลดหน้าใหม่';
 
+/** พ้นวันสุดท้ายที่รับเอกสารเพิ่มเติมแล้ว (docRequestLastDate รับถึง 23:59 น. — KBS-140) */
+function docReturnClosed_() {
+  var last = docRequestLast_();
+  return !!last && bkkToday_() > last;
+}
+function docReturnCheckOpen_() {
+  if (docReturnClosed_()) throw new Error('พ้นกำหนดส่งเอกสารเพิ่มเติมแล้ว (วันสุดท้าย ' + thaiDateText_(docRequestLast_()) + ') คณะทำงานจะพิจารณาจากเอกสารที่มี');
+}
+
 function reviewSheets_() {
   var ss = ss_();
   return { reviews: ss.getSheetByName(SHEET_REVIEWS), docs: ss.getSheetByName(SHEET_DOC_REQ), log: ss.getSheetByName(SHEET_REVIEW_LOG) };
@@ -91,7 +100,7 @@ function docReqNewFiles_(appId, req, files) {
 
 /**
  * ข้อมูลพิจารณาสำหรับหน้าคำขอ (apiGetApp) — ไม่มีคะแนน ไม่มีชื่อ/อีเมลกรรมการ
- * {stage, request: {items, message, due, overdue, at} | null, newFiles: [fileId]}
+ * {stage, request: {items, message, due, overdue, closed, at} | null, newFiles: [fileId]}
  */
 function appReview_(o) {
   if (o.status !== STATUS_SUBMITTED) return { stage: '', request: null, newFiles: [] };
@@ -105,7 +114,7 @@ function appReview_(o) {
     var q = open.obj, due = docReqDay_(q.due);
     return {
       stage: 'docs',
-      request: { items: docReqItems_(q.items), message: String(q.message || ''), due: due, overdue: !!due && due < bkkToday_(), at: String(q.at || '') },
+      request: { items: docReqItems_(q.items), message: String(q.message || ''), due: due, overdue: !!due && due < bkkToday_(), closed: docReturnClosed_(), at: String(q.at || '') },
       newFiles: docReqNewFiles_(o.id, q).map(function (f) { return f.fileId; })
     };
   }
@@ -117,6 +126,7 @@ function appReview_(o) {
 function docReqUploadCheck_(obj, slot) {
   var open = docReqOpen_(docReqRows_(reviewSheetsToWrite_().docs, obj.id));
   if (!open) throw new Error('ใบสมัครนี้ส่งแล้ว แนบไฟล์เพิ่มไม่ได้');
+  docReturnCheckOpen_();
   if (docReqItems_(open.obj.items).indexOf(String(slot.item)) < 0) {
     throw new Error('แนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ (' + docReqLabels_(docReqItems_(open.obj.items)) + ')');
   }
@@ -129,6 +139,7 @@ function docReqUploadCheck_(obj, slot) {
 function docReqDeleteCheck_(obj, rec) {
   var open = docReqOpen_(docReqRows_(reviewSheetsToWrite_().docs, obj.id));
   if (!open || !docReqNewFiles_(obj.id, open.obj, [rec]).length) throw new Error('ใบสมัครนี้ส่งแล้ว ลบไฟล์เดิมไม่ได้ (ลบได้เฉพาะไฟล์ที่เพิ่งแนบเพิ่ม)');
+  docReturnCheckOpen_();
 }
 
 /** เขียนเซลล์เดียว (ข้อความ) — ไม่เขียนทั้งแถว เพราะระบบเจ้าหน้าที่อาจเขียนแถวเดียวกันพร้อมกัน */
@@ -146,6 +157,7 @@ function apiDocReturn_(token, id, reqAt) {
     var t = reviewSheetsToWrite_();
     var open = docReqOpen_(docReqRows_(t.docs, id));
     if (!open) throw new Error(DOC_RETURN_NONE_MSG);
+    docReturnCheckOpen_();
     // reqAt = เวลาของรอบที่หน้าเว็บแสดงอยู่: หน้าจอเก่าต้องไม่ปิดรอบใหม่ที่ยังแนบไม่ครบ (KBS-94)
     if (reqAt && String(reqAt) !== String(open.obj.at || '')) throw new Error(DOC_RETURN_NEW_MSG);
     var added = docReqNewFiles_(id, open.obj);
