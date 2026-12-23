@@ -51,7 +51,7 @@ function draft(g, t, applicant = APPLICANT) {
 /** คำขอประจำปีที่พร้อมส่ง */
 function ready(g, t, applicant = APPLICANT) {
   const id = draft(g, t);
-  const data = { applicant, answers: ANSWERS, consent: true };
+  const data = { applicant, answers: ANSWERS, consent: true, sampleAck: true };
   attachRequired(g.ctx, 'annual', data, (...f) => g.call('apiUpload', t, id, ...f));
   save(g, t, id, data);
   return { id, data };

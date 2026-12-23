@@ -424,10 +424,22 @@
 
   test('ข้อมูลผู้สมัคร: สมุนไพรต้องถามรูปแบบ และบันทึกอัตโนมัติถึงเซิร์ฟเวอร์', async function () {
     await fillApplicant('herb', 'internal');
+    // KBS-144: เลขสารบบอยู่คู่ชื่อผลิตภัณฑ์แต่ละอันดับ บังคับเมื่อกรอกชื่อ
+    var regMark = function (k) { var m = $('[data-req-of="' + k + '"]'); return m && !m.hidden; };
+    assert($('#ap-productRegNo2') && !regMark('productRegNo2'), 'ยังไม่กรอกชื่ออันดับ 2 เลขสารบบไม่บังคับ');
     type('[data-ap="productName2"]', 'น้ำพริกตาแดง');
+    assert(regMark('productRegNo2') && $('#ap-productRegNo2').getAttribute('aria-required') === 'true', 'กรอกชื่ออันดับ 2 แล้วเลขสารบบบังคับ');
+    var order = $$('[data-ap]').map(function (el) { return el.getAttribute('data-ap'); }).filter(function (k) { return /^(productName|productRegNo)/.test(k); });
+    assert(order.join() === 'productName,productRegNo,productName2,productRegNo2,productName3,productRegNo3', 'ชื่อและเลขสารบบเรียงคู่กัน: ' + order.join());
+    type('[data-ap="productRegNo2"]', '12-1-00001-2-0002');
+    // เบอร์โทรศัพท์: พิมพ์ได้เฉพาะตัวเลขและ -
+    type('[data-ap="phone"]', '081-234 5678 ต่อ');
+    assert($('#ap-phone').value === '081-2345678' && $('#ap-phone').type === 'tel', 'ตัดตัวอักษรอื่นออก: ' + $('#ap-phone').value);
+    type('[data-ap="phone"]', APPLICANT.phone);
+    assert(/วันที่จัดตั้ง \/ ได้รับอนุญาต/.test(text('#step-body')) && !/ครั้งแรก/.test(text('#step-body')), 'ตัดคำว่าครั้งแรก');
     await saved();
     var r = await server('apiGetApp', tok(EMAIL), annualId);
-    assert(r.data.applicant.productName2 === 'น้ำพริกตาแดง', 'ผลิตภัณฑ์อันดับ 2 ไม่ถูกบันทึก');
+    assert(r.data.applicant.productName2 === 'น้ำพริกตาแดง' && r.data.applicant.productRegNo2 === '12-1-00001-2-0002', 'ผลิตภัณฑ์อันดับ 2 ไม่ถูกบันทึก');
     assert(r.data.applicant.name === APPLICANT.name, 'ชื่อไม่ถูกบันทึก');
     assert(r.data.applicant.phone === '0812345678', 'เบอร์โทรเพี้ยน: ' + r.data.applicant.phone);
     assert(r.data.applicant.herbForm === 'internal', 'รูปแบบสมุนไพรไม่ถูกบันทึก');
@@ -642,9 +654,10 @@
     assert(document.activeElement === $('[data-none="3.4"]') && $('[data-none="3.4"]').checked, 'โฟกัสยังอยู่ที่ตัวเลือกเดิม');
     $$('input[data-opt="3.4"]').forEach(function (i) { i.click(); });
     assert(pill('3.4') === '6 / 6' && !$('[data-none="3.4"]').checked, 'ติ๊กรายการแล้ว "ไม่มีข้อมูล" ต้องหลุด');
-    click('[data-none="3.3"]');
-    assert(pill('3.3') === '0 / 3' && $('[data-calc="3.3"][data-key="total"]').disabled, 'ข้อคำนวณเลือกไม่มีข้อมูล ช่องตัวเลขปิด: ' + pill('3.3'));
-    click('[data-none="3.3"]');
+    // KBS-144: 3.3 ไม่มีตัวเลือก "ไม่มีข้อมูล" · ตัวอย่างในช่องกรอก 13 / 10
+    assert(!$('[data-none="3.3"]'), 'ข้อ 3.3 ต้องไม่มีตัวเลือกไม่มีข้อมูล');
+    assert($('[data-calc="3.3"][data-key="total"]').placeholder === 'เช่น 13' && $('[data-calc="3.3"][data-key="passed"]').placeholder === 'เช่น 10', 'ตัวอย่างในช่องกรอก 3.3');
+    assert(/จำนวนผลิตภัณฑ์ที่มีผลวิเคราะห์ผ่านมาตรฐาน/.test(text('[data-item="3.3"]')), 'ชื่อช่องผลวิเคราะห์');
     type('[data-calc="3.3"][data-key="total"]', '3'); type('[data-calc="3.3"][data-key="passed"]', '2');
     assert(/66\.7/.test(text('[data-calc-out="3.3"]')), 'ต้องคำนวณร้อยละ 66.7');
     assert(pill('3.3') === '2 / 3', 'ข้อ 3.3 ต้องได้ 2');
@@ -692,11 +705,14 @@
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#submit'); }, 'หน้าตรวจทาน');
     var links = $$('[data-step-link]').filter(function (a) { return /^ข้อ 4\.1 .*ยังไม่ได้แนบไฟล์/.test(a.textContent); });
-    assert(links.length === 6, 'ต้องแจ้งแบบฟอร์มประวัติและภาพ 5 ช่องที่ยังไม่แนบ: ' + text('.notice.red'));
+    assert(links.length === 7, 'ต้องแจ้งแบบฟอร์มประวัติ โลโก้ และภาพ 5 ช่องที่ยังไม่แนบ: ' + text('.notice.red'));
     links[0].click();
     await waitFor(function () { return $(box('ph-product')) && $(box('4.1a')); }, 'คลิกแล้วไปข้อ 4.1');
     assert(/เศรษฐกิจ/.test(text('.step.on')), 'ต้องอยู่ขั้นเศรษฐกิจ: ' + text('.step.on'));
-    assert(must($(box('4.1a'))) && !must($(box('4.1b'))), 'แบบฟอร์มประวัติจำเป็น โลโก้ไม่บังคับ');
+    assert(must($(box('4.1a'))) && must($(box('4.1b'))), 'แบบฟอร์มประวัติและโลโก้จำเป็น (KBS-144)');
+    assert($('input[data-up="4.1b"]').accept === '.jpg,.jpeg,.png', 'โลโก้รับเฉพาะรูป');
+    attach('4.1b', [png('โลโก้.png')]);
+    await waitFor(function () { return !$('.uploading') && $$(box('4.1b') + ' .file').length === 1; }, 'แนบโลโก้', 20000);
     attach('4.1a', [pdf('ประวัติ.pdf')]);
     await waitFor(function () { return !$('.uploading') && $$(box('4.1a') + ' .file').length === 1; }, 'แนบแบบฟอร์มประวัติ', 20000);
     keys.forEach(function (k) {
@@ -721,8 +737,13 @@
     assert(/ครบถ้วนแล้ว/.test(text('#step-body')), 'ควรแจ้งว่าครบถ้วน: ' + text('.notice.red'));
     assert(/ต่ำกว่าระดับพอใช้/.test(text('#step-body')), 'ควรเตือนข้อ 2.4 ต่ำกว่าเกณฑ์');
     assert($('#submit').disabled, 'ยังไม่ติ๊กรับรอง ปุ่มต้องกดไม่ได้');
-    assert(!$('#sample-ack') && !$('#sample-ship'), 'ประเภท A ไม่ต้องรับทราบการส่งผลิตภัณฑ์ (KBS-100)');
+    assert(/คะแนนเต็ม/.test(text('#step-body thead')), 'หัวตาราง "คะแนนเต็ม"');
+    // KBS-144: A ส่งผลิตภัณฑ์อันดับ 1–3 ที่กรอก อย่างละ 1 ชิ้น
+    assert(/"น้ำพริกเผา" และ "น้ำพริกตาแดง" อย่างละ 1 ชิ้น/.test(text('#sample-ship')), 'บอกชื่อผลิตภัณฑ์ที่กรอกและจำนวน: ' + text('#sample-ship'));
     click('#consent');
+    await sleep(100);
+    assert($('#submit').disabled, 'ยังไม่ติ๊กรับทราบการส่งผลิตภัณฑ์ ปุ่มต้องกดไม่ได้');
+    click('#sample-ack');
     await waitFor(function () { return $('#submit') && !$('#submit').disabled; }, 'ปุ่มส่งเปิด');
     click('#submit');
     await waitFor(function () { return $('.modal'); }, 'กล่องยืนยันส่ง');
@@ -815,6 +836,7 @@
     assert(getComputedStyle($('[data-slot-box="ph-product2"]')).display === 'none', 'ยังไม่กรอกอันดับ 2');
     await fillApplicant('cosmetic');
     type('[data-ap="productName2"]', 'สบู่สมุนไพร');
+    type('[data-ap="productRegNo2"]', '12-1-6500000001');
     assert($$('input[data-up]').every(function (i) { return !i.disabled; }) && $('#profile-gate').hidden, 'กรอกแล้วแนบไฟล์ได้');
     assert(getComputedStyle($('[data-slot-box="ph-product2"]')).display !== 'none' && /อันดับ 2 · สบู่สมุนไพร/.test(text('[data-slot-box="ph-product2"] legend')), 'พิมพ์ชื่ออันดับ 2 แล้วช่องภาพขึ้นทันที');
     assert(must($('[data-slot-box="1b"]')) && !must($('[data-slot-box="ph-logo"]')), 'ประวัติจำเป็น โลโก้ไม่บังคับ');
@@ -929,7 +951,7 @@
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#sample-ack'); }, 'ช่องรับทราบการส่งผลิตภัณฑ์');
     var box = text('#sample-ship');
-    assert(/ภายในวันที่ 12 กุมภาพันธ์ 2570/.test(box) && /วันหมดอายุสั้นยังไม่ต้องส่ง โปรดติดต่อ/.test(box), 'ต้องบอกวันสุดท้ายและผู้ติดต่อของผลิตภัณฑ์หมดอายุสั้น (KBS-140): ' + box);
+    assert(/ภายในวันที่ 12 กุมภาพันธ์ 2570/.test(box) && /อายุการเก็บรักษาสั้น ยังไม่ต้องส่ง โปรดติดต่อ/.test(box), 'ต้องบอกวันสุดท้ายและผู้ติดต่อของผลิตภัณฑ์หมดอายุสั้น (KBS-140): ' + box);
     assert(/แจ้งสำนักงานสาธารณสุขจังหวัด/.test(text('#step-body .pho-notice')), 'ก่อนส่งต้องบอกให้แจ้ง สสจ.');
     assert(/3 ชิ้น/.test(box) && box.indexOf(productId) >= 0 && box.indexOf(APPLICANT.productName) >= 0, 'ต้องบอกจำนวน เลขคำขอ และชื่อผลิตภัณฑ์: ' + box);
     assert(/ติวานนท์/.test(text('#sample-ship .ship-to')) && getComputedStyle($('#sample-ship .ship-to')).whiteSpace === 'pre-line', 'ที่อยู่จัดส่งแสดงตามบรรทัด');

@@ -35,7 +35,7 @@ test('รางวัลผลิตภัณฑ์ P และ E กำหน�
   const A = g.ctx.QA_AWARDS;
   assert.equal(A.product.samples, 3);
   assert.equal(A.export.samples, 3);
-  assert.equal(A.annual.samples, undefined);
+  assert.equal(A.annual.samples, 1, 'A ส่งผลิตภัณฑ์อันดับ 1–3 อย่างละ 1 ชิ้น (KBS-144)');
   assert.equal(A.best.samples, undefined);
 });
 
@@ -74,9 +74,9 @@ test('ส่งใบสมัครผลิตภัณฑ์โดยไม�
   assert.ok(mail.body.includes(g.ctx.getSetting_('sampleShipTo', '')), 'มีที่อยู่จัดส่งจากแท็บตั้งค่า');
 });
 
-test('รางวัลสถานประกอบการไม่ต้องกดรับทราบ และอีเมลไม่พูดถึงการส่งผลิตภัณฑ์', () => {
+test('B ไม่ต้องกดรับทราบ และอีเมลไม่พูดถึงการส่งผลิตภัณฑ์', () => {
   const g = fresh();
-  const A = g.ctx.QA_AWARDS.annual;
+  const A = g.ctx.QA_AWARDS.best;
   const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], missingFields: [], disqualify: [], missingRequiredFiles: [] };
   const probs = [...g.ctx.submitProblems_(A, { applicant: AP, consent: true, answers: {} }, sum)];
   assert.ok(!probs.some((p) => /รับทราบการส่งผลิตภัณฑ์/.test(p)), probs.join(' | '));
@@ -84,8 +84,24 @@ test('รางวัลสถานประกอบการไม่ต้�
   const pp = [...g.ctx.submitProblems_(P, { applicant: AP, consent: true, answers: {} }, sum)];
   assert.ok(pp.some((p) => /รับทราบการส่งผลิตภัณฑ์/.test(p)), 'ประเภท P ต้องกดรับทราบ');
   g.mails.length = 0;
-  g.ctx.notifySubmitted_({ id: 'QA70-A-0001', email: EMAIL, name: 'n', productName: 'x', fileCount: 1 }, A, { lo: 1, hi: 1 });
-  assert.doesNotMatch(g.mails[0].body, /จำนวน 3 ชิ้น/);
+  g.ctx.notifySubmitted_({ id: 'QA70-B-0001', email: EMAIL, name: 'n', productName: 'x', fileCount: 1 }, A, { lo: 1, hi: 1 });
+  assert.doesNotMatch(g.mails[0].body, /ส่งผลิตภัณฑ์/);
+});
+
+test('KBS-144 A: กดรับทราบก่อนส่ง · ส่งผลิตภัณฑ์อันดับ 1–3 ที่กรอก อย่างละ 1 ชิ้น ทั้งในหน้าเว็บและอีเมล', () => {
+  const g = fresh(), C = g.ctx, A = C.QA_AWARDS.annual;
+  const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], missingFields: [], disqualify: [], missingRequiredFiles: [] };
+  assert.ok([...C.submitProblems_(A, { applicant: AP, consent: true, answers: {} }, sum)].some((p) => /รับทราบการส่งผลิตภัณฑ์/.test(p)));
+  const ap = { productName: 'น้ำพริก', productName2: ' แกงไตปลา ', productName3: '' };
+  assert.deepEqual([...C.qaSampleProducts(A, ap)], ['น้ำพริก', 'แกงไตปลา']);
+  assert.equal(C.qaSampleNamesText([...C.qaSampleProducts(A, ap)]) + ' ' + C.qaSampleQty(A, 2), '"น้ำพริก" และ "แกงไตปลา" อย่างละ 1 ชิ้น');
+  assert.equal(C.qaSampleNamesText(['ก', 'ข', 'ค']), '"ก", "ข" และ "ค"');
+  assert.equal(C.qaSampleQty(C.QA_AWARDS.product, 1), 'จำนวน 3 ชิ้น', 'P เดิม');
+  g.mails.length = 0;
+  C.notifySubmitted_({ id: 'QA70-A-0001', email: EMAIL, name: 'n', productName: 'น้ำพริก / แกงไตปลา', fileCount: 1, json: JSON.stringify({ applicant: ap }) }, A, { lo: 1, hi: 1 });
+  const mail = g.mails.find((m) => m.to === EMAIL);
+  assert.match(mail.subject, /โปรดส่งผลิตภัณฑ์ อย่างละ 1 ชิ้น/);
+  assert.match(mail.body, /โปรดส่งผลิตภัณฑ์ "น้ำพริก" และ "แกงไตปลา" อย่างละ 1 ชิ้น/);
 });
 
 test('KBS-140 วันสุดท้ายส่งตัวอย่างและผู้ติดต่อของผลิตภัณฑ์หมดอายุสั้นมาจากแท็บตั้งค่า', () => {

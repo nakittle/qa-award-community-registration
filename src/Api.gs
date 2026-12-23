@@ -185,8 +185,8 @@ function cleanData_(award, data) {
   var d = data || {};
   var ap = d.applicant || {};
   var cleanAp = {};
-  // A, B มีชื่อผลิตภัณฑ์อันดับ 2 และ 3 (KBS-139)
-  APPLICANT_KEYS.concat((award.moreProducts || []).map(function (f) { return f.key; })).forEach(function (k) {
+  // A, B มีชื่อผลิตภัณฑ์อันดับ 2 และ 3 (KBS-139) พร้อมเลขสารบบ (KBS-144)
+  APPLICANT_KEYS.concat(moreProductKeys_(award)).forEach(function (k) {
     if (ap[k] == null) return;
     var v = String(ap[k]).slice(0, MAXLEN_APPLICANT);
     cleanAp[k] = k === 'address' ? v : oneLine_(v); // ที่อยู่เป็นช่องหลายบรรทัดช่องเดียว
@@ -205,6 +205,11 @@ function cleanData_(award, data) {
     if (items[k]) answers[k] = cleanAnswer_(items[k], d.answers[k]);
   });
   return { applicant: cleanAp, answers: answers, consent: d.consent === true, sampleAck: d.sampleAck === true };
+}
+
+/** ช่องของผลิตภัณฑ์อันดับ 2 และ 3: ชื่อ แล้วเลขสารบบ (A, B — KBS-139, KBS-144) */
+function moreProductKeys_(award) {
+  return (award.moreProducts || []).reduce(function (out, m) { return out.concat(m.key, m.regKey || []); }, []);
 }
 
 /** การยอมรับข้อกำหนดบันทึกครั้งเดียวตอนสร้างใบสมัคร จึงใช้ค่าที่เก็บไว้เสมอ ไม่ใช้ค่าที่หน้าเว็บส่งมา (KBS-127) */
@@ -243,6 +248,7 @@ function cleanAnswer_(item, a) {
     out.checks = a.checks.slice(0, MAX_CHECKS).map(String).filter(function (c, i, arr) { return c !== 'none' && optIds.indexOf(c) >= 0 && arr.indexOf(c) === i; });
     if (out.checks.length && item.type === 'checks') delete out.choice; // ติ๊กรายการแล้ว = มีข้อมูล
   }
+  if (item.noApplicantNone && out.choice === 'none') delete out.choice;
   if (item.type === 'calc' && out.choice === 'none') return out; // ไม่มีข้อมูล = ไม่เก็บตัวเลขที่กรอกค้างไว้
   var keys = (item.fields || []).concat((item.calc && item.calc.inputs) || []).map(function (f) { return f.key; });
   if (item.type === 'level') keys.push('pct');
@@ -264,6 +270,8 @@ function applySummary_(obj, award, data, files) {
   // คอลัมน์ "ผลิตภัณฑ์" แสดงครบทุกอันดับที่กรอก (KBS-139)
   obj.productName = ['productName'].concat((award.moreProducts || []).map(function (f) { return f.key; }))
     .map(function (k) { return String(ap[k] || '').trim(); }).filter(String).join(' / ');
+  obj.productRegNo = ['productRegNo'].concat((award.moreProducts || []).map(function (f) { return f.regKey; }).filter(Boolean))
+    .map(function (k) { return String(ap[k] || '').trim(); }).filter(String).join(' / '); // KBS-144
   obj.gates = sum.gates.ok + '/' + sum.gates.total;
   obj.scoreLo = sum.lo;
   obj.scoreHi = sum.hi;
@@ -309,10 +317,14 @@ function submitProblems_(award, clean, sum) {
   var out = [];
   var missing = REQUIRED_APPLICANT.filter(function (k) { return !qaApplicantHidden(k, clean.applicant) && !String(clean.applicant[k] || '').trim(); });
   if (clean.applicant.productType === 'herb' && !clean.applicant.herbForm) missing.push('herbForm');
+  (award.moreProducts || []).forEach(function (m) { // เลขสารบบบังคับเมื่อกรอกชื่อผลิตภัณฑ์อันดับนั้น (KBS-144)
+    if (m.regKey && String(clean.applicant[m.key] || '').trim() && !String(clean.applicant[m.regKey] || '').trim()) missing.push(m.regKey);
+  });
   if (missing.length) out.push('กรอกข้อมูลผู้สมัครยังไม่ครบ (' + missing.length + ' ช่อง)');
   else if (!qaProvinceOf_(clean.applicant.province)) out.push('จังหวัดไม่อยู่ในรายการ กรุณาเลือกจังหวัดใหม่ในขั้นที่ 1');
+  else if (!qaPhoneOk(clean.applicant.phone)) out.push('เบอร์โทรศัพท์กรอกได้เฉพาะตัวเลขและเครื่องหมาย - กรุณาแก้ไขในขั้นที่ 1'); // KBS-144
   if (!clean.consent) out.push('กรุณาทำเครื่องหมายรับรองข้อมูลก่อนส่ง');
-  if (award.samples && !clean.sampleAck) out.push('กรุณาทำเครื่องหมายรับทราบการส่งผลิตภัณฑ์ ' + award.samples + ' ชิ้นก่อนส่ง');
+  if (award.samples && !clean.sampleAck) out.push('กรุณาทำเครื่องหมายรับทราบการส่งผลิตภัณฑ์ก่อนส่ง');
   if (sum.gates.ok < sum.gates.total) out.push('คุณสมบัติเบื้องต้นยังไม่ครบ: ข้อ ' + sum.gates.issues.map(function (g) { return g.id; }).join(', '));
   if (sum.invalidAnswers.length) out.push('ตัวเลขไม่ถูกต้อง (ต้องเป็นตัวเลขไม่ติดลบ ร้อยละไม่เกิน 100 จำนวนนับเป็นจำนวนเต็ม และตัวตั้งไม่เกินตัวหาร): ข้อ ' + sum.invalidAnswers.join(', '));
   if (sum.unansweredRequired.length) out.push('ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ ' + sum.unansweredRequired.join(', '));
@@ -347,14 +359,22 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
   return { submittedAt: res.obj.submittedAt, updatedAt: res.obj.updatedAt, scoreLo: res.sum.lo, scoreHi: res.sum.hi };
 }
 
-/** ส่วนของอีเมลยืนยันที่บอกให้ส่งผลิตภัณฑ์ (รางวัลผลิตภัณฑ์ P, E — KBS-100) · รางวัลอื่นไม่มี */
+/** ผลิตภัณฑ์ที่ต้องส่งของใบนี้ ตามข้อมูลที่บันทึกไว้ (KBS-144) */
+function sampleNamesOf_(obj, award) {
+  var ap = {};
+  try { ap = (JSON.parse(obj.json || '{}') || {}).applicant || {}; } catch (e) { ap = {}; }
+  var names = qaSampleProducts(award, ap);
+  return names.length ? names : [String(obj.productName || '').trim()].filter(String);
+}
+
+/** ส่วนของอีเมลยืนยันที่บอกให้ส่งผลิตภัณฑ์ (P, E — KBS-100 · A อย่างละ 1 ชิ้น — KBS-144) · B ไม่มี */
 function sampleMailLines_(obj, award) {
   if (!award.samples) return [];
-  var due = thaiDateText_(getSetting_('sampleDueDate', ''));
+  var due = thaiDateText_(getSetting_('sampleDueDate', '')), names = sampleNamesOf_(obj, award);
   return [
     '',
     'สิ่งที่ต้องทำต่อ: ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา' + (due ? ' ภายในวันที่ ' + due : ''),
-    'โปรดส่งผลิตภัณฑ์ "' + obj.productName + '" จำนวน ' + award.samples + ' ชิ้น ตามที่รับทราบไว้ตอนส่งใบสมัคร',
+    'โปรดส่งผลิตภัณฑ์ ' + qaSampleNamesText(names) + ' ' + qaSampleQty(award, names.length) + ' ตามที่รับทราบไว้ตอนส่งใบสมัคร',
     'ผลิตภัณฑ์ที่มีวันหมดอายุสั้นยังไม่ต้องส่ง โปรดติดต่อ ' + sampleContact_() + ' เพื่อนัดวันส่ง',
     'เขียนเลขคำขอ ' + obj.id + ' ไว้บนกล่องพัสดุ เพื่อให้คณะทำงานจับคู่กับใบสมัครได้ถูกต้อง',
     '',
@@ -393,7 +413,7 @@ function notifySubmitted_(obj, award, sum) {
     title + ' — ' + getSetting_('orgName', '')
   ]).join('\n');
   try {
-    MailApp.sendEmail(obj.email, '[' + title + '] ยื่นใบสมัครเรียบร้อย ' + obj.id + (award.samples ? ' — โปรดส่งผลิตภัณฑ์ ' + award.samples + ' ชิ้น' : ''), body);
+    MailApp.sendEmail(obj.email, '[' + title + '] ยื่นใบสมัครเรียบร้อย ' + obj.id + (award.samples ? ' — โปรดส่งผลิตภัณฑ์ ' + qaSampleQty(award, sampleNamesOf_(obj, award).length) : ''), body);
   } catch (err) {
     console.warn('send applicant mail failed: ' + err);
   }

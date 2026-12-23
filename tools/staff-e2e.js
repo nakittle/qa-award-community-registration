@@ -851,11 +851,12 @@
 
   // หน้า E2E ติดข้อจำกัดเดียวกับหน้า /exec จริง: เบราว์เซอร์ไม่แสดง PDF ในกรอบของ Apps Script (KBS-62) → หน้าเว็บวาดเอง (KBS-124)
   test('ดูไฟล์หลักฐานผ่านเว็บแอป: รูปและ PDF ทุกหน้าแสดงในหน้า · เปิดในแท็บใหม่ได้ · ไม่มีลิงก์ Drive', async function () {
-    var open = async function (re) {
+    var pagesOf = function (id) { return (Number(String(id).replace(/\D/g, '').slice(-9)) || 0) % 3 + 1; }; // ตาม fakePdf ใน serve-staff.mjs
+    var open = async function (re, ok) {
       var hit = null;
       Score.flat().forEach(function (x, i) {
         (x.it.files || []).forEach(function (s) {
-          (scoreOpen().data.files[s.key] || []).forEach(function (f) { if (!hit && re.test(f.name)) hit = { i: i, id: f.id }; });
+          (scoreOpen().data.files[s.key] || []).forEach(function (f) { if (!hit && re.test(f.name) && (!ok || ok(f.id))) hit = { i: i, id: f.id }; });
         });
       });
       assert(hit, 'ข้อมูลจำลองต้องมีไฟล์ ' + re);
@@ -869,7 +870,7 @@
       noPersonal();
       return $('#sc-pv a[href^="blob:"]');
     };
-    var a = await open(/\.pdf$/);
+    var a = await open(/\.pdf$/, function (id) { return pagesOf(id) > 1; });
     assert(a.target === '_blank' && /noopener/.test(a.rel) && /เปิด PDF ในแท็บใหม่/.test(a.innerText), 'ปุ่มเปิด PDF: ' + a.outerHTML);
     var inked = function (cv) {
       if (!cv || !cv.width) return false;
@@ -1052,7 +1053,7 @@
     await scoreReady();
     assert(/มอบหมายงาน/.test(text('#sc-back')), 'ปุ่มกลับต้องไปหน้ามอบหมายงาน');
     var d = scoreOpen().data;
-    var it = await toItem(function (x) { return x.it.type === 'choice' && x.it.options.filter(function (o) { return !o.disqualify; }).length > 1; });
+    var it = await toItem(function (x) { return x.it.type === 'choice' && !x.it.adminCheck && x.it.options.filter(function (o) { return !o.disqualify; }).length > 1; }); // ข้อที่ผู้ดูแลตรวจไม่มีปุ่ม (KBS-142)
     var cur = d.review.items[it.id].choice;
     var to = it.options.filter(function (o) { return !o.disqualify && o.id !== cur; })[0].id;
     click('[data-f="sc-' + it.id + ':' + to + '"]');
@@ -1460,7 +1461,7 @@
     click('[data-score="' + a.id + '"]');
     await scoreReady();
     assert(scoreOpen().data.role === 'admin' && scoreOpen().data.canEdit, 'ผู้ดูแลต้องแก้คะแนนได้');
-    var it = await toItem(function (x) { return x.it.type === 'choice' && x.it.options.filter(function (o) { return !o.disqualify; }).length > 1; });
+    var it = await toItem(function (x) { return x.it.type === 'choice' && !x.it.adminCheck && x.it.options.filter(function (o) { return !o.disqualify; }).length > 1; }); // ข้อที่ผู้ดูแลตรวจไม่มีปุ่ม (KBS-142)
     var cur = scoreOpen().data.review.items[it.id].choice;
     click('[data-f="sc-' + it.id + ':' + it.options.filter(function (o) { return !o.disqualify && o.id !== cur; })[0].id + '"]');
     await waitFor(function () { return $('#sc-reason'); }, 'ช่องเหตุผลของผู้ดูแล');
