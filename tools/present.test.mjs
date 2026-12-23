@@ -9,6 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { makeStaffGas } from './staff-files.mjs';
 import { allClean } from './case-helper.mjs';
 import { seedState } from './seed.mjs';
+import { makeDom, escH, flush } from './dom-fake.mjs';
 
 const END_DAY = '2026-12-18';
 const SEED = seedState({ n: 120, seed: 2570, endDay: END_DAY });
@@ -187,99 +188,8 @@ test('หน้าเว็บ: เมนูนำเสนอสำหรับ
   assert.match(idx, /include\('s_present'\)/);
 });
 
-/* ---------------- หน้าเว็บ (KBS-110): รัน s_present.html ใน vm กับ DOM จำลองขนาดเล็ก ----------------
-   DOM จำลองแยกแท็กจาก innerHTML เป็นลูกแบบซ้อนตามแท็กปิด พอสำหรับหา id ปุ่ม ลำดับ Tab และเหตุการณ์ที่ส่งขึ้นไปถึงกรอบสไลด์
-   กรอบเอกสาร .pr-pan มีขนาดจำลอง PAN เพื่อตรวจการซูม (KBS-134)
+/* ---------------- หน้าเว็บ (KBS-110): รัน s_present.html ใน vm กับ DOM จำลอง (dom-fake.mjs) ----------------
    API ตอบกลับใน setImmediate (ไม่ใช่ microtask) เพื่อให้เห็นการเรียกซ้ำเป็นรอบ ๆ แทนที่จะค้างทั้งเทสต์ */
-const TAG_RE = /<(\/?)(\w+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*\/?>/g, VOID = /^(img|input|br)$/i;
-const PAN = { w: 800, h: 600 };
-function makeDom() {
-  const byId = new Map();
-  const doc = { activeElement: null, fullscreenEnabled: false, fullscreenElement: null, keys: [] };
-  const sel1 = (piece) => {
-    const p = piece.trim(), not = [], has = [];
-    if (p[0] === '#') return (el) => el.attrs.id === p.slice(1);
-    if (p[0] === '.') return (el) => el.classList.contains(p.slice(1));
-    const tag = (/^\w+/.exec(p) || [''])[0].toUpperCase();
-    for (const m of p.matchAll(/:not\(\[([\w-]+)\]\)/g)) not.push(m[1]);
-    for (const m of p.replace(/:not\(\[[\w-]+\]\)/g, '').matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)) has.push([m[1], m[2]]);
-    return (el) => (!tag || el.tagName === tag) && not.every((a) => !(a in el.attrs)) &&
-      has.every(([a, v]) => a in el.attrs && (v === undefined || el.attrs[a] === v));
-  };
-  const matcher = (sel) => { const fs = sel.split(',').map(sel1); return (el) => fs.some((f) => f(el)); };
-  class El {
-    constructor(tag, attrs = {}, parent = null) {
-      this.tagName = tag.toUpperCase(); this.attrs = { ...attrs }; this.parent = parent; this.kids = []; this.html = '';
-      this.inert = false; this.style = {}; this.on = {}; this.connected = true; this.scrollTop = 0; this.scrollHeight = 0; this.clientHeight = 0; this.clientWidth = 0;
-      const cls = new Set(String(attrs.class || '').split(/\s+/).filter(Boolean));
-      this.classList = { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c),
-        toggle: (c, on) => ((on === undefined ? !cls.has(c) : on) ? cls.add(c) : cls.delete(c)) };
-      if (attrs.id) byId.set(attrs.id, this);
-      if (cls.has('pr-pan')) {
-        const size = (k) => Math.max(0, ...this.all().map((el) => parseFloat(el.style[k]) || 0));
-        this.clientWidth = this.offsetWidth = PAN.w; this.clientHeight = this.offsetHeight = PAN.h; this.scrollLeft = 0;
-        Object.defineProperties(this, { scrollWidth: { get: () => Math.max(PAN.w, size('width')) }, scrollHeight: { get: () => Math.max(PAN.h, size('height')) } });
-      }
-    }
-    getContext() { return {}; }
-    get id() { return this.attrs.id || ''; }
-    set id(v) { this.attrs.id = v; byId.set(v, this); }
-    get hidden() { return 'hidden' in this.attrs; }
-    set hidden(v) { if (v) this.attrs.hidden = ''; else delete this.attrs.hidden; }
-    get disabled() { return 'disabled' in this.attrs; }
-    set disabled(v) { if (v) this.attrs.disabled = ''; else delete this.attrs.disabled; }
-    get isConnected() { return this.connected; }
-    get offsetParent() { for (let e = this; e; e = e.parent) if (e.hidden) return null; return {}; }
-    get innerHTML() { return this.html; }
-    set innerHTML(h) {
-      this.kids.forEach((k) => k.detach());
-      this.kids = []; this.html = h;
-      let at = this;
-      for (const m of h.matchAll(TAG_RE)) {
-        if (m[1]) { for (let e = at; e !== this; e = e.parent) if (e.tagName === m[2].toUpperCase()) { at = e.parent; break; } continue; }
-        const attrs = {};
-        for (const a of m[3].matchAll(/([\w-]+)(?:="([^"]*)")?/g)) attrs[a[1]] = a[2] === undefined ? '' : a[2];
-        const el = new El(m[2], attrs, at);
-        at.kids.push(el);
-        if (!VOID.test(m[2])) at = el;
-      }
-    }
-    set textContent(t) { this.html = String(t); }
-    get textContent() { return this.html; }
-    detach() { this.connected = false; if (byId.get(this.id) === this) byId.delete(this.id); this.kids.forEach((k) => k.detach()); }
-    remove() { this.detach(); if (this.parent) this.parent.kids = this.parent.kids.filter((k) => k !== this); }
-    appendChild(el) { el.parent = this; el.connected = true; this.kids.push(el); return el; }
-    all() { return this.kids.flatMap((k) => [k, ...k.all()]); }
-    querySelectorAll(sel) { return this.all().filter(matcher(sel)); }
-    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
-    closest(sel) { const m = matcher(sel); for (let e = this; e; e = e.parent) if (m(e)) return e; return null; }
-    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-    hasAttribute(k) { return k in this.attrs; }
-    setAttribute(k, v) { if (k === 'id') this.id = String(v); else this.attrs[k] = String(v); }
-    removeAttribute(k) { delete this.attrs[k]; }
-    addEventListener(t, f) { (this.on[t] = this.on[t] || []).push(f); }
-    focus() { doc.activeElement = this; }
-    requestFullscreen() { return Promise.resolve(); }
-  }
-  const body = new El('body'), app = body.appendChild(new El('div', { id: 'app' }, body));
-  let main = app.appendChild(new El('main', { id: 'main' }, app));
-  Object.assign(doc, {
-    body,
-    createElement: (t) => new El(t, {}, null),
-    getElementById: (id) => byId.get(id) || null,
-    querySelector: (sel) => (sel[0] === '#' ? byId.get(sel.slice(1)) || null : body.querySelector(sel)),
-    querySelectorAll: (sel) => body.querySelectorAll(sel),
-    addEventListener: (t, f) => { if (t === 'keydown') doc.keys.push(f); },
-    removeEventListener: (t, f) => { doc.keys = doc.keys.filter((x) => x !== f); },
-    exitFullscreen: () => Promise.resolve()
-  });
-  const shell = (html) => { main.remove(); main = app.appendChild(new El('main', { id: 'main' }, app)); main.innerHTML = html; };
-  return { doc, byId, shell };
-}
-
-const escH = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
-
 /** เปิดหน้า "นำเสนอคณะกรรมการ" ด้วยข้อมูลจริงจาก fake GAS (routes แทนคำตอบบาง API ได้) */
 function presentUi(g, token, routes = {}) {
   const { doc, byId, shell } = makeDom();
@@ -290,7 +200,8 @@ function presentUi(g, token, routes = {}) {
     esc: escH, icon: (n) => '<i data-i="' + n + '"></i>',
     fmt: { d1: (v) => (v == null ? '—' : (Math.round(v * 10) / 10).toFixed(1)), n: (v) => String(v) },
     views: {}, onReset() {}, announce: (t) => announced.push(t), toast: (m) => toasts.push(m), shell,
-    S: { view: 'present' }, B: { awards: [{ code: 'A' }], siteTitle: 'QA Award' },
+    S: { view: 'present' }, B: { awards: [{ code: 'A' }, { code: 'B' }], siteTitle: 'QA Award' },
+    read: (...a) => Staff.call(...a),
     call(name, ...args) {
       calls.push([name, ...args]);
       const run = routes[name] || ((a, res) => res(plain(g.call(name, token, ...a))));
@@ -301,14 +212,14 @@ function presentUi(g, token, routes = {}) {
   };
   const Review = {
     AWARD_CHIP: { A: 'ประจำปี', B: 'Best of the best', P: 'เศรษฐกิจฐานราก', E: 'ส่งออก' },
-    pageHead: (t, l, id) => '<button type="button" id="' + id + '">โหลดใหม่</button>',
-    awardChips: () => '', errBox: (m) => '<div role="alert">' + escH(m) + '</div>', loadingBox: () => '<div class="loading"></div>',
+    pageHead: (t, l, id) => (id ? '<button type="button" id="' + id + '">โหลดใหม่</button>' : ''),
+    awardChips: (cur) => Staff.B.awards.map((a) => '<button type="button" data-award="' + a.code + '" aria-pressed="' + (cur === a.code) + '"></button>').join(''), errBox: (m) => '<div role="alert">' + escH(m) + '</div>', loadingBox: () => '<div class="loading"></div>',
     orNone: (v) => (v ? escH(v) : '<span class="r-muted">ไม่ระบุ</span>'), productLabel: {}, restoreFilter() {}
   };
   const ctx = {
     Staff, Review, document: doc, window: { scrollY: 0, scrollTo() {}, QA_IMG: {}, addEventListener() {}, removeEventListener() {} }, QA_IMG: {},
     URL: { createObjectURL: () => 'blob:pr-' + (++blobN), revokeObjectURL: (u) => revoked.push(u) },
-    Blob: class { constructor(p, o) { this.type = o && o.type; } },
+    Blob: class { constructor(p, o) { this.type = o && o.type; } arrayBuffer() { return ui.noBlob ? Promise.reject(new Error('NotReadableError')) : Promise.resolve(new ArrayBuffer(3)); } },
     getComputedStyle: () => ({ paddingLeft: '0px' }),
     atob: (s) => Buffer.from(s, 'base64').toString('binary'), console: { ...console, warn() {} }, setTimeout, clearTimeout,
     // รูปแนวตั้ง/แนวนอน และ PDF จำลอง: กำหนดจากเทสต์ (ค่าเริ่มต้นแนวนอน · ไม่มีตัวอ่าน PDF)
@@ -332,8 +243,13 @@ function presentUi(g, token, routes = {}) {
     },
     slide: () => byId.get('pr-slide').innerHTML,
     count: (name, id) => calls.filter((c) => c[0] === name && (id === undefined || c[1] === id)).length,
+    /** กดเลือกประเภทรางวัล (KBS-143: ไม่มีประเภทที่เลือกไว้ให้) */
+    async award(code = 'A') { ui.click(byId.get('main').querySelector('button[data-award="' + code + '"]')); await flush(); },
+    /** ออกจากเมนูแบบเดียวกับ leaveView ใน s_core */
+    leave() { Staff.views.present.leave(); Staff.S.view = ''; },
+    async show() { Staff.S.view = 'present'; Staff.views.present.show(); await flush(); if (!ui.P.award) await ui.award(); },
     async open(ids) {
-      Staff.views.present.show(); await flush();
+      await ui.show();
       if (ids) ui.P.pick.A = Object.fromEntries(ids.map((id) => [id, true]));
       const start = byId.get('pr-start'); start.focus(); ui.click(start);
       await flush(30);
@@ -366,7 +282,7 @@ test('สไลด์ (12): รายละเอียดรายแรกโ�
   assert.equal(ui.P.deck.n, -1, 'ยังอยู่หน้าแรก');
   const x = ui.P.det[A[0].id];
   assert.equal(x && x.state, 'ok', 'โหลดสำเร็จต้องเป็น ok ไม่ใช่ err (' + (x && x.msg) + ')');
-  assert.ok(ui.count('apiPresentPdfLib') <= 2, 'ตัวอ่าน PDF ที่โหลดไม่สำเร็จไม่ถูกขอซ้ำทุกไฟล์');
+  assert.ok(ui.count('apiPresentPdfLib') <= 3, 'ตัวอ่าน PDF ที่โหลดไม่สำเร็จไม่ถูกขอซ้ำทุกไฟล์');
   const photos = x.d.photos.map((p) => p.files[0].id);
   assert.ok(photos.length && photos.every((f) => ui.P.F[f] && ui.P.F[f].state === 'ok'), 'ภาพประกอบโหลดสำเร็จ');
 });
@@ -376,13 +292,16 @@ test('สไลด์ (19): เซิร์ฟเวอร์ปฏิเสธ�
   const ui = presentUi(g, admin, { apiPresentApp: (a, res, rej) => rej(new Error('คำขอนี้ถูกปลดล็อกแล้ว')) });
   await ui.open();
   await ui.to(0);
-  assert.equal(ui.count('apiPresentApp', A[0].id), 1, 'ไม่วนเรียกซ้ำเอง');
+  const n = ui.count('apiPresentApp', A[0].id);
+  await flush(30);
+  assert.equal(ui.count('apiPresentApp', A[0].id), n, 'ไม่วนเรียกซ้ำเอง');
+  assert.ok(n <= 3, 'หน้าเลือก 1 ครั้ง อ่านใหม่ตอนเริ่ม 1 ครั้ง ลองใหม่เมื่อถึงรายนั้น 1 ครั้ง: ' + n);
   assert.match(ui.slide(), /คำขอนี้ถูกปลดล็อกแล้ว/);
   const again = ui.el('pr-slide').querySelector('button[data-again]');
   assert.ok(again, 'มีปุ่มลองอีกครั้ง');
   ui.click(again);
   await flush(12);
-  assert.equal(ui.count('apiPresentApp', A[0].id), 2, 'กดลองอีกครั้ง = เรียกเพิ่ม 1 ครั้ง');
+  assert.equal(ui.count('apiPresentApp', A[0].id), n + 1, 'กดลองอีกครั้ง = เรียกเพิ่ม 1 ครั้ง');
   assert.equal(ui.P.det[A[0].id].state, 'err');
 });
 
@@ -431,7 +350,7 @@ test('อันดับ (KBS-138): ไม่ผ่านคุณสมบั�
 
 test('ค่าเริ่มต้น (KBS-138): 20 รายการแรกไม่รวมรายที่ไม่ผ่านคุณสมบัติ แต่ติ๊กเพิ่มเองได้ · ปุ่มเลือกอันดับแรกใช้กติกาเดียวกัน', async () => {
   const { g, admin } = await setup();
-  const show = async (ui) => { ui.view.show(); await flush(); return () => Object.keys(ui.P.pick.A).sort(); };
+  const show = async (ui) => { await ui.show(); return () => Object.keys(ui.P.pick.A).sort(); };
   const nq = [[99, 'notQualified'], [98, 'notQualified']];
   const many = listOf([...nq, ...Array.from({ length: 23 }, (_, i) => [90 - i, i < 21 ? 'pass' : 'fail'])]);
   let ui = listUi(g, admin, many), picks = await show(ui);
@@ -484,12 +403,13 @@ test('สไลด์ (16): คุณสมบัติ 3 สถานะ (ผ�
   assert.match(css, /\.pr-gate \.na \{ color: var\(--muted-text\)/);
 });
 
-test('สไลด์ (13): โหลดรายชื่อใหม่แล้วรายละเอียดที่คะแนนเปลี่ยนถูกโหลดใหม่ blob เก่าถูกคืน · ออกจากหน้าระหว่างโหลดไม่ค้างสถานะ', async () => {
+test('สไลด์ (13, KBS-143): โหลดรายชื่อใหม่แล้วรายละเอียดที่คะแนนเปลี่ยนถูกโหลดใหม่ ไฟล์เดิมใช้ต่อ · รายที่หายไปคืน blob · ออกจากหน้าระหว่างโหลดไม่ค้างสถานะ', async () => {
   const { g, admin, A } = await setup();
-  let bump = null; // จำลองผู้ดูแลแก้คะแนน A[0]
+  let bump = null, gone = ''; // จำลองผู้ดูแลแก้คะแนน A[0] · รายที่ถูกปลดล็อก
   const ui = presentUi(g, admin, {
     apiPresentList: (a, res) => {
       const L = plain(g.call('apiPresentList', admin, ...a));
+      if (gone) L.apps = L.apps.filter((x) => x.id !== gone);
       if (bump) L.apps.forEach((x) => { if (x.id === bump.id) { x.total = bump.total; x.upd = '2026-12-18T13:00'; } });
       res(L);
     },
@@ -503,33 +423,39 @@ test('สไลด์ (13): โหลดรายชื่อใหม่แล�
   assert.equal(ui.P.det[A[0].id].state, 'ok');
   await ui.to(1); // รายที่สองโหลดแล้วด้วย
   assert.equal(ui.P.det[A[1].id].state, 'ok');
-  const oldUrls = Object.values(ui.P.F).filter((f) => f.app === A[0].id).map((f) => f.url);
-  assert.ok(oldUrls.length, 'ไฟล์รู้ว่าเป็นของคำขอใด');
+  const urls = (id) => Object.values(ui.P.F).filter((f) => f.app === id).map((f) => f.url), files = () => ui.count('apiPresentFile');
+  assert.ok(urls(A[0].id).length, 'ไฟล์รู้ว่าเป็นของคำขอใด');
   ui.key('Escape');
+  await flush(60);
   bump = { id: A[0].id, total: 90 };
-  ui.view.show(); await flush(); // เปิดเมนูอีกครั้ง (ไม่กดโหลดใหม่)
-  assert.equal(ui.P.det[A[0].id], undefined, 'คะแนนเปลี่ยน → ทิ้งรายละเอียดเดิม');
-  assert.equal(ui.P.det[A[1].id].state, 'ok', 'รายที่ไม่เปลี่ยนเก็บไว้');
-  for (const u of oldUrls) assert.ok(ui.revoked.includes(u), 'คืน blob เก่า');
+  const had = ui.count('apiPresentApp', A[0].id), other = ui.count('apiPresentApp', A[1].id), loaded = files();
+  ui.view.show(); await flush(30); // เปิดเมนูอีกครั้ง (ไม่กดโหลดใหม่) จำประเภทเดิม
+  assert.equal(ui.count('apiPresentApp', A[0].id), had + 1, 'คะแนนเปลี่ยน → อ่านรายละเอียดใหม่');
+  assert.equal(ui.count('apiPresentApp', A[1].id), other, 'รายที่ไม่เปลี่ยนใช้ของเดิม');
+  assert.equal(files(), loaded, 'ไฟล์ที่โหลดไว้แล้วไม่โหลดซ้ำ');
   const start = ui.el('pr-start'); start.focus(); ui.click(start); await flush(30);
   await ui.to(0);
   assert.equal(ui.P.det[A[0].id].d.total, 90);
   assert.match(ui.slide(), /<span class="tnum">90\.0<\/span>/, 'สไลด์แสดงคะแนนใหม่');
   ui.key('Escape');
-  ui.click(ui.el('pr-reload')); await flush();
-  assert.equal(ui.P.det[A[1].id], undefined, 'กดโหลดใหม่ → ทิ้งรายละเอียดทั้งหมดของประเภทนี้');
+  const second = urls(A[1].id), before = ui.count('apiPresentApp', A[0].id);
+  gone = A[1].id;
+  ui.click(ui.el('pr-reload')); await flush(30);
+  assert.equal(ui.count('apiPresentApp', A[0].id), before + 1, 'กดโหลดใหม่ → อ่านรายละเอียดใหม่ทุกราย');
+  assert.equal(files(), loaded);
+  assert.ok(second.length && second.every((u) => ui.revoked.includes(u)), 'รายที่ไม่อยู่ในรายชื่อแล้ว คืน blob');
 
   // ออกจากเมนูระหว่างโหลด → คำตอบเก่าไม่ทำให้ค้าง "กำลังโหลด"
   const ui2 = presentUi(g, admin, { apiPresentApp: (a, res, rej, hold) => hold({}) });
   await ui2.open();
   assert.equal(ui2.P.det[A[0].id].state, 'loading');
-  ui2.view.leave();
+  ui2.leave();
   ui2.held.forEach((h) => h.rej(Object.assign(new Error('คำตอบเก่า'), { stale: true })));
   await flush();
   assert.equal(ui2.P.det[A[0].id], undefined, 'ไม่ค้างสถานะกำลังโหลด');
   const n = ui2.count('apiPresentApp', A[0].id);
   await ui2.open();
-  assert.equal(ui2.count('apiPresentApp', A[0].id), n + 1, 'กลับเข้ามาแล้วโหลดใหม่');
+  assert.ok(ui2.count('apiPresentApp', A[0].id) > n, 'กลับเข้ามาแล้วโหลดใหม่');
 });
 
 test('สไลด์ (14): เปิดไฟล์แล้วเปลี่ยนสไลด์ก่อนโหลดเสร็จ → ไม่แสดงไฟล์ของรายเดิมทับสไลด์ใหม่', async () => {
@@ -652,9 +578,8 @@ test('หน้าของข้อ (KBS-120, KBS-134): PDF และรูป�
   assert.match(ui.pos(), /^ข้อ 2\.1 .*หน้า 6\/6$/, 'ย้อนกลับมาหน้าสุดท้ายของข้อก่อน');
   ui.key('ArrowDown'); ui.key('ArrowUp');
   assert.match(ui.pos(), /^ข้อ 2\.1 .*หน้า 1\/6$/, '↑ ไปต้นข้อก่อน');
-  ui.view.leave(); ui.P.award = 'A';
-  ui.key('Escape'); ui.view.show(); await flush(12); ui.click(ui.el('pr-reload')); await flush(12);
-  assert.equal(destroyed, 1, 'โหลดใหม่แล้วคืนหน่วยความจำของ PDF');
+  ui.leave();
+  assert.equal(destroyed, 1, 'ออกจากหน้าแล้วคืนหน่วยความจำของ PDF');
 });
 
 test('เริ่มนำเสนอ (KBS-120): อ่านรายชื่อและคะแนนใหม่ทุกครั้ง · รายที่ถูกปลดล็อกตัดออก · โหลดไม่สำเร็จกดลองอีกครั้งได้', async () => {
@@ -668,7 +593,7 @@ test('เริ่มนำเสนอ (KBS-120): อ่านรายชื�
       res(L);
     }
   });
-  ui.view.show(); await flush();
+  await ui.show();
   mode = 'err';
   const start = ui.el('pr-start'); start.focus(); ui.click(start); await flush();
   assert.match(ui.slide(), /เครือข่ายขัดข้อง/);
@@ -697,7 +622,7 @@ test('ภาพประกอบหลายภาพ (KBS-122): บอกจ�
   const more = ui.el('pr-slide').querySelectorAll('button[data-photos]');
   assert.equal(more.length, 1, 'ช่องที่มีภาพเดียวไม่มีปุ่ม');
   assert.match(ui.slide(), /ดูทั้งหมด 3 ภาพ/);
-  assert.equal(ui.count('apiPresentFile', undefined) > 0 && ui.calls.some((c) => c[0] === 'apiPresentFile' && c[2] === 'ph2'), false, 'ภาพที่เหลือโหลดเมื่อเปิดดู');
+  assert.ok(['ph2', 'ph3'].every((id) => ui.P.F[id] && ui.P.F[id].state === 'ok'), 'ภาพที่เหลือโหลดไว้แล้ว เปิดดูไม่ต้องรอ (KBS-143)');
   more[0].focus(); ui.click(more[0]); await flush(30);
   const v = ui.el('pr-view');
   assert.equal(v.hidden, false);
@@ -1095,4 +1020,178 @@ test('ปรับคะแนน (KBS-134): บันทึกแล้วแ�
   bad = false;
   ui.click(ui.el('pr-slide').querySelector('button[data-again]')); await flush(30);
   assert.equal(ui.P.deck.apps[0].result, 'notQualified', 'รายชื่อตรงกับรายละเอียดที่โหลดใหม่');
+});
+
+/* ---------------- โหลดไฟล์ทั้งประเภทไว้ล่วงหน้า (KBS-143) ---------------- */
+/** n ราย · ไฟล์ต่อรายตาม files(i) = {เลขข้อ: [[id, ชื่อ, MB]]} · คำตอบของไฟล์ค้างที่ gate จนกว่าจะปล่อย (auto = ตอบทันที) */
+async function typeUi(n, files, { auto = false } = {}) {
+  const { g, admin, A } = await setup();
+  const apps = listOf(Array.from({ length: n }, (_, i) => [95 - i, 'pass'])), real = plain(g.call('apiPresentApp', admin, A[0].id));
+  const gate = [], seen = { now: 0, most: 0 }, meta = {}, opened = [], closed = [];
+  let blocked = 0;
+  const track = (a, res, rej) => {
+    seen.most = Math.max(seen.most, ++seen.now);
+    const once = (f) => { let sent = false; return (...x) => { if (sent) return; sent = true; seen.now--; f(...x); }; };
+    return { ok: once(res), no: once((m) => rej(new Error(m))) };
+  };
+  const ui = presentUi(g, admin, {
+    apiPresentList: (a, res) => res({ generatedAt: 0, award: { code: a[0] }, threshold: 70, sections: [], apps: a[0] === 'A' ? plain(apps) : [] }),
+    apiPresentApp: (a, res, rej) => {
+      const i = apps.findIndex((x) => x.id === a[0]), d = plain(real), f = files(i), t = track(a, res, rej);
+      Object.assign(d.app, { id: a[0], name: apps[i].name }); d.total = apps[i].total; d.result = 'pass'; d.photos = []; d.history = [];
+      d.sections.forEach((s) => { if (s.max > 0) s.score = apps[i].total; });
+      apps[i].secs = d.sections.filter((s) => s.max > 0).map((s) => s.score);
+      d.sections.forEach((s) => s.items.forEach((x) => { x.files = (f[x.id] || []).map(([id, name, mb = 0.01]) => (meta[id] = { id, name, sizeKb: mb * 1024, slot: 'หลักฐาน', extra: false })); }));
+      setImmediate(() => t.ok(d));
+    },
+    apiPresentFile: (a, res, rej) => {
+      const f = meta[a[1]], t = track(a, res, rej);
+      const x = { id: a[1], fail: (m) => t.no(m), go: () => t.ok({ id: f.id, name: f.name, mime: /\.pdf$/.test(f.name) ? 'application/pdf' : 'image/jpeg', size: f.sizeKb * 1024, preview: true, b64: 'AAAA' }) };
+      if (auto) setImmediate(x.go); else gate.push(x);
+    }
+  });
+  ui.pdf.read = async (x) => {
+    if (blocked) { blocked--; x.noLib = true; x.no = 'แสดงไฟล์ PDF นี้บนสไลด์ไม่ได้'; return; }
+    opened.push(x.name); x.doc = { destroy() { closed.push(x.name); }, getPage: async () => ({ getViewport: () => ({ width: 2, height: 3 }) }) }; x.pages = [{ w: 2, h: 3, tall: true }];
+  };
+  let warm = 0;
+  ui.pdf.warm = () => { warm++; };
+  return Object.assign(ui, {
+    apps, gate, seen, opened, closed, warm: () => warm, block: (k) => { blocked = k; },
+    asked: () => ui.calls.filter((c) => c[0] === 'apiPresentFile').map((c) => c[2]),
+    load: () => ui.el('pr-load').textContent,
+    async drain() { while (gate.length) { gate.shift().go(); await flush(); } },
+    async release(id) { const i = gate.findIndex((x) => x.id === id); assert.ok(i >= 0, 'กำลังโหลด ' + id); gate.splice(i, 1)[0].go(); await flush(); }
+  });
+}
+const oneEach = (i) => ({ '1.1': [['a' + i, 'a' + i + '.pdf']], '2.1': [['b' + i, 'b' + i + '.jpg']] });
+
+test('โหลดทั้งประเภท (KBS-143): เปิดเมนูยังไม่โหลดอะไร ให้เลือกประเภทก่อน · เลือกแล้วโหลดไฟล์ของรายที่ติ๊กตามลำดับนำเสนอ ครั้งละ 6 · บอกจำนวนรายที่พร้อม', async () => {
+  const ui = await typeUi(5, oneEach);
+  ui.view.show(); await flush();
+  assert.equal(ui.calls.length, 0, 'ยังไม่เลือกประเภท → ไม่เรียกเซิร์ฟเวอร์');
+  assert.match(mainHtml(ui), /เลือกประเภทรางวัล/);
+  assert.ok(!ui.el('pr-start') && !ui.el('pr-reload'), 'ยังไม่มีอะไรให้เริ่มหรือโหลดใหม่');
+  await ui.award(); await flush(20);
+  assert.equal(ui.warm(), 1, 'โหลดตัวอ่าน PDF ไว้ตั้งแต่เลือกประเภท');
+  assert.deepEqual(ui.asked(), ['a0', 'b0', 'a1', 'b1', 'a2', 'b2'], 'เริ่มโหลดเองโดยไม่ต้องกดเริ่มนำเสนอ');
+  assert.equal(ui.seen.most, 6);
+  assert.match(ui.load(), /พร้อมนำเสนอ 0\/5 ราย/);
+  await ui.release('a0'); await ui.release('b0');
+  assert.match(ui.load(), /พร้อมนำเสนอ 1\/5 ราย/);
+  assert.equal(ui.el('pr-start').disabled, false, 'เริ่มได้โดยไม่ต้องรอครบ');
+  await ui.drain();
+  assert.deepEqual(ui.asked(), ['a0', 'b0', 'a1', 'b1', 'a2', 'b2', 'a3', 'b3', 'a4', 'b4']);
+  assert.equal(ui.seen.most, 6, 'ไม่เกิน 6 คำสั่งพร้อมกัน รวมการอ่านรายละเอียด');
+  assert.match(ui.load(), /โหลดไฟล์ครบแล้ว พร้อมนำเสนอ 5\/5 ราย/);
+  assert.deepEqual(ui.opened, [], 'หน้าเลือกยังไม่เปิดอ่าน PDF');
+});
+
+test('โหลดทั้งประเภท (KBS-143): ติ๊กออกแล้วไม่โหลดรายนั้น ติ๊กเพิ่มแล้วโหลดเพิ่ม · เปลี่ยนเมนูแล้วหยุด กลับมาโหลดต่อจากเดิม', async () => {
+  const ui = await typeUi(6, oneEach);
+  await ui.show(); await flush(20);
+  const tick = async (i, on) => { const ck = ui.el('pr-ck-' + ui.apps[i].id); ck.checked = on; ui.fire(ck, 'change'); await flush(20); };
+  await tick(3, false);
+  await ui.drain();
+  assert.ok(!ui.asked().includes('a3'), 'รายที่ไม่ได้ติ๊กไม่โหลด');
+  assert.match(ui.load(), /5\/5 ราย/);
+  await tick(3, true);
+  assert.deepEqual(ui.asked().slice(-2), ['a3', 'b3']);
+  await ui.release('a3');
+  ui.leave();
+  const n = ui.asked().length, held = ui.gate.splice(0);
+  held.forEach((x) => x.fail('คำตอบเก่า')); await flush(20);
+  assert.equal(ui.asked().length, n, 'ออกจากเมนูแล้วหยุด');
+  await ui.show(); await flush(20);
+  assert.equal(ui.P.award, 'A', 'กลับมาใช้ประเภทเดิม');
+  assert.deepEqual(ui.asked().slice(n), ['b3'], 'โหลดเฉพาะที่ยังไม่มี');
+});
+
+test('โหลดทั้งประเภท (KBS-143): เริ่มนำเสนอแล้วใช้ไฟล์ที่โหลดไว้ต่อ อ่านคะแนนใหม่ · กระโดดไปรายที่ยังไม่โหลด ไฟล์ของสไลด์นั้นแซงคิว', async () => {
+  const ui = await typeUi(8, oneEach);
+  await ui.show(); await flush(20);
+  await ui.release('a0'); await ui.release('b0');
+  const start = ui.el('pr-start'), before = ui.count('apiPresentApp', ui.apps[0].id);
+  start.focus(); ui.click(start); await flush(30);
+  assert.equal(ui.count('apiPresentApp', ui.apps[0].id), before + 1, 'คะแนนอ่านใหม่ตอนเริ่ม');
+  await ui.to(0, '2.1');
+  assert.match(ui.slide(), /<img /, 'ไฟล์ที่โหลดไว้แสดงทันที');
+  const inflight = ui.seen.now;
+  assert.equal(inflight, 6);
+  await ui.to(6, '1.1');
+  assert.ok(ui.asked().includes('a6'), 'มีไฟล์อื่นโหลดอยู่ครบ 6 ก็เริ่มไฟล์ของสไลด์ที่ดูอยู่ได้');
+  assert.ok(ui.seen.most <= 9, 'เกินได้ไม่เกิน 3: ' + ui.seen.most);
+  await ui.release('a6');
+  assert.match(ui.slide(), /<canvas /);
+  await ui.drain();
+  assert.equal(new Set(ui.asked()).size, ui.asked().length, 'ไฟล์ละครั้งเดียว');
+  assert.equal(ui.asked().length, 16, 'ระหว่างนำเสนอโหลดจนครบทุกราย');
+});
+
+test('โหลดทั้งประเภท (KBS-143): เพดาน 1 GB → หยุดก่อนรายไกล ๆ และบอก · นำเสนอไปถึงแล้วโหลดต่อโดยคืนรายที่ผ่านไปแล้ว', async () => {
+  const ui = await typeUi(6, (i) => ({ '2.1': [['b' + i, 'b' + i + '.jpg', 300]] }), { auto: true });
+  const kept = () => Object.keys(ui.P.F).filter((k) => ui.P.F[k].url).sort();
+  await ui.show(); await flush(60);
+  assert.deepEqual(kept(), ['b0', 'b1', 'b2'], '3 × 300 MB · ไฟล์ที่ 4 เกิน 1 GB');
+  assert.match(ui.load(), /พร้อมนำเสนอ 3\/6 ราย · ครบ 1 GB แล้ว รายที่เหลือโหลดต่อระหว่างนำเสนอ/);
+  const start = ui.el('pr-start'); start.focus(); ui.click(start); await flush(30);
+  await ui.to(2, '2.1'); await flush(60);
+  assert.deepEqual(kept(), ['b2', 'b3', 'b4']);
+  assert.deepEqual(ui.revoked.length, 2, 'คืนหน่วยความจำของ 2 รายแรก');
+  const n = ui.asked().length;
+  await flush(60);
+  assert.equal(ui.asked().length, n, 'ไม่ทิ้งแล้วโหลดซ้ำวนไป');
+});
+
+test('โหลดทั้งประเภท (KBS-143): เปิดอ่าน PDF เฉพาะที่ใกล้ใช้ ห่างแล้วปิด · กลับมาเปิดใหม่จากไฟล์ที่โหลดไว้', async () => {
+  const ids = ['1.1', '1.2', '1.3', '1.4', '1.5', '1.6', '2.1'];
+  const ui = await typeUi(2, (i) => Object.fromEntries(ids.map((id) => [id, [['p' + i + id, 'p' + i + '-' + id + '.pdf']]])), { auto: true });
+  await ui.show(); await flush(40);
+  const docs = () => Object.keys(ui.P.F).filter((k) => ui.P.F[k].doc).map((k) => k.slice(1)).sort();
+  assert.equal(ui.asked().length, 14);
+  const start = ui.el('pr-start'); start.focus(); ui.click(start); await flush(30);
+  await ui.to(0, '1.4');
+  assert.deepEqual(docs(), ['01.3', '01.4', '01.5', '01.6'], 'ก่อนหน้า 1 ข้อ ถึงถัดไป 2 ข้อ');
+  assert.match(ui.slide(), /<canvas /);
+  await ui.to(1, '2.1');
+  assert.deepEqual(docs(), ['11.6', '12.1']);
+  assert.ok(ui.closed.includes('p0-1.4.pdf'), 'คืนหน่วยความจำของ PDF ที่ผ่านไปแล้ว');
+  await ui.to(0, '1.4');
+  assert.match(ui.slide(), /<canvas /);
+  assert.equal(ui.asked().length, 14, 'เปิดใหม่ได้โดยไม่โหลดจากเซิร์ฟเวอร์อีก');
+  ui.noBlob = true; // เครื่องหน่วยความจำเต็ม เบราว์เซอร์อ่านไฟล์ที่เก็บไว้ไม่ได้
+  await ui.to(1, '1.2');
+  assert.match(ui.slide(), /แสดงไฟล์ PDF นี้บนสไลด์ไม่ได้/, 'บอกเหตุผล ไม่ค้างเป็นกำลังโหลด');
+  ui.noBlob = false;
+  await ui.to(0, '1.1'); await ui.to(1, '1.2');
+  assert.match(ui.slide(), /<canvas /, 'กลับมาที่ข้อนี้แล้วลองเปิดใหม่ให้');
+  ui.key('Escape'); await flush();
+  assert.deepEqual(docs(), [], 'ออกจากสไลด์แล้วปิดทุก PDF');
+});
+
+test('โหลดทั้งประเภท (KBS-143): ไฟล์ที่โหลดเบื้องหลังไม่สำเร็จบอกจำนวน · ถึงสไลด์นั้นลองใหม่ให้ 1 ครั้ง · ตัวอ่าน PDF ล้มแล้วเริ่มใหม่ใช้ไฟล์เดิม', async () => {
+  const ui = await typeUi(2, oneEach);
+  await ui.show(); await flush(20);
+  ui.gate.splice(ui.gate.findIndex((x) => x.id === 'b1'), 1)[0].fail('Drive ขัดข้อง'); await flush();
+  await ui.drain();
+  assert.match(ui.load(), /พร้อมนำเสนอ 2\/2 ราย · โหลดไม่สำเร็จ 1 ไฟล์ ระบบจะลองใหม่เมื่อถึงสไลด์นั้น/);
+  const asked = () => ui.asked().filter((x) => x === 'b1').length;
+  assert.equal(asked(), 1);
+  ui.block(9);
+  let start = ui.el('pr-start'); start.focus(); ui.click(start); await flush(30);
+  await ui.to(1, '2.1');
+  assert.equal(asked(), 2, 'ถึงสไลด์นั้น → ลองใหม่');
+  ui.gate.shift().fail('Drive ขัดข้อง'); await flush(20);
+  assert.match(ui.slide(), /Drive ขัดข้อง/);
+  await ui.to(0, '1.1');
+  assert.match(ui.slide(), /แสดงไฟล์ PDF นี้บนสไลด์ไม่ได้/);
+  await ui.to(1, '2.1');
+  assert.equal(asked(), 2, 'ไม่วนโหลดเอง');
+  ui.key('Escape'); await flush();
+  ui.block(0); ui.pdf.retry = () => true;
+  const n = ui.asked().length;
+  start = ui.el('pr-start'); start.focus(); ui.click(start); await flush(30);
+  await ui.to(0, '1.1');
+  assert.match(ui.slide(), /<canvas /, 'ตัวอ่านกลับมาแล้วเปิดจากไฟล์ที่โหลดไว้');
+  assert.equal(ui.asked().slice(n).includes('a0'), false);
 });

@@ -569,6 +569,17 @@
     noOverflow();
   });
 
+  /** นับคำสั่งอ่านที่ยังรอคำตอบ (KBS-143) → {files: จำนวนไฟล์ที่ขอ, most: พร้อมกันมากที่สุด, stop} */
+  function watchReads(re) {
+    var real = window.fetch, now = 0, w = { files: 0, most: 0, stop: function () { window.fetch = real; } };
+    window.fetch = function (url) {
+      var p = real.apply(window, arguments), end = function () { now--; };
+      if (re.test(String(url))) { w.most = Math.max(w.most, ++now); if (/File$/.test(String(url))) w.files++; p.then(end, end); }
+      return p;
+    };
+    return w;
+  }
+
   /* ---------------- หน้าให้คะแนน (KBS-49) ---------------- */
   function scoreOpen() { return Score.P(); }
   async function scoreReady() {
@@ -930,6 +941,27 @@
     await dialog(/ล้างคะแนนข้อ/, true);
     await waitFor(function () { return $('#sc-ok') && sum() === before; }, 'ล้างแล้วกลับเป็นยังไม่ตรวจ');
     await savedOk();
+  });
+
+  test('โหลดไฟล์ทั้งคำขอไว้เบื้องหลัง (KBS-143): ครั้งละ 2 ไฟล์ บอกจำนวนที่โหลดแล้ว · ไปข้ออื่นไฟล์ขึ้นโดยไม่เรียกเซิร์ฟเวอร์อีก', async function () {
+    var w = watchReads(/\/api\/apiReviewFile$/);
+    try {
+      await reopen();
+      assert(/^โหลดไฟล์แล้ว \d+\/\d+/.test(text('#sc-load')), 'หน้าใช้ได้ระหว่างโหลดไฟล์: ' + text('#sc-load'));
+      var file = function (id) { return scoreOpen().files[id] || {}; };
+      await waitFor(function () { return /^ไฟล์พร้อมดูครบ|ที่เหลือโหลดเมื่อไปถึงข้อนั้น/.test(text('#sc-load')) && !Object.keys(scoreOpen().files).some(function (k) { return file(k).state === 'loading'; }); }, 'โหลดไฟล์ทั้งคำขอ', 60000);
+      assert(w.files > 2 && w.most === 2, 'พร้อมกัน 2 ไฟล์: ' + w.most + ' จาก ' + w.files);
+      var had = w.files, all = /ครบ/.test(text('#sc-load')), seen = 0, items = Score.flat();
+      for (var i = 0; i < items.length && seen < 5; i++) {
+        var list = (items[i].it.files || []).reduce(function (a, s) { return a.concat(scoreOpen().data.files[s.key] || []); }, []);
+        if (!list.length || file(list[0].id).state !== 'ok') continue;
+        Score.goItem(i);
+        await waitFor(function () { return $('#sc-pv a[href^="blob:"]'); }, 'ไฟล์ของข้อ ' + items[i].it.id, 5000);
+        seen++;
+      }
+      assert(seen > 1 && (w.files === had || !all), 'ไม่โหลดซ้ำ: ' + had + ' → ' + w.files);
+      noOverflow();
+    } finally { w.stop(); }
   });
 
   test('แก้จากอีกหน้าจอพร้อมกัน: ไม่เขียนทับ แสดงคำเตือน โหลดข้อมูลล่าสุดได้', async function () {
@@ -1761,7 +1793,8 @@
   /** เปิดเมนูนำเสนอ แล้วเลือกประเภทแรกที่มีคำขอส่งผลแล้ว */
   async function presentPage() {
     click('[data-nav="present"]');
-    await waitFor(function () { return Present.P.data || Present.P.error; }, 'หน้านำเสนอโหลด', 15000);
+    // ครั้งแรกยังไม่มีประเภทที่เลือก (KBS-143) · กลับมาอีกครั้งจำประเภทเดิม
+    await waitFor(function () { return $('#main [data-award]') && (!Present.P.award || Present.P.data || Present.P.error); }, 'หน้านำเสนอโหลด', 15000);
     var codes = ['A', 'B', 'P', 'E'];
     for (var c = 0; c < codes.length && !$('[data-pick]'); c++) {
       click('[data-award="' + codes[c] + '"]');
@@ -1891,6 +1924,45 @@
     assert(a.total === before, 'กลับเป็น ' + before + ' ได้ ' + a.total);
     presentKey('Escape');
     await waitFor(function () { return !$('#pr-deck'); }, 'ออกจากโหมดนำเสนอ');
+  });
+
+  test('โหลดไฟล์ทั้งประเภทไว้ล่วงหน้า (KBS-143): เปิดเมนูยังไม่โหลด · เลือกประเภทแล้วโหลดเอง ไม่เกิน 6 คำสั่งพร้อมกัน · นำเสนอแล้วไฟล์ขึ้นโดยไม่เรียกเซิร์ฟเวอร์อีก', async function () {
+    await login('admin@example.com');
+    var w = watchReads(/\/api\/apiPresent(App|File)$/);
+    try {
+      click('[data-nav="present"]');
+      await waitFor(function () { return /เลือกประเภทรางวัลที่จะนำเสนอ/.test(text('#main')); }, 'ให้เลือกประเภทก่อน');
+      assert(!$('[data-award][aria-pressed="true"]') && !$('#pr-start') && !w.most, 'ยังไม่เลือกประเภท ต้องยังไม่โหลดอะไร');
+      await presentPage();
+      click('#pr-none');
+      assert(/ยังไม่ได้เลือก/.test(text('#pr-load')), text('#pr-load'));
+      $$('[data-pick]').slice(0, 3).forEach(function (c) { click('#' + c.id); });
+      await waitFor(function () { return /โหลดไฟล์ครบแล้ว พร้อมนำเสนอ 3\/3 ราย/.test(text('#pr-load')); }, 'โหลดครบ 3 ราย', 60000);
+      assert(w.most > 1 && w.most <= 6, 'พร้อมกันไม่เกิน 6: ' + w.most);
+      assert($('#pr-load-b').getAttribute('aria-valuenow') === '3', 'แถบบอกจำนวนรายที่พร้อม');
+      var pdfs = function () { return Object.keys(Present.P.F).filter(function (k) { return Present.P.F[k].doc; }).length; };
+      assert(w.files > 3 && !pdfs(), 'หน้าเลือกต้องยังไม่เปิดอ่าน PDF: ' + pdfs());
+      noOverflow();
+      var had = w.files, near = 0;
+      var go = function (sel, v) { $(sel).value = String(v); $(sel).dispatchEvent(new Event('change')); };
+      click('#pr-start');
+      await waitFor(function () { return Present.P.deck && !Present.P.deck.loading; }, 'เริ่มนำเสนอ', 20000);
+      for (var n = 1; n <= 3; n++) {
+        go('#pr-jump', n);
+        await waitFor(function () { var x = Present.P.det[Present.P.deck.apps[n - 1].id]; return x && x.state === 'ok'; }, 'รายละเอียดรายที่ ' + n, 20000);
+        for (var k = 0; k < 6; k++) {
+          go('#pr-step', k);
+          await waitFor(function () { return !$('#pr-slide [aria-busy]'); }, 'ไฟล์ของลำดับที่ ' + k, 5000);
+          near = Math.max(near, pdfs());
+        }
+      }
+      assert(w.files === had, 'ไฟล์ต้องไม่โหลดซ้ำระหว่างนำเสนอ: ' + had + ' → ' + w.files);
+      var all = Object.keys(Present.P.F).filter(function (f) { return Present.P.F[f].mime === 'application/pdf'; }).length;
+      assert(near > 0 && near < all, 'เปิดอ่าน PDF เฉพาะที่ใกล้ใช้: ' + near + ' จาก ' + all);
+      presentKey('Escape');
+      await waitFor(function () { return !$('#pr-deck'); }, 'ออกจากโหมดนำเสนอ');
+      assert(!pdfs() && /3\/3 ราย/.test(text('#pr-load')), 'ออกแล้วปิด PDF ทุกไฟล์ แต่ไฟล์ที่โหลดไว้ยังอยู่');
+    } finally { w.stop(); }
   });
 
   test('อันดับตรงกับหน้าติดตามการให้คะแนน (KBS-138): ปรับอันดับ 1 จนไม่ผ่านคุณสมบัติ → ไม่มีอันดับ อยู่ท้าย รายอื่นเลื่อนขึ้น · ไม่เลือกไว้ให้แต่ติ๊กเพิ่มได้ · ปรับกลับแล้วเหมือนเดิม', async function () {
