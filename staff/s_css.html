@@ -410,7 +410,8 @@
   .sc-head h1 { margin: 0; font-size: var(--text-card); color: var(--c-midnight); }
   .sc-head .grow { flex: 1; }
   .sc-head .r-sub { margin: 0; }
-  .sc-due, .sc-save { font-size: var(--text-label); }
+  .sc-due, .sc-save, .sc-load { font-size: var(--text-label); }
+  .sc-load { color: var(--muted-text); }
   .sc-save, .sc-save .t { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
   .sc-save { font-weight: 600; flex-wrap: wrap; }
   .sc-save [hidden] { display: none !important; }
@@ -785,6 +786,9 @@
   .pr-tbl tr.is-picked { background: var(--info-bg); }
   .pr-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
   .pr-go p { margin: 0; font-size: var(--text-meta); }
+  .pr-ready { flex: 1 1 18rem; min-width: 0; }
+  .pr-ready p { font-size: var(--text-label); }
+  .pr-ready .progress { max-width: 24rem; }
   .pr-res { display: inline-flex; align-items: center; gap: var(--space-1); padding: 2px var(--space-2); border-radius: var(--radius-pill); font-family: var(--font-ui); font-size: var(--text-meta); font-weight: 700; white-space: nowrap; }
   .pr-res.pass { background: var(--success-bg); color: var(--success-text); }
   .pr-res.fail { background: var(--warning-bg); color: var(--warning-text); }

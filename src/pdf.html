@@ -12,7 +12,7 @@ var PdfView = (function () {
   }
   /** ไฟล์นี้อยู่ในทั้งสองแอป: ระบบเจ้าหน้าที่เรียกผ่าน Staff แอปผู้สมัครเรียกผ่าน App */
   function fetchLib() { return typeof Staff !== 'undefined' ? Staff.call('apiPresentPdfLib') : App.api('apiPdfLib', App.S.token); }
-  /** โหลดครั้งเดียวเมื่อมี PDF ต้องแสดง (ไม่สำเร็จลองใหม่กับไฟล์ถัดไปได้อีก 1 ครั้ง แล้วรอ retry) · แตกไฟล์ gzip แล้วเปิดเป็น module จาก blob ในหน้า */
+  /** โหลดครั้งเดียวเมื่อมี PDF ต้องแสดง หรือเมื่อเรียก warm (ไม่สำเร็จลองใหม่กับไฟล์ถัดไปได้อีก 1 ครั้ง แล้วรอ retry) · แตกไฟล์ gzip แล้วเปิดเป็น module จาก blob ในหน้า */
   function load() {
     if (lib) return lib;
     var unzip = function (b64) {
@@ -32,6 +32,8 @@ var PdfView = (function () {
     p.catch(function (e) { if (!e.stale) console.warn('pdf reader', e); if (lib === p && (e.stale || ++fails < 2)) lib = null; });
     return p;
   }
+  /** โหลดตัวอ่านไว้ก่อนมี PDF ให้เปิด (KBS-143) · ไม่สำเร็จก็ไม่เป็นไร ไฟล์แรกที่เปิดจะโหลดเองอีกครั้ง */
+  function warm() { load(); }
   /** ตัวอ่านโหลดไม่สำเร็จรอบก่อน → ให้ลองใหม่ได้ (คืน true ถ้าเคยไม่สำเร็จ) */
   function retry() {
     if (!fails) return false;
@@ -94,6 +96,6 @@ var PdfView = (function () {
     return io;
   }
 
-  return { bytesOf: bytesOf, retry: retry, read: read, paint: paint, pagesHtml: pagesHtml, mount: mount };
+  return { bytesOf: bytesOf, retry: retry, warm: warm, read: read, paint: paint, pagesHtml: pagesHtml, mount: mount };
 })();
 </script>
