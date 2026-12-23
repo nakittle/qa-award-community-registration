@@ -2,26 +2,29 @@
 /* ===== โหมดนำเสนอต่อคณะกรรมการใหญ่ (KBS-105) — ผู้ดูแลและผู้บริหาร
    เลือกประเภทรางวัลและสถานประกอบการ (ค่าเริ่มต้น 20 อันดับแรกที่ส่งผลแล้ว ไม่รวมที่ไม่ผ่านคุณสมบัติ — KBS-138) แล้วเปิดสไลด์เต็มจอ
    ต่อ 1 ราย: ภาพรวม (ภาพประกอบ 3 ภาพ คะแนนรวม) → แบบฟอร์มประวัติ → ทุกข้อตามเกณฑ์พร้อมไฟล์แนบ (1 ข้อมีได้หลายหน้า) → สรุปคะแนน → ความเห็น (KBS-120)
-   ไฟล์ทุกไฟล์โหลดผ่านเว็บแอป (apiPresentFile) เป็น blob ในหน้า ไม่มีลิงก์ Drive
+   ไฟล์ทุกไฟล์โหลดผ่านเว็บแอป (apiPresentFile) เป็น blob ในหน้า ไม่มีลิงก์ Drive · โหลดทั้งประเภทไว้ตั้งแต่กดเลือกประเภท (KBS-143)
    เอกสารแสดงหน้าละ 1 ชิ้น ซูมได้ถึง 400% · ผู้ดูแลปรับคะแนนของข้อได้จากแผงผล (KBS-134) ===== */
 var Present = (function () {
   var esc = Staff.esc, fmt = Staff.fmt, icon = Staff.icon, R = Review;
   var DEFAULT_PICK = 20;
-  var MAX_BUSY = 3, KEEP_BYTES = 150 * 1048576; // ไฟล์ที่โหลดพร้อมกัน · ไฟล์ที่เก็บไว้ในหน่วยความจำ
+  // คำสั่งที่เรียกพร้อมกัน (Google รันได้ 30 คำสั่งต่อบัญชีเจ้าของ) · ไฟล์ของสไลด์ที่ดูอยู่เกินได้อีก · ไฟล์ที่เก็บไว้ในหน่วยความจำ
+  var MAX_BUSY = 6, EXTRA_BUSY = 3, KEEP_BYTES = 1024 * 1048576;
   var ZOOMS = [1, 1.25, 1.5, 2, 3, 4]; // ระดับซูม (1 = พอดีจอ)
   var MAX_SIDE = 8192, MAX_AREA = 16e6; // พิกเซลของ canvas ที่วาด PDF (ใหญ่กว่านี้บางเครื่องได้ภาพว่าง) เกินแล้ววาดเท่าเพดานและยืดบนจอ
   var RESULT = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ผ่านเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ' };
   var NOT_RANKED = '<span class="pr-cut">' + RESULT.notQualified + '</span>'; // แทนอันดับบนสไลด์
 
   // pick[award] = {id: true} ที่เลือกไว้ (จำแยกประเภท) · deck = กำลังนำเสนอ · det/F = รายละเอียดและไฟล์ที่โหลดแล้ว
-  // det[id] = {state, award, ver, d, steps|msg, old (บันทึกแล้วแต่อ่านคะแนนใหม่ไม่ได้)} · F[fileId] = {state, app, url, mime, pages, doc (PDF), no (แสดงไม่ได้เพราะ)…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
-  // busy = ไฟล์ที่กำลังโหลด · tick = ลำดับการใช้ไฟล์ล่าสุด · ตัวอ่าน PDF อยู่ที่ src/pdf.html
+  // det[id] = {state, award, ver, d, steps|msg, old (บันทึกแล้วแต่อ่านคะแนนใหม่ไม่ได้)} · F[fileId] = {state, app, blob, url, mime, pages, doc (PDF), no (แสดงไม่ได้เพราะ)…} · vq = ลำดับการเปิดไฟล์ในกรอบ (ผลที่เก่ากว่าทิ้ง)
+  // F[..].state: loading → blob (PDF ที่โหลดแล้วแต่ยังไม่เปิดอ่าน) → ok (พร้อมแสดง) · err · bg = คิวเบื้องหลังโหลดไว้ ยังไม่ถึงสไลด์นั้น
+  // known[id] = {award, ver, files: [ไฟล์ของแต่ละลำดับ]} อยู่ต่อแม้ det ถูกทิ้งเพื่ออ่านคะแนนใหม่ คิวจึงไม่สะดุด · full = หยุดโหลดล่วงหน้าเพราะครบ KEEP_BYTES
+  // busy = คำสั่งที่รอคำตอบ · tick = ลำดับการใช้ไฟล์ล่าสุด · ตัวอ่าน PDF อยู่ที่ src/pdf.html
   var P = { req: 0, vq: 0, busy: 0, tick: 0 };
   function reset() {
     P.req++; P.vq++;
     closeDeck(true);
     dropFiles(function () { return true; });
-    P.award = ''; P.data = null; P.loading = false; P.error = ''; P.pick = {}; P.det = {}; P.F = {}; P.deck = null;
+    P.award = ''; P.data = null; P.loading = false; P.error = ''; P.pick = {}; P.det = {}; P.known = {}; P.full = false; P.F = {}; P.deck = null;
   }
   P.F = {};
   reset();
@@ -41,9 +44,9 @@ var Present = (function () {
       delete P.F[k];
     });
   }
-  /** ทิ้งรายละเอียดและไฟล์ของคำขอนี้ (คะแนนเปลี่ยน หรือไม่อยู่ในรายชื่อแล้ว) */
+  /** ทิ้งรายละเอียดและไฟล์ของคำขอนี้ (ไม่อยู่ในรายชื่อแล้ว) */
   function dropApp(id) {
-    delete P.det[id];
+    delete P.det[id]; delete P.known[id];
     dropFiles(function (f) { return f.app === id; });
   }
   /** ที่ยังรอคำตอบอยู่ — ออกจากเมนูแล้วคำตอบจะกลายเป็นคำตอบเก่า ต้องไม่ค้างสถานะกำลังโหลด */
@@ -70,7 +73,7 @@ var Present = (function () {
 
   /* ---------------- หน้าเลือก ---------------- */
   function head() {
-    return R.pageHead('นำเสนอคณะกรรมการ', 'นำเสนอผลการให้คะแนนทีละสถานประกอบการแบบเต็มจอ: ประวัติและภาพประกอบ ทุกข้อพร้อมไฟล์แนบ คะแนนล่าสุด และความเห็นกรรมการ · เฉพาะคำขอที่กรรมการส่งผลแล้ว', 'pr-reload', P.loading);
+    return R.pageHead('นำเสนอคณะกรรมการ', 'นำเสนอผลการให้คะแนนทีละสถานประกอบการแบบเต็มจอ: ประวัติและภาพประกอบ ทุกข้อพร้อมไฟล์แนบ คะแนนล่าสุด และความเห็นกรรมการ · เฉพาะคำขอที่กรรมการส่งผลแล้ว', P.award ? 'pr-reload' : '', P.loading);
   }
   function listCard() {
     var d = P.data, sel = P.pick[P.award], n = picked().length, top = Math.min(DEFAULT_PICK, ranked().length);
@@ -95,10 +98,12 @@ var Present = (function () {
       '<thead><tr><th scope="col"><span class="sr">เลือก</span></th><th scope="col" class="n">อันดับ</th><th scope="col">สถานประกอบการ</th><th scope="col">จังหวัด</th><th scope="col" class="n">คะแนน</th><th scope="col">ผล</th></tr></thead>' +
       '<tbody>' + rows + '</tbody></table></div>' +
       '<div class="pr-go"><button class="btn btn-gold" type="button" id="pr-start"' + (n ? '' : ' disabled') + '>' + icon('presentation') + ' เริ่มนำเสนอ ' + fmt.n(n) + ' ราย</button>' +
+      '<div class="pr-ready"><p id="pr-load" class="tnum"></p><div class="progress" role="progressbar" aria-labelledby="pr-load" aria-valuemin="0" aria-valuemax="' + n + '" aria-valuenow="0" id="pr-load-b"><i class="progress-fill"></i></div></div>' +
       '<p class="muted">กด → หรือ Space ไปหน้าถัดไป · ← ย้อนกลับ · ↓ ข้ามไปข้อถัดไป · + − 0 ซูมเอกสาร · Esc ออก</p></div></section>';
   }
   function page() {
     var out = head() + '<section class="s-card r-filters">' + R.awardChips(P.award, true) + '</section>';
+    if (!P.award) return out + '<div class="s-card"><div class="s-empty">เลือกประเภทรางวัลที่จะนำเสนอ ระบบจะโหลดรายชื่อและไฟล์แนบของประเภทนั้นไว้ให้ทันที</div></div>';
     if (!P.data) return out + (P.error ? R.errBox(P.error) : R.loadingBox('กำลังโหลดรายชื่อ…'));
     return out + listCard();
   }
@@ -117,6 +122,7 @@ var Present = (function () {
     if (mode === 'pass') P.data.apps.forEach(function (a) { if (a.result === 'pass') s[a.id] = true; });
     P.pick[P.award] = s;
     draw('#pr-' + mode);
+    preload();
   }
   function bind() {
     var root = document.getElementById('main');
@@ -140,6 +146,7 @@ var Present = (function () {
       document.getElementById('pr-count').textContent = fmt.n(n);
       start.disabled = !n;
       start.innerHTML = icon('presentation') + ' เริ่มนำเสนอ ' + fmt.n(n) + ' ราย';
+      preload();
     });
   }
   /** รับรายชื่อชุดใหม่ (โหลดหน้า หรือเริ่มนำเสนอ) */
@@ -149,18 +156,22 @@ var Present = (function () {
     // อันดับจริงจากรายชื่อทั้งหมด (ลำดับในชุดที่เลือกนำเสนอเป็นอีกเรื่อง)
     rankApps(d.apps);
     d.apps.forEach(function (a) { ver[a.id] = verOf(a); });
-    // รายละเอียดที่โหลดไว้ของประเภทนี้: กดโหลดใหม่ = ทิ้งทั้งหมด · ไม่เช่นนั้นทิ้งเฉพาะรายที่คะแนนเปลี่ยนหรือไม่อยู่ในรายชื่อแล้ว
-    Object.keys(P.det).forEach(function (id) {
-      var x = P.det[id];
-      if (x.award === award && (again || x.ver !== ver[id])) dropApp(id);
+    // รายละเอียดที่โหลดไว้ของประเภทนี้: กดโหลดใหม่ = อ่านใหม่ทุกราย · ไม่เช่นนั้นอ่านใหม่เฉพาะรายที่คะแนนเปลี่ยน
+    // ไฟล์ใช้ต่อได้เสมอ (ไฟล์ที่ผู้สมัครแนบใหม่เป็นเลขไฟล์ใหม่) ทิ้งเฉพาะรายที่ไม่อยู่ในรายชื่อแล้ว และไฟล์ที่โหลดไม่สำเร็จเมื่อกดโหลดใหม่
+    [P.det, P.known].forEach(function (all) {
+      Object.keys(all).forEach(function (id) {
+        if (all[id].award !== award) return;
+        if (!ver[id]) dropApp(id);
+        else if (again || all[id].ver !== ver[id]) delete all[id];
+      });
     });
+    if (again) dropFiles(function (f) { return f.state === 'err'; });
     if (!P.pick[award]) P.pick[award] = topPick();
     else Object.keys(P.pick[award]).forEach(function (id) { if (!d.apps.some(function (a) { return a.id === id; })) delete P.pick[award][id]; });
   }
   function load(again) {
-    var my = ++P.req;
-    if (!P.award) P.award = Staff.B.awards[0].code;
-    var award = P.award;
+    var my = ++P.req, award = P.award;
+    if (!award) return draw(); // เลือกประเภทก่อน ระบบจะได้โหลดไฟล์เฉพาะประเภทที่จะนำเสนอ (KBS-143)
     P.loading = true; P.error = ''; P.data = null;
     draw();
     Staff.call('apiPresentList', award, { refresh: !!again }).then(function (d) {
@@ -168,6 +179,8 @@ var Present = (function () {
       P.loading = false;
       accept(d, again);
       draw(again ? '#pr-reload' : '');
+      if (d.apps.length) PdfView.warm();
+      preload();
       if (again) Staff.announce('อัปเดตรายชื่อแล้ว');
     }).catch(function (e) {
       if (e.stale || my !== P.req) return;
@@ -179,22 +192,30 @@ var Present = (function () {
   /* ---------------- โหลดรายละเอียดและไฟล์ ----------------
      ใช้ then(สำเร็จ, ล้มเหลว) แยกกัน: ข้อผิดพลาดตอนวาดสไลด์ต้องไม่ถูกนับเป็น API ล้มเหลว
      ถ้ารายการถูกทิ้งไประหว่างรอ (P.det[id] !== x) คำตอบนั้นทิ้งไป */
-  function detail(a) {
-    var id = a.id;
-    // มีอยู่แล้ว รวมถึงโหลดไม่สำเร็จ → ไม่โหลดซ้ำเอง (กันเรียก API วนไม่รู้จบเมื่อเซิร์ฟเวอร์ปฏิเสธ) โหลดใหม่เมื่อกด "ลองอีกครั้ง"
-    if (P.det[id]) return;
-    var x = P.det[id] = { state: 'loading', award: P.award, ver: verOf(a) };
-    Staff.call('apiPresentApp', id).then(function (r) {
+  function detail(a, bg) {
+    var id = a.id, x = P.det[id] = { state: 'loading', award: P.award, ver: verOf(a), bg: bg };
+    P.busy++;
+    Staff.read('apiPresentApp', id).then(function (r) {
+      P.busy--;
       if (P.det[id] !== x) return;
-      x.state = 'ok'; x.d = r; x.steps = stepsOf(r);
-      sync(a, r);
-      if (isCur(id)) drawSlide(); else preload();
+      x.state = 'ok';
+      keep(a, x, r);
+      if (isCur(id)) drawSlide();
     }, function (e) {
+      P.busy--;
       if (P.det[id] !== x) return;
       if (e.stale) { delete P.det[id]; return; }
       x.state = 'err'; x.msg = e.message;
       if (isCur(id)) drawSlide();
-    });
+    }).then(preload);
+  }
+  /** เก็บรายละเอียดที่เพิ่งอ่าน และรายการไฟล์ที่ต้องโหลดของแต่ละลำดับ (ภาพประกอบทุกภาพ ไม่เฉพาะภาพที่อยู่บนสไลด์) */
+  function keep(a, x, d) {
+    x.d = d; x.steps = stepsOf(d);
+    P.known[a.id] = { award: x.award, ver: x.ver, files: x.steps.map(function (s) {
+      return (s.kind !== 'sum' ? s.files : s.files.concat.apply(s.files, d.photos.map(function (p) { return p.files.slice(1); }))).filter(function (f) { return !isOffice(f.name); });
+    }) };
+    sync(a, d);
   }
 
   /** คะแนนในรายชื่อต้องตรงกับรายละเอียดที่เพิ่งอ่าน (ผู้ดูแลแก้ระหว่างนำเสนอ) · อันดับคิดใหม่ ลำดับสไลด์คงเดิม */
@@ -203,16 +224,17 @@ var Present = (function () {
     if (!P.data || (a.total === d.total && a.result === d.result && String(a.secs) === String(secs))) return;
     a.total = d.total; a.result = d.result; a.secs = secs;
     rankApps(P.data.apps);
-    P.det[a.id].ver = verOf(a);
-    if (P.deck) draw();
+    P.det[a.id].ver = P.known[a.id].ver = verOf(a);
+    var el = document.activeElement;
+    draw(!P.deck && el && el.id ? '#' + el.id : ''); // หน้าเลือกเปิดอยู่: โฟกัสอยู่ที่เดิม
   }
   /** อ่านรายละเอียดของรายนี้ใหม่ทับของเดิม ไฟล์ที่โหลดไว้ไม่ทิ้ง → '' = สำเร็จ · ข้อความ = ไม่สำเร็จ · null = เลิกสนใจคำตอบนี้แล้ว */
   function reread(a) {
     var D = P.deck, x = P.det[a.id];
-    return Staff.call('apiPresentApp', a.id).then(function (d) {
+    return Staff.read('apiPresentApp', a.id).then(function (d) {
       if (P.deck !== D || P.det[a.id] !== x) return null;
-      x.d = d; x.steps = stepsOf(d); x.old = null;
-      sync(a, d);
+      x.old = null;
+      keep(a, x, d);
       return '';
     }, function (e) { return P.deck !== D || P.det[a.id] !== x || e.stale ? null : e.message; });
   }
@@ -225,19 +247,21 @@ var Present = (function () {
       im.src = x.url;
     });
   }
-  function file(appId, fid) {
+  /** โหลดไฟล์มาเก็บในหน้า: รูปพร้อมแสดงเลย · PDF เก็บเป็น blob ไว้ก่อน เปิดอ่านเมื่อใกล้ใช้ (openPdf) · bg = คิวเบื้องหลัง */
+  function file(appId, fid, bg) {
     var f = P.F[fid];
     if (f && f.state !== 'err') return f.wait;
-    var x = P.F[fid] = { state: 'loading', app: appId, used: ++P.tick };
+    var x = P.F[fid] = { state: 'loading', app: appId, used: ++P.tick, bg: !!bg };
     P.busy++;
     var end = function () { P.busy--; preload(); };
-    x.wait = Staff.call('apiPresentFile', appId, fid).then(function (r) {
+    x.wait = Staff.read('apiPresentFile', appId, fid).then(function (r) {
       if (P.F[fid] !== x) return null;
       var bytes = PdfView.bytesOf(r.b64);
-      x.url = URL.createObjectURL(new Blob([bytes], { type: r.mime })); x.mime = r.mime; x.name = r.name; x.size = r.size || bytes.length;
-      return Promise.resolve(/^image\//.test(r.mime) ? readImage(x) : r.mime === 'application/pdf' ? PdfView.read(x, bytes, 'บนสไลด์') : (x.no = 'ไฟล์ชนิดนี้แสดงบนสไลด์ไม่ได้')).then(function () {
+      x.blob = new Blob([bytes], { type: r.mime });
+      x.url = URL.createObjectURL(x.blob); x.mime = r.mime; x.name = r.name; x.size = r.size || bytes.length;
+      return Promise.resolve(/^image\//.test(r.mime) ? readImage(x) : r.mime === 'application/pdf' ? null : (x.no = 'ไฟล์ชนิดนี้แสดงบนสไลด์ไม่ได้')).then(function () {
         if (P.F[fid] !== x) { drop(x); return null; }
-        x.state = 'ok';
+        x.state = r.mime === 'application/pdf' ? 'blob' : 'ok';
         redrawFile(appId, fid);
         return x;
       });
@@ -251,43 +275,109 @@ var Present = (function () {
     x.wait.then(end, end);
     return x.wait;
   }
-  /** โหลดล่วงหน้าตามลำดับที่จะใช้: ไฟล์ของสไลด์นี้ → อีก 2 ลำดับถัดไป → รายถัดไป · พร้อมกันไม่เกิน MAX_BUSY ไฟล์ (Apps Script จำกัดจำนวนคำสั่งพร้อมกัน) */
+  /** เปิดอ่าน PDF ที่โหลดไว้แล้ว → Promise ของไฟล์เดิม */
+  function openPdf(fid) {
+    var x = P.F[fid];
+    if (x.reading) return x.reading;
+    return x.reading = x.blob.arrayBuffer().then(function (buf) { return PdfView.read(x, new Uint8Array(buf), 'บนสไลด์'); }, function () {
+      x.no = 'แสดงไฟล์ PDF นี้บนสไลด์ไม่ได้'; // เบราว์เซอร์อ่านไฟล์ที่เก็บไว้ไม่ได้ (หน่วยความจำเต็ม)
+    }).then(function () {
+      x.reading = null;
+      if (P.F[fid] !== x) { if (x.doc) x.doc.destroy(); return null; }
+      x.state = 'ok';
+      redrawFile(x.app, fid);
+      trim(); // เปลี่ยนสไลด์ไปไกลแล้วระหว่างอ่าน → ปิด
+      return x;
+    }, function () { x.reading = null; return null; }); // ออกจากหน้าหรือหมดเวลาเข้าระบบระหว่างอ่าน
+  }
+  /** คืนหน่วยความจำของเอกสาร PDF ไฟล์ที่โหลดไว้ยังอยู่ เปิดใหม่ได้ทันที (วัดได้: PDF ที่เปิดอ่านใช้ราว 2 เท่าของขนาดไฟล์) */
+  function shut(x) {
+    if (x.doc) x.doc.destroy();
+    x.doc = x.pages = null; x.no = ''; x.noLib = false;
+    x.state = 'blob';
+  }
+  /** เปิด PDF เฉพาะที่ใกล้ใช้: ก่อนหน้า 1 ลำดับ ถึงถัดไป 2 ลำดับ (ข้ามไปรายถัดไปได้) และไฟล์ในกรอบขยาย ที่เหลือปิด (ไฟล์ที่เปิดไม่ได้จึงได้ลองใหม่เมื่อกลับมา) */
+  function trim() {
+    var D = P.deck, near = {};
+    if (D && !D.loading) {
+      var n = Math.max(0, D.n), k = D.n < 0 ? 0 : D.k, q = P.known[D.apps[n].id], after = D.apps[n + 1] && P.known[D.apps[n + 1].id];
+      var mine = q ? q.files.slice(Math.max(0, k - 1), k + 3) : [], over = q ? k + 3 - q.files.length : 0;
+      if (over > 0 && after) mine = mine.concat(after.files.slice(0, over));
+      mine.forEach(function (list) { list.forEach(function (f) { near[f.id] = true; }); });
+      if (D.view) near[D.view.fid] = true;
+    }
+    Object.keys(P.F).forEach(function (fid) {
+      var x = P.F[fid];
+      if (near[fid] && x.state === 'blob') openPdf(fid);
+      else if (!near[fid] && x.state === 'ok' && x.mime === 'application/pdf') shut(x);
+    });
+  }
+
+  /* ---------------- คิวโหลดเบื้องหลัง (KBS-143) ----------------
+     เริ่มทันทีที่เลือกประเภท: รายที่ติ๊กไว้ตามลำดับนำเสนอ · ระหว่างนำเสนอเริ่มจากสไลด์ที่ดูอยู่ ไปจนรายสุดท้าย แล้ววนกลับมารายแรก
+     ครบ KEEP_BYTES แล้วหยุด นำเสนอไปถึงไหนจึงโหลดต่อโดยคืนไฟล์ที่ผ่านไปแล้ว · ออกจากเมนูแล้วหยุด กลับมาโหลดต่อ */
   function preload() {
     var D = P.deck;
-    if (!D || D.loading) return;
-    var n = Math.max(0, D.n), a = D.apps[n], want = [];
-    var take = function (app, from, count) {
-      var x = P.det[app.id];
-      if (!x) { detail(app); return false; }
-      if (x.state !== 'ok') return x.state === 'err';
-      x.steps.slice(from, from + count).forEach(function (s) {
-        s.files.forEach(function (f) { if (!isOffice(f.name)) want.push([app.id, f.id]); });
+    if (Staff.S.view !== 'present' || !P.data || (D && D.loading)) return;
+    var apps = D ? D.apps : picked(), n = D ? Math.max(0, D.n) : 0, want = {}, sum = 0;
+    P.full = false;
+    /** รายที่ i นับจากรายที่ดูอยู่ */
+    var one = function (a, i) {
+      var x = P.det[a.id], here = !!D && D.n >= 0 && !i, near = !!D && i < 2;
+      // คะแนนของรายที่ดูอยู่และรายถัดไปอ่านใหม่ตอนใกล้ถึง · รายอื่นอ่านครั้งเดียวเพื่อรู้ว่ามีไฟล์อะไร
+      if (x ? here && x.state === 'err' && x.bg : !P.known[a.id] || near) { if (P.busy < MAX_BUSY + (near ? EXTRA_BUSY : 0)) detail(a, !here); }
+      var q = P.known[a.id], k = here ? D.k : 0, at = here ? D.at.split(':')[0] : '';
+      if (!q) return false;
+      return q.files.slice(k).concat(q.files.slice(0, k)).some(function (list, j) {
+        var now = here && !j; // ไฟล์ของสไลด์ที่ดูอยู่ · หน้าที่ดูอยู่มาก่อน
+        return (now ? list.slice().sort(function (f, g) { return (g.id === at) - (f.id === at); }) : list).some(function (f) {
+          var y = P.F[f.id];
+          sum += f.sizeKb * 1024;
+          if (sum > KEEP_BYTES && !now) return P.full = true;
+          want[f.id] = true;
+          if (y && y.state !== 'err') { y.used = ++P.tick; if (now) y.bg = false; }
+          // โหลดเบื้องหลังไม่สำเร็จ → ลองใหม่ให้ 1 ครั้งเมื่อถึงสไลด์นั้น · หลังจากนั้นรอให้กด "ลองอีกครั้ง"
+          else if ((!y || (now && y.bg)) && P.busy < MAX_BUSY + (now ? EXTRA_BUSY : 0)) file(a.id, f.id, !now);
+          return false;
+        });
       });
-      return from + count >= x.steps.length;
     };
-    var at = D.at.split(':')[0];
-    if (take(a, D.n < 0 ? 0 : D.k, 3) && D.apps[n + 1]) take(D.apps[n + 1], 0, 2);
-    else if (P.det[a.id] && P.det[a.id].state !== 'loading' && D.apps[n + 1]) detail(D.apps[n + 1]);
-    // ไฟล์ที่กำลังดูอยู่มาก่อน
-    want.sort(function (p, q) { return (q[1] === at ? 1 : 0) - (p[1] === at ? 1 : 0); });
-    want.forEach(function (w) {
-      if (P.F[w[1]]) P.F[w[1]].used = ++P.tick;
-      else if (P.busy < MAX_BUSY) file(w[0], w[1]);
-    });
+    apps.slice(n).concat(apps.slice(0, n)).some(one);
     evict(want);
+    trim();
+    drawLoad();
   }
-  /** คืนหน่วยความจำของไฟล์ที่ไม่ได้ดูนานที่สุดเมื่อรวมเกิน KEEP_BYTES (ไม่แตะไฟล์ที่กำลังจะใช้) */
+  /** คืนหน่วยความจำของไฟล์ที่ไม่ได้ใช้นานที่สุดเมื่อรวมเกิน KEEP_BYTES (ไม่แตะไฟล์ในคิวและไฟล์ในกรอบขยาย) */
   function evict(want) {
-    var keep = {}, sum = 0;
-    want.forEach(function (w) { keep[w[1]] = true; });
-    if (P.deck && P.deck.view) keep[P.deck.view.fid] = true;
-    var ids = Object.keys(P.F).filter(function (k) { return P.F[k].state === 'ok'; }).sort(function (p, q) { return P.F[p].used - P.F[q].used; });
+    var sum = 0, view = P.deck && P.deck.view && P.deck.view.fid;
+    var ids = Object.keys(P.F).filter(function (k) { return P.F[k].url && !P.F[k].reading; }).sort(function (p, q) { return P.F[p].used - P.F[q].used; });
     ids.forEach(function (k) { sum += P.F[k].size; });
     ids.forEach(function (k) {
-      if (sum <= KEEP_BYTES || keep[k]) return;
+      if (sum <= KEEP_BYTES || want[k] || k === view) return;
       sum -= P.F[k].size;
       drop(P.F[k]); delete P.F[k];
     });
+  }
+  /** จำนวนรายที่ไฟล์มาครบแล้วบนหน้าเลือก · เปลี่ยนเฉพาะข้อความกับแถบ ไม่วาดตารางใหม่ */
+  function drawLoad() {
+    var el = document.getElementById('pr-load');
+    if (!el || P.deck) return;
+    var apps = picked(), ready = 0, bad = 0, miss = 0;
+    apps.forEach(function (a) {
+      var q = P.known[a.id], x = P.det[a.id], wait = !q;
+      if (!q) { if (x && x.state === 'err') miss++; }
+      else q.files.forEach(function (list) { list.forEach(function (f) {
+        var y = P.F[f.id];
+        if (y && y.state === 'err') bad++; else if (!y || !y.url) wait = true;
+      }); });
+      if (!wait) ready++;
+    });
+    var all = ready === apps.length, bar = document.getElementById('pr-load-b');
+    el.textContent = !apps.length ? 'ยังไม่ได้เลือกสถานประกอบการ' : (all ? 'โหลดไฟล์ครบแล้ว ' : P.full ? '' : 'กำลังโหลดไฟล์ไว้ล่วงหน้า ') + 'พร้อมนำเสนอ ' + fmt.n(ready) + '/' + fmt.n(apps.length) + ' ราย' +
+      (all ? '' : P.full ? ' · ครบ 1 GB แล้ว รายที่เหลือโหลดต่อระหว่างนำเสนอ' : ' · เริ่มได้เลย ไม่ต้องรอครบ') +
+      (bad ? ' · โหลดไม่สำเร็จ ' + fmt.n(bad) + ' ไฟล์ ระบบจะลองใหม่เมื่อถึงสไลด์นั้น' : '') + (miss ? ' · อ่านข้อมูลไม่สำเร็จ ' + fmt.n(miss) + ' ราย กด “โหลดใหม่” เพื่อลองอีกครั้ง' : '');
+    bar.setAttribute('aria-valuemax', apps.length); bar.setAttribute('aria-valuenow', ready);
+    bar.querySelector('.progress-fill').style.width = (apps.length ? ready / apps.length * 100 : 0) + '%';
   }
   function isCur(id) { return !!P.deck && !P.deck.loading && (P.deck.n < 0 ? 0 : P.deck.n) === P.deck.apps.map(function (a) { return a.id; }).indexOf(id); }
   /** วาดใหม่เฉพาะเมื่อไฟล์ที่มาถึงอยู่ในลำดับที่เปิดอยู่ */
@@ -318,7 +408,7 @@ var Present = (function () {
     if (s.kind !== 'item' && s.kind !== 'hist') return [{ key: '', type: 'none' }];
     var leaves = [];
     s.files.forEach(function (f) {
-      var x = P.F[f.id], type = !x || x.state === 'loading' ? 'load' : x.state === 'err' ? 'err' : x.no ? 'doc' : /^image\//.test(x.mime) ? 'img' : 'pdf';
+      var x = P.F[f.id], type = !x || x.state === 'loading' || x.state === 'blob' ? 'load' : x.state === 'err' ? 'err' : x.no ? 'doc' : /^image\//.test(x.mime) ? 'img' : 'pdf';
       if (isOffice(f.name) && type !== 'err') type = 'doc';
       if (type === 'img' || type === 'pdf') x.pages.forEach(function (p, i) { leaves.push({ key: f.id + ':' + i, f: f, type: type, pg: i, of: x.pages.length }); });
       else leaves.push({ key: f.id + ':0', f: f, type: type });
@@ -857,7 +947,7 @@ var Present = (function () {
     var D = P.deck, award = P.award, my = ++P.req;
     D.loading = true; D.error = '';
     // ตัวอ่าน PDF โหลดไม่สำเร็จรอบก่อน → ลองใหม่ทั้งตัวอ่านและไฟล์ที่ค้างเป็นปุ่มเปิดไฟล์
-    if (PdfView.retry()) dropFiles(function (f) { return f.noLib; });
+    if (PdfView.retry()) Object.keys(P.F).forEach(function (k) { if (P.F[k].noLib) shut(P.F[k]); });
     drawSlide();
     Staff.call('apiPresentList', award, { refresh: true }).then(function (d) {
       if (P.deck !== D || my !== P.req) return;
@@ -898,7 +988,9 @@ var Present = (function () {
     if (app) app.inert = false;
     var back = P.deck && P.deck.back;
     P.deck = null;
+    trim();
     if (!silent) {
+      preload();
       var start = document.getElementById('pr-start');
       // กลับไปที่ปุ่มเริ่มนำเสนอ (ปุ่มที่เปิดสไลด์) · ถ้าหน้าวาดใหม่แล้วไม่มีปุ่มนี้ ใช้ตัวที่โฟกัสไว้ก่อนเปิด
       (start || (back && back.isConnected && back !== document.body ? back : document.getElementById('main'))).focus();
@@ -979,7 +1071,7 @@ var Present = (function () {
       var a = appOf(b.getAttribute('data-again'));
       var old = a && P.det[a.id].old;
       if (old) { old.busy = true; reread(a).then(function (msg) { if (msg) P.det[a.id].old = { msg: msg }; if (msg !== null) drawSlide(); }); }
-      else if (a) { delete P.det[a.id]; detail(a); }
+      else if (a) detail(a);
       drawSlide();
       return document.getElementById('pr-slide').focus();
     }
@@ -999,7 +1091,7 @@ var Present = (function () {
     var D = P.deck, where = D.where, my = ++P.vq;
     var wait = file(D.apps[D.n].id, fid);
     drawSlide(); // ปุ่มขึ้นว่ากำลังโหลด
-    wait.then(function (f) {
+    wait.then(function (f) { return f && f.state === 'blob' ? openPdf(fid) : f; }).then(function (f) {
       if (!f || P.deck !== D || my !== P.vq || D.where !== where) return;
       if (f.state !== 'ok') return Staff.toast(f.msg, true);
       showFile(f, fid, 0, btn);
@@ -1027,7 +1119,7 @@ var Present = (function () {
     photosOf().forEach(function (p, i) { if (p.files.length > 1 && p.files[0].id === fid) out = i; });
     return out;
   }
-  /** กรอบขยายของช่องภาพประกอบที่แนบหลายภาพ (KBS-122): ภาพแรกอยู่บนสไลด์แล้ว ภาพที่เหลือโหลดเมื่อเปิดดู · again = ผู้ใช้กดลองใหม่ (ไม่โหลดซ้ำเองเมื่อล้ม) */
+  /** กรอบขยายของช่องภาพประกอบที่แนบหลายภาพ (KBS-122): ภาพแรกอยู่บนสไลด์แล้ว ภาพที่เหลือโหลดไว้พร้อมกัน (KBS-143) · again = ผู้ใช้กดลองใหม่ (ไม่โหลดซ้ำเองเมื่อล้ม) */
   function showPhoto(slot, i, btn, again) {
     var D = P.deck, p = photosOf()[slot], f = p.files[i], n = p.files.length, my = ++P.vq, was = D.view, focusId = (document.activeElement || {}).id;
     var x = P.F[f.id], v = document.getElementById('pr-view');
