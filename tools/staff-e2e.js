@@ -598,16 +598,16 @@
   }
   function fmt7() { return Staff.fmt.addDays(scoreOpen().data.today, scoreOpen().data.docReqDays); }
 
-  test('กรรมการเปิดหน้าให้คะแนนจาก "งานของฉัน": หลักฐานซ้าย ช่องคะแนนขวา ยังไม่ให้คะแนน ≠ 0', async function () {
+  test('กรรมการเปิดหน้าให้คะแนนจาก "งานของฉัน": เกณฑ์ หลักฐาน ช่องคะแนน ยังไม่ให้คะแนน ≠ 0', async function () {
     await login('reviewer@example.com');
     await waitFor(function () { return $$('.r-item [data-open]').length === 3; }, 'ปุ่มเปิดงาน 3 รายการ', 12000);
     scoreId = $('.r-item [data-open]').getAttribute('data-open');
     click('.r-item [data-open]');
     await scoreReady();
     assert(text('.sc-head h1').indexOf(scoreId) >= 0, 'หัวหน้าต้องเป็นเลขคำขอ ' + scoreId);
-    assert(/ตรวจแล้ว 0\/\d+ ข้อ/.test(text('.sc-head')), 'ต้องแสดงความคืบหน้า');
+    assert(/ตรวจแล้ว 0\/\d+ ข้อ/.test(text('.sc-map')), 'ต้องแสดงความคืบหน้า');
     assert($('.s-nav [aria-current]') && /งานของฉัน/.test(text('.s-nav [aria-current]')), 'เมนูงานของฉันต้องยังเป็นหน้าปัจจุบัน');
-    assert($('.sc-ev .sc-ans') && $('#sc-score fieldset'), 'ต้องมีคำตอบผู้สมัครและช่องให้คะแนน');
+    assert($('.sc-crit .sc-ans') && $('#sc-score fieldset'), 'ต้องมีคำตอบผู้สมัครและช่องให้คะแนน');
     assert(/ยังไม่ให้คะแนน/.test(text('.sc-now')), 'ข้อที่ยังไม่ตรวจต้องขึ้น "ยังไม่ให้คะแนน"');
     // checks: "ไม่เข้าเกณฑ์รายการใดเลย" = 0 คะแนน ต่างจากยังไม่ให้คะแนน
     var ck = await toItem(function (x) { return x.it.type === 'checks'; });
@@ -880,8 +880,57 @@
     await waitFor(function () { var im = $('#sc-pv img.sc-pv-img'); return im && im.complete && im.naturalWidth > 0 && /^blob:/.test(im.src); }, 'รูปแสดงในหน้า', 12000);
     // ช่องที่ไม่มีไฟล์ใช้ข้อความที่แยกกัน
     $$('.sc-file-msg').forEach(function (m) { assert(/ไม่มีไฟล์แนบ|ขาดไฟล์จำเป็น|ไม่มีช่องแนบไฟล์|ไม่สามารถแสดงตัวอย่าง/.test(m.innerText), 'ข้อความไฟล์ไม่ตรงแบบ: ' + m.innerText); });
-    click('[data-pv-close]');
-    await waitFor(function () { return !$('#sc-pv'); }, 'ปิดตัวอย่าง');
+  });
+
+  test('หน้าตรวจ 3 ส่วน: ไฟล์แรกเปิดเอง ขยายหลักฐาน แถบข้อ และยืนยันตามที่ผู้สมัครเลือก (KBS-135)', async function () {
+    var d = function () { return scoreOpen().data; };
+    var filesOf = function (it) { return (it.files || []).reduce(function (a, s) { return a.concat(d().files[s.key] || []); }, []); };
+    // ไฟล์แรกเปิดเอง โฟกัสอยู่ที่หัวข้อ ไม่ถูกดึงไปที่กรอบไฟล์
+    var it = await toItem(function (x) { return x.it.type !== 'gate' && filesOf(x.it).length > 1; });
+    await waitFor(function () { return $('#sc-pv a[href^="blob:"]') && ($('#sc-pdf canvas') || $('#sc-pv img.sc-pv-img') || $('#sc-pv .sc-file-msg')); }, 'ไฟล์แรกเปิดเอง', 20000);
+    assert(document.activeElement === $('#sc-item-h'), 'ไฟล์เปิดเองต้องไม่ย้ายโฟกัสจากหัวข้อ: ' + document.activeElement.id);
+    // ถัดไป/ก่อนหน้า วนดูไฟล์ของข้อโดยโฟกัสไม่หลุดจากปุ่ม
+    var total = filesOf(it).length, at = function () { return (/ไฟล์ (\d+) จาก (\d+)/.exec(text('.sc-pv-t')) || []).slice(1).join('/'); };
+    assert(at() === '1/' + total && $('#sc-fprev').disabled, 'เริ่มที่ไฟล์แรก: ' + at());
+    $('#sc-fnext').focus();
+    click('#sc-fnext');
+    await waitFor(function () { return at() === '2/' + total; }, 'ไฟล์ถัดไป');
+    await waitFor(function () { return $('#sc-pv a[href^="blob:"]'); }, 'โหลดไฟล์ที่สอง', 12000);
+    assert(/^sc-f(next|prev)$/.test(document.activeElement.id), 'โฟกัสต้องอยู่ที่ปุ่มเปลี่ยนไฟล์: ' + document.activeElement.id);
+    // ขยายหลักฐาน: เหลือหลักฐานเต็มความกว้าง · Esc กลับ (จอแคบไม่มีปุ่มนี้)
+    if ($('#sc-wide').offsetHeight) {
+      $('#sc-wide').focus();
+      click('#sc-wide');
+      assert($('#sc-wide').getAttribute('aria-pressed') === 'true' && !$('.sc-crit').offsetHeight && !$('#sc-score').offsetHeight, 'ขยายแล้วต้องเหลือแต่หลักฐาน');
+      $('#sc-wide').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assert($('#sc-wide').getAttribute('aria-pressed') === 'false' && $('.sc-crit').offsetHeight && $('#sc-score').offsetHeight && document.activeElement === $('#sc-wide'), 'Esc ต้องกลับมาเห็นเกณฑ์และคะแนน');
+    }
+    noOverflow();
+    // ยืนยันตามที่ผู้สมัครเลือก: บันทึก ไปข้อถัดไป แถบข้อและคะแนนรวมเปลี่ยนตาม
+    var all = Score.flat(), i = all.findIndex(function (x, n) {
+      if (n >= all.length - 1 || x.it.type === 'gate' || d().review.items[x.it.id] || !(d().self[x.it.id] || {}).hi) return false;
+      Score.goItem(n);
+      return !!$('#sc-ok');
+    });
+    assert(i >= 0, 'ต้องมีข้อที่ยืนยันคะแนนตามผู้สมัครได้');
+    it = all[i].it;
+    var pts = +/ยืนยัน (\d+) คะแนน/.exec(text('#sc-ok'))[1], sum = function () { return +text('#sc-sum'); }, before = sum();
+    assert($('#sc-next').className.indexOf('btn-ghost') >= 0, 'มีปุ่มหลักปุ่มเดียว');
+    assert(pts === d().self[it.id].hi, 'คะแนนบนปุ่มต้องเป็นคะแนนที่ผู้สมัครประเมิน: ' + pts);
+    click('#sc-ok');
+    assert(Score.P().idx === i + 1, 'ยืนยันแล้วต้องไปข้อถัดไป');
+    await savedOk();
+    var chip = $('.sc-chip[data-goitem="' + it.id + '"]');
+    assert(chip.classList.contains('same') && /ยืนยัน/.test(chip.textContent), 'แถบข้อต้องขึ้นว่ายืนยัน: ' + chip.outerHTML);
+    assert(sum() === before + pts, 'คะแนนรวมต้องเพิ่ม ' + pts + ': ' + before + ' → ' + sum());
+    assert((await server('apiReviewOpen', Staff.S.token, scoreId)).review.items[it.id], 'คะแนนที่ยืนยันต้องอยู่บนเซิร์ฟเวอร์');
+    // กลับมาข้อเดิมจากแถบข้อ แล้วล้าง (เทสต์ถัดไปใช้ข้อที่ยังไม่ตรวจ)
+    Score.goItem(i);
+    assert($('.sc-chip[aria-current="step"]').getAttribute('data-goitem') === it.id && !$('#sc-ok'), 'ข้อที่ตรวจแล้วไม่มีปุ่มยืนยันซ้ำ');
+    click('[data-clear]');
+    await dialog(/ล้างคะแนนข้อ/, true);
+    await waitFor(function () { return $('#sc-ok') && sum() === before; }, 'ล้างแล้วกลับเป็นยังไม่ตรวจ');
+    await savedOk();
   });
 
   test('แก้จากอีกหน้าจอพร้อมกัน: ไม่เขียนทับ แสดงคำเตือน โหลดข้อมูลล่าสุดได้', async function () {
