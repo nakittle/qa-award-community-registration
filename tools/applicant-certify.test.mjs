@@ -57,21 +57,52 @@ test('KBS-130 ผลของข้อ 1.4: ยังไม่ตอบ = ยั
   }
 });
 
-test('KBS-133 เลขที่ใบอนุญาตสถานที่ผลิตไม่บังคับ ทุกประเภทผลิตภัณฑ์ · ช่องอื่นยังบังคับ', () => {
+test('KBS-136 เลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่บังคับ อาหารและสมุนไพรยังบังคับ', () => {
   const C = setup();
   const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], disqualify: [], missingRequiredFiles: [] };
   const probs = (ap) => [...C.submitProblems_(C.QA_AWARDS.annual, { applicant: ap, consent: true }, sum)];
-  for (const productType of ['food', 'cosmetic', 'hazard']) assert.deepEqual(probs({ ...AP, productType, siteLicense: '' }), [], productType);
-  assert.deepEqual(probs({ ...AP, productType: 'herb', herbForm: 'external', siteLicense: '' }), []);
-  assert.ok(probs({ ...AP, productRegNo: '' }).some((p) => /ข้อมูลผู้สมัครยังไม่ครบ \(1 ช่อง\)/.test(p)));
+  const one = /ข้อมูลผู้สมัครยังไม่ครบ \(1 ช่อง\)/;
+  for (const productType of ['cosmetic', 'hazard']) {
+    assert.deepEqual(probs({ ...AP, productType, siteLicense: '' }), [], productType);
+    assert.ok(probs({ ...AP, productType, productRegNo: '' }).some((p) => one.test(p)), productType + ' ช่องอื่นยังบังคับ');
+  }
+  assert.ok(probs({ ...AP, productType: 'food', siteLicense: '' }).some((p) => one.test(p)));
+  assert.ok(probs({ ...AP, productType: 'herb', herbForm: 'external', siteLicense: '' }).some((p) => one.test(p)));
+  assert.equal(C.qaApplicantOptional('siteLicense', {}), false, 'ยังไม่เลือกประเภท = ยังบังคับ');
 });
 
-test('KBS-133 Dashboard เจ้าหน้าที่: ร่างที่ไม่มีเลขใบอนุญาตสถานที่ผลิต ไม่ค้างขั้นข้อมูลผู้สมัคร', async () => {
+test('KBS-136 ไฟล์ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่แนบก็ผ่านข้อคุณสมบัติ · ไฟล์อื่นของข้อยังบังคับ', () => {
+  const C = setup();
+  for (const [key, id, slot] of [['annual', '1.2', '1.2a'], ['product', '1.1', '1.1a'], ['export', '1.1', '1.1a']]) {
+    const aw = C.QA_AWARDS[key], it = aw.sections.flatMap((s) => [...s.items]).find((x) => x.id === id);
+    assert.equal(it.files[0].key, slot);
+    assert.equal(it.files[0].label, 'ใบอนุญาตสถานที่ผลิต');
+    const rest = Object.fromEntries([...it.files].slice(1).map((f) => [f.key, [{ id: 'x' }]]));
+    const issue = (productType, files) => [...C.qaSummary(aw, { applicant: { ...AP, productType }, answers: {}, files }, Date.now(), C.QA_LEVEL_PCT).gates.issues].find((g) => g.id === id);
+    for (const t of ['cosmetic', 'hazard']) {
+      assert.equal(issue(t, rest), undefined, `${key} ${t}`);
+      assert.match(issue(t, {}).reason, /ยังไม่ได้แนบ: ใบอนุญาต \//, `${key} ${t} ไฟล์ผลิตภัณฑ์ยังบังคับ`);
+    }
+    for (const t of ['food', 'herb', undefined]) assert.equal(issue(t, rest).reason, 'ยังไม่ได้แนบ: ใบอนุญาตสถานที่ผลิต', `${key} ${t}`);
+    // เฉพาะช่องนี้ช่องเดียวที่ยกเว้นตามประเภท
+    const byType = aw.sections.flatMap((s) => s.items.flatMap((x) => [...(x.files || [])])).filter((f) => f.optionalFor);
+    assert.deepEqual([...byType].map((f) => f.key), [slot], key);
+  }
+  // หน้าเว็บได้ฟังก์ชันชุดเดียวกัน
+  assert.match(C.sharedJs_(), /function qaApplicantOptional/);
+  assert.match(C.sharedJs_(), /function qaFileRequired/);
+});
+
+test('KBS-136 ระบบเจ้าหน้าที่: ร่างเครื่องสำอางที่ไม่มีเลขไม่ค้างขั้นข้อมูลผู้สมัคร และหน้าให้คะแนนไม่ขึ้นว่าขาดไฟล์', async () => {
   const s = await makeStaffGas();
   const S = s.ctx;
   const fact = (ap) => S.intakeFact_({ id: 'QA70-A-0001', award: 'annual', status: 'ร่าง', json: JSON.stringify({ applicant: ap, answers: {} }) }, [], Date.now(), {});
-  for (const productType of ['food', 'cosmetic']) assert.notEqual(fact({ ...AP, productType, siteLicense: '' }).stage, 0, productType);
-  assert.equal(fact({ ...AP, productRegNo: '' }).stage, 0);
+  for (const productType of ['cosmetic', 'hazard']) assert.notEqual(fact({ ...AP, productType, siteLicense: '' }).stage, 0, productType);
+  assert.equal(fact({ ...AP, siteLicense: '' }).stage, 0);
+  const self = (productType) => S.reviewSelf_(S.QA_AWARDS.annual, { applicant: { ...AP, productType }, answers: {} }, { '1.2b': [1], '1.2c': [1] }, '')['1.2'];
+  assert.equal(self('hazard').ok, true);
+  assert.equal(self('food').ok, false);
+  assert.match(read('staff/s_score.html'), /optionalFor/);
 });
 
 test('KBS-133 ไฟล์จำเป็น: ภาพ 3 ช่อง แบบฟอร์มประวัติ และข้อคุณสมบัติที่มีช่องแนบ · ข้อที่ให้คะแนนไม่บังคับ', () => {
@@ -91,6 +122,6 @@ test('KBS-96 หน้าฟอร์ม: ข้อความช่องส�
   const js = read('src/js_form.html');
   assert.match(js, /label: 'ชื่อสถานประกอบการ \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
   assert.match(js, /label: 'ที่ตั้งสถานที่ผลิต \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
-  assert.match(js, /key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', hint: 'ไม่บังคับ เครื่องสำอางไม่ต้องกรอก' }/); // KBS-133
+  assert.match(js, /key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true, hint: 'เครื่องสำอางและวัตถุอันตรายไม่บังคับ' }/); // KBS-136
   assert.doesNotMatch(js, /\(ถ้ามี\)/);
 });

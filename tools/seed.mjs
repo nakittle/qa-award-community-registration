@@ -148,9 +148,9 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
       const keys = R.shuffle(['productType', 'chairman', 'address', 'province', 'siteLicense', 'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone']);
       const drop = keys.slice(0, R.int(1, 4));
       if (productType === 'herb' && R.chance(0.3)) drop.splice(0, drop.length, 'herbForm');
-      // เลขที่ใบอนุญาตสถานที่ผลิตไม่บังคับ (KBS-133) → เว้นช่องอื่นแทน (ไม่ดึงเลขสุ่มเพิ่ม ข้อมูลชุดเดิมจึงไม่เลื่อน)
+      // เครื่องสำอางและวัตถุอันตรายไม่บังคับเลขที่ใบอนุญาตสถานที่ผลิต (KBS-136) → เว้นช่องอื่นแทน (ไม่ดึงเลขสุ่มเพิ่ม ข้อมูลชุดเดิมจึงไม่เลื่อน)
       const at = drop.indexOf('siteLicense');
-      if (at >= 0) drop[at] = keys.find((k) => k !== 'siteLicense' && !drop.includes(k));
+      if (at >= 0 && ['cosmetic', 'hazard'].includes(productType) && !drop.includes('productType')) drop[at] = keys.find((k) => k !== 'siteLicense' && !drop.includes(k));
       for (const k of drop) delete ap[k];
       if (!ap.productType) delete ap.herbForm;
     }

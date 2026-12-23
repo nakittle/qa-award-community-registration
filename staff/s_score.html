@@ -467,10 +467,10 @@ var Score = (function () {
     if (!slots.length) return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ</h3><p class="sc-file-msg">ข้อนี้ไม่มีช่องแนบไฟล์</p></div>';
     var n = 0;
     var html = slots.map(function (s) {
-      var fs = P.data.files[s.key] || [];
+      var fs = P.data.files[s.key] || [], must = s.required && (s.optionalFor || []).indexOf(productType()) < 0; // เหมือน qaFileRequired (KBS-136)
       n += fs.length;
-      var empty = !fs.length ? (s.required ? '<div class="sc-file-msg err">' + Staff.icon('alert-circle', 16) + ' ขาดไฟล์จำเป็น — ผู้สมัครไม่ได้แนบ</div>' : '<div class="sc-file-msg">ไม่มีไฟล์แนบ</div>') : '';
-      return '<div class="sc-slot"><div class="sc-slot-h">' + esc(s.label) + (s.required ? ' <span class="sc-req">จำเป็น</span>' : '') + '</div>' + empty +
+      var empty = !fs.length ? (must ? '<div class="sc-file-msg err">' + Staff.icon('alert-circle', 16) + ' ขาดไฟล์จำเป็น — ผู้สมัครไม่ได้แนบ</div>' : '<div class="sc-file-msg">ไม่มีไฟล์แนบ</div>') : '';
+      return '<div class="sc-slot"><div class="sc-slot-h">' + esc(s.label) + (must ? ' <span class="sc-req">จำเป็น</span>' : '') + '</div>' + empty +
         fs.map(function (f) {
           var st = P.files[f.id], kind = KIND(f.name, st && st.mime), on = now === f.id;
           return '<div class="sc-file' + (on ? ' on' : '') + '"><span class="sc-kind">' + esc(kind) + '</span><span class="sc-fname">' + esc(f.name) + (f.extra ? ' <span class="sc-extra">ส่งเพิ่ม</span>' : '') + '<small class="tnum">' +

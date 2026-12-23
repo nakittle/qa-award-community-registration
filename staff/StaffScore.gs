@@ -152,7 +152,7 @@ function reviewSelf_(award, data, files, submittedAt) {
   award.sections.forEach(function (s) {
     s.items.forEach(function (it) {
       if (it.type === 'gate') {
-        var g = qaGateResult(it, answers[it.id], files);
+        var g = qaGateResult(it, answers[it.id], files, ap.productType);
         out[it.id] = { type: 'gate', ok: !!g.ok, reason: g.reason || '' };
       } else {
         var r = qaItemResult(it, answers[it.id], ctx, QA_LEVEL_PCT);

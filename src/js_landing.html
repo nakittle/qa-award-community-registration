@@ -120,7 +120,7 @@ var Landing = (function () {
     a.sections.forEach(function (s) {
       s.items.forEach(function (item) {
         (item.files || []).forEach(function (file) {
-          if (!file.profile) (file.required ? required : optional).push('<li>' + esc(file.label) + '</li>');
+          if (!file.profile) (file.required ? required : optional).push('<li>' + esc(file.label) + (file.optionalFor ? ' (' + esc(file.hint) + ')' : '') + '</li>');
         });
       });
     });

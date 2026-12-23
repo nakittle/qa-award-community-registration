@@ -22,7 +22,7 @@ function staffProvinceOf_(v, index) {
   return qaProvinceOf_(v);
 }
 
-var STAFF_REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'province',
+var STAFF_REQUIRED_APPLICANT = ['productType', 'name', 'chairman', 'address', 'province', 'siteLicense',
   'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone'];
 
 /** กลุ่มประเภทผลิตภัณฑ์ใน Dashboard (สมุนไพรแยกใช้ภายนอก/ภายใน) */
