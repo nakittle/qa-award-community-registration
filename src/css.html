@@ -518,59 +518,65 @@
   .scene img { mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)); -webkit-mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)); }
   /* ภาพเปิด (KBS-145): หลังคาแผงและชั้นวางสูงถึง 2 ใน 3 ของภาพ จึงเว้นที่ใต้ปุ่มมากกว่าภาพสถานที่เดิม */
   .scene-hero { --scene-fade: 34%; }
+  .scene-sukhothai { --scene-fade: 11%; }
   /* เว้นที่ใต้ปุ่มตามความสูงของสิ่งในภาพ ซึ่งโตตามความกว้างจอ */
   .hero .wrap { padding-bottom: min(23vw, 27.5rem); }
   .section-banner {
     position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: center;
-    min-height: clamp(12rem, 21vw, 16rem); border-radius: var(--radius-panel); background: var(--inverse-bg);
+    min-height: clamp(11rem, 19vw, 14.5rem); border-radius: var(--radius-panel); background: var(--inverse-bg);
   }
   .section-banner .scene, .landing .cta-band .scene { z-index: -1; }
-  /* ภาพคั่น (KBS-147): ต้นฉบับ 5:2 ครึ่งซ้ายเป็นพื้นกรมท่าสำหรับข้อความ · จัดแถบที่เห็นให้มีคนและสินค้า ไม่ตัดเหลือหลังคา */
-  .section-banner .scene img { height: 100%; object-fit: cover; object-position: 100% var(--scene-y, 72%); }
-  .scene-prepare { --scene-y: 86%; }
-  .banner-copy { width: 46%; padding: var(--space-5) 0 var(--space-5) var(--space-7); }
+  .section-banner .scene img, .landing .cta-band .scene img { height: 100%; object-fit: cover; object-position: 100% 100%; }
+  .banner-copy { width: 52%; padding: var(--space-5) 0 var(--space-5) var(--space-7); }
+  /* หัวส่วนเอกสาร (KBS-147): ภาพร้านปลายทางของชุดใหม่ ต้นฉบับ 5:2 ซ้าย 45% เป็นพื้นกรมท่าสำหรับข้อความ · จัดแถบที่เห็นให้มีคนและสินค้า ไม่ตัดเหลือหลังคา */
+  .section-banner:has(.scene-shop) { min-height: clamp(12rem, 21vw, 16rem); }
+  .section-banner .scene-shop img { object-position: 100% 72%; }
+  .section-banner:has(.scene-shop) .banner-copy { width: 46%; }
   .section .banner-copy h2 { color: var(--inverse-text); }
   .section .banner-copy p { margin-top: var(--space-2); color: var(--divider); text-wrap: balance; }
-  /* แถบเชิญชวนท้ายหน้า (KBS-147): ข้อความและปุ่มเรียงลงทางซ้าย ภาพร้านปลายทางชิดขอบขวาของเนื้อหา */
   .landing .cta-band { position: relative; overflow: hidden; isolation: isolate; background: var(--inverse-bg); }
-  .landing .cta-band .wrap { flex-direction: column; align-items: flex-start; justify-content: center; min-height: clamp(15rem, 25vw, 22rem); }
-  .landing .cta-band .wrap > div { max-width: 46%; }
+  .landing .cta-band .wrap { min-height: clamp(11rem, 19vw, 18rem); }
+  .landing .cta-band .scene img { object-position: 50% 100%; }
   .landing .cta-band .theme-line { margin-bottom: var(--space-3); }
-  .landing .cta-band .scene img {
-    width: auto; height: 100%; right: max(0px, 50% - 46rem);
-    /* ขอบซ้ายของภาพจางเข้าพื้นกรมท่า ไม่เห็นรอยต่อ · จอกว้างมากจางขอบขวาด้วย */
-    mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)), linear-gradient(90deg, transparent, #000 36%, #000 calc(100% - var(--scene-side, 0%)), transparent);
-    -webkit-mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)), linear-gradient(90deg, transparent, #000 36%, #000 calc(100% - var(--scene-side, 0%)), transparent);
-    mask-composite: intersect; -webkit-mask-composite: source-in;
+  /* จอกว้างมาก: คงขนาดภาพไว้กลางจอเพื่อไม่ให้ยอดเจดีย์ถูกตัดหรือชนเหรียญ แล้วจางขอบซ้ายขวา */
+  @media (min-width: 1500px) {
+    .landing .cta-band .scene img { width: auto; right: auto; left: 50%; translate: -50%; }
   }
   @media (min-width: 2001px) {
     .scene-hero img { width: 2000px; right: auto; left: 50%; translate: -50%; }
   }
   @media (min-width: 1500px) {
-    .scene-hero img {
+    .landing .cta-band .scene img, .scene-hero img {
       mask-image: linear-gradient(transparent, #000 var(--scene-fade, 6%)), linear-gradient(90deg, transparent, #000 var(--scene-side, 18%), #000 calc(100% - var(--scene-side, 18%)), transparent);
       mask-composite: intersect; -webkit-mask-composite: source-in;
     }
     .scene-hero { --scene-side: max(0px, min(12%, 100vw - 2000px)); }
-    .scene-shop { --scene-side: 12%; }
   }
-  /* จอแคบ: ข้อความอยู่บนพื้นกรมท่าด้านบน ภาพอยู่ใต้ข้อความ ขอบบนของภาพจางก่อนถึงบรรทัดสุดท้าย */
+  /* จอไม่กว้างพอ: ข้อความกับปุ่มอยู่เหนือภาพ ไม่ทับตัวอาคาร */
+  @media (max-width: 1199px) {
+    .landing .cta-band .wrap { align-content: flex-start; padding-bottom: 24vw; }
+    .landing .cta-band .scene img { height: auto; width: 130%; max-width: none; right: -15%; }
+  }
   @media (max-width: 767px) {
     .hero .wrap { padding-bottom: 54vw; }
     .scene-hero { --scene-fade: 27%; }
     .section-banner { align-items: flex-start; }
-    .banner-copy { width: 100%; padding: var(--space-5) var(--space-5) 42vw; }
-    .section-banner .scene img { top: auto; height: 50vw; object-position: 100% 100%; }
-    .landing .cta-band .scene img { height: auto; width: 160%; max-width: none; right: 0; }
-    .section-banner .scene, .scene-shop { --scene-fade: 26%; }
-    .landing .cta-band .wrap { justify-content: flex-start; padding-bottom: 60vw; }
-    .landing .cta-band .wrap > div { max-width: none; }
+    .banner-copy { width: 100%; padding: var(--space-5) var(--space-5) 34vw; }
+    .section-banner .scene img { height: auto; width: 185%; max-width: none; }
+    .landing .cta-band .wrap { padding-bottom: 49vw; }
+    .landing .cta-band .scene img { height: auto; width: 230%; max-width: none; right: -65%; }
+    /* ภาพร้านปลายทาง: ข้อความอยู่บนพื้นกรมท่าด้านบน ภาพอยู่ใต้ข้อความ ขอบบนจางก่อนถึงบรรทัดสุดท้าย */
+    .section-banner:has(.scene-shop) .banner-copy { width: 100%; padding-bottom: 48vw; }
+    .section-banner .scene-shop { --scene-fade: 26%; }
+    .section-banner .scene-shop img { width: 100%; height: 50vw; object-position: 100% 100%; }
   }
   /* ของชิ้นเล็กข้างหัวข้อ (KBS-119): อยู่ใต้หัวข้อในคอลัมน์ซ้าย จอเล็กอยู่ขวาของหัวข้อ */
   .section-side { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
   .spot { position: relative; flex: none; display: block; width: 5rem; }
   .spot img { display: block; width: 100%; height: auto; transform-origin: 50% 0; }
   .spot-kite img { transform-origin: 50% 70%; }
+  .spot-junk img { transform-origin: 50% 88%; }
+  .spot-plane img { transform-origin: 24% 76%; }
   @media (min-width: 1024px) {
     .section-columns .section-side { display: block; }
     .section-columns .spot { width: 12rem; margin: var(--space-5) 0 0 var(--space-6); }
@@ -1323,11 +1329,9 @@
     .spot.shown img { animation: sway 2.4s ease-in-out var(--dur-base) backwards; }
     .spot.shown:hover img { animation: sway-again 2s ease-in-out; }
     .spot-kite { --sway: -9deg; }
-    /* ฆ้องตั้งบนขา จึงไม่แกว่ง แต่มีวงเสียงแผ่ออกหนึ่งครั้ง */
-    .spot-gong { --sway: 0deg; }
-    .spot-gong::after { content: ""; position: absolute; left: 17%; top: 24%; width: 66%; aspect-ratio: 1; border: 2px solid var(--c-gold); border-radius: var(--radius-circle); opacity: 0; pointer-events: none; }
-    .spot-gong.shown::after { animation: ring 1.8s var(--ease-out) var(--dur-focal); }
-    .spot-gong.shown:hover::after { animation: ring-again 1.8s var(--ease-out); }
+    /* เรือสำเภาโคลงเบา ๆ รอบท้องเรือ · เครื่องบินกระดาษเชิดหัวรอบหาง (KBS-147) */
+    .spot-junk { --sway: 4deg; }
+    .spot-plane { --sway: -7deg; }
     /* ชิ้นที่อยู่แถวเดียวกันตามกันจากซ้ายไปขวา · จอเล็กเรียงแนวตั้งอยู่แล้ว จึงไม่ต้องหน่วง */
     @media (min-width: 768px) {
       :is(.award-grid, .prep, .cta-band .wrap) > :nth-child(even), .process-list > :is(:nth-child(2), :nth-child(5)) { --i: 1; }
@@ -1399,8 +1403,6 @@
   @keyframes medal-load { to { --glint-load: 0%; } }
   @keyframes mark-in { from { transform: scaleY(0); } }
   @keyframes reveal { from { opacity: 0; translate: 0 var(--space-8); } }
-  @keyframes ring { from { opacity: .9; scale: .7; } to { opacity: 0; scale: 1.7; } }
-  @keyframes ring-again { from { opacity: .9; scale: .7; } to { opacity: 0; scale: 1.7; } }
   @keyframes sway { from { rotate: var(--sway, 7deg); } 35% { rotate: calc(var(--sway, 7deg) * -.6); } 65% { rotate: calc(var(--sway, 7deg) * .3); } 85% { rotate: calc(var(--sway, 7deg) * -.1); } }
   @keyframes sway-again { 25% { rotate: var(--sway, 7deg); } 55% { rotate: calc(var(--sway, 7deg) * -.5); } 80% { rotate: calc(var(--sway, 7deg) * .2); } }
   @keyframes scene-in { from { opacity: 0; translate: 0 var(--space-4); } }

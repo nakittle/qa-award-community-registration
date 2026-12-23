@@ -24,15 +24,21 @@ function pages(settings = {}, content = {}, scenes = QA_SCENES) {
   return { landing: context.Landing.render(), about: context.About.render('about'), emblem: context.About.render('emblem'), Landing: context.Landing };
 }
 
-test('KBS-147 แต่ละจุดมีภาพของตัวเอง ไม่นำภาพเดียวกันไปใช้สองที่ และไม่มีภาพชุดสี่ภาคเดิมในหน้า', () => {
+test('KBS-147 แต่ละจุดมีภาพของตัวเอง ไม่นำภาพเดียวกันไปใช้สองที่ · หน้าแรกผสมภาพเดิมกับภาพใหม่', () => {
   const source = ['js_landing', 'js_about', 'js_portal', 'js_form'].map(js).join('\n');
   const used = Array.from(source.matchAll(/(?:scene|banner)\('(\w+)'/g), m => m[1]);
-  assert.deepEqual(used.slice().sort(), ['arrival', 'hero', 'market', 'pier', 'prepare', 'shop', 'voyage', 'workshop']);
+  assert.deepEqual(used.slice().sort(), ['arrival', 'hero', 'isan', 'pier', 'shop', 'sukhothai', 'voyage', 'workshop']);
   assert.equal(new Set(used).size, used.length, 'ภาพหนึ่งภาพใช้ได้จุดเดียว');
-  const big = Object.keys(QA_SCENES).filter(k => !['kite', 'lantern', 'gong', 'fish'].includes(k));
-  assert.deepEqual(big, ['hero', 'heroSmall', 'market', 'prepare', 'shop', 'voyage', 'pier', 'workshop', 'arrival']);
+  const big = Object.keys(QA_SCENES).filter(k => !['kite', 'junk', 'plane', 'fish'].includes(k));
+  assert.deepEqual(big, ['hero', 'heroSmall', 'isan', 'shop', 'sukhothai', 'voyage', 'pier', 'workshop', 'arrival']);
   assert.equal(new Set(big.map(k => QA_SCENES[k])).size, big.length, 'ไฟล์ภาพไม่ซ้ำกัน');
-  assert.doesNotMatch(source + css, /isan|ayutthaya|sukhothai/);
+  // ภาพเดิมสองจุด (ประเภทรางวัล แถบเชิญชวน) อยู่ร่วมกับภาพร้านปลายทางของชุดใหม่ที่หัวส่วนเอกสาร · ภาพที่เลิกใช้ไม่ฝังในหน้า
+  assert.match(source, /banner\('isan', 'ประเภทรางวัล'/);
+  assert.match(source, /banner\('shop', 'เอกสารที่ควรเตรียม'/);
+  assert.match(source, /'<section class="cta-band">' \+ scene\('sukhothai'\)/);
+  assert.doesNotMatch(source + css, /ayutthaya|market|scene-prepare|lantern|gong/);
+  // ของชิ้นเล็ก: ของท้องถิ่นสองชิ้นเดิม คู่กับของที่เดินทางไกลสองชิ้นใหม่
+  assert.deepEqual(Array.from(source.matchAll(/side\('[^']+', '(\w+)'\)/g), m => m[1]), ['kite', 'junk', 'plane', 'fish']);
   // ห้ามตัดส่วนจากภาพเปิดด้วย CSS: ภาพเปิดอยู่ใน .hero ที่เดียว
   assert.equal((source.match(/scene\('hero'/g) || []).length, 1);
   assert.doesNotMatch(css, /\.still\b/);
@@ -40,7 +46,7 @@ test('KBS-147 แต่ละจุดมีภาพของตัวเอง
 
 test('KBS-147 หน้าแรก: คำธีมเหนือปุ่มท้ายหน้า แถบวัตถุประสงค์ก่อนข่าว และกำหนดการเป็นเส้นทาง', () => {
   const themed = pages({ heroTheme: THEME }, { schedule: [{ title: 'เปิดรับ' }, { title: 'ประกาศผล' }], news: [{ title: 'ข่าว' }] }).landing;
-  assert.match(themed, new RegExp('<section class="cta-band"><picture class="scene scene-shop"[^]*?<div class="wrap"><div>' + LINE.replace(/[/]/g, '\\/') + '<h2>เริ่มสมัครรางวัล</h2>'));
+  assert.match(themed, new RegExp('<section class="cta-band"><picture class="scene scene-sukhothai"[^]*?<div class="wrap"><div>' + LINE.replace(/[/]/g, '\\/') + '<h2>เริ่มสมัครรางวัล</h2>'));
   assert.match(themed, /id="prepare"[^]*<aside class="theme-note" aria-labelledby="theme-note-title"><div><h2 id="theme-note-title">พัฒนาชุมชนสู่สากล<\/h2><p>ร่วมพัฒนาชุมชน สังคม และเศรษฐกิจฐานราก พร้อมยกระดับอุตสาหกรรมผลิตภัณฑ์สุขภาพไทยสู่สากล<\/p><\/div><button class="btn btn-ghost" data-go="about">รู้จัก อย\. ควอลิตี้ อวอร์ด<\/button><\/aside>[^]*id="news"/);
   // มีแบนเนอร์ประชาสัมพันธ์: แถบวัตถุประสงค์หลีกทางให้ · ไม่ใช้ธีม: ไม่มีทั้งแถบและคำธีม
   assert.doesNotMatch(pages({ heroTheme: THEME }, { banners: [{ link: 'https://example.com/a.png' }] }).landing, /theme-note/);

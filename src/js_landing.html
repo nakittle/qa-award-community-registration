@@ -14,7 +14,7 @@ var Landing = (function () {
       (small && img[small] ? '<source media="(max-width: 767px)" srcset="' + esc(img[small]) + '">' : '') +
       '<img src="' + esc(img[name]) + '" alt="" draggable="false"></picture>';
   }
-  // ของชิ้นเล็กข้างหัวข้อ (KBS-119): ว่าว โคม ฆ้อง ปลาตะเพียนสาน · ไหวเบา ๆ ครั้งเดียวเมื่อเลื่อนถึง และเมื่อวางเมาส์
+  // ของชิ้นเล็กข้างหัวข้อ (KBS-119, KBS-147): ของท้องถิ่น ว่าว ปลาตะเพียนสาน คู่กับของที่เดินทางไกล เรือสำเภา เครื่องบินกระดาษสา · ไหวเบา ๆ ครั้งเดียวเมื่อเลื่อนถึง และเมื่อวางเมาส์
   function spot(name) {
     var src = (window.QA_SCENES || {})[name];
     return src ? '<span class="spot spot-' + name + '" aria-hidden="true"><img src="' + esc(src) + '" alt="" width="320" height="320" draggable="false"></span>' : '';
@@ -112,7 +112,7 @@ var Landing = (function () {
 
   function awards() {
     return '<section class="section" id="awards" tabindex="-1"><div class="wrap">' +
-      banner('market', 'ประเภทรางวัล', 'เลือกประเภทที่ตรงกับสถานประกอบการหรือผลิตภัณฑ์ของคุณ อีเมลเดียวยื่นได้หลายใบสมัคร') +
+      banner('isan', 'ประเภทรางวัล', 'เลือกประเภทที่ตรงกับสถานประกอบการหรือผลิตภัณฑ์ของคุณ อีเมลเดียวยื่นได้หลายใบสมัคร') +
       '<div class="award-grid">' + B.awards.map(awardCard).join('') + '</div></div></section>';
   }
 
@@ -120,7 +120,7 @@ var Landing = (function () {
     var list = B.content.schedule || [];
     if (!list.length) return '';
     return '<section class="section paper" id="schedule" tabindex="-1"><div class="wrap section-columns">' +
-      side('กำหนดการ', 'lantern') + '<ol class="timeline">' + list.map(function (s) {
+      side('กำหนดการ', 'junk') + '<ol class="timeline">' + list.map(function (s) {
         return '<li class="tl"><span class="when tnum">' + icon('calendar', 16) + esc(s.date || '—') + '</span>' +
           '<div><h3>' + esc(s.title) + '</h3>' + (s.detail ? '<p>' + esc(s.detail) + '</p>' : '') + '</div></li>';
       }).join('') + '</ol></div></section>';
@@ -158,7 +158,7 @@ var Landing = (function () {
       return !(hist && !webLink(d.link) && /^แบบฟอร์มประวัติ/.test(String(d.title || '').trim()));
     });
     return '<section class="section" id="prepare" tabindex="-1"><div class="wrap">' +
-      banner('prepare', 'เอกสารที่ควรเตรียม', 'ดูเอกสารตามประเภทรางวัลและข้อกำหนดไฟล์ก่อนเริ่มสมัคร') + hist + '<div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
+      banner('shop', 'เอกสารที่ควรเตรียม', 'ดูเอกสารตามประเภทรางวัลและข้อกำหนดไฟล์ก่อนเริ่มสมัคร') + hist + '<div class="prep"><div class="card"><h3>หลักฐานตามประเภทรางวัล</h3>' +
       '<div class="disclosures">' + B.awards.map(documents).join('') + '</div>' +
       '<div class="notice blue"><h3>' + icon('paperclip') + ' ข้อกำหนดไฟล์</h3>' +
       '<p>PDF, JPG, PNG หรือ AI ไม่เกิน ' + esc(B.maxFileMb) + ' MB ต่อไฟล์ แนบได้หลายไฟล์ต่อหัวข้อ รวมไม่เกิน ' +
@@ -205,7 +205,7 @@ var Landing = (function () {
   function news() {
     var list = B.content.news || [];
     if (!list.length) return '';
-    return '<section class="section paper" id="news" tabindex="-1"><div class="wrap section-columns">' + side('ข่าวและประกาศ', 'gong') + '<div>' +
+    return '<section class="section paper" id="news" tabindex="-1"><div class="wrap section-columns">' + side('ข่าวและประกาศ', 'plane') + '<div>' +
       list.map(function (n) {
         var url = webLink(n.link);
         return '<article class="news-item">' + (n.date ? '<div class="date">' + esc(n.date) + '</div>' : '') +
@@ -225,7 +225,7 @@ var Landing = (function () {
 
   function cta() {
     var open = B.window && B.window.open;
-    return '<section class="cta-band">' + scene('shop') + '<div class="wrap"><div>' + themeLine('theme-line') + '<h2>' + (open ? 'เริ่มสมัครรางวัล' : 'ติดตามใบสมัครของคุณ') + '</h2>' +
+    return '<section class="cta-band">' + scene('sukhothai') + '<div class="wrap"><div>' + themeLine('theme-line') + '<h2>' + (open ? 'เริ่มสมัครรางวัล' : 'ติดตามใบสมัครของคุณ') + '</h2>' +
       '<p>ใช้อีเมลเดิมเพื่อดูใบสมัครและติดตามสถานะ</p></div>' +
       '<button class="btn btn-gold btn-lg" data-go="portal">' + (App.S.email ? 'ใบสมัครของฉัน' : open ? 'สมัครรางวัลออนไลน์' : 'เข้าสู่ระบบ') +
       icon('arrow-right') + '</button></div></section>';

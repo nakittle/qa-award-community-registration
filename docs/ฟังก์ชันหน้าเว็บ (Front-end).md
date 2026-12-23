@@ -8,7 +8,7 @@
 - ฝังแทนการลิงก์ เพราะเว็บ อย. ไม่ให้เว็บอื่นโหลดรูป (`Cross-Origin-Resource-Policy: same-origin`)
 
 ## landing_img.html — `QA_SCENES` (ภาพประกอบของแอปผู้สมัคร)
-- ฉากใหญ่ `hero` `heroSmall` (ภาพเปิดธีม Local to Global จาก `trade.webp` / `trade-small.webp` · KBS-145) หน้าแรก `market` `prepare` `shop` · หน้าอื่น `voyage` (รู้จักรางวัล) `pier` (เข้าสู่ระบบ) `workshop` (ใบสมัครของฉันตอนยังว่าง) `arrival` (ส่งสำเร็จ) — หนึ่งจุดหนึ่งภาพ ไม่ใช้ซ้ำ ไม่ตัดจากภาพอื่น (KBS-147) · ของชิ้นเล็ก `kite` `lantern` `gong` `fish` สร้างจาก `assets/landing/*.webp` ตามรายการ `SCENES` ใน `tools/assets.mjs` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**) ใช้เฉพาะแอปผู้สมัคร (KBS-112, KBS-119)
+- ฉากใหญ่ `hero` `heroSmall` (ภาพเปิดธีม Local to Global จาก `trade.webp` / `trade-small.webp` · KBS-145) หน้าแรกผสมชุดเดิมกับชุดใหม่ `isan` (ประเภทรางวัล · เดิม) `shop` (เอกสารที่ควรเตรียม · ใหม่) `sukhothai` (แถบเชิญชวน · เดิม) · หน้าอื่น `voyage` (รู้จักรางวัล) `pier` (เข้าสู่ระบบ) `workshop` (ใบสมัครของฉันตอนยังว่าง) `arrival` (ส่งสำเร็จ) — หนึ่งจุดหนึ่งภาพ ไม่ใช้ซ้ำ ไม่ตัดจากภาพอื่น (KBS-147) · ของชิ้นเล็ก `kite` `junk` (เรือสำเภา) `plane` (เครื่องบินกระดาษสา) `fish` สร้างจาก `assets/landing/*.webp` ตามรายการ `SCENES` ใน `tools/assets.mjs` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**) ใช้เฉพาะแอปผู้สมัคร (KBS-112, KBS-119)
 
 ## js_history.html — `HistoryForm` · forms.html — `QA_FORMS` (KBS-114)
 - `kindOf(award)` A, B = `place` (รางวัลสถานประกอบการ) · P, E = `product` (รางวัลผลิตภัณฑ์) · `landing(awards)` ส่วนในหน้าแรก · `slot(award)` กล่องในช่องแนบ · `close()` ปิดตัวอย่างเมื่อเปลี่ยนหน้า

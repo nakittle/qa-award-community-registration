@@ -31,18 +31,20 @@ function renderLanding(open = true, scenes = QA_SCENES, content = {}, settings =
 
 test('KBS-119 แต่ละส่วนเล่าคนละเรื่อง ไม่ใช้ภาพซ้ำ: สถานที่ ผู้คน และประเพณีของแต่ละถิ่น กับของชิ้นเล็กข้างหัวข้อ', () => {
   const html = renderLanding(true, QA_SCENES, { schedule: [{ title: 'เปิดรับ' }], news: [{ title: 'ข่าว' }], faq: [{ title: 'ถาม', detail: 'ตอบ' }] });
-  assert.deepEqual(Array.from(html.matchAll(/class="scene scene-(\w+)"/g), m => m[1]), ['hero', 'market', 'prepare', 'shop']);
-  assert.deepEqual(Array.from(html.matchAll(/class="spot spot-(\w+)"/g), m => m[1]), ['kite', 'lantern', 'gong', 'fish']);
+  assert.deepEqual(Array.from(html.matchAll(/class="scene scene-(\w+)"/g), m => m[1]), ['hero', 'isan', 'shop', 'sukhothai']);
+  assert.deepEqual(Array.from(html.matchAll(/class="spot spot-(\w+)"/g), m => m[1]), ['kite', 'junk', 'plane', 'fish']);
   const srcs = Array.from(html.matchAll(/(?:src|srcset)="(data:image\/webp;base64,[^"]+)"/g), m => m[1]);
   assert.equal(srcs.length, 9);
   assert.equal(new Set(srcs).size, 9, 'ห้ามมีภาพซ้ำในหน้าเดียว');
   assert.match(html, /<section class="hero"><picture class="scene scene-hero" aria-hidden="true"><source media="\(max-width: 767px\)" srcset="data:image\/webp/);
-  assert.match(html, /id="awards"[^]*?scene-market[^]*?<h2>ประเภทรางวัล<\/h2>/);
-  assert.match(html, /id="prepare"[^]*?scene-prepare[^]*?<h2>เอกสารที่ควรเตรียม<\/h2>/);
-  assert.match(html, /<section class="cta-band"><picture class="scene scene-shop"[^]*เริ่มสมัครรางวัล/);
+  assert.match(html, /id="awards"[^]*?scene-isan[^]*?<h2>ประเภทรางวัล<\/h2>/);
+  assert.match(html, /id="prepare"[^]*?scene-shop[^]*?<h2>เอกสารที่ควรเตรียม<\/h2>/);
+  assert.match(html, /<section class="cta-band"><picture class="scene scene-sukhothai"[^]*เริ่มสมัครรางวัล/);
   assert.match(html, /<h2>ขั้นตอนการสมัคร<\/h2><span class="spot spot-kite"/);
   assert.match(html, /<h2>คำถามที่พบบ่อย<\/h2><span class="spot spot-fish"/);
-  assert.match(renderLanding(false), /scene-shop[^]*ติดตามใบสมัครของคุณ/);
+  assert.match(renderLanding(false), /scene-sukhothai[^]*ติดตามใบสมัครของคุณ/);
+  assert.match(html, /<h2>กำหนดการ<\/h2><span class="spot spot-junk"/);
+  assert.match(html, /<h2>ข่าวและประกาศ<\/h2><span class="spot spot-plane"/);
   assert.doesNotMatch(read('src/js_landing.html') + css, /landing-art|art-trace|art-draw/);
   // โหลดไฟล์ภาพไม่ได้: หน้ายังครบ ไม่มีรูปแตก
   const bare = renderLanding(true, {});
@@ -77,7 +79,7 @@ test('KBS-119 ภาพเป็นของประดับ ฝังใน�
     assert.match(a, /<img src="data:image\/webp;base64,[^"]+" alt=""/);
     assert.doesNotMatch(a, /https?:/);
   }
-  const files = { hero: 'trade', heroSmall: 'trade-small', market: 'market', prepare: 'prepare', shop: 'shop', voyage: 'voyage', pier: 'pier', workshop: 'workshop', arrival: 'arrival', kite: 'kite', lantern: 'lantern', gong: 'gong', fish: 'fish' };
+  const files = { hero: 'trade', heroSmall: 'trade-small', isan: 'isan', shop: 'shop', sukhothai: 'sukhothai', voyage: 'voyage', pier: 'pier', workshop: 'workshop', arrival: 'arrival', kite: 'kite', junk: 'junk', plane: 'plane', fish: 'fish' };
   assert.deepEqual(Object.keys(QA_SCENES), Object.keys(files));
   for (const [key, file] of Object.entries(files)) {
     assert.equal(QA_SCENES[key], 'data:image/webp;base64,' + readFileSync(new URL('../assets/landing/' + file + '.webp', import.meta.url)).toString('base64'), file + ': รัน npm run assets');
@@ -93,8 +95,8 @@ test('KBS-119 ภาพเป็นของประดับ ฝังใน�
 test('KBS-119 ของชิ้นเล็กไหวครั้งเดียวแล้วนิ่ง เฉพาะเมื่อไม่ได้ลดการเคลื่อนไหว', () => {
   const calm = Array.from(css.matchAll(/@media \(prefers-reduced-motion: no-preference\)/g), m => block(css, m.index)).join('');
   const uses = source => (source.match(/animation: (sway|ring)/g) || []).length;
-  assert.equal(uses(css), 4);
-  assert.equal(uses(calm), 4);
+  assert.equal(uses(css), 2);
+  assert.equal(uses(calm), 2);
   assert.match(calm, /\.spot\.shown img \{ animation: sway [^;]*backwards; \}/);
   assert.doesNotMatch(css, /animation: (sway|ring)[^;]*infinite/);
   assert.match(read('src/js_landing.html'), /'\.section-side > h2', '\.section-side > \.spot'/, 'ปรากฏพร้อมหัวข้อเมื่อเลื่อนถึง');
