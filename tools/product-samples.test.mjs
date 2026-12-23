@@ -95,7 +95,7 @@ test('KBS-140 วันสุดท้ายส่งตัวอย่างแ
   const boot = () => { C.settingsCache_ = null; return C.publicSettings_(C.getSettings_()); };
   const mail = () => { C.settingsCache_ = null; return C.sampleMailLines_({ id: 'QA70-P-0001', productName: 'x' }, C.QA_AWARDS.product).join('\n'); };
   assert.equal(boot().sampleDueText, '12 กุมภาพันธ์ 2570');
-  assert.equal(boot().docLastText, '21 กุมภาพันธ์ 2570');
+  assert.equal(boot().docLastText, '19 กุมภาพันธ์ 2570');
   // ยังไม่ใส่ชื่อผู้ติดต่อ = เบอร์กลาง · ไม่มีเบอร์กลาง = ทีมงาน
   g.setSetting('contactPhone', '');
   assert.equal(boot().sampleContact, 'ทีมงาน');

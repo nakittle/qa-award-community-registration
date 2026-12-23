@@ -666,8 +666,8 @@ test('สองหน้าจอแก้พร้อมกัน: หน้า
 
 test('จำกัดคำขอต่ออีเมล', () => {
   const g = fresh();
-  for (let i = 0; i < 20; i++) g.call('apiCreateApp', EMAIL, 'product');
-  throws(() => g.call('apiCreateApp', EMAIL, 'annual'), /ครบ 20/);
+  for (let i = 0; i < 30; i++) g.call('apiCreateApp', EMAIL, 'product');
+  throws(() => g.call('apiCreateApp', EMAIL, 'annual'), /ครบ 30/);
   g.call('apiCreateApp', 'someone@else.com', 'annual');
 });
 
