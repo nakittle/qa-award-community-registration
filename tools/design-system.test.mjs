@@ -144,7 +144,8 @@ test('วันที่จัดตั้งที่กรอกปี พ.ศ
   let html;
   const context = {
     window: { BOOT: { productGroups: [], awards: [] }, addEventListener() {}, scrollTo() {} },
-    document: { getElementById() { return null; }, querySelectorAll() { return []; } }
+    document: { getElementById() { return null; }, querySelectorAll() { return []; } },
+    setTimeout() {}, clearTimeout() {}
   };
   for (const page of ['s_core', 's_review', 's_score']) {
     runInNewContext(read('staff/' + page + '.html').replace(/<\/?script>/g, ''), context);
@@ -190,7 +191,8 @@ function staffPages(boot) {
   let html;
   const context = {
     window: { BOOT: { productGroups: [], awards: [], ...boot }, addEventListener() {}, scrollTo() {} },
-    document: { getElementById() { return null; }, querySelectorAll() { return []; } }
+    document: { getElementById() { return null; }, querySelectorAll() { return []; } },
+    setTimeout() {}, clearTimeout() {}
   };
   runInNewContext(SHARED_JS, context);
   for (const page of ['staff/s_core', 'staff/s_review', 'staff/s_manage', 'src/pdf', 'staff/s_score', 'staff/s_progress', 'staff/s_stats']) {
@@ -388,6 +390,83 @@ test('หน้าให้คะแนน: หัวข้อตรวจทา
   }
 });
 
+test('หน้าให้คะแนน 3 ส่วน (KBS-135): แถบข้อบอกสถานะและคะแนนรวม · หลักฐานเปิดไฟล์แรกให้ · ยืนยันตามใบสมัครด้วยปุ่มเดียว', () => {
+  const { Staff, Score, shown } = staffPages();
+  Staff.S.view = 'score';
+  const opts = [{ id: 'a', label: 'มาก', points: 5 }, { id: 'b', label: 'น้อย', points: 2 }, { id: 'x', label: 'ผิด', points: 0, disqualify: true }];
+  const items = {
+    g: { id: '1.1', title: 'คุณสมบัติ', type: 'gate', files: [] },
+    c: { id: '2.1', title: 'เลือกข้อเดียว', type: 'choice', max: 5, options: opts, files: [{ key: 's1', label: 'ภาพ <1>' }, { key: 's2', label: 'เอกสาร' }] },
+    k: { id: '2.2', title: 'หลายข้อ', type: 'checks', max: 5, options: [{ id: 'p', label: 'ปลูกเอง', points: 3 }, { id: 'q', label: 'พืชท้องถิ่น', points: 2 }], files: [] },
+    l: { id: '2.3', title: 'ระดับ', type: 'level', max: 10, levels: [{ id: 'hi', label: 'ดีมาก', lo: 6, hi: 10 }], files: [] },
+    m: { id: '2.4', title: 'ไม่ได้ตอบ', type: 'choice', max: 5, options: opts, files: [] }
+  };
+  const review = { status: 'doing', items: {}, adminItems: [], submittedAt: '' };
+  const p = Score.P();
+  const d = p.data = { app: { id: 'QA70-A-0001', award: 'A', applicant: {} }, review, role: 'reviewer', canEdit: true,
+    criteria: { sections: [{ short: 'คุณสมบัติ', items: [items.g], max: 0 }, { short: 'ผลิตภัณฑ์', items: [items.c, items.k, items.l, items.m], max: 25 }] },
+    answers: { 2.1: { choice: 'a' }, 2.2: { checks: ['p', 'q'] } }, origItems: {}, summary: {}, thresholds: {},
+    self: { 1.1: { ok: true }, 2.1: { answered: true, lo: 5, hi: 5, choice: 'a' }, 2.2: { answered: true, lo: 5, hi: 5 }, 2.3: { answered: true, lo: 6, hi: 10, choice: 'hi' }, 2.4: { answered: false, lo: 0, hi: 0 } },
+    files: { s1: [{ id: 'w', name: 'แผน.docx', sizeKb: 20 }], s2: [{ id: 'f1', name: 'ใบรับ.pdf', sizeKb: 20 }, { id: 'f2', name: 'ภาพ.jpg', sizeKb: 20 }] } };
+  const chips = () => Object.fromEntries([...shown().matchAll(/<button type="button" class="sc-chip([^"]*)"[^>]* data-goitem="([^"]+)"/g)].map((m) => [m[2], m[1].trim()]));
+  const at = (id) => { Score.goItem(Score.flat().findIndex((x) => x.it.id === id)); return shown(); };
+
+  let html = at('2.1');
+  assert.deepEqual(chips(), { 1.1: '', 2.1: '', 2.2: '', 2.3: '', 2.4: '' }, 'ยังไม่ตรวจ');
+  assert.match(html, /data-goitem="2\.1" aria-current="step"/);
+  assert.match(html, /class="s-card sc-crit".*class="s-card sc-ev".*class="s-card sc-score"/s, 'เกณฑ์ หลักฐาน คะแนน ตามลำดับ');
+  assert.match(html, /class="sc-pick">.*มาก.*5 คะแนน/s, 'คำตอบผู้สมัครพร้อมคะแนน');
+  assert.match(html, /value="a"[^>]*>.*?ผู้สมัครเลือก.*?value="b"/s);
+  // หลักฐาน: ไฟล์แรกที่แสดงในหน้าได้ ไม่ใช่ไฟล์ Word · เดินหน้าถอยหลังได้ครบทุกไฟล์
+  assert.match(html, /id="sc-pv".*ใบรับ\.pdf.*ไฟล์ 2 จาก 3.*id="sc-fprev".*id="sc-fnext".*id="sc-wide"/s);
+  assert.doesNotMatch(html, /data-pv-close/, 'ในข้อมีไฟล์เปิดอยู่เสมอ');
+  p.shown['2.1'] = 'w';
+  html = at('2.1');
+  assert.match(html, /แผน\.docx.*ไฟล์ 1 จาก 3.*id="sc-fprev"[^>]* disabled.*ไม่สามารถแสดงตัวอย่าง/s);
+  assert.doesNotMatch(html, /กำลังโหลดไฟล์/, 'ไฟล์ Word ไม่ต้องโหลดเพื่อบอกว่าแสดงไม่ได้');
+
+  // ยืนยันตามใบสมัคร: ข้อที่คะแนนชัดเจนเท่านั้น
+  const ok = (id) => (/id="sc-ok"[^>]*>(?:<svg.*?<\/svg>)?\s*(.*?)</s.exec(at(id)) || [])[1];
+  assert.equal(ok('1.1'), 'ยืนยันว่าผ่าน แล้วไปข้อถัดไป');
+  assert.equal(ok('2.1'), 'ยืนยัน 5 คะแนน แล้วไปข้อถัดไป');
+  assert.equal(ok('2.2'), 'ยืนยัน 5 คะแนน แล้วไปข้อถัดไป');
+  assert.equal(ok('2.3'), undefined, 'ระดับเป็นช่วงคะแนน กรรมการเลือกเอง');
+  assert.equal(ok('2.4'), undefined, 'ผู้สมัครไม่ได้ตอบ');
+  assert.match(at('2.1'), /class="btn btn-ghost" type="button" id="sc-next"/, 'ปุ่มหลักมีปุ่มเดียว');
+  assert.match(at('2.4'), /class="btn btn-primary" type="button" id="sc-next"/);
+  d.role = 'admin';
+  assert.equal(ok('2.1'), undefined, 'ผู้ดูแลต้องใส่เหตุผล ยืนยันปุ่มเดียวไม่ได้');
+  d.role = 'reviewer';
+  d.self['2.1'].disqualify = true;
+  assert.equal(ok('2.1'), undefined, 'ตัวเลือกที่ตัดสิทธิ์ต้องเลือกเอง');
+  d.self['2.1'].disqualify = false;
+  d.self['1.1'].ok = false;
+  assert.equal(ok('1.1'), undefined, 'ระบบตรวจว่าไม่ครบ ต้องเลือกเอง');
+  p.local['2.2'] = { note: 'พิมพ์ความเห็นก่อน' };
+  assert.equal(ok('2.2'), 'ยืนยัน 5 คะแนน แล้วไปข้อถัดไป', 'พิมพ์ความเห็นก่อนยืนยันได้');
+  p.local = {};
+
+  // สถานะของข้อ และคะแนนรวมรายด้าน
+  review.items = { 1.1: { pass: false, note: 'n' }, 2.1: { choice: 'a' }, 2.2: { checks: ['p'] }, 2.3: { level: 'hi', score: 7 }, 2.4: { choice: 'b' } };
+  html = at('2.1');
+  assert.deepEqual(chips(), { 1.1: 'bad', 2.1: 'same', 2.2: 'diff', 2.3: 'same', 2.4: 'diff' });
+  assert.match(html, /<span>คุณสมบัติ<\/span><span class="tnum">ผ่าน <b>0<\/b>\/1<\/span>.*<span>ผลิตภัณฑ์<\/span><span class="tnum"><b>17<\/b>\/25<\/span>/s);
+  assert.match(html, /id="sc-sum"[^>]*>17<\/b>\/25/);
+  assert.match(html, /<b class="tnum" id="sc-count">5\/5<\/b>/);
+  assert.equal(ok('2.1'), undefined, 'ให้คะแนนแล้วใช้ปุ่มข้อถัดไป');
+  review.items['2.1'] = { choice: 'x' };
+  at('2.1');
+  assert.equal(chips()['2.1'], 'bad', 'ตัวเลือกตัดสิทธิ์');
+  // ภาพประกอบในหน้าตรวจทานยังเปิดเมื่อกด และปิดได้
+  d.criteria.photos = [{ key: 'ph', label: 'ภาพผลิตภัณฑ์' }];
+  d.files.ph = [{ id: 'ph1', name: 'a.jpg', sizeKb: 5 }];
+  Score.goItem(-1);
+  assert.doesNotMatch(shown(), /id="sc-pv"/);
+  p.shown.photos = 'ph1';
+  Score.goItem(-1);
+  assert.match(shown(), /id="sc-pv".*data-pv-close/s);
+});
+
 test('staff review markup keeps actions, locked states and escaped evidence', () => {
   const { Staff, Score, Review } = staffPages();
   let html;
@@ -477,7 +556,7 @@ test('staff review markup keeps actions, locked states and escaped evidence', ()
   Score.goItem(0);
   assert.match(html, /ขอถอนตัวแล้ว.*type="radio"[^>]*disabled/);
   assert.doesNotMatch(html, /data-ask=|id="sc-wd"/);
-  assert.match(html, /data-pv=.*data-dl=.*id="sc-pv"/s, 'ผู้ดูแลยังเปิดไฟล์ได้');
+  assert.match(html, /id="sc-pv".*data-pv=.*data-dl=/s, 'ผู้ดูแลยังเปิดไฟล์ได้');
   // กรรมการที่ขอถอนตัว: เห็นชื่อไฟล์ แต่ไม่มีปุ่มเปิดหรือตัวอย่างที่ค้างอยู่ (KBS-68)
   p.data.role = 'reviewer';
   Score.goItem(0);
