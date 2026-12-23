@@ -609,9 +609,11 @@ test('เริ่มนำเสนอ (KBS-120): อ่านรายชื�
   assert.deepEqual(plain(ui.calls.filter((c) => c[0] === 'apiPresentList').pop().slice(1)), ['A', { refresh: true }]);
 });
 
+/** กรอบอื่นเหลือภาพเดียว (A, B มีภาพรายผลิตภัณฑ์ต่อท้ายภาพรวม — KBS-139) */
+const onlySign = (d, files) => { d.photos.forEach((p, i) => { p.files = i === 1 ? files : p.files.slice(0, 1); }); };
 /** ช่องภาพช่องที่ 2 (เห็นป้ายชื่อ) มีหลายภาพ · ไฟล์ปลอมตอบเป็นรูป ยกเว้นที่กำหนดให้ค้างหรือล้ม */
 const manyPhotos = (g, token, files) => ({
-  apiPresentApp: (a, res) => { const d = plain(g.call('apiPresentApp', token, ...a)); d.photos[1].files = files; res(d); }
+  apiPresentApp: (a, res) => { const d = plain(g.call('apiPresentApp', token, ...a)); onlySign(d, files); res(d); }
 });
 const photoFile = (id, extra = false) => ({ id, name: id + '.jpg', sizeKb: 1, slot: 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', extra });
 const imgOut = (id) => ({ id, name: id + '.jpg', mime: 'image/jpeg', size: 3, preview: true, b64: 'AAAA' });
@@ -781,7 +783,7 @@ test('ลากเลื่อนเอกสารที่ซูม (KBS-134):
 test('ซูมในกรอบขยาย (KBS-134): รูปและ PDF · canvas ไม่เกินขนาดปลอดภัย · รีโมตยังเปลี่ยนภาพและสไลด์ · ภาพใหม่เริ่มที่พอดีจอ', async () => {
   const { g, admin } = await setup();
   const ui = presentUi(g, admin, {
-    apiPresentApp: (a, res) => withFiles(g, admin, { '1.1': [docFile('P', 'ยาว.pdf')] })(a, (d) => { d.photos[1].files = [photoFile('ph1'), photoFile('ph2')]; res(d); }),
+    apiPresentApp: (a, res) => withFiles(g, admin, { '1.1': [docFile('P', 'ยาว.pdf')] })(a, (d) => { onlySign(d, [photoFile('ph1'), photoFile('ph2')]); res(d); }),
     apiPresentFile: (a, res) => res(a[1] === 'P' ? { id: 'P', name: 'ยาว.pdf', mime: 'application/pdf', size: 10, preview: true, b64: 'AAAA' } : imgOut(a[1]))
   });
   fakePdfPages(ui, 1, 600, 6000);

@@ -19,12 +19,24 @@ var Form = (function () {
     { key: 'province', label: 'จังหวัด', req: true, select: 'provinces', hint: 'ใช้จัดเก็บไฟล์แนบตามเขตสุขภาพและจังหวัด' },
     { key: 'address', label: 'ที่ตั้งสถานที่ผลิต (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)', req: true, full: true, area: true },
     { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true, hint: 'เครื่องสำอางและวัตถุอันตรายไม่บังคับ' },
-    { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาตครั้งแรก', req: true, type: 'date', hint: 'ใช้คำนวณอายุกิจการ' },
+    { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาตครั้งแรก', req: true, type: 'date', hint: 'วันที่ตามเอกสารจดทะเบียนหรือใบอนุญาตฉบับแรก' },
     { key: 'productName', label: null, req: true },
     { key: 'productRegNo', label: 'เลขสารบบ / เลขที่อนุญาตผลิตภัณฑ์', req: true },
     { key: 'coordinator', label: 'ชื่อผู้ประสานงาน', req: true },
     { key: 'phone', label: 'เบอร์โทรศัพท์', req: true, type: 'tel' }
   ];
+  /** ช่องข้อมูลของรางวัลนี้: A, B มีชื่อผลิตภัณฑ์อันดับ 2 และ 3 ต่อจากอันดับ 1 (KBS-139) */
+  function applicantFields() {
+    var more = AW.moreProducts;
+    if (!more) return APPLICANT_FIELDS;
+    var out = [];
+    APPLICANT_FIELDS.forEach(function (f) {
+      if (f.key === 'productName') out = out.concat({ key: f.key, label: f.label, req: true, full: true }, more.map(function (m) { return { key: m.key, label: m.label, full: true }; }));
+      else if (f.key === 'productRegNo') out.push({ key: f.key, label: f.label, req: true, hint: 'ของผลิตภัณฑ์อันดับ 1' });
+      else out.push(f);
+    });
+    return out;
+  }
 
   var A = null;       // ใบสมัครที่เปิดอยู่ {id, award, status, data, files}
   var AW = null;      // เกณฑ์ของรางวัล
@@ -499,16 +511,17 @@ var Form = (function () {
     var html = '<div class="item applicant">' + (locked() ? '' : '<p class="desc">กรอกช่องที่มี <span class="req">*</span> ให้ครบก่อนไปขั้นถัดไป</p>') +
       (S.apGate && !locked() ? '<div class="notice red" tabindex="-1" id="ap-gate"' +
         (applicantMissing().length ? '>' + esc(applicantMissingText()) : ' hidden>') + '</div>' : '');
-    APPLICANT_FIELDS.forEach(function (f) {
+    applicantFields().forEach(function (f) {
       groups.forEach(function (group, i) {
         if (f.key !== group.start) return;
         if (i) html += '</div></section>';
         html += '<section><h3>' + App.icon(group.icon) + esc(group.title) + '</h3><div class="fgrid">';
-        if (f.key === 'productName') {
-          html += productOptions('productType', B.productTypes);
-          if (ap().productType === 'herb') html += productOptions('herbForm', B.herbForms);
-        }
       });
+      // เลือกประเภทก่อนกรอกเลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่บังคับเลข (KBS-139)
+      if (f.key === 'siteLicense') {
+        html += productOptions('productType', B.productTypes);
+        if (ap().productType === 'herb') html += productOptions('herbForm', B.herbForms);
+      }
       html += applicantField(f);
     });
     return html + '<div class="field full"><label for="ap-email">อีเมลผู้ประสานงาน</label>' +
@@ -543,7 +556,7 @@ var Form = (function () {
       return '<span class="pill tnum ' + cls + '">' + App.icon(icon, 16) + esc(label) + '</span>';
     }
     if (item.type === 'gate') {
-      var g = qaGateResult(item, A.data.answers[item.id], A.files, ap().productType);
+      var g = qaGateResult(item, A.data.answers[item.id], A.files, ap());
       return g.ok ? badge('badge-done', 'check-circle', 'ผ่าน') : (g.disqualify ?
         badge('pill-red', 'alert-triangle', 'ตัดสิทธิ์') : badge('pill-amber', 'alert-circle', 'ยังไม่ครบ'));
     }
@@ -556,37 +569,47 @@ var Form = (function () {
 
   function optionsHtml(item, multi, uid) {
     var a = A.data.answers[item.id] || {};
-    var checks = a.checks || [];
+    var checks = qaPicks(item, a);
     return '<div class="opts" role="group" aria-labelledby="title-' + uid + '"' +
-      (multi ? ' aria-describedby="limit-' + uid + '"' : '') + '>' + item.options.map(function (o, i) {
+      (item.type === 'checks' ? ' aria-describedby="limit-' + uid + '"' : '') + '>' + item.options.map(function (o, i) {
       var id = 'opt-' + uid + '-' + i;
       var on = multi ? checks.indexOf(o.id) >= 0 : a.choice === o.id;
       var pts = o.points != null ? '<span class="pts">' + (o.points ? (multi ? '+' : '') + esc(o.points) + ' คะแนน' : '0 คะแนน') + '</span>' : '';
       return '<label class="opt' + (o.disqualify ? ' dq' : '') + '" for="' + id + '"><input id="' + id + '" type="' + (multi ? 'checkbox' : 'radio') + '" name="o-' + uid + '" value="' + esc(o.id) + '" data-opt="' + esc(item.id) + '"' + (on ? ' checked' : '') + dis() + '>' +
         '<span>' + esc(o.label) + '</span>' + pts + '</label>';
-    }).join('') + '</div>';
+    }).join('') + (item.none ? noneOption(item, uid) : '') + '</div>';
   }
+  /** "ไม่มีข้อมูล" 0 คะแนน: เลือกแล้วไม่ต้องแนบไฟล์ (ข้อเลือกได้หลายรายการ และข้อคำนวณ — KBS-139) */
+  function noneOption(item, uid) {
+    var id = 'none-' + uid;
+    return '<label class="opt" for="' + id + '"><input id="' + id + '" type="checkbox" data-none="' + esc(item.id) + '"' +
+      ((A.data.answers[item.id] || {}).choice === 'none' ? ' checked' : '') + dis() + '><span>ไม่มีข้อมูล</span><span class="pts">0 คะแนน</span></label>';
+  }
+  function hasNone(item) { return !!item.none || (item.options || []).some(function (o) { return o.id === 'none'; }); }
 
   function fieldsHtml(item, uid) {
     var a = A.data.answers[item.id] || {};
     return (item.fields || []).map(function (f) {
       var id = 'field-' + uid + '-' + esc(f.key);
-      return '<div class="field"><label for="' + id + '">' + esc(f.label) + '</label><input id="' + id + '" class="input" maxlength="300" data-field="' + esc(item.id) + '" data-key="' + esc(f.key) + '" value="' + esc(a[f.key]) + '"' + dis() + '></div>';
+      return '<div class="field"><label for="' + id + '">' + esc(f.label) + '</label><input id="' + id + '" class="input" maxlength="300" data-field="' + esc(item.id) + '" data-key="' + esc(f.key) + '" value="' + esc(a[f.key]) + '"' + (f.required ? ' aria-describedby="' + id + '-hint"' : '') + dis() + '>' +
+        (f.required ? '<div class="hint" id="' + id + '-hint">ต้องกรอกเมื่อเลือกตัวเลือกที่มีคะแนน</div>' : '') + '</div>';
     }).join('');
   }
 
   function calcOut(item) {
     var a = A.data.answers[item.id] || {};
-    var cv = qaCalcValue(item, a, ap(), refMs());
+    var cv = qaCalcValue(item, a, refMs()), none = a.choice === 'none';
     var c = item.calc, txt;
     var ir = qaItemResult(item, a, ctx(), B.levelPct);
-    if (ir.invalid) txt = '<span class="lvl below">' + esc(ir.invalidReason || 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ') + '</span>';
+    if (none) txt = 'ไม่มีข้อมูล 0 คะแนน';
+    else if (ir.invalid) txt = '<span class="lvl below">' + esc(ir.invalidReason || 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ') + '</span>';
     else if (cv.value === null) txt = '<span class="muted">กรอกข้อมูลเพื่อคำนวณ</span>';
     else if (c.kind === 'years') txt = 'คำนวณได้ ' + esc(App.num(Math.floor(cv.value * 10) / 10)) + ' ปี';
     else if (c.kind === 'ratio') txt = 'คำนวณได้ร้อยละ ' + esc(App.num(Math.round(cv.value * 1000) / 10));
     else if (c.kind === 'value') txt = 'ระบุ ' + esc(App.num(cv.value)) + ' ' + esc(c.unit || '');
     else txt = 'คำนวณได้ ' + esc(App.num(cv.value)) + ' ' + esc(c.unit || 'บาท/ปี');
-    var opts = '<div class="opts">' + item.options.map(function (o) {
+    var opts = '<div class="opts">' + item.options.filter(function (o) { return o.id !== 'none'; }).map(function (o) {
+      if (none) return '<div class="opt auto"><span>' + esc(o.label) + '</span><span class="pts">' + esc(o.points) + ' คะแนน</span></div>';
       return '<div class="opt auto' + (cv.choice === o.id ? ' sel' : '') + (o.disqualify ? ' dq' : '') + '"><span>' +
         (cv.choice === o.id ? App.icon('check-circle', 16) + ' <span class="sr">ผลคำนวณ</span>' : '') +
         esc(o.label) + '</span><span class="pts">' + esc(o.points) + ' คะแนน</span></div>';
@@ -596,24 +619,20 @@ var Form = (function () {
 
   function calcHtml(item, uid) {
     var a = A.data.answers[item.id] || {};
-    var c = item.calc, inputs = '';
-    if (c.from === 'applicant.establishedDate') {
-      inputs = '<div class="hint">วันที่จัดตั้ง: <b>' + (ap().establishedDate ? esc(App.thDate(ap().establishedDate)) : 'ยังไม่ได้กรอก (ขั้นตอนข้อมูลผู้สมัคร)') + '</b></div>';
-    } else {
-      inputs = '<div class="inline-row">' + c.inputs.map(function (inp) {
-        var id = 'calc-' + uid + '-' + esc(inp.key);
-        if (inp.type === 'date') {
-          // วันที่: วัน / เดือน / ปี พ.ศ. (KBS-98) · ช่องซ่อนมี data-calc/data-key เดิม
-          return '<div class="field"><label for="' + id + '-d">' + esc(inp.label) + '</label>' +
-            QaDate.html({ id: id, value: a[inp.key], min: '1950-01-01', max: todayIso(), describedby: 'result-' + uid, disabled: locked(),
-              attrs: ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '"' }) + '</div>';
-        }
-        var attrs = ' type="text" inputmode="decimal" maxlength="20" placeholder="' + esc(inp.placeholder || 'เช่น 120000') + '"';
-        return '<div class="field"><label for="' + id + '">' + esc(inp.label) + '</label><input id="' + id + '" class="input"' + attrs +
-          ' aria-describedby="result-' + uid + '"' +
-          ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '" value="' + esc(a[inp.key]) + '"' + dis() + '></div>';
-      }).join('') + '</div>';
-    }
+    var none = a.choice === 'none', off = none ? ' disabled' : dis();
+    var inputs = '<div class="inline-row">' + item.calc.inputs.map(function (inp) {
+      var id = 'calc-' + uid + '-' + esc(inp.key);
+      if (inp.type === 'date') {
+        // วันที่: วัน / เดือน / ปี พ.ศ. (KBS-98) · ช่องซ่อนมี data-calc/data-key เดิม
+        return '<div class="field"><label for="' + id + '-d">' + esc(inp.label) + '</label>' +
+          QaDate.html({ id: id, value: a[inp.key], min: '1950-01-01', max: todayIso(), describedby: 'result-' + uid, disabled: locked() || none,
+            attrs: ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '"' }) + '</div>';
+      }
+      var attrs = ' type="text" inputmode="decimal" maxlength="20" placeholder="' + esc(inp.placeholder || 'เช่น 120000') + '"';
+      return '<div class="field"><label for="' + id + '">' + esc(inp.label) + '</label><input id="' + id + '" class="input"' + attrs +
+        ' aria-describedby="result-' + uid + '"' +
+        ' data-calc="' + esc(item.id) + '" data-key="' + esc(inp.key) + '" value="' + esc(a[inp.key]) + '"' + off + '></div>';
+    }).join('') + '</div>' + (hasNone(item) ? '<div class="opts calc-none">' + noneOption(item, uid) + '</div>' : '');
     return inputs + '<div id="result-' + uid + '" aria-live="polite" data-calc-out="' + esc(item.id) + '">' + calcOut(item) + '</div>';
   }
 
@@ -626,6 +645,33 @@ var Form = (function () {
     return '<span class="lvl ' + esc(lv.id) + '">ระดับ' + esc(lv.label) + ' — ' + esc(App.range(lv.lo, lv.hi)) + ' คะแนน</span>';
   }
 
+  /* ปุ่ม "ดูวิธีการให้คะแนน" (KBS-139): เฉพาะประเภทผลิตภัณฑ์ที่เลือก ตามตารางในเอกสารเกณฑ์ */
+  var guideOpen = {}; // itemId -> true: วาดหน้าใหม่แล้วยังเปิดอยู่
+  /** แถวตาราง [ระดับ, ร้อยละผลตรวจ, คะแนน] · th = เกณฑ์ร้อยละของประเภทนี้ (เครื่องสำอาง/วัตถุอันตรายไม่มี) */
+  function guideRows(item, pt, th) {
+    var rows = item.levels.map(function (l, i) {
+      var pct = !th ? '' : i ? 'ร้อยละ ' + th[i] + ' – ' + (th[i - 1] - 1) + '.99' : 'ตั้งแต่ร้อยละ ' + th[i] + ' ขึ้นไป';
+      return [l.label, pct, App.range(l.lo, l.hi)];
+    });
+    if (th) rows.push(['ต่ำกว่าเกณฑ์', 'ต่ำกว่าร้อยละ ' + th[th.length - 1], (item.belowDisqualify || []).indexOf(pt) >= 0 ? 'ตัดสิทธิ์' : '0']);
+    return rows;
+  }
+  function guideHtml(item, id, ref) {
+    var pt = ap().productType, th = B.levelPct[pt], open = !!guideOpen[item.id];
+    if (!item.guide) return '';
+    return '<div class="score-guide"><button type="button" class="btn btn-outline" data-guide="' + esc(item.id) + '" aria-expanded="' + open + '" aria-controls="guide-' + id + '">' +
+      App.icon('info') + 'ดูวิธีการให้คะแนน' + App.icon('chevron-down', 16) + '</button>' +
+      '<div id="guide-' + id + '" class="score-guide-body"' + (open ? '' : ' hidden') + '><p><b>' + esc(typeLabel(pt)) + '</b> ' + esc(item.guide) + '</p>' +
+      (ref ? '<p>ดูคะแนนจาก: ' + esc(ref) + ' พร้อมภาพประกอบ</p>' : '') +
+      '<table class="data-table compact"><caption class="sr">วิธีการให้คะแนนข้อ ' + esc(item.id) + ' ' + esc(typeLabel(pt)) + '</caption><thead><tr><th scope="col">ระดับ</th>' +
+      (th ? '<th scope="col">ผลตรวจประเมิน</th>' : '') + '<th scope="col" class="numeric">คะแนน</th></tr></thead><tbody>' +
+      guideRows(item, pt, th).map(function (r) {
+        return '<tr><th scope="row">' + esc(r[0]) + '</th>' + (th ? '<td>' + esc(r[1]) + '</td>' : '') + '<td class="numeric">' + esc(r[2]) + '</td></tr>';
+      }).join('') + '</tbody></table>' +
+      (th ? '' : '<p class="hint">เกณฑ์ไม่ได้กำหนดร้อยละสำหรับประเภทนี้ ให้เลือกระดับตามผลตรวจและภาพประกอบ</p>') +
+      '<p class="hint">ภาพและคะแนนในแบบตรวจต้องสอดคล้องกัน หากไม่สอดคล้องกัน คณะกรรมการให้คะแนนตามหลักฐานที่ได้รับ</p></div></div>';
+  }
+
   function levelHtml(item, id) {
     var a = A.data.answers[item.id] || {};
     var pt = ap().productType;
@@ -633,6 +679,7 @@ var Form = (function () {
     var rk = refKey();
     var ref = rk && item.refs ? item.refs[rk] : '';
     var html = ref ? '<div class="ref">อ้างอิง: ' + esc(ref) + '</div>' : (pt === 'herb' ? '<div class="notice amber">เลือกรูปแบบผลิตภัณฑ์สมุนไพร (ใช้ภายนอก/ภายใน) ในขั้นตอนข้อมูลผู้สมัคร</div>' : '');
+    html += guideHtml(item, id, ref);
     var th = B.levelPct[pt];
     if (th) {
       html += '<div class="inline-row"><div class="field"><label for="pct-' + id + '">ร้อยละคะแนนจากผลตรวจ</label><input id="pct-' + id + '" aria-describedby="level-' + id + ' hint-' + id + '" class="input" type="text" inputmode="decimal" maxlength="10" placeholder="0–100" data-pct="' + esc(item.id) + '" value="' + esc(a.pct) + '"' + dis() + '></div>' +
@@ -747,13 +794,28 @@ var Form = (function () {
   }
   /** ยังไม่มีชื่อสถานประกอบการหรือจังหวัด = ยังสร้างโฟลเดอร์ Drive ไม่ได้ (KBS-31) */
   function placeMissing() { var a = ap(); return !String(a.name || '').trim() || PROVINCES.indexOf(a.province) < 0; }
+  /** ช่องนี้ต้องแสดง/บังคับไหม และชื่อช่อง ตามคำตอบและข้อมูลผู้สมัครตอนนี้ (qaSlotState ชุดเดียวกับเซิร์ฟเวอร์ — KBS-139) */
+  function slotState(slot, item) {
+    var a = A.data.answers[item.id], scored = !slot.profile && item.type && item.type !== 'gate';
+    return qaSlotState(slot, ap(), A.files, scored ? qaItemResult(item, a, ctx(), B.levelPct) : null, qaPicks(item, a));
+  }
+  /** ตอบหรือพิมพ์ชื่อผลิตภัณฑ์แล้ว ปรับช่องแนบไฟล์ที่อยู่บนจอทันที (ไม่วาดใหม่ ช่องที่กำลังกดหรือพิมพ์อยู่ไม่หลุดโฟกัส) */
+  function refreshSlots() {
+    Array.prototype.forEach.call(document.querySelectorAll('#step-body [data-slot-box]'), function (box) {
+      var key = box.getAttribute('data-slot-box'), st = slotState(slotOf(key), itemOfSlot(key));
+      box.hidden = !st.show;
+      box.classList.toggle('opt-slot', !st.must);
+      box.querySelector('[data-slot-label]').textContent = st.label;
+      box.querySelector('[data-slot-req]').hidden = !st.must;
+    });
+  }
   /** gated: ช่องในขั้นข้อมูลผู้สมัคร (KBS-107) กดแนบได้เมื่อกรอกชื่อและเลือกจังหวัดแล้ว */
   function slotHtml(slot, item, uid, gated) {
-    var canUp = !locked() || asked(item.id), key = esc(slot.key), off = !!gated && !locked() && placeMissing(), must = qaFileRequired(slot, ap().productType);
+    var canUp = !locked() || asked(item.id), key = esc(slot.key), off = !!gated && !locked() && placeMissing(), st = slotState(slot, item);
     var files = fileListHtml(slot.key);
-    return '<fieldset class="file-uploader slot' + (must ? '' : ' opt-slot') + (canUp ? '' : ' readonly') +
-      '" data-slot-box="' + key + '" aria-busy="' + !!uploading[slot.key] + '"><legend>' + esc(slot.label) +
-      (must ? ' <span class="req">* จำเป็น</span>' : '') + '</legend>' +
+    return '<fieldset class="file-uploader slot' + (st.must ? '' : ' opt-slot') + (canUp ? '' : ' readonly') +
+      '" data-slot-box="' + key + '" aria-busy="' + !!uploading[slot.key] + '"' + (st.show ? '' : ' hidden') + '><legend><span data-slot-label>' + esc(st.label) +
+      '</span> <span class="req" data-slot-req' + (st.must ? '' : ' hidden') + '>* จำเป็น</span></legend>' +
       (slot.template && canUp ? HistoryForm.slot(AW) : '') + // ดาวน์โหลดก่อน แล้วค่อยแนบกลับ (KBS-114)
       (canUp ? '<div class="info"><div class="slot-hint" id="file-hint-' + uid + '">' + (slot.hint ? esc(slot.hint) + ' · ' : '') + esc(typesText(slot)) + ' · ไม่เกิน ' +
         esc(B.maxFileMb) + ' MB ต่อไฟล์</div><label for="up-' + uid + '" class="btn btn-outline"' + (gated ? ' data-gated' : '') + (off ? ' aria-disabled="true"' : '') + '>' + App.icon('upload') +
@@ -771,7 +833,7 @@ var Form = (function () {
       if (yrs !== null && yrs < item.warnYears) body += '<div class="notice amber">วันที่จัดตั้งที่กรอกไว้ (' + esc(App.thDate(ap().establishedDate)) + ') ยังไม่ถึง ' + esc(item.warnYears) + ' ปี — โปรดตรวจสอบคุณสมบัติข้อนี้</div>';
     }
     body += fieldsHtml(item, uid);
-    if (item.type === 'gate' && item.options) body += optionsHtml(item, false, uid);
+    if (item.type === 'gate' && item.options) body += optionsHtml(item, !!item.multi, uid);
     else if (item.type === 'choice') body += optionsHtml(item, false, uid);
     else if (item.type === 'checks') body += optionsHtml(item, true, uid) + '<div class="hint" id="limit-' + uid + '">คะแนนรวมไม่เกิน ' + esc(item.max) + ' คะแนน</div>';
     else if (item.type === 'calc') body += calcHtml(item, uid);
@@ -797,12 +859,13 @@ var Form = (function () {
     };
   }
   function stepSection(sec) {
-    var note = sec.note ? '<div class="notice amber">' + esc(sec.note) + '</div>' : '';
+    var note = (sec.note ? '<div class="notice amber">' + esc(sec.note) + '</div>' : '') +
+      (sec.items.some(hasNone) ? '<div class="notice blue">เลือกตัวเลือกที่มีคะแนนแล้วต้องแนบไฟล์หลักฐานของข้อนั้นก่อนส่ง ถ้าไม่มีหลักฐาน ให้เลือกตัวเลือก 0 คะแนน จะไม่ต้องแนบไฟล์</div>' : '');
     var itemId = uniqueDomId(), slotId = uniqueDomId();
     return note + sec.items.map(function (it) { return itemHtml(it, itemId(it.id), slotId); }).join('');
   }
 
-  /* ---------- เอกสารและภาพประกอบในขั้นข้อมูลผู้สมัคร (KBS-104, KBS-107) ---------- */
+  /* ---------- เอกสารและภาพประกอบในขั้นข้อมูลผู้สมัคร (KBS-104, KBS-107) — เฉพาะ B ที่เกณฑ์ไม่มีข้อประวัติ (KBS-139) ---------- */
 
   var PHOTO_ITEM = { id: 'photos', title: 'ภาพประกอบการนำเสนอ' };
   function isPhotoSlot(key) { return (AW.photos || []).some(function (p) { return p.key === key; }); }
@@ -813,18 +876,18 @@ var Form = (function () {
     AW.sections.forEach(function (s) { s.items.forEach(function (it) { (it.files || []).forEach(function (f) { if (f.key === key) item = it; }); }); });
     return item;
   }
-  /** แบบฟอร์มประวัติ (ช่องของข้อเกณฑ์เดิม) + ภาพ 3 ภาพ — จำเป็นก่อนส่ง ไม่ต้องแนบก่อนไปขั้นถัดไป */
+  /** แบบฟอร์มประวัติ โลโก้ และภาพ — แนบก่อนส่ง ไม่ต้องแนบก่อนไปขั้นถัดไป */
   function profileSection() {
     var slots = qaProfileSlots(AW);
     if (!slots.length) return '';
-    var slotId = uniqueDomId(), hasHistory = slots.some(function (s) { return !s.image; });
+    var slotId = uniqueDomId();
     var askNote = slots.some(function (s) { return asked(itemOfSlot(s.key).id); }) ? '<div class="notice amber asked">คณะทำงานขอเอกสารเพิ่มในส่วนนี้ — แนบไฟล์ในช่องที่มีปุ่ม "แนบไฟล์เพิ่ม" ด้านล่าง' +
       (asked(PHOTO_ITEM.id) ? ' แนบเฉพาะภาพที่ต้องเปลี่ยน ระบบจะใช้ภาพใหม่แทนภาพเดิม' : '') + '</div>' : '';
     return '<section class="profile-files" aria-labelledby="profile-h"><h3 id="profile-h">' + App.icon('paperclip') +
-      (hasHistory ? 'ประวัติความเป็นมาและภาพประกอบ' : 'ภาพประกอบการนำเสนอ') + requiredMark() + '</h3>' +
-      '<p class="desc">ใช้นำเสนอสถานประกอบการต่อคณะกรรมการ <b>ต้องแนบครบก่อนส่ง</b> · ภาพรับ JPG หรือ PNG ใช้ภาพที่คมชัด แนวนอนจะดูดีที่สุด</p>' +
+      'ประวัติความเป็นมา โลโก้ และภาพประกอบ' + requiredMark() + '</h3>' +
+      '<p class="desc">ใช้นำเสนอสถานประกอบการต่อคณะกรรมการ <b>ช่องที่มี * ต้องแนบก่อนส่ง</b> · ภาพรับ JPG หรือ PNG ใช้ภาพที่คมชัด แนวนอนจะดูดีที่สุด</p>' +
       (locked() ? '' : '<p class="hint" id="profile-gate"' + (placeMissing() ? '' : ' hidden') + '>กรอกชื่อสถานประกอบการและเลือกจังหวัดด้านบนก่อน จึงจะแนบไฟล์ได้</p>') + askNote +
-      slots.map(function (sl) { return slotHtml(sl, sl.image ? PHOTO_ITEM : itemOfSlot(sl.key), slotId(sl.key), true); }).join('') + '</section>';
+      slots.map(function (sl) { return slotHtml(sl, itemOfSlot(sl.key), slotId(sl.key), true); }).join('') + '</section>';
   }
   /** กรอกชื่อ/เลือกจังหวัดแล้ว เปิดปุ่มแนบไฟล์ในขั้นข้อมูลผู้สมัครทันที (ไม่วาดใหม่ทั้งขั้น) */
   function refreshProfileGate() {
@@ -841,8 +904,8 @@ var Form = (function () {
   /* ---------- ตรวจทานและส่ง ---------- */
 
   /** ช่องที่ต้องกรอกก่อนไปขั้นถัดไป (เหมือน REQUIRED_APPLICANT ใน Api.gs) */
-  var AP_LABELS = { productType: 'ประเภทผลิตภัณฑ์', herbForm: 'รูปแบบผลิตภัณฑ์สมุนไพร', name: 'ชื่อสถานประกอบการ', chairman: 'ประธาน/ผู้รับอนุญาต', address: 'ที่ตั้ง', province: 'จังหวัด',
-    siteLicense: 'เลขใบอนุญาตสถานที่ผลิต', establishedDate: 'วันที่จัดตั้ง', productName: 'ชื่อผลิตภัณฑ์', productRegNo: 'เลขสารบบ/อนุญาต', coordinator: 'ผู้ประสานงาน', phone: 'โทรศัพท์' };
+  var AP_LABELS = { name: 'ชื่อสถานประกอบการ', chairman: 'ประธาน/ผู้รับอนุญาต', address: 'ที่ตั้ง', province: 'จังหวัด',
+    productType: 'ประเภทผลิตภัณฑ์', herbForm: 'รูปแบบผลิตภัณฑ์สมุนไพร', siteLicense: 'เลขใบอนุญาตสถานที่ผลิต', establishedDate: 'วันที่จัดตั้ง', productName: 'ชื่อผลิตภัณฑ์', productRegNo: 'เลขสารบบ/อนุญาต', coordinator: 'ผู้ประสานงาน', phone: 'โทรศัพท์' };
 
   /** ช่องข้อมูลผู้สมัครที่ยังไม่ครบ (จังหวัดต้องเลือกจากรายการ — ใช้จัดโฟลเดอร์ไฟล์แนบ KBS-31) */
   function applicantMissing() {
@@ -865,6 +928,7 @@ var Form = (function () {
     function add(id, text) { out.push({ step: stepOfItem(id), item: id, text: text }); }
     sm.gates.issues.forEach(function (g) { add(g.id, 'ข้อ ' + g.id + ' — ' + g.reason); });
     sm.missingRequiredFiles.forEach(function (m) { add(m.split(' ')[0], 'ข้อ ' + m + ' — ยังไม่ได้แนบไฟล์'); });
+    sm.missingFields.forEach(function (m) { add(m.split(' ')[0], 'ข้อ ' + m + ' — ยังไม่ได้กรอก'); });
     sm.missingProfile.forEach(function (label) { out.push({ step: 0, text: 'ข้อมูลผู้สมัคร — ยังไม่ได้แนบ ' + label }); }); // KBS-107
     sm.unansweredRequired.forEach(function (id) {
       var it = findItem(id);
@@ -902,7 +966,7 @@ var Form = (function () {
       (locked() ? 'ดูข้อมูล' : 'แก้ไข') + '</button></div><dl class="recap">' +
       pair(AP_LABELS.productType, typeLabel(a.productType)) +
       (a.productType === 'herb' ? pair(AP_LABELS.herbForm, herb && herb.label) : '') +
-      APPLICANT_FIELDS.map(function (f) {
+      applicantFields().map(function (f) {
         return pair(f.label || AW.productLabel, f.type === 'date' && a[f.key] ? App.thDate(a[f.key]) : a[f.key]);
       }).join('') + pair('อีเมลผู้ประสานงาน', S.email) +
       '<div><dt>ไฟล์แนบ</dt><dd id="recap-files">' + esc(attachmentCount()) + ' ไฟล์</dd></div></dl></section>';
@@ -1076,6 +1140,7 @@ var Form = (function () {
       if (c) c.innerHTML = calcOut(it);
       if (l) l.innerHTML = levelOut(it);
     });
+    refreshSlots();
     refreshPanel();
   }
 
@@ -1277,6 +1342,14 @@ var Form = (function () {
         toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
         return;
       }
+      var guide = t.closest('[data-guide]');
+      if (guide) {
+        var open = guide.getAttribute('aria-expanded') !== 'true';
+        guideOpen[guide.getAttribute('data-guide')] = open;
+        guide.setAttribute('aria-expanded', String(open));
+        document.getElementById(guide.getAttribute('aria-controls')).hidden = !open;
+        return;
+      }
       if (t.id === 'save-draft') { flush(); return; }
       var st = t.closest('[data-step]');
       if (st) { goStep(Number(st.getAttribute('data-step'))); return; }
@@ -1322,19 +1395,31 @@ var Form = (function () {
       if (t.hasAttribute('data-opt')) {
         var id = t.getAttribute('data-opt'), a = ans(id);
         if (t.type === 'checkbox') {
-          var list = (a.checks || []).filter(function (x) { return x !== t.value; });
+          // qaPicks: ใบเดิมที่ข้อนี้เคยเลือกได้รายการเดียวเก็บใน choice → ย้ายมารวมใน checks (KBS-139)
+          var list = qaPicks(findItem(id), a).filter(function (x) { return x !== t.value; });
           if (t.checked) list.push(t.value);
           a.checks = list;
+          delete a.choice;
+          var none = document.querySelector('#step-body [data-none="' + id + '"]');
+          if (none) none.checked = false;
         } else a.choice = t.value;
         markDirty();
         refreshItemBits(id);
+        return;
+      }
+      if (t.hasAttribute('data-none')) { // ไม่มีข้อมูล: ล้างรายการที่ติ๊กไว้ · ข้อคำนวณปิดช่องกรอก (KBS-139)
+        var nid = t.getAttribute('data-none'), na = ans(nid);
+        delete na.checks;
+        if (t.checked) na.choice = 'none'; else delete na.choice;
+        markDirty();
+        renderWithFocus(t.id);
       }
     });
 
     root.addEventListener('input', function (ev) {
       if (S.view !== 'form' || locked()) return;
       var t = ev.target;
-      if (t.hasAttribute('data-ap') && t.type !== 'radio') { ap()[t.getAttribute('data-ap')] = t.value; markDirty(); refreshApplicantErrors(); refreshProfileGate(); refreshPanel(); return; }
+      if (t.hasAttribute('data-ap') && t.type !== 'radio') { ap()[t.getAttribute('data-ap')] = t.value; markDirty(); refreshApplicantErrors(); refreshProfileGate(); refreshSlots(); refreshPanel(); return; }
       var key = t.getAttribute('data-key');
       var id = t.getAttribute('data-field') || t.getAttribute('data-calc') || t.getAttribute('data-pct');
       if (!id) return;

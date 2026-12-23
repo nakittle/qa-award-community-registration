@@ -1,9 +1,9 @@
-// KBS-104: ภาพประกอบการนำเสนอ 3 ภาพ (ผลิตภัณฑ์ · สถานที่ผลิตเห็นป้ายชื่อ · สถานที่ผลิตมุมกว้าง) ทุกประเภทรางวัล
-// จำเป็นก่อนส่ง รับเฉพาะรูปภาพ ไม่คิดคะแนน — Google จำลอง ไม่แตะข้อมูลจริง
+// KBS-104: ภาพประกอบการนำเสนอ (ผลิตภัณฑ์ · สถานที่ผลิตเห็นป้ายชื่อ · สถานที่ผลิตมุมกว้าง) ทุกประเภทรางวัล จำเป็นก่อนส่ง รับเฉพาะรูปภาพ
+// KBS-139: อยู่ในข้อประวัติของเกณฑ์ (A 4.1 · P 3.5 · E 3.10) ส่วน B ไม่มีข้อนี้จึงอยู่ขั้นข้อมูลผู้สมัคร — Google จำลอง ไม่แตะข้อมูลจริง
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { makeGas } from './gas-fake.mjs';
+import { attachRequired, makeGas } from './gas-fake.mjs';
 
 const EMAIL = 'owner@example.com';
 const PDF = Buffer.from('%PDF-1.4 test file').toString('base64');
@@ -32,43 +32,43 @@ function annual(g, tok) {
     consent: true
   };
   g.call('apiSaveApp', tok, id, data, g.ctx.findApp_(id).obj.updatedAt);
-  for (const s of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a', '4.1a']) g.call('apiUpload', tok, id, s, s + '.pdf', 'application/pdf', PDF); // 4.1a แบบฟอร์มประวัติ (KBS-107)
+  attachRequired(g.ctx, 'annual', data, (...f) => g.call('apiUpload', tok, id, ...f), { skip: ['ph-product1', ...KEYS] });
   const submit = () => g.call('apiSubmit', tok, id, data, g.ctx.findApp_(id).obj.updatedAt);
   return { id, submit };
 }
 
-test('ทุกประเภทรางวัลมีภาพประกอบ 3 ช่อง จำเป็น รับเฉพาะรูป และไม่อยู่ในหมวดคะแนน', () => {
+test('ทุกประเภทรางวัลมีช่องภาพประกอบ 3 ช่องครั้งเดียว จำเป็น รับเฉพาะรูป มีคำแนะนำ', () => {
   const { g } = fresh();
-  for (const k of ['annual', 'best', 'product', 'export']) {
+  for (const [k, item] of [['annual', '4.1'], ['best', ''], ['product', '3.5'], ['export', '3.10']]) {
     const a = plain(g.ctx.QA_AWARDS[k]);
-    assert.deepEqual(a.photos.map((p) => p.key), KEYS, k);
-    assert.ok(a.photos.every((p) => p.required && p.image && p.label && p.hint), k + ': จำเป็น รับเฉพาะรูป มีคำแนะนำ');
-    const inSections = a.sections.flatMap((s) => s.items.flatMap((it) => (it.files || []).map((f) => f.key)));
-    assert.ok(KEYS.every((key) => !inSections.includes(key)), k + ': ไม่อยู่ในข้อใด (ไม่คิดคะแนน)');
+    const all = [...a.sections.flatMap((s) => s.items.flatMap((it) => (it.files || []).map((f) => ({ ...f, item: it.id })))), ...(a.photos || []).map((f) => ({ ...f, item: '' }))].filter((f) => KEYS.includes(f.key));
+    assert.deepEqual(all.map((p) => p.key), KEYS, k);
+    assert.ok(all.every((p) => p.required && p.image && p.label && p.hint && p.item === item), k + ': อยู่ข้อ ' + (item || 'ขั้นข้อมูลผู้สมัคร'));
   }
-  assert.deepEqual(plain(g.ctx.QA_AWARDS.annual.photos).map((p) => p.label), ['ภาพผลิตภัณฑ์', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ภาพสถานที่ผลิต มุมกว้าง']);
 });
 
 test('สรุปใบสมัคร (qaSummary) บอกภาพที่ยังไม่แนบ แต่ไม่เปลี่ยนคะแนน', () => {
   const { g } = fresh();
-  const aw = g.ctx.QA_AWARDS.annual;
-  const none = plain(g.ctx.qaSummary(aw, { applicant: {}, answers: {}, files: {} }, Date.now(), g.ctx.QA_LEVEL_PCT));
-  assert.deepEqual(none.missingProfile.slice(1), ['ภาพผลิตภัณฑ์', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ภาพสถานที่ผลิต มุมกว้าง']); // [0] = แบบฟอร์มประวัติ (KBS-107)
-  const files = { '4.1a': [1], 'ph-product': [1], 'ph-sign': [1], 'ph-wide': [1] };
-  const all = plain(g.ctx.qaSummary(aw, { applicant: {}, answers: {}, files }, Date.now(), g.ctx.QA_LEVEL_PCT));
-  assert.deepEqual(all.missingProfile, []);
-  assert.equal(all.max, none.max);
-  assert.deepEqual([all.lo, all.hi], [none.lo, none.hi], 'ภาพไม่มีผลต่อคะแนน');
+  for (const [k, list] of [['annual', 'missingRequiredFiles'], ['best', 'missingProfile']]) {
+    const aw = g.ctx.QA_AWARDS[k];
+    const sum = (files) => plain(g.ctx.qaSummary(aw, { applicant: {}, answers: {}, files }, Date.now(), g.ctx.QA_LEVEL_PCT));
+    const none = sum({}), all = sum(Object.fromEntries(['ph-product1', ...KEYS].map((x) => [x, [1]])));
+    const photos = (s) => s[list].filter((m) => /ภาพผลิตภัณฑ์|ภาพสถานที่ผลิต (เห็น|มุม)/.test(m)).map((m) => m.replace(/^4\.1 /, ''));
+    assert.deepEqual(photos(none), ['ภาพผลิตภัณฑ์ทั้งหมดที่ได้รับอนุญาตและมีการผลิต', 'ภาพผลิตภัณฑ์ อันดับ 1', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ภาพสถานที่ผลิต มุมกว้าง'], k);
+    assert.deepEqual(photos(all), [], k);
+    assert.deepEqual([all.lo, all.hi, all.max], [none.lo, none.hi, none.max], k + ': ภาพไม่มีผลต่อคะแนน');
+  }
 });
 
-test('ส่งไม่ได้จนกว่าจะแนบภาพครบ 3 ช่อง · ช่องภาพไม่รับ PDF · รับ JPG และ PNG', () => {
+test('ส่งไม่ได้จนกว่าจะแนบภาพครบ · ช่องภาพไม่รับ PDF · รับ JPG และ PNG', () => {
   const { g, tok } = fresh();
   const { id, submit } = annual(g, tok);
-  throws(submit, /ยังไม่ได้แนบในขั้นข้อมูลผู้สมัคร: ภาพผลิตภัณฑ์, ภาพสถานที่ผลิต เห็นป้ายชื่อ, ภาพสถานที่ผลิต มุมกว้าง/);
+  throws(submit, /ยังไม่ได้แนบไฟล์ที่จำเป็น: 4\.1 ภาพผลิตภัณฑ์ทั้งหมดที่ได้รับอนุญาตและมีการผลิต, 4\.1 ภาพผลิตภัณฑ์ อันดับ 1 · น้ำพริก, 4\.1 ภาพสถานที่ผลิต เห็นป้ายชื่อ, 4\.1 ภาพสถานที่ผลิต มุมกว้าง$/);
   throws(() => g.call('apiUpload', tok, id, 'ph-product', 'a.pdf', 'application/pdf', PDF), /รับเฉพาะรูปภาพ JPG หรือ PNG/);
   g.call('apiUpload', tok, id, 'ph-product', 'สินค้า.jpg', 'image/jpeg', JPG);
+  g.call('apiUpload', tok, id, 'ph-product1', 'น้ำพริก.jpg', 'image/jpeg', JPG);
   g.call('apiUpload', tok, id, 'ph-sign', 'ป้าย.png', 'image/png', PNG);
-  throws(submit, /ยังไม่ได้แนบในขั้นข้อมูลผู้สมัคร: ภาพสถานที่ผลิต มุมกว้าง$/);
+  throws(submit, /ยังไม่ได้แนบไฟล์ที่จำเป็น: 4\.1 ภาพสถานที่ผลิต มุมกว้าง$/);
   g.call('apiUpload', tok, id, 'ph-wide', 'มุมกว้าง.jpg', 'image/jpeg', JPG);
   const r = submit();
   assert.ok(r.scoreHi > 0);
@@ -85,7 +85,7 @@ test('ภาพเก็บในโฟลเดอร์ "00 ข้อมูล
   assert.equal(file.getParents().next().getName(), '00 ข้อมูลสถานประกอบการ (ประวัติ ภาพถ่าย)');
 });
 
-test('หน้าเว็บ: ช่องภาพ (ในขั้นข้อมูลผู้สมัคร — KBS-107) รับเฉพาะ .jpg/.jpeg/.png · หน้าแรกบอกว่าต้องเตรียมภาพ', () => {
+test('หน้าเว็บ: ช่องภาพรับเฉพาะ .jpg/.jpeg/.png · หน้าแรกบอกว่าต้องเตรียมภาพ', () => {
   const form = readFileSync(new URL('../src/js_form.html', import.meta.url), 'utf8');
   // ชนิดไฟล์ของแต่ละช่อง (KBS-126): รันฟังก์ชันจริงของหน้าเว็บ
   const src = form.slice(form.indexOf('function extsOf'), form.indexOf('function slotOf'));

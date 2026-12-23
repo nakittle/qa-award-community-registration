@@ -387,7 +387,7 @@ var Score = (function () {
       var to = all[at + d];
       return '<button class="btn btn-sm btn-ghost" type="button" id="' + id + '" aria-label="' + label + '"' + (to ? ' data-fgo="' + esc(to.f.id) + '"' : ' disabled') + '>' + (d < 0 ? Staff.icon('chevron-left', 16) : '') + '<span>' + label.replace('ไฟล์', '') + '</span>' + (d > 0 ? Staff.icon('chevron-right', 16) : '') + '</button>';
     };
-    var head = '<div class="sc-pv-h"><div class="sc-pv-t"><b>' + esc(all[at].slot.label || meta.name) + '</b><span>' + esc(meta.name) + ' · <span class="tnum">ไฟล์ ' + fmt.n(at + 1) + ' จาก ' + fmt.n(all.length) + '</span>' +
+    var head = '<div class="sc-pv-h"><div class="sc-pv-t"><b>' + esc(slotOf(all[at].slot).label || meta.name) + '</b><span>' + esc(meta.name) + ' · <span class="tnum">ไฟล์ ' + fmt.n(at + 1) + ' จาก ' + fmt.n(all.length) + '</span>' +
       (pdf && f.pages ? ' · <small class="tnum">' + fmt.n(f.pages.length) + ' หน้า</small>' : '') + '</span></div><div class="sc-pv-act">' +
       (photos || all.length < 2 ? '' : step('sc-fprev', -1, 'ไฟล์ก่อนหน้า') + step('sc-fnext', 1, 'ไฟล์ถัดไป')) +
       (f.state === 'ok' ? '<a class="btn btn-sm ' + (pdf && f.no ? 'btn-primary' : 'btn-ghost') + '" href="' + esc(f.url) + '" target="_blank" rel="noopener">เปิด' + (pdf ? ' PDF ' : '') + 'ในแท็บใหม่' + Staff.icon('external-link', 16) + '</a>' : '') +
@@ -419,6 +419,9 @@ var Score = (function () {
   }
 
   /* ---------------- คำตอบผู้สมัคร ---------------- */
+  /** ผู้สมัครเลือก "ไม่มีข้อมูล" ในข้อที่เลือกได้หลายรายการ = 0 คะแนน ไม่ต้องแนบไฟล์ (KBS-139) */
+  var NONE = { label: 'ไม่มีข้อมูล', points: 0 };
+  function saidNone(it) { return !!it.none && (P.data.answers[it.id] || {}).choice === 'none'; }
   function answerHtml(it) {
     var a = P.data.answers[it.id] || {}, self = P.data.self[it.id] || {}, rows = [];
     // ตัวเลือกที่ผู้สมัครติ๊ก พร้อมคะแนนของตัวเลือกนั้น
@@ -426,8 +429,9 @@ var Score = (function () {
     var line = function (k, v) { rows.push('<div class="sc-ans-row"><span class="k">' + esc(k) + '</span><div class="v">' + v + '</div></div>'); };
     if (it.type === 'gate') {
       if ((it.options || []).length) {
-        var o = opt(it, a.choice);
-        line('ผู้สมัครเลือก', o ? esc(o.label) + (o.disqualify ? disqualifyBadge() : '') : '<span class="r-muted">ยังไม่ได้เลือก</span>');
+        // ข้อที่เลือกได้หลายรายการเก็บใน checks · ใบเดิมเก็บใน choice (เหมือน qaPicks — KBS-139)
+        var os = ((a.checks || []).length ? a.checks : [a.choice]).map(function (id) { return opt(it, id); }).filter(Boolean);
+        line('ผู้สมัครเลือก', os.map(function (o) { return '<div>' + esc(o.label) + (o.disqualify ? disqualifyBadge() : '') + '</div>'; }).join('') || '<span class="r-muted">ยังไม่ได้เลือก</span>');
       }
       line('ระบบตรวจตอนส่ง', self.ok ? Staff.icon('check-circle', 16) + ' ครบตามเงื่อนไข' : '<span class="sc-bad">' + Staff.icon('alert-circle', 16) + ' ' + esc(self.reason || 'ไม่ครบ') + '</span>');
       if (it.warnYears && P.data.app.applicant.establishedDate) line('วันที่จัดตั้ง', esc(fmt.date(String(P.data.app.applicant.establishedDate).slice(0, 10))));
@@ -435,13 +439,15 @@ var Score = (function () {
       var c = opt(it, a.choice);
       rows.push(c ? pick(c) : '<p class="r-muted">ไม่ได้ตอบ</p>');
     } else if (it.type === 'checks') {
-      rows.push((a.checks || []).map(function (id) { return opt(it, id); }).filter(Boolean).map(pick).join('') || '<p class="r-muted">ไม่ได้เลือก</p>');
+      rows.push((a.checks || []).map(function (id) { return opt(it, id); }).filter(Boolean).map(pick).join('') || (saidNone(it) ? pick(NONE) : '<p class="r-muted">ไม่ได้เลือก</p>'));
     } else if (it.type === 'level') {
       if (a.pct != null && a.pct !== '') line('ร้อยละผลตรวจที่กรอก', esc(String(a.pct)) + '%');
       var l = lvl(it, self.choice);
       line('ระดับ', l ? 'ระดับ' + esc(l.label) + ' (' + rangeTxt(l.lo, l.hi) + ')' : self.below ? '<span class="sc-bad">ต่ำกว่าเกณฑ์</span>' : '<span class="r-muted">ไม่ได้ตอบ</span>');
       var ref = it.refs && it.refs[productType()];
       if (ref) line('แบบตรวจอ้างอิง', esc(ref));
+    } else if (it.type === 'calc' && self.choice === 'none') {
+      rows.push(pick(opt(it, 'none')));
     } else if (it.type === 'calc') {
       (it.calc.inputs || []).forEach(function (inp) { line(inp.label, a[inp.key] != null && a[inp.key] !== '' ? esc(String(a[inp.key])) : '<span class="r-muted">ไม่ได้กรอก</span>'); });
       var cc = opt(it, self.choice);
@@ -462,15 +468,17 @@ var Score = (function () {
   /** ข้อที่แสดงไฟล์อยู่บนจอ */
   function evItem() { return P.idx < 0 ? { id: PHOTOS, files: P.data.criteria.photos || [] } : itemAt(P.idx).it; }
 
+  /** สถานะช่องแนบไฟล์จากเซิร์ฟเวอร์ {show, must, label}: ช่องที่ไม่ใช้กับใบนี้ไม่แสดง (KBS-139) */
+  function slotOf(s) { return P.data.slots[s.key]; }
   function filesHtml(it) {
-    var slots = it.files || [], locked = filesLocked(), now = locked ? '' : shownFile(it), photos = it.id === PHOTOS;
-    if (!slots.length) return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ</h3><p class="sc-file-msg">ข้อนี้ไม่มีช่องแนบไฟล์</p></div>';
+    var slots = (it.files || []).filter(function (s) { return slotOf(s).show; }), locked = filesLocked(), now = locked ? '' : shownFile(it), photos = it.id === PHOTOS;
+    if (!slots.length) return '<div class="sc-files"><h3 class="sc-files-h">' + Staff.icon('paperclip') + ' เอกสารประกอบ</h3><p class="sc-file-msg">' + ((it.files || []).length ? 'ประเภทผลิตภัณฑ์นี้ไม่ต้องแนบไฟล์ในข้อนี้' : 'ข้อนี้ไม่มีช่องแนบไฟล์') + '</p></div>';
     var n = 0;
     var html = slots.map(function (s) {
-      var fs = P.data.files[s.key] || [], must = s.required && (s.optionalFor || []).indexOf(productType()) < 0; // เหมือน qaFileRequired (KBS-136)
+      var fs = P.data.files[s.key] || [], must = slotOf(s).must;
       n += fs.length;
       var empty = !fs.length ? (must ? '<div class="sc-file-msg err">' + Staff.icon('alert-circle', 16) + ' ขาดไฟล์จำเป็น — ผู้สมัครไม่ได้แนบ</div>' : '<div class="sc-file-msg">ไม่มีไฟล์แนบ</div>') : '';
-      return '<div class="sc-slot"><div class="sc-slot-h">' + esc(s.label) + (must ? ' <span class="sc-req">จำเป็น</span>' : '') + '</div>' + empty +
+      return '<div class="sc-slot"><div class="sc-slot-h">' + esc(slotOf(s).label) + (must ? ' <span class="sc-req">จำเป็น</span>' : '') + '</div>' + empty +
         fs.map(function (f) {
           var st = P.files[f.id], kind = KIND(f.name, st && st.mime), on = now === f.id;
           return '<div class="sc-file' + (on ? ' on' : '') + '"><span class="sc-kind">' + esc(kind) + '</span><span class="sc-fname">' + esc(f.name) + (f.extra ? ' <span class="sc-extra">ส่งเพิ่ม</span>' : '') + '<small class="tnum">' +
@@ -533,7 +541,7 @@ var Score = (function () {
             (on ? Staff.icon('check', 16) : '') + '<span class="l">' + esc(o.label) + mine(it, o.id) + '</span><span class="r tnum">' + fmt.n(o.points || 0) + '</span></label>';
         }).join('') +
         '<label class="sc-opt' + (none ? ' on' : '') + '"><input type="checkbox" value=""' + (none ? ' checked' : '') + (dis ? ' disabled' : '') + ' data-cknone="' + esc(it.id) + '" data-f="' + esc(nm + ':none') + '">' +
-        (none ? Staff.icon('check', 16) : '') + '<span class="l">ไม่เข้าเกณฑ์รายการใดเลย</span><span class="r tnum">0</span></label>' +
+        (none ? Staff.icon('check', 16) : '') + '<span class="l">ไม่เข้าเกณฑ์รายการใดเลย' + (saidNone(it) ? ' <span class="sc-mine">ผู้สมัครเลือก "ไม่มีข้อมูล"</span>' : '') + '</span><span class="r tnum">0</span></label>' +
         '<div class="sc-sum">รวม <b class="tnum">' + (v ? fmt.n(scoreOf(it, v)) : '—') + '/' + fmt.n(it.max) + '</b> คะแนน' + belowHint(it, v) + '</div></fieldset>';
     }
     if (it.type === 'level') {
@@ -568,7 +576,7 @@ var Score = (function () {
     if (it.type === 'gate') return self.ok ? { pass: true } : null;
     if (!self.answered || self.disqualify) return null;
     if (it.type === 'choice' || it.type === 'calc') { var id = it.type === 'choice' ? a.choice : self.choice; return opt(it, id) ? { choice: id } : null; }
-    if (it.type === 'checks') { var c = (a.checks || []).filter(function (x) { return opt(it, x); }); return c.length ? { checks: c } : null; }
+    if (it.type === 'checks') { var c = (a.checks || []).filter(function (x) { return opt(it, x); }); return c.length || saidNone(it) ? { checks: c } : null; }
     var l = it.type === 'level' && lvl(it, self.choice);
     return l && l.lo === l.hi ? { level: l.id, score: l.lo } : null;
   }
@@ -1094,9 +1102,9 @@ var Score = (function () {
         return '<label class="sc-ask-it"><input type="checkbox" name="sc-ask-item" value="' + esc(it.id) + '"' + (on ? ' checked' : '') + '><span><b class="tnum">' + esc(it.id) + '</b> ' + esc(it.title) + '</span></label>';
       }).join('') + '</fieldset>';
     }).join('');
-    var ph = P.data.criteria.photos || [];
+    var ph = (P.data.criteria.photos || []).filter(function (p) { return slotOf(p).show; });
     if (ph.length) secs += '<fieldset class="sc-ask-sec"><legend>' + PHOTOS_LABEL + '</legend><label class="sc-ask-it"><input type="checkbox" name="sc-ask-item" value="' + PHOTOS + '"' +
-      (v.items.indexOf(PHOTOS) >= 0 ? ' checked' : '') + '><span>ขอภาพใหม่ <small>(' + ph.map(function (p) { return esc(p.label); }).join(' · ') + ') บอกในข้อความว่าต้องการภาพใด</small></span></label></fieldset>';
+      (v.items.indexOf(PHOTOS) >= 0 ? ' checked' : '') + '><span>ขอภาพใหม่ <small>(' + ph.map(function (p) { return esc(slotOf(p).label); }).join(' · ') + ') บอกในข้อความว่าต้องการภาพใด</small></span></label></fieldset>';
     var min = fmt.addDays(P.data.today, 1), max = fmt.addDays(P.data.today, 60);
     return '<p>ระบบส่งอีเมลถึงผู้สมัคร (อีเมลที่ใช้เข้าระบบรับสมัคร) ไม่มีคะแนนและไม่มีชื่อกรรมการ · ผู้สมัครแนบไฟล์เพิ่มได้เฉพาะข้อที่ขอ</p>' +
       '<div class="sc-note-l" id="sc-ask-items-l">ข้อที่ต้องการเอกสารเพิ่ม *</div><div class="sc-ask-items" role="group" aria-labelledby="sc-ask-items-l">' + secs + '</div>' +

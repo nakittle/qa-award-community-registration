@@ -1,14 +1,12 @@
-// KBS-107: ขั้นแรก "ข้อมูลผู้สมัคร" รวมแบบฟอร์มประวัติความเป็นมา (จำเป็น) และภาพประกอบ 3 ภาพ
+// KBS-107/KBS-139: แบบฟอร์มประวัติความเป็นมา (จำเป็น) อยู่ในข้อประวัติของเกณฑ์ (A 4.1 · P 3.5 · E 3.10) · B ไม่มีข้อนี้จึงอยู่ขั้นข้อมูลผู้สมัครพร้อมโลโก้และภาพ
 // (แบบฟอร์มและตัวอย่างให้ดาวน์โหลด: tools/history-forms.test.mjs — KBS-114) — Google จำลอง ไม่แตะข้อมูลจริง
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { makeGas } from './gas-fake.mjs';
+import { attachRequired, makeGas } from './gas-fake.mjs';
 
 const EMAIL = 'owner@example.com';
 const PDF = Buffer.from('%PDF-1.4 test file').toString('base64');
-const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64');
-const PHOTOS = ['ph-product', 'ph-sign', 'ph-wide'];
 // KBS-109: B ไม่มีข้อประวัติในเกณฑ์ จึงผูกกับข้อ 1 (เป็นผู้ประกอบการเศรษฐกิจฐานราก)
 const HISTORY = { annual: ['4.1', '4.1a'], best: ['1', '1b'], product: ['3.5', '3.5a'], export: ['3.10', '3.10a'] };
 const throws = (fn, re) => assert.throws(fn, (e) => { assert.match(e.message, re); return true; });
@@ -21,18 +19,16 @@ function fresh() {
   return { g, tok };
 }
 
-test('ช่องในขั้นข้อมูลผู้สมัคร: แบบฟอร์มประวัติความเป็นมา (จำเป็น) + ภาพ 3 ภาพ ทุกประเภทรวม B (KBS-109)', () => {
+test('แบบฟอร์มประวัติความเป็นมาจำเป็นทุกประเภท: B อยู่ขั้นข้อมูลผู้สมัคร (KBS-109) · A, P, E อยู่ในข้อเกณฑ์ (KBS-139)', () => {
   const { g } = fresh();
   for (const k of ['annual', 'best', 'product', 'export']) {
-    const aw = g.ctx.QA_AWARDS[k];
-    const slots = plain(g.ctx.qaProfileSlots(aw));
-    assert.deepEqual(slots.map((s) => s.key), [HISTORY[k][1], ...PHOTOS], k);
-    const h = slots[0];
+    const aw = g.ctx.QA_AWARDS[k], [item, key] = HISTORY[k];
+    const h = plain(aw.sections.flatMap((s) => [...s.items]).find((it) => it.id === item).files).find((f) => f.key === key);
     assert.equal(h.label, 'แบบฟอร์มประวัติความเป็นมา');
-    assert.ok(h.required && h.profile && h.template && !h.image, k + ': จำเป็น · อยู่ขั้นแรก · มีปุ่มแบบฟอร์มตัวอย่าง · รับ PDF/เอกสาร');
-    // ยังอยู่ในข้อเกณฑ์เดิม กรรมการเห็นไฟล์ตอนให้คะแนนข้อนั้น
-    const item = aw.sections.flatMap((s) => s.items).find((it) => it.id === HISTORY[k][0]);
-    assert.ok((item.files || []).some((f) => f.key === HISTORY[k][1] && f.profile), k + ': ยังเป็นไฟล์ของข้อ ' + HISTORY[k][0]);
+    assert.ok(h.required && h.template && !h.image, k + ': จำเป็น · มีปุ่มแบบฟอร์มตัวอย่าง · รับ PDF/เอกสาร');
+    assert.equal(!!h.profile, k === 'best', k);
+    assert.deepEqual(plain(g.ctx.qaProfileSlots(aw)).map((s) => s.key),
+      k === 'best' ? ['1b', 'ph-logo', 'ph-product', 'ph-product1', 'ph-product2', 'ph-product3', 'ph-sign', 'ph-wide'] : [], k);
   }
 });
 
@@ -48,17 +44,17 @@ test('KBS-109 B: ยังไม่แนบแบบฟอร์มประว
   assert.ok(!sum.missingRequiredFiles.some((f) => /ประวัติความเป็นมา/.test(JSON.stringify(f))), 'ไม่นับซ้ำในไฟล์จำเป็นของหมวด');
 });
 
-test('สรุปใบสมัครบอกไฟล์ขั้นข้อมูลผู้สมัครที่ยังไม่แนบ (missingProfile) ไม่นับซ้ำในไฟล์จำเป็นของหมวด', () => {
+test('สรุปใบสมัครบอกแบบฟอร์มประวัติที่ยังไม่แนบที่เดียว: B ใน missingProfile · A ในไฟล์จำเป็นของข้อ 4.1', () => {
   const { g } = fresh();
-  const aw = g.ctx.QA_AWARDS.annual;
-  const sum = (files) => plain(g.ctx.qaSummary(aw, { applicant: {}, answers: {}, files }, Date.now(), g.ctx.QA_LEVEL_PCT));
-  const none = sum({});
-  assert.deepEqual(none.missingProfile, ['แบบฟอร์มประวัติความเป็นมา', 'ภาพผลิตภัณฑ์', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', 'ภาพสถานที่ผลิต มุมกว้าง']);
-  assert.ok(!none.missingRequiredFiles.some((m) => m.startsWith('4.1 ')), none.missingRequiredFiles.join(' | '));
-  assert.equal(none.missingPhotos, undefined);
-  const all = sum({ '4.1a': [1], 'ph-product': [1], 'ph-sign': [1], 'ph-wide': [1] });
-  assert.deepEqual(all.missingProfile, []);
-  assert.deepEqual([all.lo, all.hi], [none.lo, none.hi], 'ไฟล์ไม่เปลี่ยนคะแนน');
+  const sum = (k, files) => plain(g.ctx.qaSummary(g.ctx.QA_AWARDS[k], { applicant: {}, answers: {}, files }, Date.now(), g.ctx.QA_LEVEL_PCT));
+  const inProfile = (s) => s.missingProfile.includes('แบบฟอร์มประวัติความเป็นมา'), inItems = (s) => s.missingRequiredFiles.some((m) => /แบบฟอร์มประวัติความเป็นมา/.test(m));
+  assert.deepEqual([inProfile(sum('best', {})), inItems(sum('best', {}))], [true, false]);
+  assert.deepEqual([inProfile(sum('annual', {})), inItems(sum('annual', {}))], [false, true]);
+  for (const [k, key] of [['best', '1b'], ['annual', '4.1a']]) {
+    const s = sum(k, { [key]: [1] });
+    assert.deepEqual([inProfile(s), inItems(s)], [false, false], k);
+    assert.equal(s.hi, sum(k, {}).hi, 'ไฟล์ไม่เปลี่ยนคะแนน');
+  }
 });
 
 test('ส่งไม่ได้จนกว่าจะแนบแบบฟอร์มประวัติ · ช่องประวัติรับ PDF · เก็บในโฟลเดอร์ข้อมูลสถานประกอบการ', () => {
@@ -74,10 +70,9 @@ test('ส่งไม่ได้จนกว่าจะแนบแบบฟ�
     consent: true
   };
   g.call('apiSaveApp', tok, id, data, g.ctx.findApp_(id).obj.updatedAt);
-  for (const s of ['1.1a', '1.2a', '1.2b', '1.2c', '1.3a', '1.4a', '1.5a']) g.call('apiUpload', tok, id, s, s + '.pdf', 'application/pdf', PDF);
-  for (const p of PHOTOS) g.call('apiUpload', tok, id, p, p + '.jpg', 'image/jpeg', JPG);
+  attachRequired(g.ctx, 'annual', data, (...f) => g.call('apiUpload', tok, id, ...f), { skip: ['4.1a'] });
   const submit = () => g.call('apiSubmit', tok, id, data, g.ctx.findApp_(id).obj.updatedAt);
-  throws(submit, /ยังไม่ได้แนบในขั้นข้อมูลผู้สมัคร: แบบฟอร์มประวัติความเป็นมา$/);
+  throws(submit, /ยังไม่ได้แนบไฟล์ที่จำเป็น: 4\.1 แบบฟอร์มประวัติความเป็นมา$/);
   const up = g.call('apiUpload', tok, id, '4.1a', 'ประวัติ.pdf', 'application/pdf', PDF);
   assert.equal(g.ctx.DriveApp.getFileById(up.file.id).getParents().next().getName(), '00 ข้อมูลสถานประกอบการ (ประวัติ ภาพถ่าย)');
   assert.ok(submit().scoreHi > 0);

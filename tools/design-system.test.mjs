@@ -355,6 +355,7 @@ test('หน้าให้คะแนน: หัวข้อตรวจทา
   const d = p.data = { app: { id: 'QA70-A-0001', award: 'A', applicant: {} }, review, role: 'reviewer', canEdit: true,
     criteria: { sections: [{ items: [gate], max: 0 }, { items: [item], max: 1 }] },
     answers: {}, self: { 1.1: { ok: true }, 2.1: { answered: true, lo: 1, hi: 1 } }, origItems: {}, summary: {}, thresholds: {},
+    slots: { slot: { show: true, must: false, label: 's' } },
     files: { slot: [{ id: 'f1', name: 'แผน "ผลิต".pdf' }] } };
   const lead = () => { Score.goItem(-1); return /<h2 id="sc-rv-h">(.*?)<\/h2>(?:<p>(.*?)<\/p>)?/.exec(shown()).slice(1).map((x) => x && x.replace(/&quot;/g, '"')); };
 
@@ -407,6 +408,7 @@ test('หน้าให้คะแนน 3 ส่วน (KBS-135): แถบ�
     criteria: { sections: [{ short: 'คุณสมบัติ', items: [items.g], max: 0 }, { short: 'ผลิตภัณฑ์', items: [items.c, items.k, items.l, items.m], max: 25 }] },
     answers: { 2.1: { choice: 'a' }, 2.2: { checks: ['p', 'q'] } }, origItems: {}, summary: {}, thresholds: {},
     self: { 1.1: { ok: true }, 2.1: { answered: true, lo: 5, hi: 5, choice: 'a' }, 2.2: { answered: true, lo: 5, hi: 5 }, 2.3: { answered: true, lo: 6, hi: 10, choice: 'hi' }, 2.4: { answered: false, lo: 0, hi: 0 } },
+    slots: { s1: { show: true, must: false, label: 'ภาพ <1>' }, s2: { show: true, must: false, label: 'เอกสาร' }, ph: { show: true, must: true, label: 'ภาพผลิตภัณฑ์' } },
     files: { s1: [{ id: 'w', name: 'แผน.docx', sizeKb: 20 }], s2: [{ id: 'f1', name: 'ใบรับ.pdf', sizeKb: 20 }, { id: 'f2', name: 'ภาพ.jpg', sizeKb: 20 }] } };
   const chips = () => Object.fromEntries([...shown().matchAll(/<button type="button" class="sc-chip([^"]*)"[^>]* data-goitem="([^"]+)"/g)].map((m) => [m[2], m[1].trim()]));
   const at = (id) => { Score.goItem(Score.flat().findIndex((x) => x.it.id === id)); return shown(); };
@@ -499,6 +501,7 @@ test('staff review markup keeps actions, locked states and escaped evidence', ()
   const review = { status: 'doing', items: {}, adminItems: [] };
   p.data = { app: row, review, role: 'reviewer', canEdit: true, criteria: { sections: [{ items: [item], max: 1 }] },
     answers: {}, self: { 1: { answered: true, lo: 1, hi: 1 } }, origItems: {}, summary: {}, thresholds: {},
+    slots: { slot: { show: true, must: false, label: 'slot' } },
     files: { slot: [{ id: '"file', name: '<file>.pdf', extra: true }] } };
   Score.goItem(0);
   assert.match(html, /data-pv="&quot;file"/);

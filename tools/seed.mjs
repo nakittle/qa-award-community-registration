@@ -8,7 +8,7 @@ process.env.TZ = 'Asia/Bangkok';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeGas } from './gas-fake.mjs';
+import { makeGas, requiredSlots } from './gas-fake.mjs';
 
 /** ตัวสุ่มแบบกำหนด seed ได้ (mulberry32) — ได้ข้อมูลชุดเดิมทุกครั้ง */
 export function rng(seed) {
@@ -73,6 +73,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
   const tok = (email) => { if (!tokens.has(email)) tokens.set(email, g.ctx.createSession_(email, true).token); return tokens.get(email); };
   const ver = (id) => g.ctx.findApp_(id).obj.updatedAt; // เวอร์ชันล่าสุดของฟอร์ม (บันทึก/ส่งต้องส่งเวอร์ชัน — KBS-37)
   const C = g.ctx;
+  C.storageUsedKb_ = () => ({ total: 0, email: 0 }); // เพดานพื้นที่อ่านแท็บไฟล์แนบทั้งแท็บทุกครั้งที่แนบ — ข้อมูลปลอมไม่ต้องตรวจ (เพดานทดสอบใน storage-cap.test.mjs)
   const refMs = C.refDateMs_();
   const provinces = R.shuffle(PROVINCES_77).slice(0, 58); // ใช้ 58 จังหวัด → มีจังหวัดที่ยังไม่มีผู้ส่ง
   const manifest = [];
@@ -95,13 +96,13 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
         a = th ? { pct: String(R.int(th[th.length - 1], 100)) } : { choice: R.pick(item.levels).id };
       } else if (item.type === 'calc') {
         const k = item.calc.kind;
-        if (item.calc.from) return null; // คำนวณจากข้อมูลผู้สมัคร (วันที่จัดตั้ง)
         if (k === 'ratio') { const tot = R.int(1, 12); a = { total: String(tot), passed: String(R.int(1, tot)) }; }
         else if (k === 'years') a = { date: `${R.int(2004, 2022)}-0${R.int(1, 9)}-1${R.int(0, 9)}` };
         else if (k === 'product') a = { price: String(R.int(20, 600)), qty: String(R.int(100, 60000)) };
         else if (k === 'value') a = { value: String(R.weighted([[R.int(1, 9), 1], [R.int(10, 999), 2], [R.int(1000, 2000000), 3]])) };
       }
       if (!a) return null;
+      for (const f of item.fields || []) if (f.required) a[f.key] = 'ลาว, กัมพูชา, เวียดนาม'; // ชื่อประเทศที่ส่งออก (KBS-139)
       const r = result(item, a, ap);
       if (r.answered && !r.disqualify) return a;
     }
@@ -112,7 +113,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
   function badAnswer(item, ap) {
     const cands = [];
     for (const o of item.options || []) if (o.disqualify) cands.push(item.type === 'calc' ? null : { choice: o.id });
-    if (item.type === 'calc' && item.calc.kind === 'years' && !item.calc.from) cands.push({ date: addDays(bkk(refMs), -200) });
+    if (item.type === 'calc' && item.calc.kind === 'years') cands.push({ date: addDays(bkk(refMs), -200) });
     if (item.type === 'level' && (item.belowDisqualify || []).includes(ap.productType) && C.QA_LEVEL_PCT[ap.productType]) {
       cands.push({ pct: String(C.QA_LEVEL_PCT[ap.productType].slice(-1)[0] - R.int(5, 30)) });
     }
@@ -125,9 +126,7 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
     const awardId = R.weighted([['annual', 40], ['best', 20], ['product', 28], ['export', 12]]);
     const award = C.QA_AWARDS[awardId];
     let stage = R.weighted([['submitted', 62], ['applicant', 12], ['gates', 10], ['files', 7], ['ready', 9]]);
-    if (stage === 'files' && (awardId === 'product' || awardId === 'export')) stage = 'gates'; // P/E ไม่มีข้อที่ทำให้ค้างขั้นนี้ได้
-    let productType = R.weighted([['food', 40], ['herb', 30], ['cosmetic', 20], ['hazard', 10]]);
-    if (stage === 'files' && awardId === 'annual') productType = 'food'; // ข้อ 2.x ตัดสิทธิ์เฉพาะอาหาร
+    const productType = R.weighted([['food', 40], ['herb', 30], ['cosmetic', 20], ['hazard', 10]]);
     const herbForm = productType === 'herb' ? R.pick(['external', 'internal']) : '';
     let provinceIn = R.pick(provinces);
     if (R.chance(0.03)) provinceIn = provinceIn === 'กรุงเทพมหานคร' ? 'กทม' : 'จ.' + provinceIn; // ผู้สมัครพิมพ์ไม่ตรงรายการ
@@ -144,6 +143,9 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
       productName: `ทดสอบ ผลิตภัณฑ์ ${num}`, productRegNo: `TEST-REG-${num}`, coordinator: `ทดสอบ ผู้ประสาน ${num}`, phone: '0800' + String(i).padStart(6, '0')
     };
     if (!herbForm) delete ap.herbForm;
+    // A, B: ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 2 และ 3 (ถ้ามี) → มีช่องแนบภาพและฉลากเพิ่มตามรายการ (KBS-139)
+    const more = award.moreProducts ? R.int(0, 2) : 0;
+    for (let k = 0; k < more; k++) ap[award.moreProducts[k].key] = `ทดสอบ ผลิตภัณฑ์ ${num} อันดับ ${k + 2}`;
     if (stage === 'applicant') {
       const keys = R.shuffle(['productType', 'chairman', 'address', 'province', 'siteLicense', 'establishedDate', 'productName', 'productRegNo', 'coordinator', 'phone']);
       const drop = keys.slice(0, R.int(1, 4));
@@ -164,39 +166,45 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
     const brokenGate = stage === 'gates' ? R.pick(gates) : null;
     const disq = [];
     let skipFileOf = null, skipAnswerOf = null;
+    const mustOf = (it) => requiredSlots(C, awardId, { applicant: ap, answers }).filter((s) => s.item === it.id).map((s) => s.key);
     if (stage === 'files') {
-      const fileItems = scored.filter((it) => (it.files || []).some(req));
+      const fileItems = scored.filter((it) => (it.files || []).length && !it.requireAnswer);
       const reqItems = scored.filter((it) => it.requireAnswer);
       const disqItems = scored.filter((it) => badAnswer(it, ap));
-      const how = R.weighted([['file', fileItems.length ? 4 : 0], ['answer', reqItems.length ? 2 : 0], ['disq', disqItems.length ? 4 : 0]]);
-      if (how === 'file') skipFileOf = R.pick(fileItems).id;
-      else if (how === 'answer') skipAnswerOf = R.pick(reqItems).id;
+      const how = R.weighted([['file', 4], ['answer', reqItems.length ? 2 : 0], ['disq', disqItems.length ? 4 : 0]]);
+      if (how === 'file') { // เลือกคำตอบที่มีคะแนนแล้วไม่แนบหลักฐาน
+        const it = R.pick(fileItems);
+        for (let t = 0; t < 30 && !mustOf(it).length; t++) answers[it.id] = goodAnswer(it, ap) || {};
+        skipFileOf = it.id;
+      } else if (how === 'answer') skipAnswerOf = R.pick(reqItems).id;
       else { const it = R.pick(disqItems); answers[it.id] = badAnswer(it, ap); disq.push(it.id); }
     }
     const fillAll = stage !== 'applicant';
-    // ช่องที่ย้ายไปขั้นข้อมูลผู้สมัคร (แบบฟอร์มประวัติ KBS-107) สุ่มเหมือนเดิมตอนยังไม่บังคับ — ตัวสุ่มของ seed จึงไม่เลื่อน แล้วแนบให้ครบด้านล่าง
-    function req(f) { return f.required && !f.profile; }
+    // ข้อคุณสมบัติ: ตัวเลือกแรกที่ไม่ตัดสิทธิ์ · ข้อที่เลือกได้หลายรายการเก็บใน checks (KBS-139)
+    const gateAnswer = (it) => { const ok = it.options.filter((o) => !o.disqualify); return it.multi ? { checks: ok.slice(0, R.int(1, 2)).map((o) => o.id) } : { choice: ok[0].id }; };
     for (const it of gates) {
+      const slots = mustOf(it);
       if (it === brokenGate) {
         // ทำให้ไม่ครบ 1 อย่าง: ไม่แนบไฟล์จำเป็น หรือไม่เลือกตัวเลือก
-        if (it.options && (R.chance(0.5) || !(it.files || []).some((f) => f.required))) {
-          for (const f of it.files || []) if (req(f)) uploads.push(f.key);
-        } else if (it.options) answers[it.id] = { choice: it.options.find((o) => !o.disqualify).id };
+        if (it.options && (R.chance(0.5) || !slots.length)) uploads.push(...slots);
+        else if (it.options) answers[it.id] = gateAnswer(it);
         continue;
       }
       if (!fillAll && R.chance(0.6)) continue;
-      if (it.options) answers[it.id] = { choice: it.options.find((o) => !o.disqualify).id };
-      for (const f of it.files || []) if (req(f)) uploads.push(f.key);
+      if (it.options) answers[it.id] = gateAnswer(it);
+      uploads.push(...slots);
     }
     for (const it of scored) {
-      if (answers[it.id]) continue;
-      if (it.id === skipAnswerOf) continue;
-      if (fillAll ? !it.requireAnswer && R.chance(0.12) : R.chance(0.5)) continue;
-      const a = goodAnswer(it, ap);
-      if (a) answers[it.id] = a;
-      if (it.id !== skipFileOf && (fillAll || R.chance(0.3))) for (const f of it.files || []) if (req(f)) uploads.push(f.key);
-      for (const f of it.files || []) if (!req(f) && R.chance(0.25)) uploads.push(f.key);
+      if (!answers[it.id] && it.id !== skipAnswerOf && !(fillAll ? !it.requireAnswer && R.chance(0.12) : R.chance(0.5))) {
+        const a = goodAnswer(it, ap);
+        if (a) answers[it.id] = a;
+      }
+      const slots = mustOf(it);
+      if (it.id !== skipFileOf && (fillAll || R.chance(0.3))) uploads.push(...slots);
+      const st = C.qaItemSlots(it, { applicant: ap, answers, files: {} }, result(it, answers[it.id], ap));
+      if (it.id !== skipFileOf) for (const s of st) if (s.show && !slots.includes(s.key) && R.chance(0.25)) uploads.push(s.key);
     }
+    if (fillAll) uploads.push(...mustOf({ id: 'photos' })); // B: ภาพประกอบอยู่ขั้นข้อมูลผู้สมัคร (แบบฟอร์มประวัติเป็นไฟล์ของข้อ 1)
 
     const data = { applicant: ap, answers, consent: stage === 'submitted' || R.chance(0.5) };
     data.sampleAck = data.consent; // รางวัลผลิตภัณฑ์ต้องรับทราบการส่งผลิตภัณฑ์ 3 ชิ้น (KBS-100) · ไม่สุ่มเพิ่ม ลำดับสุ่มเดิมไม่เปลี่ยน
@@ -204,29 +212,18 @@ export function seedState({ n = 300, seed = 2570, endDay = bkk(Date.now()), span
     g.call('apiSaveApp', tok(email), id, data, ver(id));
     const canUpload = !!g.ctx.qaProvinceOf_(ap.province || '') && !!ap.name;
     const files = { count: 0, kb: 0, kinds: { pdf: 0, image: 0, office: 0, other: 0 } };
+    const slotDef = (key) => [...items.flatMap((it) => it.files || []), ...(award.photos || [])].find((f) => f.key === key);
     for (const slot of canUpload ? uploads : []) {
-      const copies = R.chance(0.15) ? 2 : 1;
+      const copies = R.chance(0.15) ? 2 : 1, def = slotDef(slot);
       for (let c = 0; c < copies; c++) {
         let fk = R.weighted([[FILE_KINDS[0], 70], [FILE_KINDS[1], 22], [FILE_KINDS[2], 8]]);
-        if (fk.kind === 'office' && !items.some((it) => (it.files || []).some((f) => f.key === slot && f.template))) fk = AI_KIND;
+        if (fk.kind === 'office' && !def.template) fk = AI_KIND;
+        if (def.image) fk = FILE_KINDS[1]; // ช่องภาพรับเฉพาะ JPG, PNG
         const up = g.call('apiUpload', tok(email), id, slot, `ทดสอบ-${slot}-${c + 1}.${fk.ext}`, fk.mime, fk.b64);
         const kb = Math.round(Math.exp(R.next() * Math.log(9000 / 40)) * 40); // 40 KB – 9 MB
         setFileSize(g, up.file.id, kb);
         files.count++; files.kb += kb; files.kinds[fk.kind]++;
       }
-    }
-    // ภาพประกอบ 3 ภาพ (จำเป็นก่อนส่ง — KBS-104) · ไม่ใช้ตัวสุ่ม ข้อมูลส่วนอื่นของ seed จึงเหมือนเดิม
-    // แบบฟอร์มประวัติความเป็นมา (จำเป็นก่อนส่ง — KBS-107) ถ้ายังไม่ได้แนบจากการสุ่มด้านบน
-    if (canUpload && fillAll) for (const it of items) for (const f of it.files || []) {
-      if (!f.profile || uploads.includes(f.key)) continue;
-      const up = g.call('apiUpload', tok(email), id, f.key, `ทดสอบ-${f.key}.pdf`, FILE_KINDS[0].mime, FILE_KINDS[0].b64);
-      setFileSize(g, up.file.id, 300);
-      files.count++; files.kb += 300; files.kinds[FILE_KINDS[0].kind]++;
-    }
-    if (canUpload && fillAll) for (const p of award.photos || []) {
-      const up = g.call('apiUpload', tok(email), id, p.key, `ทดสอบ-${p.key}.jpg`, 'image/jpeg', JPG);
-      setFileSize(g, up.file.id, 800);
-      files.count++; files.kb += 800; files.kinds.image++;
     }
 
     g.call('apiSaveApp', tok(email), id, data, ver(id));

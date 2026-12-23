@@ -59,7 +59,7 @@ test('KBS-130 ผลของข้อ 1.4: ยังไม่ตอบ = ยั
 
 test('KBS-136 เลขที่ใบอนุญาตสถานที่ผลิต: เครื่องสำอางและวัตถุอันตรายไม่บังคับ อาหารและสมุนไพรยังบังคับ', () => {
   const C = setup();
-  const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], disqualify: [], missingRequiredFiles: [] };
+  const sum = { gates: { ok: 0, total: 0, issues: [] }, invalidAnswers: [], unansweredRequired: [], missingFields: [], disqualify: [], missingRequiredFiles: [] };
   const probs = (ap) => [...C.submitProblems_(C.QA_AWARDS.annual, { applicant: ap, consent: true }, sum)];
   const one = /ข้อมูลผู้สมัครยังไม่ครบ \(1 ช่อง\)/;
   for (const productType of ['cosmetic', 'hazard']) {
@@ -85,12 +85,12 @@ test('KBS-136 ไฟล์ใบอนุญาตสถานที่ผลิ
     }
     for (const t of ['food', 'herb', undefined]) assert.equal(issue(t, rest).reason, 'ยังไม่ได้แนบ: ใบอนุญาตสถานที่ผลิต', `${key} ${t}`);
     // เฉพาะช่องนี้ช่องเดียวที่ยกเว้นตามประเภท
-    const byType = aw.sections.flatMap((s) => s.items.flatMap((x) => [...(x.files || [])])).filter((f) => f.optionalFor);
+    const byType = aw.sections.flatMap((s) => s.items.flatMap((x) => [...(x.files || [])])).filter((f) => f.hiddenFor);
     assert.deepEqual([...byType].map((f) => f.key), [slot], key);
   }
   // หน้าเว็บได้ฟังก์ชันชุดเดียวกัน
   assert.match(C.sharedJs_(), /function qaApplicantOptional/);
-  assert.match(C.sharedJs_(), /function qaFileRequired/);
+  assert.match(C.sharedJs_(), /function qaSlotState/);
 });
 
 test('KBS-136 ระบบเจ้าหน้าที่: ร่างเครื่องสำอางที่ไม่มีเลขไม่ค้างขั้นข้อมูลผู้สมัคร และหน้าให้คะแนนไม่ขึ้นว่าขาดไฟล์', async () => {
@@ -102,26 +102,12 @@ test('KBS-136 ระบบเจ้าหน้าที่: ร่างเค�
   const self = (productType) => S.reviewSelf_(S.QA_AWARDS.annual, { applicant: { ...AP, productType }, answers: {} }, { '1.2b': [1], '1.2c': [1] }, '')['1.2'];
   assert.equal(self('hazard').ok, true);
   assert.equal(self('food').ok, false);
-  assert.match(read('staff/s_score.html'), /optionalFor/);
+  assert.match(read('staff/s_score.html'), /slotOf\(s\)\.must/);
 });
 
-test('KBS-133 ไฟล์จำเป็น: ภาพ 3 ช่อง แบบฟอร์มประวัติ และข้อคุณสมบัติที่มีช่องแนบ · ข้อที่ให้คะแนนไม่บังคับ', () => {
-  const C = setup();
-  for (const [key, aw] of Object.entries(C.QA_AWARDS)) {
-    for (const it of aw.sections.flatMap((s) => [...s.items])) for (const f of it.files || []) {
-      assert.equal(f.required, it.type === 'gate' || !!f.profile, `${key} ${it.id} ${f.label}`);
-    }
-    assert.deepEqual([...C.qaProfileSlots(aw)].map((p) => p.required), [true, true, true, true], key + ' ประวัติ + ภาพ 3 ช่อง');
-    const none = C.qaSummary(aw, { applicant: AP, answers: {}, files: {} }, Date.now(), C.QA_LEVEL_PCT);
-    assert.deepEqual([...none.missingRequiredFiles], [], key);
-    assert.equal(none.missingProfile.length, 4, key);
-  }
-});
-
-test('KBS-96 หน้าฟอร์ม: ข้อความช่องสถานประกอบการ · ไม่มี "(ถ้ามี)" ที่ช่องแนบไฟล์', () => {
+test('KBS-96 หน้าฟอร์ม: ข้อความช่องสถานประกอบการ', () => {
   const js = read('src/js_form.html');
   assert.match(js, /label: 'ชื่อสถานประกอบการ \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
   assert.match(js, /label: 'ที่ตั้งสถานที่ผลิต \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
   assert.match(js, /key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true, hint: 'เครื่องสำอางและวัตถุอันตรายไม่บังคับ' }/); // KBS-136
-  assert.doesNotMatch(js, /\(ถ้ามี\)/);
 });

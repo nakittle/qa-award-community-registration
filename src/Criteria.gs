@@ -19,6 +19,8 @@
  * ธงเพิ่มเติม
  *  requireAnswer    ต้องตอบก่อนส่ง (เกณฑ์ระบุว่า "ไม่มีข้อมูล = ตัดสิทธิ์" หรือผู้จัดกำหนดให้บังคับ เช่น 2.1–2.5 ประจำปี)
  *  requireNote      ข้อความแจ้งเมื่อยังไม่ตอบ (ไม่ใส่ = "ไม่มีข้อมูลถือว่าถูกตัดสิทธิ์")
+ *  multi            ข้อคุณสมบัติที่เลือกได้หลายรายการ เก็บใน checks (ผู้ประกอบการเศรษฐกิจฐานราก — KBS-139)
+ *  none             ข้อ checks ที่เลือก "ไม่มีข้อมูล" ได้ เก็บใน choice = 'none' (KBS-139)
  *  belowDisqualify  ประเภทผลิตภัณฑ์ที่ร้อยละต่ำกว่าระดับพอใช้แล้วถูกตัดสิทธิ์ (เช่น อาหารต้อง ≥ 80 ทุกหมวด)
  */
 
@@ -43,16 +45,36 @@ var QA_LEVEL_PCT = {
 var QA_ECON_OPTIONS = [
   { id: 'community', label: 'วิสาหกิจชุมชน (หนังสือจดทะเบียนวิสาหกิจชุมชน / ท.ว.ช.3)' },
   { id: 'sme', label: 'วิสาหกิจรายย่อย/ขนาดย่อม (หนังสือรับรองการขึ้นทะเบียน SME)' },
-  { id: 'nonfactory', label: 'ไม่เข้าข่ายโรงงาน (เครื่องจักร < 50 แรงม้า และคนงาน < 50 คน เช่น สหกรณ์ OTOP ศูนย์การเรียนรู้)' }
+  { id: 'nonfactory', label: 'ไม่เข้าข่ายโรงงาน เช่น สหกรณ์ OTOP ศูนย์การเรียนรู้' }
 ];
 
-/** required = ต้องแนบก่อนส่ง: ใช้กับข้อคุณสมบัติ (gate) เท่านั้น · ข้อที่ให้คะแนนไม่บังคับไฟล์ (KBS-133) */
+/**
+ * ช่องแนบไฟล์ของข้อ — แสดง/บังคับหรือไม่ อ่านผ่าน qaSlotState ที่เดียว (KBS-139)
+ *  required    ต้องแนบก่อนส่งเสมอ · ข้อที่ให้คะแนน: เลือกตัวเลือกที่มีคะแนนแล้วบังคับเอง ไม่ต้องใส่ธงนี้
+ *  forOptions  ข้อที่มีหลายช่อง: บังคับเฉพาะเมื่อติ๊กตัวเลือกในรายการนี้
+ *  hiddenFor   ประเภทผลิตภัณฑ์ที่ไม่มีช่องนี้
+ *  rank        ช่องของผลิตภัณฑ์อันดับ 1–3 ที่กรอกในข้อมูลผู้สมัคร (อันดับ 2 และ 3 มีเมื่อกรอกชื่อ)
+ *  retired     ช่องที่เลิกใช้ แสดงเฉพาะใบที่เคยแนบไว้
+ *  image       รับเฉพาะรูปภาพ JPG PNG
+ */
 function qaFile_(key, label, required) {
   return { key: key, label: label, required: !!required };
 }
-/** ใบอนุญาตสถานที่ผลิต (A 1.2 · P, E 1.1) — optionalFor = ประเภทผลิตภัณฑ์ที่ไม่บังคับ อ่านผ่าน qaFileRequired (KBS-136) */
+/** ช่องของข้อที่ให้คะแนน บังคับเมื่อติ๊กตัวเลือกที่ระบุ */
+function qaFileFor_(key, label, optionIds) {
+  return { key: key, label: label, required: false, forOptions: optionIds };
+}
+/** ช่องที่ย้ายไปช่องอื่นแล้ว: ใบที่แนบไว้เดิมยังเปิดดูได้ */
+function qaRetiredFile_(key, label) {
+  return { key: key, label: label, required: false, retired: true };
+}
+/** ใบอนุญาตสถานที่ผลิต (A 1.2 · B 4 · P, E 1.1): เครื่องสำอางและวัตถุอันตรายไม่มีช่องนี้ (KBS-136, KBS-139) */
 function qaSiteLicenseFile_(key) {
-  return { key: key, label: 'ใบอนุญาตสถานที่ผลิต', required: true, optionalFor: ['cosmetic', 'hazard'], hint: 'เครื่องสำอางและวัตถุอันตรายไม่บังคับ' };
+  return { key: key, label: 'ใบอนุญาตสถานที่ผลิต', required: true, hiddenFor: ['cosmetic', 'hazard'], hint: 'เฉพาะอาหารและผลิตภัณฑ์สมุนไพร' };
+}
+/** ภาพฉลากแยกช่องตามผลิตภัณฑ์ที่ผลิตมากที่สุด อันดับ 1–3 (KBS-139) */
+function qaLabelFiles_(keys) {
+  return keys.map(function (key, i) { return { key: key, label: 'ภาพฉลากทุกด้าน อันดับ ' + (i + 1), required: true, rank: i + 1 }; });
 }
 
 var QA_SITE_REFS = {
@@ -106,34 +128,38 @@ var QA_LEVELS_ANNUAL = [
   { id: 'fair', label: 'พอใช้', lo: 6, hi: 8 }
 ];
 
-function qaSiteItem_(n, title, desc) {
+/** guide = ข้อความในปุ่ม "ดูวิธีการให้คะแนน" (ตามเอกสารเกณฑ์) แสดงคู่กับหัวข้อในแบบตรวจ (refs) และตารางระดับของประเภทที่เลือก (KBS-139) */
+function qaSiteItem_(n, title, guide, desc) {
   return {
-    id: '2.' + n, type: 'level', title: title, max: 12, desc: desc,
+    id: '2.' + n, type: 'level', title: title, max: 12, desc: desc, guide: guide,
     levels: QA_LEVELS_ANNUAL, refs: QA_SITE_REFS[n],
     belowDisqualify: ['food'], // อาหาร: แต่ละหมวดต้องไม่น้อยกว่าร้อยละ 80 (คุณสมบัติข้อ 1.2)
     requireAnswer: true, requireNote: 'ต้องเลือกระดับหรือกรอกร้อยละผลตรวจก่อนส่ง', // KBS-52
-    files: [qaFile_('2.' + n + 'a', 'ภาพถ่ายประกอบ (คณะทำงานพิจารณาภาพประกอบด้วย)', false)]
+    files: [qaFile_('2.' + n + 'a', 'ภาพถ่ายประกอบ (คณะทำงานพิจารณาภาพประกอบด้วย)', true)] // KBS-139
   };
 }
 
 /**
- * ภาพประกอบการนำเสนอ 3 ภาพ ทุกประเภทรางวัล (KBS-104) — จำเป็นก่อนส่ง รับเฉพาะรูปภาพ ไม่คิดคะแนน ไม่อยู่ใน sections
+ * ภาพประกอบการนำเสนอ ทุกประเภทรางวัล (KBS-104) — จำเป็นก่อนส่ง รับเฉพาะรูปภาพ
+ * อยู่ในข้อประวัติของเกณฑ์ (A 4.1 · P 3.5 · E 3.10) · B ไม่มีข้อนั้น จึงอยู่ใน award.photos แสดงที่ขั้นข้อมูลผู้สมัคร (KBS-139)
  * ใช้แสดงในโหมดนำเสนอคณะกรรมการใหญ่ของระบบเจ้าหน้าที่ (KBS-105) · เก็บในโฟลเดอร์ "00 ข้อมูลสถานประกอบการ"
  */
 function qaPhoto_(key, label, hint) {
   return { key: key, label: label, hint: hint, required: true, image: true };
 }
 /**
- * แบบฟอร์มประวัติความเป็นมา (KBS-107) — จำเป็นก่อนส่ง · หน้าผู้สมัครแสดงในขั้นแรก "ข้อมูลผู้สมัคร" (profile)
- * แต่ยังเป็นไฟล์ของข้อเกณฑ์เดิม (A 4.1 · P 3.5 · E 3.10) กรรมการจึงเห็นไฟล์ตอนให้คะแนนข้อนั้น
+ * แบบฟอร์มประวัติความเป็นมา (KBS-107) — จำเป็นก่อนส่ง · แนบในข้อเกณฑ์ (A 4.1 · P 3.5 · E 3.10)
+ * profile = แสดงในขั้นแรก "ข้อมูลผู้สมัคร" แทน: เฉพาะ B ที่เกณฑ์ไม่มีข้อประวัติ (KBS-109, KBS-139)
  * template: มีปุ่มดาวน์โหลดแบบฟอร์มและดูตัวอย่างตามชุดของรางวัล (HistoryForm ใน js_history.html — KBS-114)
  */
-function qaHistoryFile_(key) {
-  return { key: key, label: 'แบบฟอร์มประวัติความเป็นมา', required: true, profile: true, template: true,
+function qaHistoryFile_(key, profile) {
+  var f = { key: key, label: 'แบบฟอร์มประวัติความเป็นมา', required: true, template: true,
     hint: 'กรอกตามแบบฟอร์มที่กำหนด ใช้ประกอบการพิจารณาและจัดทำสไลด์นำเสนอ' };
+  if (profile) f.profile = true;
+  return f;
 }
 
-/** ช่องแนบไฟล์ในขั้นข้อมูลผู้สมัคร ตามลำดับที่แสดง: แบบฟอร์มประวัติ (ถ้ามี) แล้วภาพประกอบ 3 ภาพ (KBS-107) */
+/** ช่องแนบไฟล์ในขั้นข้อมูลผู้สมัคร ตามลำดับที่แสดง: แบบฟอร์มประวัติ แล้วโลโก้และภาพประกอบ (KBS-107) · มีเฉพาะ B (KBS-139) */
 function qaProfileSlots(award) {
   var out = [];
   (award.sections || []).forEach(function (s) {
@@ -142,17 +168,32 @@ function qaProfileSlots(award) {
   return out.concat(award.photos || []);
 }
 
-/** ภาพประกอบ 3 ช่อง · จำนวนภาพเป็นคำขอ ระบบบังคับช่องละ 1 ภาพ (KBS-125) */
+/** จำนวนภาพเป็นคำขอ ระบบบังคับช่องละ 1 ภาพ (KBS-125) */
 var QA_PHOTO_ASK = 'ขอภาพอย่างน้อย 3 ภาพ ความละเอียดสูง · ';
-function qaPhotos_(productHint) {
+function qaPlacePhotos_() {
   return [
-    qaPhoto_('ph-product', 'ภาพผลิตภัณฑ์', QA_PHOTO_ASK + productHint),
     qaPhoto_('ph-sign', 'ภาพสถานที่ผลิต เห็นป้ายชื่อ', QA_PHOTO_ASK + 'ด้านหน้าสถานที่ผลิต อ่านป้ายชื่อสถานประกอบการได้ชัด'),
     qaPhoto_('ph-wide', 'ภาพสถานที่ผลิต มุมกว้าง', QA_PHOTO_ASK + 'มุมกว้างให้เห็นอาคารและบริเวณสถานที่ผลิต')
   ];
 }
-var QA_PHOTOS = qaPhotos_('ผลิตภัณฑ์ที่สมัคร เห็นบรรจุภัณฑ์และฉลากด้านหน้าชัดเจน'); // P, E: สมัครเป็นรายผลิตภัณฑ์
-var QA_PHOTOS_SITE = qaPhotos_('ภาพรวมผลิตภัณฑ์ทั้งหมดที่ได้รับอนุญาตและมีการผลิตอยู่ เห็นบรรจุภัณฑ์และฉลากด้านหน้าชัดเจน'); // A, B: สมัครทั้งสถานประกอบการ
+/** P, E: สมัครเป็นรายผลิตภัณฑ์ */
+function qaProductPhotos_() {
+  return [qaPhoto_('ph-product', 'ภาพผลิตภัณฑ์', QA_PHOTO_ASK + 'ผลิตภัณฑ์ที่สมัคร เห็นบรรจุภัณฑ์และฉลากด้านหน้าชัดเจน')].concat(qaPlacePhotos_());
+}
+/** A, B: สมัครทั้งสถานประกอบการ — ภาพรวมทั้งหมด 1 ภาพ + ภาพแยกตามผลิตภัณฑ์อันดับ 1–3 ที่กรอก (KBS-139) */
+function qaSitePhotos_() {
+  var each = [1, 2, 3].map(function (rank) {
+    var f = qaPhoto_('ph-product' + rank, 'ภาพผลิตภัณฑ์ อันดับ ' + rank, 'ภาพเฉพาะผลิตภัณฑ์นี้ ความละเอียดสูง เห็นบรรจุภัณฑ์และฉลากด้านหน้าชัดเจน');
+    f.rank = rank;
+    return f;
+  });
+  return [qaPhoto_('ph-product', 'ภาพผลิตภัณฑ์ทั้งหมดที่ได้รับอนุญาตและมีการผลิต', 'ถ่ายรวมให้อยู่ใน 1 ภาพ ความละเอียดสูง')].concat(each, qaPlacePhotos_());
+}
+/** A, B: ชื่อผลิตภัณฑ์อันดับ 2 และ 3 (อันดับ 1 = productName ที่ทุกรางวัลมี) */
+var QA_MORE_PRODUCTS = [
+  { key: 'productName2', label: 'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 2 (ถ้ามี)' },
+  { key: 'productName3', label: 'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 3 (ถ้ามี)' }
+];
 
 /**
  * ประวัติการดำเนินคดีของรางวัลสถานประกอบการ (A 1.6 · B 6): 2 ช่องเหมือนกัน ไม่ต้องแนบเอกสาร มีคดี = ตัดสิทธิ์ (KBS-125)
@@ -190,19 +231,19 @@ var QA_AWARDS = {
   annual: {
     id: 'annual',
     code: 'A',
-    photos: QA_PHOTOS_SITE, // KBS-104, KBS-125
     title: 'สถานประกอบการดีเด่น ประเภทผลิตภัณฑ์สุขภาพชุมชน (ประจำปี)',
     short: 'สถานประกอบการดีเด่น (ประจำปี)',
     summary: 'สำหรับผู้ประกอบการเศรษฐกิจฐานรากที่ผลิตผลิตภัณฑ์สุขภาพได้มาตรฐาน พิจารณาด้านสถานที่ผลิต ผลิตภัณฑ์ และเศรษฐกิจฐานราก',
-    productLabel: 'ชื่อผลิตภัณฑ์หลัก (ผลิตมากที่สุด)',
+    productLabel: 'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 1',
+    moreProducts: QA_MORE_PRODUCTS,
     sections: [
       {
         id: 'q', title: 'คุณสมบัติเบื้องต้น', short: 'คุณสมบัติ', max: 0,
         note: 'ต้องแนบหลักฐานและตอบให้ครบทุกข้อ หากขาดข้อใดจะถูกตัดสิทธิ์การรับการคัดเลือก',
         items: [
           { id: '1.1', type: 'gate', title: 'เป็นผู้ประกอบการเศรษฐกิจฐานราก',
-            desc: 'เลือกประเภทที่ตรงกับสถานประกอบการ และแนบเอกสารยืนยันอย่างน้อย 1 รายการ',
-            options: QA_ECON_OPTIONS,
+            desc: 'เลือกประเภทที่ตรงกับสถานประกอบการ (เลือกได้มากกว่า 1 ข้อ) และแนบเอกสารยืนยันอย่างน้อย 1 รายการ',
+            options: QA_ECON_OPTIONS, multi: true,
             files: [qaFile_('1.1a', 'เอกสารยืนยันความเป็นผู้ประกอบการเศรษฐกิจฐานราก', true)] },
           { id: '1.2', type: 'gate', title: 'รักษาคุณภาพมาตรฐานการผลิตด้วยดีมาโดยตลอด',
             desc: 'ใบอนุญาตสถานที่ผลิตและผลิตภัณฑ์ที่ยังไม่หมดอายุ พร้อมผลตรวจประเมินสถานที่ผลิตย้อนหลังไม่เกิน 1 ปี นับถึงวันที่เปิดรับสมัคร',
@@ -213,8 +254,8 @@ var QA_AWARDS = {
               qaFile_('1.2c', 'ผลการตรวจประเมินสถานที่ผลิต (ย้อนหลังไม่เกิน 1 ปี)', true)
             ] },
           { id: '1.3', type: 'gate', title: 'ฉลากผลิตภัณฑ์ที่ได้รับอนุญาตครบถ้วน ของผลิตภัณฑ์หลักที่ผลิตมากที่สุด 3 รายการ (ถ้ามี)',
-            desc: 'ภาพถ่ายหรือไฟล์ฉลากที่คมชัด อ่านรายละเอียดได้ครบ เห็นครบทุกด้าน และครบทุกรายการ',
-            files: [qaFile_('1.3a', 'ภาพฉลากผลิตภัณฑ์ทุกด้าน', true)] },
+            desc: 'แนบแยกตามผลิตภัณฑ์ที่กรอกไว้ในข้อมูลผู้สมัคร ภาพถ่ายหรือไฟล์ฉลากที่คมชัด อ่านรายละเอียดได้ครบ เห็นครบทุกด้าน',
+            files: qaLabelFiles_(['1.3a', '1.3b', '1.3c']) },
           { id: '1.4', type: 'gate', title: 'ผลวิเคราะห์ทางห้องปฏิบัติการของผลิตภัณฑ์อย่างน้อย 1 รายการ ย้อนหลังไม่เกิน 1 ปี',
             desc: 'ผลิตภัณฑ์หลักที่ผลิตมากที่สุดและกระจายในวงกว้าง ตรวจด้านจุลินทรีย์เป็นหลัก จากกรมวิทยาศาสตร์การแพทย์ ศูนย์วิทยาศาสตร์การแพทย์ กรมวิทยาศาสตร์บริการ สถาบันอาหาร หน่วยงานราชการ สถาบันการศึกษา หรือห้องปฏิบัติการที่ได้รับรอง ISO/IEC 17025 และต้องไม่พบปัญหาด้านคุณภาพมาตรฐาน',
             files: [qaFile_('1.4a', 'รายงานผลวิเคราะห์', true)] },
@@ -228,13 +269,18 @@ var QA_AWARDS = {
       },
       {
         id: 'site', title: 'ด้านสถานที่ผลิต', short: 'สถานที่ผลิต', max: 60,
-        note: 'กรอกร้อยละคะแนนรายหมวดจากผลตรวจประเมินที่แนบในข้อ 1.2 ระบบจะแสดงระดับให้อัตโนมัติ (เครื่องสำอางและวัตถุอันตรายให้เลือกระดับ) ภาพและคะแนนในแบบตรวจต้องสอดคล้องกัน',
+        note: 'กรอกร้อยละคะแนนรายหมวดจากผลตรวจประเมินที่แนบในข้อ 1.2 ระบบจะแสดงระดับให้อัตโนมัติ (เครื่องสำอางและวัตถุอันตรายให้เลือกระดับ) ภาพและคะแนนในแบบตรวจต้องสอดคล้องกัน ทุกข้อต้องแนบภาพถ่ายประกอบ',
         items: [
-          qaSiteItem_('1', 'สถานที่ตั้ง อาคารผลิต การทำความสะอาด และการบำรุงรักษา'),
-          qaSiteItem_('2', 'เครื่องมือ เครื่องจักร อุปกรณ์การผลิต การทำความสะอาด และการบำรุงรักษา'),
-          qaSiteItem_('3', 'การควบคุมกระบวนการผลิต'),
-          qaSiteItem_('4', 'การสุขาภิบาล', 'เช่น การกำจัดขยะ การบำบัดน้ำเสีย'),
-          qaSiteItem_('5', 'สุขลักษณะส่วนบุคคล', 'สุขลักษณะที่ดี ไม่ก่อให้เกิดการปนเปื้อน และมีการฝึกอบรมพัฒนาความรู้บุคลากร')
+          qaSiteItem_('1', 'สถานที่ตั้ง อาคารผลิต การทำความสะอาด และการบำรุงรักษา',
+            'พิจารณาสุขลักษณะของที่ตั้งและอาคารผลิต บริเวณที่เกี่ยวข้องกับการผลิต การบำรุงรักษาและการทำความสะอาดอาคารผลิต ตามหลักวิชาการที่เหมาะสม'),
+          qaSiteItem_('2', 'เครื่องมือ เครื่องจักร อุปกรณ์การผลิต การทำความสะอาด และการบำรุงรักษา',
+            'พิจารณาเครื่องมือ เครื่องจักร และอุปกรณ์ที่ใช้ในกระบวนการผลิต รวมทั้งการบำรุงรักษาและการทำความสะอาด ตามหลักวิชาการที่เหมาะสม'),
+          qaSiteItem_('3', 'การควบคุมกระบวนการผลิต',
+            'พิจารณาว่าการควบคุมกระบวนการผลิตทำให้ผลิตผลิตภัณฑ์ได้มาตรฐานตามหลักวิชาการที่เหมาะสม'),
+          qaSiteItem_('4', 'การสุขาภิบาล',
+            'พิจารณาการสุขาภิบาล เช่น การกำจัดขยะ การบำบัดน้ำเสีย ตามหลักวิชาการที่เหมาะสม', 'เช่น การกำจัดขยะ การบำบัดน้ำเสีย'),
+          qaSiteItem_('5', 'สุขลักษณะส่วนบุคคล',
+            'บุคลากรมีสุขลักษณะที่ดี ไม่เป็นโรคติดต่อหรือโรคน่ารังเกียจ มีความรู้ ไม่ก่อให้เกิดการปนเปื้อนแก่ผลิตภัณฑ์ และมีการฝึกอบรมพัฒนาความรู้บุคลากร', 'สุขลักษณะที่ดี ไม่ก่อให้เกิดการปนเปื้อน และมีการฝึกอบรมพัฒนาความรู้บุคลากร')
         ]
       },
       {
@@ -289,24 +335,21 @@ var QA_AWARDS = {
             desc: 'ภาพและประวัติในข้อนี้ใช้จัดทำสไลด์นำเสนอคณะทำงาน โปรดแนบภาพที่คมชัด (เลือกได้มากกว่า 1 ข้อ)',
             options: [
               { id: 'history', label: 'ประวัติความเป็นมาครบตามรูปแบบที่กำหนด (ชื่อ ชื่อกลุ่มภาษาอังกฤษ ประธาน ประวัติ ที่ตั้ง ผลิตภัณฑ์ การพัฒนาผลิตภัณฑ์ และโลโก้)', points: 1 },
-              { id: 'photos', label: 'ภาพรวมผลิตภัณฑ์ 3 ภาพ และภาพหน้าโรงงานเห็นป้ายชื่อ + ภาพมุมกว้าง', points: 1 },
+              { id: 'photos', label: 'ภาพผลิตภัณฑ์ และภาพหน้าโรงงานเห็นป้ายชื่อ + ภาพมุมกว้าง ครบตามที่กำหนด', points: 1 },
               { id: 'csr', label: 'ภาพกิจกรรมความรับผิดชอบต่อสังคม', points: 1 },
               { id: 'highlight', label: 'ความโดดเด่นของสถานประกอบการ เช่น Creative SME นวัตกรรม NIA ESG/BCG/Green industry SME National Awards', points: 2 }
             ],
             files: [
               qaHistoryFile_('4.1a'), // KBS-107
-              qaFile_('4.1b', 'ไฟล์โลโก้', false),
-              qaFile_('4.1c', 'ภาพผลิตภัณฑ์ 3 ภาพ', false),
-              qaFile_('4.1d', 'ภาพหน้าโรงงาน 2 ภาพ (เห็นป้ายชื่อ และมุมกว้าง)', false),
-              qaFile_('4.1e', 'ภาพกิจกรรมเพื่อสังคม', false),
-              qaFile_('4.1f', 'หลักฐานความโดดเด่น / รางวัล', false)
-            ] },
-          { id: '4.2', type: 'calc', title: 'ความยั่งยืนของสถานประกอบการ', max: 3,
-            desc: 'คำนวณจาก "วันที่จัดตั้ง / ได้รับอนุญาตครั้งแรก" ในข้อมูลผู้สมัคร นับถึงวันที่เปิดรับสมัคร',
-            calc: { kind: 'years', from: 'applicant.establishedDate', rules: [
-              { op: '>=', value: 10, choice: 'y10' },
-              { op: '>=', value: 0, choice: 'lt10' }
-            ], unit: 'ปี' },
+              qaFileFor_('4.1b', 'ไฟล์โลโก้', ['history'])
+            ].concat(qaSitePhotos_(), [
+              qaFileFor_('4.1e', 'ภาพกิจกรรมเพื่อสังคม', ['csr']),
+              qaFileFor_('4.1f', 'หลักฐานความโดดเด่น / รางวัล', ['highlight']),
+              qaRetiredFile_('4.1c', 'ภาพผลิตภัณฑ์ 3 ภาพ (แนบไว้เดิม)'),
+              qaRetiredFile_('4.1d', 'ภาพหน้าโรงงาน 2 ภาพ (แนบไว้เดิม)')
+            ]) },
+          { id: '4.2', type: 'choice', title: 'ความยั่งยืนของสถานประกอบการ', max: 3, // KBS-139: ผู้สมัครเลือกเอง ระบบไม่คำนวณจากวันที่จัดตั้ง
+            desc: 'นับอายุกิจการถึงวันที่เปิดรับสมัคร ตามเอกสารที่แนบ',
             options: [
               { id: 'y10', label: 'จัดตั้งมาแล้ว 10 ปีขึ้นไป', points: 3 },
               { id: 'lt10', label: 'จัดตั้งมาน้อยกว่า 10 ปี', points: 1 }
@@ -341,8 +384,7 @@ var QA_AWARDS = {
             ],
             files: [qaFile_('4.6a', 'ภาพหรือเอกสารบัญชี', false)] },
           { id: '4.7', type: 'choice', title: 'กิจกรรมความรับผิดชอบต่อสังคม', max: 2,
-            desc: 'โปรดแจ้งช่วงเวลาที่จัดกิจกรรมให้ชัดเจน พร้อมรูปถ่าย',
-            fields: [{ key: 'period', label: 'ช่วงเวลาที่จัดกิจกรรม (เช่น ม.ค. 2567 – ปัจจุบัน)' }],
+            desc: 'แนบรูปถ่ายกิจกรรม และระบุช่วงเวลาที่จัดกิจกรรมให้ชัดเจนในเอกสารที่แนบ (เช่น ม.ค. 2567 – ปัจจุบัน)',
             options: [
               { id: 'y3', label: 'ดำเนินการต่อเนื่อง 3 ปี นับถึงวันที่เปิดรับสมัคร', points: 2 },
               { id: 'lt3', label: 'ดำเนินการต่อเนื่องน้อยกว่า 3 ปี', points: 1 },
@@ -364,26 +406,28 @@ var QA_AWARDS = {
   best: {
     id: 'best',
     code: 'B',
-    photos: QA_PHOTOS_SITE, // KBS-104, KBS-125
+    // เกณฑ์ B ไม่มีข้อประวัติ/ภาพถ่าย จึงแนบโลโก้และภาพที่ขั้นข้อมูลผู้สมัคร คู่กับแบบฟอร์มประวัติ (1b) — KBS-104, KBS-139
+    photos: [{ key: 'ph-logo', label: 'ไฟล์โลโก้', hint: 'ใช้จัดทำสไลด์นำเสนอ ไม่มีโลโก้ข้ามช่องนี้ได้', required: false }].concat(qaSitePhotos_()),
     title: 'สถานประกอบการดีเด่น ประเภทผลิตภัณฑ์สุขภาพชุมชน (Best of the best)',
     short: 'Best of the best',
     summary: 'สำหรับสถานประกอบการที่รักษามาตรฐานต่อเนื่อง เคยได้รับรางวัลสถานประกอบการดีเด่น และมีความเป็นเลิศด้านสังคมและการตลาด',
     // เงื่อนไขผู้สมัคร แสดงเด่นในการ์ดประเภทรางวัลและ popup ตอนสร้างคำขอ (KBS-97)
     notice: 'สมัครได้เฉพาะสถานประกอบการที่เคยได้รับรางวัล อย. ควอลิตี้ อวอร์ด สถานประกอบการดีเด่น ประเภทผลิตภัณฑ์สุขภาพชุมชน มาแล้วอย่างน้อย 3 ปี',
-    productLabel: 'ชื่อผลิตภัณฑ์หลัก (ผลิตมากที่สุดและกระจายในวงกว้าง)',
+    productLabel: 'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 1',
+    moreProducts: QA_MORE_PRODUCTS,
     sections: [
       {
         id: 'q', title: 'คุณสมบัติเบื้องต้น', short: 'คุณสมบัติ', max: 0,
         note: 'ต้องแนบหลักฐานครบทุกข้อ หากขาดข้อใดจะถูกตัดสิทธิ์การรับการคัดเลือก',
         items: [
           { id: '1', type: 'gate', title: 'เป็นผู้ประกอบการเศรษฐกิจฐานราก',
-            desc: 'เลือกประเภทที่ตรงกับสถานประกอบการ และแนบเอกสารยืนยันอย่างน้อย 1 รายการ',
-            options: QA_ECON_OPTIONS,
+            desc: 'เลือกประเภทที่ตรงกับสถานประกอบการ (เลือกได้มากกว่า 1 ข้อ) และแนบเอกสารยืนยันอย่างน้อย 1 รายการ',
+            options: QA_ECON_OPTIONS, multi: true,
             files: [qaFile_('1a', 'เอกสารยืนยันความเป็นผู้ประกอบการเศรษฐกิจฐานราก', true),
-              qaHistoryFile_('1b')] }, // KBS-109: เกณฑ์ B ไม่มีข้อประวัติ จึงผูกกับข้อ 1 กรรมการเห็นตอนตรวจข้อนี้
+              qaHistoryFile_('1b', true)] }, // KBS-109: เกณฑ์ B ไม่มีข้อประวัติ จึงผูกกับข้อ 1 กรรมการเห็นตอนตรวจข้อนี้
           { id: '2', type: 'gate', title: 'ฉลากผลิตภัณฑ์ที่ได้รับอนุญาตครบถ้วน ของผลิตภัณฑ์หลักที่ผลิตมากที่สุด 3 รายการ (ถ้ามี)',
-            desc: 'ภาพถ่ายหรือไฟล์ฉลากที่คมชัด อ่านรายละเอียดได้ครบ เห็นครบทุกด้าน และครบทุกรายการ',
-            files: [qaFile_('2a', 'ภาพฉลากผลิตภัณฑ์ทุกด้าน', true)] },
+            desc: 'แนบแยกตามผลิตภัณฑ์ที่กรอกไว้ในข้อมูลผู้สมัคร ภาพถ่ายหรือไฟล์ฉลากที่คมชัด อ่านรายละเอียดได้ครบ เห็นครบทุกด้าน',
+            files: qaLabelFiles_(['2a', '2b', '2c']) },
           { id: '3', type: 'gate', title: 'ผลวิเคราะห์ทางห้องปฏิบัติการของผลิตภัณฑ์อย่างน้อย 1 รายการ ย้อนหลังไม่เกิน 1 ปี',
             desc: 'ผลิตภัณฑ์หลักที่ผลิตมากที่สุดและกระจายในวงกว้าง ตรวจด้านจุลินทรีย์เป็นหลัก จากห้องปฏิบัติการภาครัฐ สถาบันการศึกษา หรือที่ได้รับรอง ISO/IEC 17025 และต้องไม่พบปัญหาด้านคุณภาพมาตรฐาน',
             files: [qaFile_('3a', 'รายงานผลวิเคราะห์', true)] }
@@ -394,6 +438,7 @@ var QA_AWARDS = {
         items: [
           { id: '4', type: 'level', title: 'รักษาสถานที่ผลิตให้มีมาตรฐานตามกฎหมายแต่ละประเภทด้วยดีมาโดยตลอด', max: 15,
             requireAnswer: true, belowDisqualify: ['food', 'herb'],
+            guide: 'พิจารณาจากเอกสารหลักฐานการได้รับอนุญาตสถานที่ผลิตและผลิตภัณฑ์ และผลการตรวจประเมินสถานที่ผลิตย้อนหลังไม่เกิน 1 ปี นับถึงวันที่เปิดรับสมัคร',
             desc: 'กรอกร้อยละคะแนนรวมจากผลตรวจประเมินสถานที่ผลิตย้อนหลังไม่เกิน 1 ปี (เครื่องสำอาง/วัตถุอันตรายให้เลือกระดับ)',
             byType: QA_LICENSE_NOTE,
             levels: [
@@ -409,9 +454,10 @@ var QA_AWARDS = {
               hazard: 'บันทึกการตรวจ F-CH4-31 ผ่านเกณฑ์ตามกฎหมาย'
             },
             files: [
-              qaFile_('4a', 'ใบอนุญาตสถานที่ผลิต และใบอนุญาตผลิตภัณฑ์', false),
-              qaFile_('4b', 'ผลการตรวจประเมินสถานที่ผลิต (ย้อนหลังไม่เกิน 1 ปี)', false),
-              qaFile_('4c', 'ภาพถ่ายประกอบสถานที่ผลิต', false)
+              qaSiteLicenseFile_('4a'),
+              qaFile_('4d', 'ใบอนุญาต / จดทะเบียน / จดแจ้ง ผลิตภัณฑ์', true),
+              qaFile_('4b', 'ผลการตรวจประเมินสถานที่ผลิต (ย้อนหลังไม่เกิน 1 ปี)', true),
+              qaFile_('4c', 'ภาพถ่ายประกอบสถานที่ผลิต', true)
             ] },
           { id: '5', type: 'calc', title: 'ผลิตผลิตภัณฑ์สุขภาพที่มีมาตรฐานเพื่อจำหน่ายต่อเนื่อง', max: 10, requireAnswer: true,
             desc: 'คำนวณจากวันที่ได้รับใบอนุญาตผลิตภัณฑ์ครั้งแรก นับถึงวันที่เปิดรับสมัคร',
@@ -457,8 +503,7 @@ var QA_AWARDS = {
             ],
             files: [qaFile_('8a', 'หลักฐานการเป็นศูนย์การเรียนรู้', false)] },
           { id: '9', type: 'choice', title: 'กิจกรรมความรับผิดชอบต่อสังคม', max: 10,
-            desc: 'โปรดแจ้งช่วงเวลาที่จัดกิจกรรมให้ชัดเจน พร้อมรูปถ่าย',
-            fields: [{ key: 'period', label: 'ช่วงเวลาที่จัดกิจกรรม (เช่น ม.ค. 2567 – ปัจจุบัน)' }],
+            desc: 'แนบรูปถ่ายกิจกรรม และระบุช่วงเวลาที่จัดกิจกรรมให้ชัดเจนในเอกสารที่แนบ (เช่น ม.ค. 2567 – ปัจจุบัน)',
             options: [
               { id: 'y3', label: 'ดำเนินการต่อเนื่อง 3 ปี นับถึงวันที่เปิดรับสมัคร', points: 10 },
               { id: 'lt3', label: 'ดำเนินการต่อเนื่องน้อยกว่า 3 ปี', points: 5 },
@@ -487,7 +532,7 @@ var QA_AWARDS = {
         items: [
           { id: '12', type: 'choice', title: 'ส่งผลิตภัณฑ์ไปจำหน่ายยังต่างประเทศ', max: 10,
             desc: 'แนบเอกสารการสั่งซื้อ/ใบส่งสินค้า หรือหลักฐานการจำหน่ายในต่างประเทศ',
-            fields: [{ key: 'countries', label: 'ประเทศที่ส่งออก' }],
+            fields: [{ key: 'countries', label: 'ชื่อประเทศที่ส่งออก (ระบุทุกประเทศ เช่น ลาว, กัมพูชา, เวียดนาม)', required: true }],
             options: [
               { id: 'c3', label: 'ตั้งแต่ 3 ประเทศขึ้นไป', points: 10 },
               { id: 'c2', label: '2 ประเทศ', points: 7 },
@@ -504,7 +549,6 @@ var QA_AWARDS = {
   product: {
     id: 'product',
     code: 'P',
-    photos: QA_PHOTOS, // KBS-104
     title: 'ผลิตภัณฑ์ดีเด่น ประเภทส่งเสริมเศรษฐกิจฐานราก',
     short: 'ผลิตภัณฑ์ดีเด่น (เศรษฐกิจฐานราก)',
     summary: 'สำหรับผลิตภัณฑ์สุขภาพชุมชนที่ใช้วัตถุดิบท้องถิ่น มีเอกลักษณ์ บรรจุภัณฑ์เหมาะสม และมีศักยภาพทางการตลาด (สมัครได้ครั้งละ 1 ผลิตภัณฑ์)',
@@ -571,8 +615,8 @@ var QA_AWARDS = {
         id: 'specific', title: 'เกณฑ์เฉพาะ ส่งเสริมเศรษฐกิจฐานราก', short: 'เกณฑ์เฉพาะ', max: 75,
         items: [
           { id: '3.1', type: 'gate', title: 'เป็นผู้ประกอบการเศรษฐกิจฐานราก',
-            desc: 'เลือกประเภทและแนบเอกสารยืนยันอย่างน้อย 1 รายการ (ไม่มีเอกสาร = ตัดสิทธิ์)',
-            options: QA_ECON_OPTIONS,
+            desc: 'เลือกประเภท (เลือกได้มากกว่า 1 ข้อ) และแนบเอกสารยืนยันอย่างน้อย 1 รายการ (ไม่มีเอกสาร = ตัดสิทธิ์)',
+            options: QA_ECON_OPTIONS, multi: true,
             files: [qaFile_('3.1a', 'เอกสารยืนยันความเป็นผู้ประกอบการเศรษฐกิจฐานราก', true)] },
           { id: '3.2', type: 'gate', title: 'แสดงฉลากผลิตภัณฑ์สุขภาพถูกต้องตามกฎหมาย',
             options: [
@@ -603,9 +647,8 @@ var QA_AWARDS = {
             ],
             files: [
               qaHistoryFile_('3.5a'), // KBS-107
-              qaFile_('3.5b', 'ภาพผลิตภัณฑ์ 3 ภาพ และโลโก้', false),
-              qaFile_('3.5c', 'ภาพหน้าโรงงาน', false)
-            ] },
+              qaFileFor_('3.5b', 'ไฟล์โลโก้', ['product'])
+            ].concat(qaProductPhotos_(), [qaRetiredFile_('3.5c', 'ภาพหน้าโรงงาน (แนบไว้เดิม)')]) },
           { id: '3.6', type: 'choice', title: 'ส่งเสริมการใช้วัตถุดิบหลักในท้องถิ่นเป็นส่วนประกอบ', max: 10,
             options: [
               { id: 'clear', label: 'มีหลักฐานชัดเจน (GAP ใบเสร็จซื้อขายจากเกษตรกร ฯลฯ)', points: 10 },
@@ -702,7 +745,6 @@ var QA_AWARDS = {
   export: {
     id: 'export',
     code: 'E',
-    photos: QA_PHOTOS, // KBS-104
     title: 'ผลิตภัณฑ์ดีเด่น ประเภทส่งออกผลิตภัณฑ์สุขภาพชุมชน',
     short: 'ผลิตภัณฑ์ดีเด่น (ส่งออก)',
     summary: 'สำหรับผลิตภัณฑ์สุขภาพชุมชนที่ส่งออกไปต่างประเทศแล้วอย่างน้อย 1 ประเทศ มีมาตรฐาน แผนและการดำเนินการส่งออก (สมัครได้ครั้งละ 1 ผลิตภัณฑ์)',
@@ -770,8 +812,8 @@ var QA_AWARDS = {
         note: 'ทุกข้อเป็นเงื่อนไขผ่าน/ไม่ผ่าน ขาดข้อใดจะถูกตัดสิทธิ์การรับการคัดเลือก',
         items: [
           { id: '3.1', type: 'gate', title: 'เป็นผู้ประกอบการเศรษฐกิจฐานราก',
-            desc: 'เลือกประเภทและแนบเอกสารยืนยันอย่างน้อย 1 รายการ (ไม่มีเอกสาร = ตัดสิทธิ์)',
-            options: QA_ECON_OPTIONS,
+            desc: 'เลือกประเภท (เลือกได้มากกว่า 1 ข้อ) และแนบเอกสารยืนยันอย่างน้อย 1 รายการ (ไม่มีเอกสาร = ตัดสิทธิ์)',
+            options: QA_ECON_OPTIONS, multi: true,
             files: [qaFile_('3.1a', 'เอกสารยืนยันความเป็นผู้ประกอบการเศรษฐกิจฐานราก', true)] },
           { id: '3.2', type: 'gate', title: 'มีการส่งออกผลิตภัณฑ์สุขภาพไปยังต่างประเทศ',
             desc: 'เช่น สัญญาซื้อขายกับคู่ค้า บันทึกการส่งสินค้า ใบขนส่งสินค้า ใบสั่งซื้อ ใบเสร็จ ใบแจ้งรับของทางไปรษณีย์ระหว่างประเทศ หรือภาพถ่ายการจำหน่ายในต่างประเทศ',
@@ -848,9 +890,8 @@ var QA_AWARDS = {
             ],
             files: [
               qaHistoryFile_('3.10a'), // KBS-107
-              qaFile_('3.10b', 'ภาพผลิตภัณฑ์ 3 ภาพ และโลโก้', false),
-              qaFile_('3.10c', 'ภาพหน้าโรงงาน', false)
-            ] },
+              qaFileFor_('3.10b', 'ไฟล์โลโก้', ['product'])
+            ].concat(qaProductPhotos_(), [qaRetiredFile_('3.10c', 'ภาพหน้าโรงงาน (แนบไว้เดิม)')]) },
           { id: '3.11', type: 'checks', title: 'การวางแผนผลิตภัณฑ์สุขภาพชุมชนเพื่อการส่งออก', max: 6,
             desc: 'เลือกได้มากกว่า 1 ข้อ (พิจารณาการดำเนินงานในรอบปีที่ผ่านมา)',
             options: [
@@ -881,15 +922,9 @@ var QA_AWARDS = {
               { id: 'other', label: 'ส่งออกด้วยวิธีอื่น (เอกสารสถาบันการเงิน การส่งทางไปรษณีย์/ช่องทางการค้าออนไลน์ ฯลฯ)', points: 2 }
             ],
             files: [qaFile_('3.14a', 'เอกสารศุลกากร / ใบขนสินค้า / เอกสารการจัดส่ง', false)] },
-          { id: '3.15', type: 'calc', title: 'จำนวนประเทศที่ส่งออกผลิตภัณฑ์เพื่อสร้างมูลค่าเชิงพาณิชย์', max: 6,
-            desc: 'ระบบเลือกระดับให้อัตโนมัติจากจำนวนประเทศ',
-            calc: { kind: 'value', inputs: [
-              { key: 'value', label: 'จำนวนประเทศที่ส่งออก', placeholder: 'เช่น 2', int: true }
-            ], rules: [
-              { op: '>=', value: 3, choice: 'c3' },
-              { op: '>=', value: 2, choice: 'c2' },
-              { op: '>=', value: 1, choice: 'c1' }
-            ], unit: 'ประเทศ' },
+          { id: '3.15', type: 'choice', title: 'จำนวนประเทศที่ส่งออกผลิตภัณฑ์เพื่อสร้างมูลค่าเชิงพาณิชย์', max: 6,
+            desc: 'กรอกชื่อประเทศที่ส่งออก แล้วเลือกจำนวนประเทศให้ตรงกับชื่อที่กรอกและหลักฐานที่แนบ', // กรอกชื่อประเทศ เลือกคะแนนเอง (KBS-139)
+            fields: [{ key: 'countries', label: 'ชื่อประเทศที่ส่งออก (ระบุทุกประเทศ เช่น ลาว, กัมพูชา, เวียดนาม)', required: true }],
             options: [
               { id: 'c3', label: 'ตั้งแต่ 3 ประเทศขึ้นไป', points: 6 },
               { id: 'c2', label: '2 ประเทศ', points: 4 },
@@ -954,6 +989,23 @@ var QA_AWARDS = {
 
 var QA_AWARD_ORDER = ['annual', 'best', 'product', 'export'];
 
+/**
+ * ข้อที่ให้คะแนนและมีช่องแนบไฟล์ ต้องเลือก "ไม่มีข้อมูล" (0 คะแนน) ได้ จะได้ไม่ต้องแนบไฟล์ (KBS-139)
+ * เลือก 1 ข้อ / ข้อคำนวณ: ตัวเลือก none ในรายการ (กรรมการเลือกได้ด้วย) · เลือกได้หลายข้อ: none = true (กรรมการมี "ไม่เข้าเกณฑ์รายการใดเลย" อยู่แล้ว)
+ * ไม่ใส่กับข้อที่ต้องตอบ (ด้านสถานที่ผลิต · B 5) และข้อที่มีช่องบังคับเสมอ (แบบฟอร์มประวัติและภาพ: A 4.1 · P 3.5 · E 3.10)
+ */
+var QA_NONE_LABEL = 'ไม่มีข้อมูล';
+QA_AWARD_ORDER.forEach(function (key) {
+  QA_AWARDS[key].sections.forEach(function (s) {
+    s.items.forEach(function (it) {
+      var files = it.files || [];
+      if (it.type === 'gate' || it.type === 'level' || it.requireAnswer || !files.length || files.some(function (f) { return f.required; })) return;
+      if (it.type === 'checks') it.none = true;
+      else if (!it.options.some(function (o) { return !o.points; })) it.options.push({ id: 'none', label: QA_NONE_LABEL, points: 0 });
+    });
+  });
+});
+
 /* ====================================================================
  * Pure functions — ใช้ได้ทั้งเซิร์ฟเวอร์และหน้าเว็บ (ส่งผ่าน toString)
  * ==================================================================== */
@@ -1009,11 +1061,10 @@ function qaBadNum(v, max, int) {
   return n === null || n < 0 || (max != null && n > max) || (!!int && Math.floor(n) !== n);
 }
 
-function qaCalcValue(item, ans, applicant, refMs) {
+function qaCalcValue(item, ans, refMs) {
   var c = item.calc, a = ans || {}, v = null;
   if (c.kind === 'years') {
-    var iso = c.from === 'applicant.establishedDate' ? (applicant || {}).establishedDate : a.date;
-    v = qaYearsBetween(iso, refMs);
+    v = qaYearsBetween(a.date, refMs);
     if (v !== null && v < 0) v = null;
   } else if (c.kind === 'ratio') {
     var t = qaNum(a.total), ps = qaNum(a.passed);
@@ -1057,16 +1108,17 @@ function qaItemResult(item, ans, ctx, pctTable) {
   var a = ans || {}, res = { lo: 0, hi: 0, answered: false, disqualify: false, choice: null };
   var opt = function (id) { for (var i = 0; i < (item.options || []).length; i++) if (item.options[i].id === id) return item.options[i]; return null; };
   if (item.type === 'choice' || item.type === 'calc') {
-    var cid = item.type === 'calc' ? qaCalcValue(item, a, ctx.applicant, ctx.refMs).choice : a.choice;
+    var none = a.choice === 'none' && !!opt('none'); // ข้อคำนวณที่เลือก "ไม่มีข้อมูล" ไม่ดูตัวเลขที่กรอกค้างไว้ (KBS-139)
+    var cid = item.type === 'calc' && !none ? qaCalcValue(item, a, ctx.refMs).choice : a.choice;
     var o = opt(cid);
     if (o) { res.lo = res.hi = o.points || 0; res.answered = true; res.disqualify = !!o.disqualify; res.choice = cid; }
-    if (item.type === 'calc') {
+    if (item.type === 'calc' && !none) {
       var ins = item.calc.inputs || [], why = '';
       for (var q = 0; q < ins.length && !why; q++) {
         if (ins[q].type !== 'date' && qaBadNum(a[ins[q].key], null, ins[q].int)) why = ins[q].int ? 'ต้องกรอกเป็นจำนวนเต็มที่ไม่ติดลบ' : 'ต้องกรอกเป็นตัวเลขที่ไม่ติดลบ';
         else if (ins[q].type === 'date' && a[ins[q].key] && qaYearsBetween(a[ins[q].key], 0) === null) why = 'วันที่ไม่ถูกต้อง'; // KBS-110 #10
       }
-      if (!why && item.calc.kind === 'ratio' && qaCalcValue(item, a, ctx.applicant, ctx.refMs).invalid) {
+      if (!why && item.calc.kind === 'ratio' && qaCalcValue(item, a, ctx.refMs).invalid) {
         var lab = function (k) { for (var i = 0; i < ins.length; i++) if (ins[i].key === k) return ins[i].label.split(' (')[0]; return k; };
         why = lab('passed') + ' ต้องไม่มากกว่า ' + lab('total');
       }
@@ -1077,6 +1129,7 @@ function qaItemResult(item, ans, ctx, pctTable) {
     for (var j = 0; j < list.length; j++) { var oc = opt(list[j]); if (oc) sum += oc.points || 0; }
     res.lo = res.hi = Math.min(sum, item.max);
     res.answered = list.length > 0;
+    if (!res.answered && item.none && a.choice === 'none') { res.answered = true; res.choice = 'none'; }
   } else if (item.type === 'level') {
     var lv = qaLevelOf(item, a, ctx, pctTable);
     if (lv.levelId) {
@@ -1095,22 +1148,46 @@ function qaApplicantOptional(key, ap) {
   return key === 'siteLicense' && !!ap && ['cosmetic', 'hazard'].indexOf(ap.productType) >= 0;
 }
 
-/** ช่องแนบไฟล์นี้บังคับกับประเภทผลิตภัณฑ์นี้ไหม (KBS-136) */
-function qaFileRequired(file, productType) {
-  return !!file.required && (file.optionalFor || []).indexOf(productType) < 0;
+/** ตัวเลือกที่ผู้สมัครเลือกในข้อ → [id] · ข้อที่เปลี่ยนเป็นเลือกได้หลายรายการ (multi) ใบเดิมเก็บไว้ใน choice (KBS-139) */
+function qaPicks(item, ans) {
+  var a = ans || {};
+  if ((item.multi || item.type === 'checks') && (a.checks || []).length) return a.checks;
+  return item.type !== 'checks' && a.choice ? [a.choice] : [];
+}
+
+/**
+ * สถานะช่องแนบไฟล์ → {key, show, must, label} (KBS-139) — ใช้ที่เดียวกันทั้งหน้าฟอร์ม การตรวจก่อนส่ง และระบบเจ้าหน้าที่
+ * res = qaItemResult ของข้อ (ข้อคุณสมบัติและช่องในขั้นข้อมูลผู้สมัครไม่มี) · picks = qaPicks
+ * must: ช่องบังคับ หรือข้อที่เลือกแล้วได้คะแนน · ช่องที่ไม่ใช้กับใบนี้ (ประเภท/อันดับ/เลิกใช้) ยังแสดงถ้ามีไฟล์แนบไว้แล้ว
+ */
+function qaSlotState(slot, ap, files, res, picks) {
+  var nameKey = slot.rank > 1 ? 'productName' + slot.rank : 'productName';
+  var name = slot.rank ? String((ap || {})[nameKey] || '').replace(/\s+/g, ' ').trim() : '';
+  var off = !!slot.retired || (slot.hiddenFor || []).indexOf((ap || {}).productType) >= 0 || (slot.rank > 1 && !name);
+  var scored = !!res && res.hi > 0 && (!slot.forOptions || slot.forOptions.some(function (id) { return (picks || []).indexOf(id) >= 0; }));
+  return {
+    key: slot.key, show: !off || ((files || {})[slot.key] || []).length > 0,
+    must: !off && (!!slot.required || scored), label: slot.label + (name ? ' · ' + name : '')
+  };
+}
+/** สถานะช่องแนบไฟล์ทุกช่องของข้อ */
+function qaItemSlots(item, data, res) {
+  var d = data || {}, picks = qaPicks(item, (d.answers || {})[item.id]);
+  return (item.files || []).map(function (f) { return qaSlotState(f, d.applicant, d.files, res, picks); });
 }
 
 /** ตรวจข้อ gate → {ok, reason} */
-function qaGateResult(item, ans, files, productType) {
-  var a = ans || {};
+function qaGateResult(item, ans, files, ap) {
   if (item.options && item.options.length) {
-    if (!a.choice) return { ok: false, reason: 'ยังไม่ได้เลือกตัวเลือก' };
-    for (var i = 0; i < item.options.length; i++) if (item.options[i].id === a.choice && item.options[i].disqualify) return { ok: false, reason: 'ตัวเลือกนี้ถูกตัดสิทธิ์', disqualify: true };
+    var picks = qaPicks(item, ans);
+    if (!picks.length) return { ok: false, reason: 'ยังไม่ได้เลือกตัวเลือก' };
+    for (var i = 0; i < item.options.length; i++) if (item.options[i].disqualify && picks.indexOf(item.options[i].id) >= 0) return { ok: false, reason: 'ตัวเลือกนี้ถูกตัดสิทธิ์', disqualify: true };
   }
   var fl = item.files || [];
   for (var j = 0; j < fl.length; j++) {
     if (fl[j].profile) continue; // ไฟล์ขั้นข้อมูลผู้สมัคร แจ้งผ่าน missingProfile ที่เดียว (KBS-109)
-    if (qaFileRequired(fl[j], productType) && !((files || {})[fl[j].key] || []).length) return { ok: false, reason: 'ยังไม่ได้แนบ: ' + fl[j].label };
+    var st = qaSlotState(fl[j], ap, files);
+    if (st.must && !((files || {})[st.key] || []).length) return { ok: false, reason: 'ยังไม่ได้แนบ: ' + st.label };
   }
   return { ok: true };
 }
@@ -1119,13 +1196,13 @@ function qaGateResult(item, ans, files, productType) {
 function qaSummary(award, data, refMs, pctTable) {
   var d = data || {}, ap = d.applicant || {}, answers = d.answers || {}, files = d.files || {};
   var ctx = { productType: ap.productType, herbForm: ap.herbForm, applicant: ap, refMs: refMs };
-  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [], missingProfile: [], unansweredRequired: [], invalidAnswers: [] };
+  var out = { sections: [], lo: 0, hi: 0, max: 0, gates: { total: 0, ok: 0, issues: [] }, disqualify: [], missingRequiredFiles: [], missingProfile: [], missingFields: [], unansweredRequired: [], invalidAnswers: [] };
   for (var s = 0; s < award.sections.length; s++) {
     var sec = award.sections[s], sr = { id: sec.id, title: sec.short || sec.title, max: sec.max, lo: 0, hi: 0, answered: 0, scored: 0 };
     for (var i = 0; i < sec.items.length; i++) {
       var it = sec.items[i];
       if (it.type === 'gate') {
-        var g = qaGateResult(it, answers[it.id], files, ap.productType);
+        var g = qaGateResult(it, answers[it.id], files, ap);
         out.gates.total++;
         if (g.ok) out.gates.ok++; else out.gates.issues.push({ id: it.id, reason: g.reason });
         if (g.disqualify) out.disqualify.push(it.id);
@@ -1137,14 +1214,22 @@ function qaSummary(award, data, refMs, pctTable) {
       sr.lo += r.lo; sr.hi += r.hi;
       if (r.disqualify) out.disqualify.push(it.id);
       if (r.invalid) out.invalidAnswers.push(it.id);
+      // ช่องกรอกที่ต้องมีเมื่อเลือกตัวเลือกที่มีคะแนน (E 3.15 ชื่อประเทศ — KBS-139)
+      if (r.hi > 0) (it.fields || []).forEach(function (f) {
+        if (f.required && !String((answers[it.id] || {})[f.key] || '').trim()) out.missingFields.push(it.id + ' ' + f.label);
+      });
       if (it.requireAnswer && !r.answered && !r.invalid) out.unansweredRequired.push(it.id);
-      var fl = it.files || [];
-      for (var f = 0; f < fl.length; f++) if (qaFileRequired(fl[f], ap.productType) && !fl[f].profile && !(files[fl[f].key] || []).length) out.missingRequiredFiles.push(it.id + ' ' + fl[f].label);
+      qaItemSlots(it, { applicant: ap, answers: answers, files: files }, r).forEach(function (sl) {
+        if (sl.must && !(files[sl.key] || []).length) out.missingRequiredFiles.push(it.id + ' ' + sl.label);
+      });
     }
     out.lo += sr.lo; out.hi += sr.hi; out.max += sec.max;
     out.sections.push(sr);
   }
-  // ไฟล์ในขั้นข้อมูลผู้สมัคร: แบบฟอร์มประวัติ + ภาพประกอบ (KBS-104, KBS-107) · ไม่นับซ้ำใน missingRequiredFiles
-  qaProfileSlots(award).forEach(function (sl) { if (sl.required && !(files[sl.key] || []).length) out.missingProfile.push(sl.label); });
+  // ไฟล์ในขั้นข้อมูลผู้สมัคร (B): แบบฟอร์มประวัติ + ภาพประกอบ (KBS-104, KBS-107) · ไม่นับซ้ำใน missingRequiredFiles
+  qaProfileSlots(award).forEach(function (p) {
+    var sl = qaSlotState(p, ap, files);
+    if (sl.must && !(files[sl.key] || []).length) out.missingProfile.push(sl.label);
+  });
   return out;
 }

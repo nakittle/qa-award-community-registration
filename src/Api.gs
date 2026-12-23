@@ -11,7 +11,7 @@ var MAX_APPS_PER_EMAIL = 20;
 var MAX_DELETED_PER_EMAIL = 20; // แบบร่างที่ลบได้ต่ออีเมล กันสร้างแล้วลบวนจนแท็บใบสมัครยาวไม่จบ (KBS-131)
 var DELETED_MSG = 'ใบสมัครนี้ถูกลบแล้ว';
 var TERMS_VERSION = '2570-1'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
-var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 29 ช่อง/ประเภท
+var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 36 ช่อง/ประเภท
 var MAX_FILES_PER_REQUEST = 30; // ไฟล์ที่แนบเพิ่มได้ต่อการขอเอกสาร 1 รอบ แยกจาก 100 ไฟล์แรก: ส่งแล้วลบไฟล์เดิมไม่ได้ ถ้านับรวมจะส่งเอกสารที่ขอไม่ได้เลย (KBS-94)
 var STORAGE_WARN_RATIO = 0.9; // ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือนผู้ดูแล 1 ครั้ง (KBS-36)
 var STORAGE_FULL_MSG = 'พื้นที่เก็บไฟล์ของระบบเต็มแล้ว ขณะนี้แนบไฟล์เพิ่มไม่ได้ กรุณาแจ้งผู้ดูแลระบบ';
@@ -184,7 +184,8 @@ function cleanData_(award, data) {
   var d = data || {};
   var ap = d.applicant || {};
   var cleanAp = {};
-  APPLICANT_KEYS.forEach(function (k) {
+  // A, B มีชื่อผลิตภัณฑ์อันดับ 2 และ 3 (KBS-139)
+  APPLICANT_KEYS.concat((award.moreProducts || []).map(function (f) { return f.key; })).forEach(function (k) {
     if (ap[k] == null) return;
     var v = String(ap[k]).slice(0, MAXLEN_APPLICANT);
     cleanAp[k] = k === 'address' ? v : oneLine_(v); // ที่อยู่เป็นช่องหลายบรรทัดช่องเดียว
@@ -234,10 +235,13 @@ function cleanAnswer_(item, a) {
   a = a || {};
   var out = {};
   var optIds = (item.options || item.levels || []).map(function (o) { return o.id; });
+  if (item.none) optIds = optIds.concat('none'); // "ไม่มีข้อมูล" ของข้อเลือกได้หลายรายการ (KBS-139)
   if (a.choice != null && optIds.indexOf(String(a.choice)) >= 0) out.choice = String(a.choice);
   if (Object.prototype.toString.call(a.checks) === '[object Array]') {
-    out.checks = a.checks.slice(0, MAX_CHECKS).map(String).filter(function (c, i, arr) { return optIds.indexOf(c) >= 0 && arr.indexOf(c) === i; });
+    out.checks = a.checks.slice(0, MAX_CHECKS).map(String).filter(function (c, i, arr) { return c !== 'none' && optIds.indexOf(c) >= 0 && arr.indexOf(c) === i; });
+    if (out.checks.length && item.type === 'checks') delete out.choice; // ติ๊กรายการแล้ว = มีข้อมูล
   }
+  if (item.type === 'calc' && out.choice === 'none') return out; // ไม่มีข้อมูล = ไม่เก็บตัวเลขที่กรอกค้างไว้
   var keys = (item.fields || []).concat((item.calc && item.calc.inputs) || []).map(function (f) { return f.key; });
   if (item.type === 'level') keys.push('pct');
   keys.forEach(function (k) {
@@ -255,6 +259,9 @@ function applySummary_(obj, award, data, files) {
   obj.productType = (QA_PRODUCT_TYPES.filter(function (t) { return t.id === ap.productType; })[0] || {}).label || '';
   ['name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense', 'establishedDate', 'productName',
     'productRegNo', 'coordinator', 'phone'].forEach(function (k) { obj[k] = ap[k] || ''; });
+  // คอลัมน์ "ผลิตภัณฑ์" แสดงครบทุกอันดับที่กรอก (KBS-139)
+  obj.productName = ['productName'].concat((award.moreProducts || []).map(function (f) { return f.key; }))
+    .map(function (k) { return String(ap[k] || '').trim(); }).filter(String).join(' / ');
   obj.gates = sum.gates.ok + '/' + sum.gates.total;
   obj.scoreLo = sum.lo;
   obj.scoreHi = sum.hi;
@@ -308,6 +315,7 @@ function submitProblems_(award, clean, sum) {
   if (sum.invalidAnswers.length) out.push('ตัวเลขไม่ถูกต้อง (ต้องเป็นตัวเลขไม่ติดลบ ร้อยละไม่เกิน 100 จำนวนนับเป็นจำนวนเต็ม และตัวตั้งไม่เกินตัวหาร): ข้อ ' + sum.invalidAnswers.join(', '));
   if (sum.unansweredRequired.length) out.push('ยังไม่ได้ตอบข้อที่จำเป็น: ข้อ ' + sum.unansweredRequired.join(', '));
   if (sum.disqualify.length) out.push('มีข้อที่เข้าข่ายตัดสิทธิ์: ข้อ ' + sum.disqualify.join(', '));
+  if (sum.missingFields.length) out.push('ยังไม่ได้กรอก: ข้อ ' + sum.missingFields.join(', ')); // KBS-139
   if (sum.missingRequiredFiles.length) out.push('ยังไม่ได้แนบไฟล์ที่จำเป็น: ' + sum.missingRequiredFiles.join(', '));
   if ((sum.missingProfile || []).length) out.push('ยังไม่ได้แนบในขั้นข้อมูลผู้สมัคร: ' + sum.missingProfile.join(', ')); // KBS-104, KBS-107
   return out;
@@ -396,11 +404,11 @@ function slotInfo_(award, slotKey) {
     var items = award.sections[s].items;
     for (var i = 0; i < items.length; i++) {
       var fl = items[i].files || [];
-      for (var f = 0; f < fl.length; f++) if (fl[f].key === slotKey) return { key: slotKey, item: items[i].id, label: fl[f].label, section: s, word: !!fl[f].template };
+      for (var f = 0; f < fl.length; f++) if (fl[f].key === slotKey) return { key: slotKey, item: items[i].id, label: fl[f].label, section: s, word: !!fl[f].template, image: !!fl[f].image };
     }
   }
-  var ph = award.photos || []; // ภาพประกอบการนำเสนอ: ไม่อยู่ในหมวดใด (KBS-104)
-  for (var p = 0; p < ph.length; p++) if (ph[p].key === slotKey) return { key: slotKey, item: DOC_REQ_PHOTOS, label: ph[p].label, section: -1, image: true };
+  var ph = award.photos || []; // โลโก้และภาพประกอบการนำเสนอของ B: ไม่อยู่ในหมวดใด (KBS-104, KBS-139)
+  for (var p = 0; p < ph.length; p++) if (ph[p].key === slotKey) return { key: slotKey, item: DOC_REQ_PHOTOS, label: ph[p].label, section: -1, image: !!ph[p].image };
   return null;
 }
 
