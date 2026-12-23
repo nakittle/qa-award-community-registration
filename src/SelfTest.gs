@@ -165,11 +165,11 @@ function selfTestRun_() {
       var pdf = Utilities.base64Encode(Utilities.newBlob('%PDF-1.4 selftest', 'application/pdf').getBytes());
       apiSaveApp(tok, del, { applicant: { productType: 'food', name: '=ทดสอบระบบ', province: 'นนทบุรี' }, answers: {} }, apiGetApp(tok, del).updatedAt);
       var fs = ['1.1a', '3.5a'].map(function (slot) { return apiUpload(tok, del, slot, 'selftest.pdf', 'application/pdf', pdf).file.id; });
-      var folder = DriveApp.getFolderById(folderIdOf_(findApp_(del).obj));
+      var folderId = folderIdOf_(findApp_(del).obj);
       expectError(function () { apiDeleteApp(otherTok, del); }, /ไม่พบใบสมัคร/);
       apiDeleteApp(tok, del);
-      if (!folder.isTrashed()) throw new Error('โฟลเดอร์ยังไม่ถูกย้ายไปถังขยะ');
-      if (!DriveApp.getFileById(fs[1]).isTrashed()) throw new Error('ไฟล์ประวัติยังไม่ถูกย้ายไปถังขยะ');
+      if (!inTrash_(function () { return DriveApp.getFolderById(folderId); })) throw new Error('โฟลเดอร์ยังไม่ถูกย้ายไปถังขยะ');
+      if (!inTrash_(function () { return DriveApp.getFileById(fs[1]); })) throw new Error('ไฟล์ประวัติยังไม่ถูกย้ายไปถังขยะ');
       if (filesOf_(del).length || findApp_(del).obj.name || findApp_(del).obj.json) throw new Error('ข้อมูลในแท็บยังไม่ถูกล้าง');
       expectError(function () { apiGetApp(tok, del); }, /ถูกลบแล้ว/);
       if (apiLogin(tok).apps.some(function (a) { return a.id === del; })) throw new Error('ยังอยู่ในรายการใบสมัคร');
@@ -178,7 +178,7 @@ function selfTestRun_() {
       var appId = folderIdOf_(findApp_(id).obj), est = parentOf_(DriveApp.getFolderById(appId));
       if (!est || est.getName() !== '=ทดสอบระบบ') throw new Error('ไม่พบโฟลเดอร์ของคำขอทดสอบ');
       est.setTrashed(true);
-      for (var n = 0; n < 10 && !DriveApp.getFolderById(appId).isTrashed(); n++) Utilities.sleep(500); // Drive อาจใช้เวลาปรับของข้างใน
+      inTrash_(function () { return DriveApp.getFolderById(appId); }); // Drive อาจใช้เวลาปรับของข้างใน
       var b64 = Utilities.base64Encode(Utilities.newBlob('%PDF-1.4 selftest', 'application/pdf').getBytes());
       expectError(function () { apiUpload_(tok, id, '1.1a', 'selftest.pdf', 'application/pdf', b64); }, /โฟลเดอร์เก็บไฟล์ของระบบถูกลบ/); // apiUpload_ = ไม่ส่งอีเมลหาผู้ดูแล
     });
@@ -186,6 +186,18 @@ function selfTestRun_() {
     check('ลบข้อมูลทดสอบ', function () { return cleanupSelfTest_(email, seqBefore); });
   }
   return out;
+}
+
+/**
+ * อยู่ในถังขยะแล้วไหม · รอได้ราว 5 วินาที
+ * open ต้องเปิดไฟล์/โฟลเดอร์ใหม่ทุกครั้ง: ตัวที่เปิดไว้ก่อนลบยังตอบสถานะเดิม (KBS-132)
+ */
+function inTrash_(open) {
+  for (var n = 0; n < 10; n++) {
+    if (open().isTrashed()) return true;
+    Utilities.sleep(500);
+  }
+  return false;
 }
 
 /** ลบแถว/ไฟล์ของอีเมลทดสอบ และคืนเลขลำดับคำขอ */
