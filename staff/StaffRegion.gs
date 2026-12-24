@@ -7,7 +7,8 @@
  *  - เขตยังไม่มีกรรมการ       → ผู้ดูแลมอบหมายที่หน้า "มอบหมายงาน" เหมือนเดิม
  *
  * นับเฉพาะกรรมการและผู้ดูแลที่ใช้งานอยู่และระบุเขตไว้ในแท็บ "เจ้าหน้าที่" · เว้นว่าง = ผู้ดูแลมอบหมายให้ได้ทุกเขต แต่ไม่ใช่ผู้รับผิดชอบเขตใด
- * นับเฉพาะใบสมัครที่ส่งตั้งแต่วันเปิดรับ (openDate ในแท็บตั้งค่า) · ไม่ตั้ง = ปิด → ใบสมัครทดสอบก่อนเปิดรับไม่ถูกมอบหมายเอง
+ * เปิดใช้เมื่อตั้งวันเปิดรับ (openDate ในแท็บตั้งค่า) · ไม่ตั้งหรืออ่านไม่ได้ = ปิด
+ * นับใบสมัครที่ส่งแล้วทุกใบ รวมใบที่ส่งก่อนวันเปิดรับ (KBS-167): เจ้าหน้าที่ที่ทดสอบก่อนเปิดรับเห็นคำขอของเขตตัวเองเหมือนตอนเปิดรับจริง
  * ทำตอนเปิด "งานของฉัน" หรือ "มอบหมายงาน" ไม่ทำตอนผู้สมัครส่งใบ เพราะ lock ของสองโปรเจกต์ไม่กันกัน
  * (อีเมลแจ้งกรรมการในเขตส่งจากแอปผู้สมัครตอนส่งใบ — notifyRegion_ ใน src/Api.gs)
  */
@@ -15,7 +16,7 @@
 var REGION_BY = { email: 'ระบบ', role: 'ระบบ' }; // "มอบหมายโดย" และผู้แก้ในแท็บประวัติ
 var REGION_SYNC_MAX = 50; // มอบหมายเองต่อการเปิดหน้า 1 ครั้ง ที่เหลือทำครั้งถัดไป (กันหน้าแรกรอนาน)
 
-/** → {from: 'yyyy-MM-dd' หรือ '' (ปิด), teams: {เขต: [กรรมการและผู้ดูแลที่ใช้งานอยู่และระบุเขตนี้]}} */
+/** → {on: ตั้งวันเปิดรับแล้ว (false = ปิด), teams: {เขต: [กรรมการและผู้ดูแลที่ใช้งานอยู่และระบุเขตนี้]}} */
 function regionPlan_() {
   var d = parseSettingDate_(getSetting_('openDate', ''));
   var teams = {}, seen = bag_();
@@ -24,12 +25,12 @@ function regionPlan_() {
     seen[s.email] = true;
     s.regions.forEach(function (r) { (teams[r] = teams[r] || []).push(s); });
   });
-  return { from: d ? Utilities.formatDate(d, 'Asia/Bangkok', 'yyyy-MM-dd') : '', teams: teams };
+  return { on: !!d, teams: teams };
 }
 
-/** กรรมการที่รับผิดชอบคำขอนี้ตามเขต · ส่งก่อนวันเปิดรับ หรือเขตไม่มีกรรมการ = [] */
+/** กรรมการที่รับผิดชอบคำขอนี้ตามเขต · ยังไม่ตั้งวันเปิดรับ หรือเขตไม่มีกรรมการ = [] */
 function regionTeamOf_(plan, a) {
-  return plan.from && a.sent && a.sent >= plan.from && plan.teams[a.region] || [];
+  return plan.on && plan.teams[a.region] || [];
 }
 
 /** คำขอของเขตที่ me กับคนอื่นดูแลร่วมกัน */
@@ -73,7 +74,7 @@ function regionKey_(email) { return sha256_('region:' + email).slice(0, 16); }
  * → {regions: เขตที่ดูแลร่วมกัน, pool: [{id, award, product, province, region, sent}], mates: [{key, name, regions, load, me}]}
  */
 function regionWork_(me, plan, apps, rv) {
-  if (!plan.from || !canReview_(me)) return null;
+  if (!plan.on || !canReview_(me)) return null;
   var regions = me.regions.filter(function (r) { return (plan.teams[r] || []).length > 1; });
   if (!regions.length) return null;
   var load = bag_(), mates = [], seen = bag_(), pool = [], gone = null;
