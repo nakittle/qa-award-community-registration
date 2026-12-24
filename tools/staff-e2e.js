@@ -372,12 +372,12 @@
     assignRows().slice(0, n).forEach(function (tr) { var c = tr.querySelector('[data-pick]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
   }
   function revOption(email) { return $$('#r-rev option').filter(function (o) { return o.value === email; })[0]; }
-  /** งานของฉัน (KBS-169): เห็นชื่อสถานประกอบการ/ผลิตภัณฑ์ คะแนนที่ผู้สมัครประเมิน และผู้รับมอบหมาย · ไม่มีจำนวนข้อที่ตรวจแล้ว ไม่มีข้อมูลติดต่อ */
+  /** งานของฉัน (KBS-169, KBS-171): เห็นชื่อสถานประกอบการ/ผลิตภัณฑ์ คะแนนรวมล่าสุด และผู้รับมอบหมาย · ไม่มีจำนวนข้อที่ตรวจแล้ว ไม่มีคำว่าผู้สมัครประเมิน ไม่มีข้อมูลติดต่อ */
   function workCards() {
     $$('.r-item').forEach(function (li) {
       var t = li.innerText;
       assert(/ทดสอบ .+ · /.test(li.querySelector('.r-who').innerText), 'ต้องมีชื่อสถานประกอบการและผลิตภัณฑ์: ' + t);
-      assert(/คะแนนรวม\s*ผู้สมัครประเมิน\s*\d/.test(t), 'ต้องมีคะแนนรวมที่ผู้สมัครประเมิน: ' + t);
+      assert(/^คะแนนรวม\s*\d[\d.–]*$/.test(li.querySelector('.r-score').innerText.trim()) && !/ผู้สมัครประเมิน/.test(t), 'ต้องมีคะแนนรวมล่าสุด ไม่มีคำว่าผู้สมัครประเมิน (KBS-171): ' + t);
       assert(/ผู้รับมอบหมาย\s*ทดสอบ (กรรมการ|ผู้ดูแล|ผู้บริหาร)/.test(t), 'ต้องมีชื่อผู้รับมอบหมาย: ' + t);
       assert(!/ตรวจแล้ว/.test(t), 'ต้องไม่แสดงจำนวนข้อที่ตรวจแล้ว: ' + t);
     });
@@ -474,7 +474,7 @@
       await reload();
       var own = await only(regions[2]), other = await only(regions[3]);
       assert(!own.off && own.text.indexOf('· เขต ' + regions[1] + ', ' + regions[2] + ' ·') > 0, 'เขตที่ดูแลต้องเลือกได้: ' + own.text);
-      assert(other.off, 'เขตอื่นต้องเลือกไม่ได้: ' + other.text);
+      assert(!other.off && /· นอกเขตของคำขอ/.test(other.text) && !/นอกเขต/.test(own.text), 'เขตอื่นเลือกได้ มีคำกำกับว่านอกเขต (KBS-171): ' + other.text);
     } finally {
       await dev('staff-regions', { email: 'reviewer@example.com', regions: prev });
       pickValue('#r-f-region', 'all');
@@ -622,7 +622,8 @@
     await scoreReady();
     assert(text('.sc-head h1').indexOf(scoreId) >= 0, 'หัวหน้าต้องเป็นเลขคำขอ ' + scoreId);
     assert(/ตรวจแล้ว 0\/\d+ ข้อ/.test(text('.sc-map')), 'ต้องแสดงความคืบหน้า');
-    assert(/ผู้สมัครประเมินตนเอง\s*\d[\d.–]*\/100/.test(text('.sc-self-tot')) && /รวมที่ให้แล้ว\s*0\/100/.test(text('.sc-map')), 'เปิดครั้งแรกต้องเห็นคะแนนรวมที่ผู้สมัครประเมิน (KBS-169): ' + text('.sc-map'));
+    assert(/ผู้สมัครประเมินตนเอง\s*\d[\d.–]*\/100/.test(text('.sc-self-tot')), 'เปิดครั้งแรกต้องเห็นคะแนนรวมที่ผู้สมัครประเมิน (KBS-169): ' + text('.sc-map'));
+    assert(text('#sc-sum') === text('.sc-self-tot b') && /ยังไม่ยืนยัน \d+ ข้อ นับตามผู้สมัคร/.test(text('.sc-tot-n')), 'คะแนนรวมเริ่มต้นต้องเท่ากับที่ผู้สมัครประเมิน (KBS-171): ' + text('.sc-map'));
     assert($('.s-nav [aria-current]') && /งานของฉัน/.test(text('.s-nav [aria-current]')), 'เมนูงานของฉันต้องยังเป็นหน้าปัจจุบัน');
     assert($('.sc-crit .sc-ans') && $('#sc-score fieldset'), 'ต้องมีคำตอบผู้สมัครและช่องให้คะแนน');
     assert(/ยังไม่ให้คะแนน/.test(text('.sc-now')), 'ข้อที่ยังไม่ตรวจต้องขึ้น "ยังไม่ให้คะแนน"');
@@ -785,16 +786,18 @@
     type('#sc-note', 'ขอดูเอกสารก่อน');
     await sleep(1600); // เกินเวลาบันทึกอัตโนมัติของช่องข้อความ
     assert(!(await onServer(it.id)), 'ยังไม่ได้เลือกรายการใด ต้องไม่บันทึกเป็น 0 คะแนน');
-    assert(!$('[data-cknone]').checked && /เลือกรายการ/.test(text('#sc-err')), 'ต้องบอกให้เลือกรายการ: ' + text('#sc-err'));
-    click('[data-ck]');
+    // ช่องเลือกไว้ตามผู้สมัคร (KBS-171) ก็ยังไม่บันทึก: ต้องยืนยันหรือเลือกเองก่อน
+    assert(/เลือกรายการ|กดยืนยันคะแนนตามผู้สมัคร หรือเลือกคะแนนเองก่อน/.test(text('#sc-err')), 'ต้องบอกให้เลือกรายการหรือยืนยันก่อน: ' + text('#sc-err'));
+    click($$('[data-ck]').filter(function (c) { return !c.checked; })[0] || $('[data-ck]'));
+    var want = $$('[data-ck]').filter(function (c) { return c.checked; }).length;
     await savedOk();
     var v = await onServer(it.id);
-    assert(v.checks.length === 1 && v.note === 'ขอดูเอกสารก่อน', 'เลือกแล้วความเห็นที่พิมพ์ไว้ต้องอยู่: ' + JSON.stringify(v));
+    assert(want > 0 && v.checks.length === want && v.note === 'ขอดูเอกสารก่อน', 'เลือกแล้วความเห็นที่พิมพ์ไว้ต้องอยู่: ' + JSON.stringify(v));
   });
 
   test('กดส่งผลระหว่างบันทึก แล้วแก้ข้ออื่นค้างไว้: ไม่ส่งด้วยค่าเก่า · ผลรวมไม่ขัดกับคะแนน (KBS-95)', async function () {
     var g = await toItem(function (x) { return x.it.type === 'gate'; });
-    if (!$('[data-f="sc-' + g.id + ':pass"]').checked) {
+    if (!scoreOpen().data.review.items[g.id]) { // ช่อง "ผ่าน" อาจเลือกไว้ตามผู้สมัครโดยยังไม่บันทึก (KBS-171)
       click('[data-f="sc-' + g.id + ':pass"]');
       await savedOk();
     }
@@ -932,7 +935,10 @@
     });
     assert(i >= 0, 'ต้องมีข้อที่ยืนยันคะแนนตามผู้สมัครได้');
     it = all[i].it;
-    var pts = +/ยืนยัน (\d+) คะแนน/.exec(text('#sc-ok'))[1], sum = function () { return +text('#sc-sum'); }, before = sum();
+    var pts = +/ยืนยัน (\d+) คะแนน/.exec(text('#sc-ok'))[1], sum = function () { return text('#sc-sum'); }, before = sum();
+    var left = function () { return +(/ยังไม่ยืนยัน (\d+) ข้อ/.exec(text('.sc-tot-n')) || [0, 0])[1]; }, todo = left();
+    // KBS-171: ช่องเลือกไว้ตามผู้สมัคร แต่ยังไม่บันทึกจนกว่าจะยืนยัน
+    assert($('#sc-score .sc-fs input:checked') && !d().review.items[it.id] && /ยังไม่ให้คะแนน/.test(text('.sc-now')) && /คะแนนรวมนับข้อนี้ตามผู้สมัคร/.test(text('.sc-now')), 'ช่องต้องเลือกไว้ตามผู้สมัครและยังไม่บันทึก: ' + text('.sc-now'));
     assert($('#sc-next').className.indexOf('btn-ghost') >= 0, 'มีปุ่มหลักปุ่มเดียว');
     assert(pts === d().self[it.id].hi, 'คะแนนบนปุ่มต้องเป็นคะแนนที่ผู้สมัครประเมิน: ' + pts);
     click('#sc-ok');
@@ -940,7 +946,7 @@
     await savedOk();
     var chip = $('.sc-chip[data-goitem="' + it.id + '"]');
     assert(chip.classList.contains('same') && /ยืนยัน/.test(chip.textContent), 'แถบข้อต้องขึ้นว่ายืนยัน: ' + chip.outerHTML);
-    assert(sum() === before + pts, 'คะแนนรวมต้องเพิ่ม ' + pts + ': ' + before + ' → ' + sum());
+    assert(sum() === before && left() === todo - 1, 'ยืนยันตามผู้สมัคร: คะแนนรวมเท่าเดิม ข้อที่ยังไม่ยืนยันลดลง 1 (KBS-171): ' + before + ' → ' + sum() + ' · ' + todo + ' → ' + left());
     assert((await server('apiReviewOpen', Staff.S.token, scoreId)).review.items[it.id], 'คะแนนที่ยืนยันต้องอยู่บนเซิร์ฟเวอร์');
     // กลับมาข้อเดิมจากแถบข้อ แล้วล้าง (เทสต์ถัดไปใช้ข้อที่ยังไม่ตรวจ)
     Score.goItem(i);
@@ -995,18 +1001,19 @@
   });
 
   /** ให้คะแนนทุกข้อที่ยังไม่ตรวจของคำขอที่เปิดอยู่ (ผ่านทุกข้อ) */
-  async function scoreRest() {
+  /** only = เลขข้อที่จะให้คะแนน (ไม่ใส่ = ทุกข้อที่ยังไม่ให้) */
+  async function scoreRest(only) {
     var d = scoreOpen().data, items = {};
     d.criteria.sections.forEach(function (s) {
       s.items.forEach(function (it) {
-        if (it.adminCheck || d.review.items[it.id]) return; // ข้อประวัติคดีผู้ดูแลตรวจ (KBS-142)
+        if (it.adminCheck || d.review.items[it.id] || only && only.indexOf(it.id) < 0) return; // ข้อประวัติคดีผู้ดูแลตรวจ (KBS-142)
         if (it.type === 'gate') items[it.id] = { pass: true };
         else if (it.type === 'checks') items[it.id] = { checks: it.options.map(function (o) { return o.id; }) };
         else if (it.type === 'level') items[it.id] = { level: it.levels[0].id, score: it.levels[0].hi };
         else items[it.id] = { choice: it.options.filter(function (o) { return !o.disqualify; })[0].id };
       });
     });
-    await server('apiReviewSave', Staff.S.token, d.app.id, { items: items }, d.review.updatedAt);
+    if (Object.keys(items).length) await server('apiReviewSave', Staff.S.token, d.app.id, { items: items }, d.review.updatedAt);
   }
 
   test('ตรวจทานและส่ง: ยืนยันแล้วล็อก แก้ไม่ได้', async function () {
@@ -1443,7 +1450,15 @@
     click('[data-score="' + id + '"]');
     await scoreReady();
     assert(/จัดการคำขอ/.test(text('#sc-back')) && /จัดการคำขอ/.test(text('.breadcrumbs')) && /จัดการคำขอ/.test(text('.s-nav [aria-current]')), 'ต้องกลับหน้าจัดการคำขอได้');
-    await scoreRest();
+    // KBS-171: กดส่งทั้งที่ยังมีข้อไม่ได้ยืนยัน · ข้อที่ยืนยันตามผู้สมัครไม่ได้ (คะแนนเป็นช่วง ไม่ได้ตอบ) ต้องให้เองก่อน
+    var manual = Score.unconfirmed().manual;
+    if (manual.length) {
+      click('[data-sec="review"]');
+      click(await waitFor(function () { return $('#sc-submit'); }, 'หน้าตรวจทาน'));
+      await waitFor(function () { return new RegExp('ยังมี ' + manual.length + ' ข้อที่ต้องให้คะแนนเอง: ข้อ ' + manual[0]).test(toastText()) && Score.flat()[Score.P().idx].it.id === manual[0] && !$('.sc-modal'); }, 'บอกข้อที่ต้องให้คะแนนเองและพาไปข้อแรก: ' + toastText());
+      clearToast();
+    }
+    await scoreRest(manual);
     click('#sc-back');
     await manageReady();
     assert(document.activeElement.getAttribute('data-score') === id, 'กลับมาแล้วต้องอยู่ที่แถวเดิม');
@@ -1451,8 +1466,20 @@
     click('[data-score="' + id + '"]');
     await scoreReady();
     click('[data-sec="review"]');
+    var auto = Score.unconfirmed(), had = Object.keys(scoreOpen().data.review.items).length, sumBefore = text('#sc-total');
+    assert(auto.auto.length > 0 && !auto.manual.length && /ยังขาด/.test(text('.sc-rv-tbl')), 'ต้องเหลือเฉพาะข้อที่ยืนยันตามผู้สมัครได้: ' + JSON.stringify(auto));
     click(await waitFor(function () { return $('#sc-submit'); }, 'หน้าตรวจทาน'));
-    click(await waitFor(function () { return modalBtn('1'); }, 'กล่องยืนยันส่งผล'));
+    var ask = new RegExp('มีข้อที่ยังไม่ได้ตรวจสอบ ' + auto.auto.length + ' ข้อ[\\s\\S]*จะยืนยันคะแนนตามที่ผู้สมัครกรอกมาในข้อที่เหลือใช่หรือไม่');
+    await dialog(ask, false);
+    assert(Object.keys((await server('apiReviewOpen', Staff.S.token, id)).review.items).length === had, 'ตอบยกเลิก: ต้องไม่บันทึกอะไร');
+    click('#sc-submit');
+    await dialog(ask, true);
+    // ตอบใช่: บันทึกข้อที่เหลือตามผู้สมัคร แล้วถามยืนยันส่งผลตามปกติ
+    await waitFor(function () { return modalBtn('1') && /ยืนยันส่งผลคะแนน/.test(text('.sc-modal')); }, 'กล่องยืนยันส่งผลหลังยืนยันตามผู้สมัคร', 12000);
+    var open = await server('apiReviewOpen', Staff.S.token, id);
+    assert(open.summary.complete && auto.auto.every(function (k) { return open.review.items[k]; }) && open.review.status !== 'done', 'ข้อที่เหลือต้องบันทึกเป็นคะแนนของกรรมการ ยังไม่ส่งผลจนกว่าจะยืนยัน');
+    assert(text('#sc-total') === sumBefore && !/ยังขาด/.test(text('.sc-rv-tbl')), 'ยืนยันตามผู้สมัครแล้วคะแนนรวมต้องเท่าเดิม: ' + sumBefore + ' → ' + text('#sc-total'));
+    click(modalBtn('1'));
     await waitFor(function () { return /ส่งผลแล้ว/.test(text('.sc-head')); }, 'ส่งผล', 12000);
     assert(scoreOpen().data.role === 'admin' && $('#sc-unlock') && /ผู้ดูแลแก้คะแนนได้ ต้องใส่เหตุผล/.test(text('.sc-review')), 'ส่งผลแล้วต้องกลับเป็นผู้ดูแล: ' + text('.sc-review .s-card-h'));
     click('#sc-back');
@@ -2261,7 +2288,7 @@
       await workReady(area.nb);
       assert(poolRows().length === area.na && !$('.r-bar'), 'ต้องเห็นคำขอที่รอแบ่งทั้งเขต: ' + poolRows().length);
       assert(!$('[data-pass]'), 'เขตที่ดูแลคนเดียวไม่มีปุ่มส่งต่อ');
-      assert(/สถานประกอบการ \/ ผลิตภัณฑ์/.test(text('.r-pool thead')) && /คะแนนรวม \(ผู้สมัครประเมิน\)/.test(text('.r-pool thead')), 'ตารางรอแบ่งงานต้องมีชื่อและคะแนนรวม');
+      assert(/สถานประกอบการ \/ ผลิตภัณฑ์/.test(text('.r-pool thead')) && /คะแนนรวม/.test(text('.r-pool thead')) && !/ผู้สมัครประเมิน/.test(text('.r-pool')), 'ตารางรอแบ่งงานต้องมีชื่อและคะแนนรวม');
       assert(poolRows().every(function (tr) { return /ทดสอบ/.test(tr.querySelector('.r-name').innerText) && /^\d[\d.–]*$/.test(tr.querySelector('td.tnum').innerText.trim()); }), 'ทุกแถวที่รอแบ่งต้องมีชื่อและคะแนน: ' + poolRows()[0].innerText);
       $$('[data-wpick]').slice(0, 2).forEach(function (c) { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
       assert(/เลือก 2 รายการ/.test(text('.r-bar')), 'แถบต้องบอกจำนวนที่เลือก');

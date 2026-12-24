@@ -559,3 +559,67 @@ test('กรรมการเห็นว่าผู้ดูแลแก้ �
   assert.equal(JSON.stringify(save(reviewer, value(lo, 'กรรมการ'))).includes('admin@example.com'), false);
   assert.equal(g.call('apiReviewOpen', admin, app.id).review.adminEditedBy, 'admin@example.com');
 });
+
+/** คะแนนรวมที่ผู้สมัครประเมิน รวมจากคะแนนรายข้อที่หน้าให้คะแนนได้รับ */
+function selfTotal(open) {
+  let lo = 0, hi = 0;
+  for (const s of open.criteria.sections) for (const it of s.items) {
+    if (it.type === 'gate') continue;
+    lo += open.self[it.id].lo || 0;
+    hi += open.self[it.id].hi || 0;
+  }
+  return { lo, hi };
+}
+
+test('คะแนนรวมล่าสุดในงานของฉัน (KBS-171): ยังไม่ให้คะแนน = ที่ผู้สมัครประเมิน · ให้แล้วบางข้อ = ข้อนั้นใช้คะแนนกรรมการ ที่เหลือนับตามผู้สมัคร · ส่งผลแล้ว = คะแนนที่ส่ง', async () => {
+  const { g, app, reviewer, open } = await setup('A');
+  const mine = () => g.call('apiMyWork', reviewer).items.find((x) => x.id === app.id);
+  const first = mine();
+  assert.ok(open.app.self && open.app.self.hi > 0);
+  assert.deepEqual(first.score, open.app.self, 'ยังไม่ให้คะแนน = ที่ผู้สมัครประเมิน');
+  assert.deepEqual(selfTotal(open), open.app.self, 'รวมรายข้อเท่ากับคอลัมน์ในแท็บใบสมัคร');
+  assert.equal('self' in first, false, 'ไม่ส่งคะแนนของผู้สมัครแยกอีกช่อง');
+
+  const items = open.criteria.sections.flatMap((s) => s.items).filter((it) => !it.adminCheck);
+  const ch = items.find((it) => it.type === 'choice' && it.options.some((o) => !o.disqualify && (o.points || 0) !== open.self[it.id].lo));
+  const lv = items.find((it) => it.type === 'level' && open.self[it.id].lo < open.self[it.id].hi);
+  assert.ok(ch && lv, 'seed ต้องมีข้อเลือก 1 ข้อ และข้อระดับที่คะแนนเป็นช่วง');
+  const opt = ch.options.find((o) => !o.disqualify && (o.points || 0) !== open.self[ch.id].lo), pts = opt.points || 0;
+  let r = g.call('apiReviewSave', reviewer, app.id, { items: { [ch.id]: { choice: opt.id, note: 'ทดสอบ' } } }, open.review.updatedAt);
+  const one = { lo: open.app.self.lo - open.self[ch.id].lo + pts, hi: open.app.self.hi - open.self[ch.id].hi + pts };
+  assert.deepEqual(mine().score, one, 'ข้อที่ให้แล้วใช้คะแนนกรรมการ ข้ออื่นนับตามผู้สมัคร');
+  // ข้อที่เป็นช่วง: กรรมการเลือกคะแนนแล้วช่วงแคบลง
+  const s = open.self[lv.id];
+  r = g.call('apiReviewSave', reviewer, app.id, { items: { [lv.id]: { level: s.choice, score: s.hi } } }, r.review.updatedAt);
+  assert.deepEqual(mine().score, { lo: one.lo - s.lo + s.hi, hi: one.hi });
+
+  // ให้ครบแล้วส่งผล = คะแนนที่ส่ง
+  r = g.call('apiReviewSave', reviewer, app.id, { items: full(g.ctx.QA_AWARDS[open.app.awardId]) }, r.review.updatedAt);
+  const done = g.call('apiReviewSubmit', reviewer, app.id, r.review.updatedAt);
+  assert.deepEqual(mine().score, { lo: done.summary.total, hi: done.summary.total });
+  assert.equal(mine().status, 'done');
+
+  // คะแนนรายข้ออ่านไม่ออก = ไม่เดา
+  const sh = g.sheets.get('การให้คะแนน');
+  sh.rows.find((x) => String(x[0]) === app.id)[sh.rows[0].indexOf('คะแนนรายข้อ (JSON)')] = '{เสีย';
+  assert.equal(mine().score, null);
+});
+
+test('ยืนยันข้อที่เหลือตามผู้สมัคร (KBS-171): บันทึกเป็นคะแนนของกรรมการ และลงประวัติว่ายืนยันข้อใด · ไม่มีข้อเปลี่ยนไม่ลงประวัติ', async () => {
+  const { g, app, reviewer, open } = await setup('P');
+  const all = full(g.ctx.QA_AWARDS[open.app.awardId]), ids = Object.keys(all);
+  let r = g.call('apiReviewSave', reviewer, app.id, { items: { [ids[0]]: all[ids[0]] } }, open.review.updatedAt);
+  const before = rows(g, 'ประวัติการให้คะแนน').length;
+  const rest = Object.fromEntries(ids.slice(1).map((id) => [id, all[id]]));
+  r = g.call('apiReviewSave', reviewer, app.id, { items: rest, asSelf: true }, r.review.updatedAt);
+  assert.equal(r.summary.complete, true);
+  assert.deepEqual(r.review.items[ids[1]], all[ids[1]], 'เก็บเป็นคะแนนของกรรมการตามปกติ');
+  const log = rows(g, 'ประวัติการให้คะแนน').slice(before);
+  assert.equal(log.length, 1);
+  assert.deepEqual(log[0].slice(1, 5), ['other@example.com', 'กรรมการ', app.id, 'ยืนยันตามผู้สมัคร']);
+  assert.equal(log[0][6], ids.slice(1).join(', '));
+  r = g.call('apiReviewSave', reviewer, app.id, { items: rest, asSelf: true }, r.review.updatedAt);
+  assert.equal(rows(g, 'ประวัติการให้คะแนน').length, before + 1, 'ไม่มีข้อเปลี่ยน ไม่ลงประวัติซ้ำ');
+  const act = g.call('apiProgressDashboard', login(g, 'admin@example.com'), { refresh: true });
+  assert.ok(JSON.stringify(act).includes('ยืนยันข้อที่เหลือตามผู้สมัคร'), 'หน้าติดตามบอกเป็นคำที่อ่านเข้าใจ');
+});

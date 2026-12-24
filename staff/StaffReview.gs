@@ -194,6 +194,8 @@ function guardReviews_() {
   checkCols_(reviewTabs_().reviews, REVIEW_COLS); // ตรวจเองอีกครั้ง ไม่รอรอบตรวจ 5 นาทีของ reviewTabs_
 }
 
+/** "ข้อ" ของแถวประวัติเมื่อกรรมการกดส่งแล้วยืนยันข้อที่เหลือตามผู้สมัคร · ค่าใหม่ = เลขข้อที่ยืนยัน (KBS-171) */
+var REVIEW_AS_SELF = 'ยืนยันตามผู้สมัคร';
 /** ท้ายชื่อ "ข้อ" ของแถวประวัติที่เก็บคะแนนของกรรมการคนก่อน — เป็นสำเนา ไม่ใช่ความเคลื่อนไหว (StaffProgress.gs ข้าม) */
 var REVIEW_OLD_SUFFIX = 'ของกรรมการเดิม';
 function reviewLog_(sh, by, appId, item, from, to, reason) {
@@ -370,6 +372,7 @@ function driveRootOf_(folderId) {
 
 /**
  * มอบหมายคำขอให้กรรมการหรือผู้ดูแล 1 คน (ผู้ดูแลเท่านั้นที่มอบหมายได้)
+ * มอบหมายให้คนที่ระบุเขตอื่นได้ (KBS-171): อีเมลถึงคนนั้นบอกว่าเป็นคำขอนอกเขตที่ดูแล · คนในเขตยังเห็นว่าใครถืออยู่ (KBS-169)
  * items: [{id, from, again, redo}] — from = อีเมลกรรมการที่ผู้ดูแลเห็นตอนเลือก ('' = ยังไม่มอบหมาย)
  *        ถ้าไม่ตรงกับใน Sheet (มีคนมอบหมายจากหน้าจออื่นไปแล้ว) ข้ามรายการนั้น ไม่เขียนทับ
  *        again = true: ผู้ดูแลยืนยันให้กรรมการที่ขอถอนตัวจากคำขอนี้ไว้ทำต่อ (ไม่ยืนยัน = ข้าม) — KBS-79
@@ -416,6 +419,7 @@ function assignTo_(me, rev, wanted, reason, deny) {
   submittedApps_().forEach(function (a) { apps[a.id] = a; });
   var allIds = appIds_(); // แยก "ยังไม่ได้ส่ง" ออกจาก "ไม่พบคำขอ"
   var returned = bag_(); // คำขอที่มอบหมายคืนให้คนเดิม → ข้อความต่อท้ายในอีเมล
+  var outside = bag_(); // คำขอนอกเขตที่ rev ดูแล → ข้อความต่อท้ายในอีเมล (KBS-171)
 
   var res = withLock_(function () {
     var tabs = ensureReviewTabs_();
@@ -429,7 +433,9 @@ function assignTo_(me, rev, wanted, reason, deny) {
     wanted.forEach(function (w) {
       var a = apps[w.id];
       if (!a) return skip(w.id, allIds[w.id] ? 'ยังไม่ได้ส่งใบสมัคร' : 'ไม่พบคำขอ');
-      if (rev.regions.length && rev.regions.indexOf(a.region) < 0) {
+      // กรรมการแบ่งกันเองได้เฉพาะคนของเขตนั้น · ผู้ดูแลมอบหมายข้ามเขตได้ (KBS-171)
+      var away = rev.regions.length > 0 && rev.regions.indexOf(a.region) < 0;
+      if (away && deny) {
         return skip(w.id, a.region ? 'กรรมการคนนี้ไม่ได้ดูแลเขตสุขภาพที่ ' + a.region : 'ไม่รู้เขตสุขภาพของคำขอนี้ เลือกคนที่ดูแลทุกเขต');
       }
       var cur = rv.byId[w.id];
@@ -444,6 +450,7 @@ function assignTo_(me, rev, wanted, reason, deny) {
       if (curRev === email && !back) return skip(w.id, 'มอบหมายให้กรรมการคนนี้อยู่แล้ว');
       if (!w.again && (back || (gone[w.id] || {})[email])) return skip(w.id, 'กรรมการคนนี้ขอถอนตัวจากคำขอนี้แล้ว เลือกคนอื่น' + (deny ? '' : ' หรือมอบหมายอีกครั้งเพื่อยืนยัน'));
       plan.push({ id: w.id, cur: cur, curRev: curRev, back: back, done: st === 'done', started: st === 'doing' || st === 'waiting' || st === 'done' });
+      if (away) outside[w.id] = ' (นอกเขตที่คุณดูแล · ' + (a.region ? 'เขตสุขภาพที่ ' + a.region : 'ไม่รู้เขตสุขภาพ') + ')';
     });
     if (plan.some(function (p) { return p.started; }) && !why) {
       throw new Error('คำขอที่กรรมการเริ่มให้คะแนนหรือส่งผลแล้ว ต้องใส่เหตุผลที่เปลี่ยนกรรมการ');
@@ -479,7 +486,7 @@ function assignTo_(me, rev, wanted, reason, deny) {
   res.mailError = !tell ? '' : reviewMailReviewer_(email,
     'มอบหมายงานให้คะแนน ' + (res.assigned === 1 ? 'คำขอ ' + res.items[0].id : res.assigned + ' คำขอ'),
     ['คุณได้รับมอบหมายให้ประเมินคำขอต่อไปนี้', ''].concat(res.items.map(function (x) {
-      return '- ' + x.id + ' ' + QA_AWARDS[awardIdOf_(apps[x.id].award)].title + (returned[x.id] || '');
+      return '- ' + x.id + ' ' + QA_AWARDS[awardIdOf_(apps[x.id].award)].title + (returned[x.id] || '') + (outside[x.id] || '');
     })),
     ['ถ้ามีส่วนได้เสียกับผู้สมัครรายใด ให้เปิดคำขอนั้นแล้วกด "มีส่วนได้เสีย / ขอถอนตัว" ผู้ดูแลจะมอบหมายให้กรรมการคนอื่น']);
   res.mailed = tell && !res.mailError;
@@ -505,7 +512,8 @@ function assignRow_(sh, cur, id, email, by, now) {
 
 /**
  * คำขอที่ได้รับมอบหมาย (เฉพาะของผู้เรียก) + วันครบกำหนดส่งผลจากแท็บตั้งค่า reviewDueDate (D8 — ไม่ตั้ง = ไม่แสดง)
- * items: by = ชื่อของผู้เรียก · name, productName, self = ชื่อสถานประกอบการ ชื่อผลิตภัณฑ์ และคะแนนรวมที่ผู้สมัครประเมินตนเอง (KBS-169)
+ * items: by = ชื่อของผู้เรียก · name, productName = ชื่อสถานประกอบการและชื่อผลิตภัณฑ์ (KBS-169)
+ *        score = คะแนนรวมล่าสุด {lo, hi}: ข้อที่ให้แล้วใช้คะแนนกรรมการ ข้อที่ยังไม่ยืนยันนับตามผู้สมัคร (KBS-171 ดู reviewListScore_)
  * others: คำขอของเขตที่ผู้เรียกดูแล ซึ่งคนอื่นถืออยู่ — เห็นว่าใครทำและสถานะ เปิดให้คะแนนแทนไม่ได้ (KBS-169 ดู regionOthers_)
  * region: คำขอในเขตที่รอแบ่งกัน + คนในเขต (เฉพาะกรรมการของเขตที่มีมากกว่า 1 คน — KBS-141 ดู StaffRegion.gs)
  */
@@ -524,7 +532,7 @@ function apiMyWork(token) {
     if (!a) return; // คำขอถูกลบ/ยังไม่ส่ง (แถวที่ผู้ดูแลพิมพ์เอง)
     var it = {
       id: o.appId, award: a.award, product: a.product, status: o.statusKey,
-      name: a.name, productName: a.productName, self: a.self, by: staffLabel_(me),
+      name: a.name, productName: a.productName, score: reviewListScore_(a, o), by: staffLabel_(me),
       assignedAt: dayKey_(o.assignedAt), startedAt: dayKey_(o.startedAt), submittedAt: dayKey_(o.submittedAt),
       checked: reviewChecked_(o.items, QA_AWARDS[awardIdOf_(a.award)]), total: reviewItemCount_(QA_AWARDS[awardIdOf_(a.award)])
     };

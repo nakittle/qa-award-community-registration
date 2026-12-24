@@ -258,13 +258,13 @@ test('หน้าของผู้ดูแล: ชื่อที่ผู้
   assert.deepEqual([...assign.matchAll(/<th scope="col"[^>]*>(.*?)<\/th>/g)].map((m) => plain(m[1])),
     ['เลขคำขอ', 'สถานประกอบการ', 'ชื่อผลิตภัณฑ์', 'จังหวัด', 'เขตสุขภาพ', 'ส่งเมื่อ', 'กรรมการ', 'สถานะ', 'คะแนน']);
   assert.match(assign, /<th scope="row"><b class="r-id tnum">QA70-A-0002<\/b><span class="r-aw">.*?ประจำปี<\/span><\/th>/);
-  // เลือกคนที่ไม่ได้ดูแลเขตของคำขอไม่ได้ (KBS-83)
+  // คนที่ไม่ได้ดูแลเขตของคำขอเลือกได้ มีคำกำกับว่านอกเขต (KBS-171 · เดิมเลือกไม่ได้ KBS-83)
   const options = () => Object.fromEntries([...open('assign').matchAll(/<option value="([^"]+@[^"]+)"( disabled)?>(.*?)<\/option>/g)].filter((m) => / · /.test(m[3]))
     .map((m) => [m[1], (m[2] ? 'ปิด ' : '') + m[3].split(' · ').slice(1).join(' · ')]));
   Review.A.sel = { 'QA70-A-0002': true };
-  assert.deepEqual(options(), { 'r@example.com': 'เขต 8 · งาน 1', 'old@example.com': 'ปิด ทุกเขต · งาน 1 · ไม่ใช้งาน', 'me@example.com': 'ปิด เขต 1, 4 · งาน 1' });
+  assert.deepEqual(options(), { 'r@example.com': 'เขต 8 · งาน 1', 'old@example.com': 'ปิด ทุกเขต · งาน 1 · ไม่ใช้งาน', 'me@example.com': 'เขต 1, 4 · งาน 1 · นอกเขตของคำขอ' });
   Review.A.sel = { 'QA70-A-0002': true, 'QA70-A-0007': true }; // 0007 ไม่รู้จังหวัด
-  assert.match(options()['r@example.com'], /^ปิด /);
+  assert.equal(options()['r@example.com'], 'เขต 8 · งาน 1 · นอกเขตของคำขอ');
   Review.A.sel = {};
   open('manage');
   const html = shown();
@@ -482,9 +482,9 @@ test('หน้าให้คะแนน 3 ส่วน (KBS-135): แถบ�
 
 test('งานของฉัน: ชื่อสถานประกอบการ/ผลิตภัณฑ์ คะแนนที่ผู้สมัครประเมิน และผู้รับมอบหมาย · งานของคนอื่นในเขตเห็นแต่เปิดไม่ได้ · ไม่มี "ตรวจแล้ว กี่ข้อ" (KBS-169)', () => {
   const { Staff, Score, Review, shown } = staffPages();
-  const mine = { id: 'QA70-A-0001', award: 'A', status: 'doing', product: 'food', checked: 2, total: 21, assignedAt: '2026-12-19', name: '<i>กลุ่ม</i>', productName: 'น้ำพริก & แกง', self: { lo: 61, hi: 67 }, by: 'เอ' };
-  const other = { id: 'QA70-A-0002', award: 'A', status: 'todo', product: 'food', assignedAt: '2026-12-20', submittedAt: '', name: 'กลุ่มสอง', productName: '', self: { lo: 80, hi: 80 }, by: '<บี>' };
-  const pool = { id: 'QA70-A-0003', award: 'A', product: 'food', province: 'เลย', region: 8, sent: '2026-12-19', name: 'กลุ่มสาม', productName: 'ชาใบหม่อน', self: null };
+  const mine = { id: 'QA70-A-0001', award: 'A', status: 'doing', product: 'food', checked: 2, total: 21, assignedAt: '2026-12-19', name: '<i>กลุ่ม</i>', productName: 'น้ำพริก & แกง', score: { lo: 61, hi: 67 }, by: 'เอ' };
+  const other = { id: 'QA70-A-0002', award: 'A', status: 'todo', product: 'food', assignedAt: '2026-12-20', submittedAt: '', name: 'กลุ่มสอง', productName: '', score: { lo: 80, hi: 80 }, by: '<บี>' };
+  const pool = { id: 'QA70-A-0003', award: 'A', product: 'food', province: 'เลย', region: 8, sent: '2026-12-19', name: 'กลุ่มสาม', productName: 'ชาใบหม่อน', score: null };
   const draw = (role, card) => {
     Staff.S.me = { email: 'a@example.com', role, name: 'เอ' };
     Review.W.card = card || 'all';
@@ -498,7 +498,8 @@ test('งานของฉัน: ชื่อสถานประกอบก
   let html = draw('reviewer');
   assert.doesNotMatch(html, /ตรวจแล้ว/, 'ไม่แสดงจำนวนข้อที่ตรวจแล้ว');
   assert.match(item(html, mine.id), /&lt;i&gt;กลุ่ม&lt;\/i&gt;.*น้ำพริก &amp; แกง/s, 'ชื่อที่ผู้สมัครพิมพ์ถูก escape');
-  assert.match(item(html, mine.id), /คะแนนรวม.*ผู้สมัครประเมิน.*>61–67</s);
+  assert.match(item(html, mine.id), /<span>คะแนนรวม<\/span><b class="tnum">61–67</);
+  assert.doesNotMatch(html, /ผู้สมัครประเมิน/, 'คะแนนรวมเป็นคะแนนล่าสุดของกรรมการ ไม่ใช้คำว่าผู้สมัครประเมิน (KBS-171)');
   assert.match(item(html, mine.id), /ผู้รับมอบหมาย.*>เอ<.*\(คุณ\)/s);
   assert.match(item(html, other.id), /กลุ่มสอง.*ไม่ระบุชื่อผลิตภัณฑ์/s);
   assert.match(item(html, other.id), />80</);
@@ -510,7 +511,7 @@ test('งานของฉัน: ชื่อสถานประกอบก
   assert.deepEqual(cards, { todo: '0', doing: '1', done: '0' }, 'การ์ดนับเฉพาะงานของตัวเอง');
   // ตารางรอแบ่งงาน
   const table = html.slice(html.indexOf('id="w-pool-h"'), html.indexOf('</table>'));
-  assert.match(table, /<th scope="col">สถานประกอบการ \/ ผลิตภัณฑ์<\/th>.*<th class="n" scope="col">คะแนนรวม \(ผู้สมัครประเมิน\)<\/th>/s);
+  assert.match(table, /<th scope="col">สถานประกอบการ \/ ผลิตภัณฑ์<\/th>.*<th class="n" scope="col">คะแนนรวม<\/th>/s);
   assert.match(table, /กลุ่มสาม.*ชาใบหม่อน.*<td class="n tnum">—<\/td>/s, 'อ่านคะแนนไม่ได้แสดงขีด');
   // กรองด้วยการ์ด = เฉพาะงานของตัวเอง · ผู้ดูแลที่ระบุเขตเปิดดูงานของคนอื่นได้
   assert.doesNotMatch(draw('reviewer', 'doing'), /QA70-A-0002/);
@@ -532,12 +533,80 @@ test('งานของฉัน: ชื่อสถานประกอบก
     answers: {}, self: { '2.1': { lo: 61, hi: 67, answered: true } }, origItems: {}, summary: {}, thresholds: {}, files: {} });
   Score.P().data = data({ lo: 61, hi: 67 });
   Score.goItem(0);
-  assert.match(shown(), /class="sc-tot sc-self-tot">ผู้สมัครประเมินตนเอง <span class="tnum"><b>61–67<\/b>\/100<\/span><\/div><div class="sc-tot">รวมที่ให้แล้ว <span class="tnum"><b id="sc-sum">0<\/b>\/100/);
+  assert.match(shown(), /class="sc-tot sc-self-tot">ผู้สมัครประเมินตนเอง <span class="tnum"><b>61–67<\/b>\/100<\/span><\/div><div class="sc-tot">คะแนนรวม <span class="tnum"><b id="sc-sum">61–67<\/b>\/100<\/span><small class="sc-tot-n">ยังไม่ยืนยัน 1 ข้อ นับตามผู้สมัคร<\/small>/);
   Score.goItem(-1);
   assert.match(shown(), /sc-self-tot/, 'หน้าตรวจทานก็เห็น');
   Score.P().data = data(null);
   Score.goItem(0);
   assert.doesNotMatch(shown(), /sc-self-tot/, 'อ่านคะแนนไม่ได้ไม่แสดง 0');
+});
+
+test('หน้าให้คะแนน (KBS-171): ช่องเลือกไว้ตามผู้สมัคร · คะแนนรวมเริ่มที่ของผู้สมัครและเปลี่ยนตามคำตอบ · ข้อที่เป็นช่วงกรรมการเลือกเอง · แยกข้อที่ยืนยันตามผู้สมัครได้', () => {
+  const { Staff, Score, shown } = staffPages();
+  Staff.S.view = 'score';
+  const items = [
+    { id: 'g1', title: 'คุณสมบัติ', type: 'gate' },
+    { id: 'c1', title: 'เลือก', type: 'choice', max: 5, options: [{ id: 'a', label: 'ก', points: 5 }, { id: 'b', label: 'ข', points: 3 }] },
+    { id: 'k1', title: 'หลายข้อ', type: 'checks', max: 3, options: [{ id: 'x', label: 'เอกซ์', points: 2 }, { id: 'y', label: 'วาย', points: 1 }] },
+    { id: 'L1', title: 'ระดับ', type: 'level', max: 12, levels: [{ id: 'excellent', label: 'ดีมาก', lo: 11, hi: 12 }, { id: 'good', label: 'ดี', lo: 9, hi: 10 }] },
+    { id: 'c2', title: 'ไม่ได้ตอบ', type: 'choice', max: 5, options: [{ id: 'a', label: 'ก', points: 5 }, { id: 'z', label: 'ไม่มี', points: 0 }] }
+  ];
+  const data = (role, saved) => ({ app: { id: 'QA70-A-0001', award: 'A', product: 'food', applicant: {}, self: { lo: 16, hi: 17 } }, role, canEdit: true,
+    review: { status: 'todo', items: saved || {}, adminItems: [] }, criteria: { sections: [{ items: items.slice(0, 1), max: 0 }, { items: items.slice(1), max: 25 }] },
+    answers: { c1: { choice: 'b' }, k1: { checks: ['x'] } },
+    self: { g1: { ok: true }, c1: { lo: 3, hi: 3, answered: true, choice: 'b' }, k1: { lo: 2, hi: 2, answered: true }, L1: { lo: 11, hi: 12, answered: true, choice: 'excellent' }, c2: { lo: 0, hi: 0, answered: false } },
+    origItems: {}, summary: {}, thresholds: {}, files: {} });
+  const at = (id) => { Score.goItem(items.findIndex((x) => x.id === id)); return shown(); };
+  const total = (html) => html.match(/id="sc-sum">([^<]*)</)[1];
+  const checked = (html) => [...html.matchAll(/<input type="(?:radio|checkbox)"[^>]*value="([^"]*)" checked/g)].map((m) => m[1]);
+  const left = () => JSON.parse(JSON.stringify(Score.unconfirmed())); // ค่าจากหน้าเว็บจำลองอยู่คนละ realm
+
+  Score.P().data = data('reviewer');
+  let html = at('c1');
+  assert.equal(total(html), '16–17', 'เริ่มต้นเท่ากับที่ผู้สมัครประเมิน: 3 + 2 + 11–12 + 0');
+  assert.match(html, /ยังไม่ยืนยัน 5 ข้อ นับตามผู้สมัคร/);
+  assert.deepEqual(checked(html), ['b'], 'ตัวเลือกของผู้สมัครถูกเลือกไว้ให้');
+  assert.match(html, /id="sc-now"[^>]*>ตอนนี้: <b>ยังไม่ให้คะแนน<\/b> · คะแนนรวมนับข้อนี้ตามผู้สมัคร <b class="tnum">3<\/b>/);
+  assert.match(html, /id="sc-ok".*ยืนยัน 3 คะแนน.*ช่องด้านล่างเลือกไว้ตามผู้สมัคร ยังไม่บันทึกจนกว่าจะยืนยัน/s);
+  assert.deepEqual(checked(at('g1')), ['pass']);
+  assert.deepEqual(checked(at('k1')), ['x']);
+  html = at('L1');
+  assert.deepEqual(checked(html), ['excellent'], 'ข้อที่เป็นช่วง: เลือกระดับให้ แต่ยังไม่เลือกคะแนน');
+  assert.match(html, /ระบบเลือกระดับตามผู้สมัครไว้ให้ · คะแนนในช่วงต้องเลือกเองด้านล่าง/);
+  assert.match(html, /data-pt="L1"/, 'มีปุ่มคะแนน 11 และ 12 ให้เลือก');
+  assert.doesNotMatch(html, /id="sc-ok"/, 'ข้อที่เป็นช่วงไม่มีปุ่มยืนยันในคลิกเดียว');
+  html = at('c2');
+  assert.deepEqual(checked(html), [], 'ผู้สมัครไม่ได้ตอบ ไม่มีค่าเริ่มต้น');
+  assert.doesNotMatch(html, /คะแนนรวมนับข้อนี้ตามผู้สมัคร/);
+  assert.deepEqual(left(), { auto: ['g1', 'c1', 'k1'], manual: ['L1', 'c2'] });
+
+  // กรรมการเปลี่ยนคำตอบ → คะแนนรวมเปลี่ยน · เลือกคะแนนในช่วงแล้วช่วงแคบลง
+  Score.P().data = data('reviewer', { c1: { choice: 'a' } });
+  html = at('c1');
+  assert.equal(total(html), '18–19');
+  assert.deepEqual(checked(html), ['a']);
+  assert.match(html, /ยังไม่ยืนยัน 4 ข้อ นับตามผู้สมัคร/);
+  Score.P().data = data('reviewer', { c1: { choice: 'a' }, L1: { level: 'good', score: 9 }, g1: { pass: true }, k1: { checks: ['x', 'y'] }, c2: { choice: 'z' } });
+  html = at('L1');
+  assert.equal(total(html), '17', 'ให้ครบทุกข้อ = คะแนนของกรรมการล้วน: 5 + 3 + 9 + 0');
+  assert.doesNotMatch(html, /sc-tot-n/);
+  assert.deepEqual(left(), { auto: [], manual: [] });
+  Score.goItem(-1);
+  assert.match(shown(), /<b id="sc-total">17<\/b>/);
+
+  // พิมพ์แค่ความเห็นในข้อที่เลือกไว้ตามผู้สมัคร: บอกให้ยืนยันก่อน
+  Score.P().data = data('reviewer');
+  Score.P().local = { c1: { note: 'ดูแล้ว' } };
+  assert.match(Score.itemErr('c1'), /กดยืนยันคะแนนตามผู้สมัคร หรือเลือกคะแนนเองก่อน/);
+  assert.deepEqual(checked(at('c1')), ['b'], 'ความเห็นที่พิมพ์ไว้ไม่ทำให้ค่าเริ่มต้นหาย');
+  Score.P().local = {};
+
+  // ผู้ดูแล: ไม่เลือกไว้ให้และยืนยันตามผู้สมัครไม่ได้ (ต้องใส่เหตุผลทุกข้อ) แต่คะแนนรวมคิดแบบเดียวกัน
+  Score.P().data = data('admin');
+  html = at('c1');
+  assert.deepEqual(checked(html), []);
+  assert.equal(total(html), '16–17');
+  assert.deepEqual(left(), { auto: [], manual: ['g1', 'c1', 'k1', 'L1', 'c2'] });
 });
 
 test('staff review markup keeps actions, locked states and escaped evidence', () => {

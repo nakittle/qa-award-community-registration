@@ -160,6 +160,8 @@ var Score = (function () {
     var f = flat().filter(function (x) { return x.it.id === id; })[0];
     if (!f) return '';
     var e = Object.prototype.hasOwnProperty.call(P.local, id) ? invalid(f.it, P.local[id]) : '';
+    // ช่องเลือกไว้ตามผู้สมัครแต่ยังไม่ยืนยัน: บอกให้ยืนยันก่อน ไม่ใช่ "เลือกตัวเลือก" (KBS-171)
+    if (e && !chosen(P.local[id]) && confirmValue(f.it)) e = 'กดยืนยันคะแนนตามผู้สมัคร หรือเลือกคะแนนเองก่อน ความเห็นจึงจะบันทึก';
     if (!e && needReason(id) && !String(P.reasons[id] || '').trim()) e = 'ผู้ดูแลแก้คะแนนต้องใส่เหตุผล';
     return e;
   }
@@ -201,6 +203,7 @@ var Score = (function () {
     var patch = { items: P.pend, reasons: {} };
     Object.keys(P.pend).forEach(function (id) { if (P.reasons[id]) patch.reasons[id] = String(P.reasons[id]).trim(); });
     if (P.pendComment !== undefined) { patch.comment = P.pendComment; if (P.reasons.comment) patch.reasons.comment = String(P.reasons.comment).trim(); }
+    if (P.asSelf) patch.asSelf = true; // กดส่งแล้วยืนยันข้อที่เหลือตามผู้สมัคร → เซิร์ฟเวอร์ลงประวัติ (KBS-171)
     return patch;
   }
   /** Staff.api ไม่ใช่ Staff.call: ออกจากหน้าแล้วยังต้องรู้ผลของคำสั่งนี้ เพื่อส่งค่าที่เหลือต่อ (leave) */
@@ -221,6 +224,7 @@ var Score = (function () {
     return P.flight.then(function (r) {
       if (gone()) return false;
       P.saving = false; P.sending = P.flight = null;
+      if (patch.asSelf) P.asSelf = false;
       applyState(r);
       Object.keys(P.pend).forEach(function (id) { if (same(P.pend[id], saved(id))) delete P.pend[id]; });
       if (P.pendComment === String(r.review.comment || '')) P.pendComment = undefined;
@@ -610,7 +614,10 @@ var Score = (function () {
   function nowHtml(it) {
     var v = effective(it.id);
     if (it.adminCheck && !v) return 'ตอนนี้: <b>ยังไม่มีผลตรวจ</b>';
-    return 'ตอนนี้: <b>' + esc(valueText(it, v)) + '</b>' + (disqualifies(it, v) ? disqualifyBadge() : '');
+    // ยังไม่ให้คะแนน: คะแนนรวมนับข้อนี้ตามที่ผู้สมัครประเมินไปก่อน (KBS-171)
+    var self = P.data.self[it.id] || {}, r = itemRange(it);
+    var counted = !v && it.type !== 'gate' && self.answered ? ' · คะแนนรวมนับข้อนี้ตามผู้สมัคร <b class="tnum">' + rangeTxt(r.lo, r.hi) + '</b> คะแนน จนกว่าจะยืนยันหรือเปลี่ยน' : '';
+    return 'ตอนนี้: <b>' + esc(valueText(it, v)) + '</b>' + (disqualifies(it, v) ? disqualifyBadge() : '') + counted;
   }
   function itemReason(it) {
     return isAdmin() && !P.conflict && P.data.canEdit && needReason(it.id) ? '<label class="sc-note-l" for="sc-reason">เหตุผลที่ผู้ดูแลแก้คะแนนข้อนี้ *</label><input id="sc-reason" class="input sc-reason" maxlength="500" aria-required="true" data-reason="' + esc(it.id) + '" value="' + esc(P.reasons[it.id] || '') + '">' : '';
@@ -625,16 +632,47 @@ var Score = (function () {
     var l = it.type === 'level' && lvl(it, self.choice);
     return l && l.lo === l.hi ? { level: l.id, score: l.lo } : null;
   }
-  /** ปุ่มยืนยันตามใบสมัคร: เฉพาะกรรมการ และข้อที่ยังไม่ได้เลือกอะไร (พิมพ์ความเห็นไว้ก่อนได้) · ผู้ดูแลต้องใส่เหตุผลจึงไม่มีปุ่มนี้ */
-  function confirmValue(it) {
-    var v = cur(it.id);
-    if (it.adminCheck || !P.data.canEdit || P.conflict || P.busy || isAdmin() || effective(it.id) || v && Object.keys(v).some(function (k) { return k !== 'note'; })) return null;
-    return selfValue(it);
+  /** เลือกคะแนนหรือผลแล้ว (พิมพ์แค่ความเห็นยังไม่นับ) */
+  function chosen(v) { return !!v && Object.keys(v).some(function (k) { return k !== 'note'; }); }
+  /** ข้อที่กรรมการยังไม่ได้เลือกอะไรและยังแก้ได้ (พิมพ์ความเห็นไว้ก่อนได้) · ผู้ดูแลต้องใส่เหตุผลทุกข้อจึงไม่นับ */
+  function untouched(it) {
+    return !(it.adminCheck || !P.data.canEdit || P.conflict || P.busy || isAdmin() || effective(it.id) || chosen(cur(it.id)));
+  }
+  /** ปุ่มยืนยันตามใบสมัคร: ข้อที่ยังไม่ได้เลือกอะไร และค่าตามผู้สมัครครบพอจะบันทึกได้ */
+  function confirmValue(it) { return untouched(it) ? selfValue(it) : null; }
+  /**
+   * ค่าเริ่มต้นที่เลือกไว้ให้ในช่องให้คะแนน (KBS-171): ตามที่ผู้สมัครเลือก ยังไม่บันทึกจนกว่ากรรมการจะยืนยันหรือเปลี่ยน
+   * ข้อระดับที่คะแนนเป็นช่วง: เลือกระดับให้ คะแนนในช่วงกรรมการเลือกเอง · null = ไม่มีค่าเริ่มต้น (ไม่ได้ตอบ ตัดสิทธิ์ เอกสารไม่ครบ)
+   */
+  function draftValue(it) {
+    if (!untouched(it)) return null;
+    var s = selfValue(it);
+    if (s) return s;
+    var self = P.data.self[it.id] || {}, l = it.type === 'level' && self.answered && !self.disqualify && lvl(it, self.choice);
+    return l ? { level: l.id } : null;
+  }
+  /** คะแนนของข้อในคะแนนรวม (KBS-171): กรรมการให้แล้วใช้คะแนนนั้น ยังไม่ให้นับตามที่ผู้สมัครประเมิน (เป็นช่วงได้) — สูตรเดียวกับ reviewShownTotal_ */
+  function itemRange(it) {
+    if (it.type === 'gate') return { lo: 0, hi: 0 };
+    var sc = scoreOf(it, effective(it.id));
+    if (sc !== null) return { lo: sc, hi: sc };
+    var s = P.data.self[it.id] || {};
+    return { lo: Number(s.lo) || 0, hi: Number(s.hi) || 0 };
+  }
+  /** ข้อที่ยังไม่ได้ให้คะแนน: auto = ยืนยันตามผู้สมัครได้ · manual = กรรมการต้องให้คะแนนเอง (ผู้ดูแลต้องให้เองทุกข้อ) */
+  function unconfirmed() {
+    var out = { auto: [], manual: [] };
+    toScore().forEach(function (x) {
+      if (effective(x.it.id)) return;
+      (!isAdmin() && selfValue(x.it) ? out.auto : out.manual).push(x.it);
+    });
+    return out;
   }
   function confirmBtn(it) {
     var s = confirmValue(it);
     return s ? '<button class="btn btn-primary sc-ok" type="button" id="sc-ok">' + Staff.icon('check', 16) + ' ' + (it.type === 'gate' ? 'ยืนยันว่าผ่าน' : 'ยืนยัน ' + fmt.n(scoreOf(it, s)) + ' คะแนน') + ' แล้วไปข้อถัดไป</button>' +
-      '<p class="sc-hint-s">' + (it.type === 'gate' ? 'ระบบตรวจตอนส่งแล้วว่าครบ · ดูเอกสารก่อนยืนยัน' : 'ตามที่ผู้สมัครเลือก · ถ้าไม่ตรงกับหลักฐาน เลือกคะแนนเองด้านล่าง') + '</p>' : '';
+      '<p class="sc-hint-s">' + (it.type === 'gate' ? 'ระบบตรวจตอนส่งแล้วว่าครบ · ดูเอกสารก่อนยืนยัน' : 'ช่องด้านล่างเลือกไว้ตามผู้สมัคร ยังไม่บันทึกจนกว่าจะยืนยัน · ถ้าไม่ตรงกับหลักฐาน เลือกคะแนนเองได้') + '</p>' :
+      draftValue(it) ? '<p class="sc-hint-s">ระบบเลือกระดับตามผู้สมัครไว้ให้ · คะแนนในช่วงต้องเลือกเองด้านล่าง</p>' : '';
   }
   /** ข้อประวัติคดี: อ่านผลที่ผู้ดูแลบันทึก ไม่มีช่องให้คะแนน */
   function casePanel(it) {
@@ -646,6 +684,7 @@ var Score = (function () {
   function scorePanel(f) {
     if (f.it.adminCheck) return casePanel(f.it);
     var it = f.it, v = cur(it.id), dis = !P.data.canEdit || P.conflict || P.busy, st = stateOf(it);
+    var draft = draftValue(it), shown = draft ? Object.assign({}, draft, v || {}) : v; // ช่องเลือกไว้ตามผู้สมัคร (KBS-171) · ความเห็นที่พิมพ์ไว้ยังอยู่
     var err = itemErr(it.id);
     var adminEdited = P.data.review.adminItems.indexOf(it.id) >= 0;
     var orig = P.data.origItems[it.id];
@@ -657,7 +696,7 @@ var Score = (function () {
       (adminEdited ? '<p class="sc-admin"><span class="pill sc-ae">' + Staff.icon('pencil', 16) + ' แก้โดยผู้ดูแล</span>' +
         (orig !== undefined ? ' คะแนนกรรมการเดิม: <span class="sc-orig">' + esc(valueText(it, orig)) + '</span>' : '') + '</p>' : '') +
       '<div class="sc-now" id="sc-now">' + nowHtml(it) + '</div>' + confirmBtn(it) +
-      controls(it, v, dis) +
+      controls(it, shown, dis) +
       '<label class="sc-note-l" for="sc-note">' + esc(noteLabel) + '</label>' +
       '<textarea id="sc-note" class="sc-note input' + (noteReq ? ' need' : '') + '" maxlength="2000" rows="3" data-note="' + esc(it.id) + '"' + (dis ? ' disabled' : '') +
       (noteReq ? ' aria-required="true"' : '') + '>' + esc(v && v.note || '') + '</textarea>' +
@@ -678,14 +717,14 @@ var Score = (function () {
     var sc = scoreOf(it, v);
     return sc < (self.lo || 0) || sc > (self.hi || 0) ? 'diff' : 'same';
   }
-  /** คะแนนและข้อที่ยังขาดรายด้าน จากค่าบนจอ */
+  /** คะแนนและข้อที่ยังขาดรายด้าน จากค่าบนจอ · lo–hi = คะแนนของด้าน ข้อที่ยังไม่ยืนยันนับตามผู้สมัคร (KBS-171) */
   function sums() {
     return P.data.criteria.sections.map(function (sec) {
       var gates = sec.items.filter(function (it) { return it.type === 'gate'; });
       var pass = function (want) { return gates.filter(function (it) { var v = effective(it.id); return v && v.pass === want; }); };
       return { sec: sec, max: sec.max, gates: gates.length, pass: pass(true).length, fails: pass(false), miss: sec.items.filter(function (it) { return !it.adminCheck && !effective(it.id); }),
         wait: sec.items.filter(function (it) { return it.adminCheck && !effective(it.id); }),
-        score: sec.items.reduce(function (n, it) { return n + (scoreOf(it, effective(it.id)) || 0); }, 0) };
+        lo: sec.items.reduce(function (n, it) { return n + itemRange(it).lo; }, 0), hi: sec.items.reduce(function (n, it) { return n + itemRange(it).hi; }, 0) };
     });
   }
   function sumOf(list, key) { return list.reduce(function (n, x) { return n + (x[key] || 0); }, 0); }
@@ -699,7 +738,7 @@ var Score = (function () {
       var name = esc(x.sec.short || x.sec.title);
       opts += '<optgroup label="' + name + '">';
       return '<div class="sc-cg" role="group" aria-label="' + name + '"><span class="sc-cg-t"><span>' + name + '</span><span class="tnum">' +
-        (x.max ? '<b>' + fmt.n(x.score) + '</b>/' + fmt.n(x.max) : x.gates ? 'ผ่าน <b>' + x.pass + '</b>/' + x.gates : '—') + '</span></span>' + x.sec.items.map(function (it) {
+        (x.max ? '<b>' + rangeTxt(x.lo, x.hi) + '</b>/' + fmt.n(x.max) : x.gates ? 'ผ่าน <b>' + x.pass + '</b>/' + x.gates : '—') + '</span></span>' + x.sec.items.map(function (it) {
         var st = stateOf(it), here = ++i === P.idx;
         opts += '<option value="' + i + '"' + (here ? ' selected' : '') + '>' + esc(it.id + ' ' + (it.title || '')) + ' (' + STATE[st].t + ')</option>';
         return '<button type="button" class="sc-chip' + (st === 'none' ? '' : ' ' + st) + '" title="' + esc(it.title) + '" data-goitem="' + esc(it.id) + '"' + (here ? ' aria-current="step"' : '') + '><span class="sr">ข้อ </span><span class="tnum">' + esc(it.id) + '</span>' +
@@ -710,7 +749,8 @@ var Score = (function () {
       '<span class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + c + '" aria-label="ตรวจแล้ว ' + c + ' จาก ' + total + ' ข้อ"><i style="width:' + (total ? Math.round(c / total * 100) : 0) + '%"></i></span></div>' +
       '<p class="sc-legend" aria-hidden="true">' + ['same', 'diff', 'bad'].map(function (k) { return '<span class="sc-st ' + k + '">' + STATE[k].icon + STATE[k].t + '</span>'; }).join('') + '</p>' +
       (self ? '<div class="sc-tot sc-self-tot">ผู้สมัครประเมินตนเอง <span class="tnum"><b>' + rangeTxt(self.lo, self.hi) + '</b>/' + fmt.n(sumOf(all, 'max')) + '</span></div>' : '') +
-      '<div class="sc-tot">รวมที่ให้แล้ว <span class="tnum"><b id="sc-sum">' + fmt.n(sumOf(all, 'score')) + '</b>/' + fmt.n(sumOf(all, 'max')) + '</span></div>' +
+      '<div class="sc-tot">คะแนนรวม <span class="tnum"><b id="sc-sum">' + rangeTxt(sumOf(all, 'lo'), sumOf(all, 'hi')) + '</b>/' + fmt.n(sumOf(all, 'max')) + '</span>' +
+      (c < total ? '<small class="sc-tot-n">ยังไม่ยืนยัน ' + fmt.n(total - c) + ' ข้อ นับตามผู้สมัคร</small>' : '') + '</div>' +
       '<button type="button" class="btn ' + (full && P.idx >= 0 ? 'btn-primary' : 'btn-outline') + '" data-sec="review"' + (P.idx < 0 ? ' aria-current="step"' : '') + '>' + Staff.icon('list-checks') + ' ตรวจทานและส่ง</button></div>' +
       '<nav class="sc-chips" aria-label="ข้อทั้งหมด">' + chips + '</nav>' +
       '<label class="sc-secsel"><span class="sr">ไปที่ข้อ</span><select class="input" id="sc-secsel">' + opts + '<option value="-1"' + (P.idx < 0 ? ' selected' : '') + '>ตรวจทานและส่ง</option></select></label></div>';
@@ -799,11 +839,11 @@ var Score = (function () {
       s.result === 'notQualified' ? '<span class="pill sc-dq">' + Staff.icon('x', 16) + ' ไม่ผ่านคุณสมบัติ</span>' : s.result === 'casePending' ? '<span class="pill r-pill st-wait">รอตรวจประวัติคดี</span>' : '<span class="r-muted">ยังให้คะแนนไม่ครบ</span>';
   }
   function reviewHtml() {
-    var d = P.data, all = sums(), total = sumOf(all, 'score'), max = sumOf(all, 'max');
+    var d = P.data, all = sums(), total = rangeTxt(sumOf(all, 'lo'), sumOf(all, 'hi')), max = sumOf(all, 'max');
     var rows = all.map(function (x) {
       var sec = x.sec;
       return '<tr><th scope="row">' + esc(sec.short || sec.title) + '</th><td class="n tnum">' + (sec.max ? fmt.n(sec.max) : '—') + '</td>' +
-        '<td class="n tnum">' + (sec.max ? fmt.n(x.score) : x.gates ? 'ผ่าน ' + x.pass + '/' + x.gates : '—') + '</td>' +
+        '<td class="n tnum">' + (sec.max ? rangeTxt(x.lo, x.hi) : x.gates ? 'ผ่าน ' + x.pass + '/' + x.gates : '—') + '</td>' +
         '<td>' + (x.fails.length ? '<span class="sc-bad">ไม่ผ่าน: ' + x.fails.map(function (it) { return goLink(it.id); }).join(', ') + '</span> ' : '') +
         (x.miss.length ? 'ยังขาด ' + x.miss.map(function (it) { return goLink(it.id); }).join(', ') : x.fails.length || x.wait.length ? '' : '<span class="sc-complete">' + Staff.icon('check-circle', 16) + ' ครบ</span>') + (x.wait.length ? ' <span class="r-muted">รอผู้ดูแลตรวจ</span> ' + x.wait.map(function (it) { return goLink(it.id); }).join(', ') : '') + '</td></tr>';
     }).join('');
@@ -818,8 +858,8 @@ var Score = (function () {
       return '<li><span class="tnum">' + esc(fmt.dateShort(r.at.slice(0, 10))) + '</span> · ' + askedLinks(r.items) + ' · กำหนดส่ง ' + esc(fmt.dateShort(r.due)) + ' · ' + esc(r.by) + ' ' + st + '</li>';
     }).join('');
     return '<section class="s-card sc-review" aria-labelledby="sc-rv-h"><div class="s-card-h"><div class="grow">' + reviewHead(anyFail) + '</div></div>' +
-      '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="sc-rv-h"><table class="s-tbl data-table compact score-table sc-rv-tbl"><caption class="sr">คะแนนรายด้าน</caption><thead><tr><th scope="col">ด้าน</th><th scope="col" class="n">คะแนนเต็ม</th><th scope="col" class="n">คะแนนกรรมการ</th><th scope="col">สถานะ</th></tr></thead><tbody>' + rows +
-      '</tbody><tfoot><tr><th scope="row">รวม</th><td class="n tnum">' + fmt.n(max) + '</td><td class="n tnum"><b id="sc-total">' + fmt.n(total) + '</b></td><td id="sc-result">' + resultHtml() + '</td></tr></tfoot></table></div>' +
+      '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="sc-rv-h"><table class="s-tbl data-table compact score-table sc-rv-tbl"><caption class="sr">คะแนนรายด้าน</caption><thead><tr><th scope="col">ด้าน</th><th scope="col" class="n">คะแนนเต็ม</th><th scope="col" class="n">คะแนน</th><th scope="col">สถานะ</th></tr></thead><tbody>' + rows +
+      '</tbody><tfoot><tr><th scope="row">รวม</th><td class="n tnum">' + fmt.n(max) + '</td><td class="n tnum"><b id="sc-total">' + total + '</b></td><td id="sc-result">' + resultHtml() + '</td></tr></tfoot></table></div>' +
       (dq.length ? '<p class="sc-bad">' + Staff.icon('alert-triangle', 16) + ' ข้อตัดสิทธิ์: ' + dq.map(goLink).join(', ') + ' — ไม่ผ่านคุณสมบัติไม่ว่าคะแนนเท่าไร</p>' : '') +
       photosHtml() +
       '<label class="sc-note-l" for="sc-comment">ความเห็นรวมของกรรมการ</label><textarea id="sc-comment" class="sc-note input" rows="4" maxlength="5000"' + (d.canEdit && !P.conflict && !P.busy ? '' : ' disabled') + '>' + esc(comment || '') + '</textarea>' +
@@ -1026,7 +1066,20 @@ var Score = (function () {
         setValue(it, Object.assign(base(), s));
         goNext();
       });
-      on('[data-pt]', 'change', function (r) { var v = base(); v.score = Number(r.value); setValue(it, v); drawPanel(); });
+      on('[data-pt]', 'change', function (r) {
+        var v = base(), d = draftValue(it);
+        if (!v.level && d && d.level) v.level = d.level; // ระดับที่ระบบเลือกไว้ตามผู้สมัคร (KBS-171)
+        v.score = Number(r.value);
+        setValue(it, v);
+        drawPanel();
+      });
+      // กดตัวเลือกที่เลือกไว้ตามผู้สมัครอยู่แล้ว = ยืนยันค่านั้น (ไม่มี change ให้จับ — KBS-171)
+      on('#sc-score input[type="radio"][name="sc-' + it.id + '"]', 'click', function (r) {
+        var s = confirmValue(it);
+        if (!s || r.value !== (it.type === 'gate' ? 'pass' : it.type === 'level' ? s.level : s.choice)) return;
+        setValue(it, Object.assign(base(), s));
+        drawPanel();
+      });
       on('[data-ck]', 'change', function () {
         var v = base();
         v.checks = Array.prototype.filter.call(document.querySelectorAll('[data-ck]'), function (c) { return c.checked; }).map(function (c) { return c.value; });
@@ -1125,7 +1178,41 @@ var Score = (function () {
     settle().then(function (ok) {
       if (!ok) return;
       var s = P.data.summary;
-      if (!s.complete) { Staff.toast('ยังให้คะแนนไม่ครบ ' + s.missing.length + ' ข้อ: ข้อ ' + s.missing.join(', '), true); return; }
+      if (s.complete) return confirmSubmit();
+      var left = unconfirmed(), ids = function (list) { return list.map(function (it) { return it.id; }).join(', '); };
+      if (isAdmin() || !left.auto.length && !left.manual.length) { Staff.toast('ยังให้คะแนนไม่ครบ ' + s.missing.length + ' ข้อ: ข้อ ' + s.missing.join(', '), true); return; }
+      if (left.manual.length) {
+        // ข้อที่ยืนยันตามผู้สมัครไม่ได้: ไม่ได้ตอบ ตอบข้อตัดสิทธิ์ เอกสารไม่ครบ หรือคะแนนเป็นช่วง
+        Staff.toast('ยังมี ' + left.manual.length + ' ข้อที่ต้องให้คะแนนเอง: ข้อ ' + ids(left.manual), true);
+        goItem(indexOfItem(left.manual[0].id));
+        return;
+      }
+      // กดส่งทั้งที่ยังมีข้อไม่ได้ยืนยัน → ถามก่อนว่าจะยืนยันตามผู้สมัครทั้งหมดไหม (KBS-171)
+      return modal({
+        title: 'มีข้อที่ยังไม่ได้ตรวจสอบ ' + left.auto.length + ' ข้อ',
+        body: '<p>ข้อ ' + esc(ids(left.auto)) + ' ยังไม่ได้ยืนยันคะแนน</p><p><b>จะยืนยันคะแนนตามที่ผู้สมัครกรอกมาในข้อที่เหลือใช่หรือไม่</b></p>' +
+          '<p class="sc-hint-s">ถ้าตอบใช่ ระบบบันทึกข้อเหล่านี้เป็นคะแนนของคุณตามที่ผู้สมัครเลือก แล้วไปขั้นยืนยันส่งผล</p>',
+        ok: 'ใช่ ยืนยันตามผู้สมัคร'
+      }).then(function (r) {
+        if (!r || P.conflict || !P.data.canEdit) return;
+        P.asSelf = true;
+        left.auto.forEach(function (it) {
+          var s2 = confirmValue(it), note = cur(it.id);
+          if (s2) setValue(it, Object.assign(note && note.note ? { note: note.note } : {}, s2), 0);
+        });
+        return settle().then(function (ok2) {
+          if (!ok2) return;
+          draw();
+          if (!P.data.summary.complete) { Staff.toast('ยังให้คะแนนไม่ครบ ' + P.data.summary.missing.length + ' ข้อ: ข้อ ' + P.data.summary.missing.join(', '), true); return; }
+          return confirmSubmit();
+        });
+      });
+    });
+  }
+  /** ครบแล้ว: ยืนยันคะแนนรวมและผล แล้วส่ง (ล็อก) */
+  function confirmSubmit() {
+    return Promise.resolve(true).then(function () {
+      var s = P.data.summary;
       var res = { pass: 'ผ่านเกณฑ์', fail: 'ไม่ถึงเกณฑ์', notQualified: 'ไม่ผ่านคุณสมบัติ', casePending: 'รอผู้ดูแลตรวจประวัติคดี (คะแนนยังไม่รวมข้อที่รอตรวจ)' }[s.result] || '';
       return modal({
         title: 'ยืนยันส่งผลคะแนน คำขอ ' + P.id,
@@ -1373,6 +1460,7 @@ var Score = (function () {
     parent: function () { return P.from; }
   };
 
-  return { P: function () { return P; }, flush: flush, flat: function () { return P.data ? flat() : []; }, goItem: goItem, itemErr: itemErr };
+  return { P: function () { return P; }, flush: flush, flat: function () { return P.data ? flat() : []; }, goItem: goItem, itemErr: itemErr,
+    unconfirmed: function () { var u = unconfirmed(), id = function (it) { return it.id; }; return { auto: u.auto.map(id), manual: u.manual.map(id) }; } };
 })();
 </script>
