@@ -100,6 +100,7 @@
 ## Code.gs — หน้าเว็บ
 - `doGet(e)` เปิดหน้าเว็บ (`?page=apply` ไปหน้าสมัคร) ไม่อนุญาตให้เว็บอื่นฝัง (`XFrameOptionsMode.DEFAULT`)
 - `include(name)` แทรกไฟล์ html ย่อย · `bootData_` ข้อมูลเริ่มต้นที่ฝังในหน้า · `bootContent_` จำแท็บ "ตั้งค่า" และ "เนื้อหาเว็บ" ไว้ 1 นาที ใช้ต่อได้ถึง 3 นาทีเมื่อ Sheet ไม่ว่าง (KBS-94) · `safeJson_` กันสคริปต์แทรก
+- `sampleDocs_(settings)` ตัวอย่างเอกสารที่ส่งไปหน้าเว็บเป็น `sampleDocs` (KBS-152): อ่านแถว `sampleDocEcon` / `sampleDocSite` ชื่อและคำอธิบายมาจาก `QA_SAMPLE_DOCS` ใน `Criteria.gs` ใช้ `driveLinks_` ตัวเดียวกับ PDF เกณฑ์ ลิงก์โฟลเดอร์ได้ `folder: true`
 - `sharedJs_` ส่งฟังก์ชันคิดคะแนนชุดเดียวกับเซิร์ฟเวอร์ไปให้หน้าเว็บ (คะแนนตรงกันเสมอ)
 
 ## SelfTest.gs — เมนู "ทดสอบระบบ"

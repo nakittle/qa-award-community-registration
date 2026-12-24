@@ -357,6 +357,14 @@
       $$('.hf-card:last-child .hf-for b').map(function (b) { return b.textContent; }).join('') === 'PE', 'ชุดสถานประกอบการ = A B · ชุดผลิตภัณฑ์ = P E');
     await checkHistoryForm($$('.hf-card')[0], 'place');
     await checkHistoryForm($$('.hf-card')[1], 'product');
+    // ตัวอย่างเอกสาร (KBS-152): ลิงก์ตรงกับค่าในแท็บตั้งค่า เปิดแท็บใหม่ อยู่ในส่วนเอกสารที่ควรเตรียม
+    var sd = App.B.sampleDocs || {};
+    assert(sd.econ && sd.site, 'ต้องมีลิงก์ตัวอย่างเอกสารทั้ง 2 รายการจากค่าเริ่มต้น');
+    ['econ', 'site'].forEach(function (k) {
+      var a = $('#prepare .dl-list a[data-sample="' + k + '"]');
+      assert(a && a.getAttribute('href') === sd[k].url, 'หน้าแรก: ลิงก์ตัวอย่าง ' + k + ' ไม่ตรง');
+      assert(/เปิดแท็บใหม่/.test(a.getAttribute('aria-label')) && a.closest('li').textContent.indexOf(sd[k].title) === 0, 'หน้าแรก: ชื่อและคำบอกเปิดแท็บใหม่ของ ' + k);
+    });
     App.go('portal');
     await waitFor(function () { return $('[data-new="annual"]'); }, 'กลับหน้าใบสมัครของฉัน');
   });
@@ -471,6 +479,12 @@
   test('แนบไฟล์: ปฏิเสธชนิดผิด ไฟล์ใหญ่เกิน 10 MB และไฟล์ที่เปลี่ยนนามสกุล', async function () {
     click('[data-nav="1"]');
     await waitFor(function () { return $('input[data-up="1.1a"]'); }, 'ขั้นคุณสมบัติ');
+    // ตัวอย่างเอกสารที่ช่องแนบ (KBS-152): ข้อ 1.1 และผลตรวจสถานที่ผลิตในข้อ 1.2 เท่านั้น
+    var sdoc = App.B.sampleDocs;
+    assert($('[data-slot-box="1.1a"] .slot-sample a').getAttribute('href') === sdoc.econ.url, 'ช่อง 1.1a ต้องมีลิงก์ตัวอย่างเอกสารยืนยันผู้ประกอบการ');
+    assert($('[data-slot-box="1.2c"] .slot-sample a').getAttribute('href') === sdoc.site.url, 'ช่อง 1.2c ต้องมีลิงก์ตัวอย่างแบบตรวจสถานที่ผลิต');
+    assert($$('#step-body .slot-sample').length === 2 && !$('[data-slot-box="1.2b"] .slot-sample'), 'ช่องอื่นต้องไม่มีลิงก์ตัวอย่าง');
+    assert($('[data-slot-box="1.1a"] .slot-sample a').offsetHeight >= 44, 'ลิงก์ตัวอย่างต้องสูงอย่างน้อย 44px ให้กดง่ายบนมือถือ');
     attach('1.1a', [new File(['MZ'], 'virus.exe', { type: 'application/x-msdownload' })]);
     await waitFor(function () { return /PDF, JPG, PNG/.test(toastText()); }, 'แจ้งชนิดไฟล์ผิด');
     clearToast();
@@ -766,6 +780,7 @@
     goStepTitled('คุณสมบัติ');
     await waitFor(function () { return $('[data-item="1.1"]'); }, 'ขั้นคุณสมบัติ');
     assert(!$('[data-up]') && !$('[data-del]'), 'ต้องไม่มีปุ่มแนบ/ลบ');
+    assert(!$('.slot-sample'), 'ใบที่ส่งแล้วไม่ต้องแสดงลิงก์ตัวอย่างเอกสาร (KBS-152)');
     assert($$('#step-body input').every(function (i) { return i.disabled; }), 'ช่องกรอกต้องปิด');
     await backToList();
     var row = $('[data-open="' + annualId + '"]').closest('.app-row').innerText;
