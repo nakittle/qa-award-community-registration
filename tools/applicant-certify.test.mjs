@@ -115,10 +115,18 @@ test('KBS-96 หน้าฟอร์ม: ข้อความช่องส�
   assert.match(js, /label: 'ที่ตั้งสถานที่ผลิต \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
   // KBS-172: ช่องชื่อผลิตภัณฑ์ทุกรางวัลต่อท้ายป้ายด้วยข้อความเดียวกัน · อันดับ 2 และ 3 (A, B) ก็ต่อท้ายป้าย
   assert.match(js, /var AS_LICENSED = 'โปรดระบุให้ตรงตามที่ได้รับอนุญาต';/);
-  assert.match(js, /\{ key: 'productName', label: null, req: true, note: AS_LICENSED \}/);
-  assert.match(js, /\{ key: f\.key, label: f\.label, req: true, note: f\.note \}/);
-  assert.match(js, /\{ key: m\.key, label: m\.label, note: AS_LICENSED \}/);
+  assert.match(js, /\{ key: 'productName', label: null, req: true, note: AS_LICENSED, wide: true \}/);
+  assert.match(js, /\{ key: f\.key, label: f\.label, req: true, note: f\.note, wide: true \}/);
+  assert.match(js, /\{ key: m\.key, label: m\.label, note: AS_LICENSED, wide: true \}/);
   assert.match(js, /esc\(f\.label \|\| AW\.productLabel\) \+ \(f\.note \? ' \(' \+ esc\(f\.note\) \+ '\)' : ''\)/);
+  // KBS-174: ส่วนผลิตภัณฑ์จัดคู่ "ชื่อ (กว้าง) + เลขสารบบ (แคบ)" · ที่ไม่พอเลขสารบบลงแถวถัดไปเอง
+  assert.match(js, /start: 'productName', title: 'ผลิตภัณฑ์', icon: 'award', grid: 'fgrid-reg' \}/);
+  assert.match(js, /<div class="fgrid' \+ \(group\.grid \? ' ' \+ group\.grid : ''\) \+ '">/);
+  const css = read('src/css.html');
+  assert.match(css, /\n  \.fgrid-reg \{ display: flex; flex-wrap: wrap; \}\r?\n  \.fgrid-reg > \.field \{ flex: 1 1 16rem; \}\r?\n  \.fgrid-reg > \.field\.wide \{ flex: 999 1 28\.5rem; \}/);
+  assert.ok(css.indexOf('.fgrid-reg {') > css.indexOf('.opts, .fgrid, .recap { display: grid;'), 'กติกาของ .fgrid-reg ต้องอยู่หลังกติกา display: grid ของ .fgrid');
+  assert.match(js, /\(f\.full \? ' full' : ''\) \+ \(f\.wide \? ' wide' : ''\)/);
+  assert.equal(js.split('wide: true').length - 1, 3, 'ช่องชื่อผลิตภัณฑ์ทั้ง 3 แบบ (หลัก · อันดับ 1 ของ A/B · อันดับ 2–3) เป็นช่องกว้าง');
   assert.match(js, /key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true }/);
   assert.match(js, /APPLICANT_FIELDS\.filter\(function \(f\) \{ return !qaApplicantHidden\(f\.key, ap\(\)\); \}\)/); // KBS-140
 });

@@ -777,6 +777,10 @@
   .opt.dq, .opt.dq .pts { color: var(--error-text); }
   .opt.dq.sel, .opt.dq:has(input:checked) { background: var(--error-bg); border-color: var(--c-error); }
   .fgrid .full { grid-column: 1 / -1; }
+  /* คู่ "ชื่อผลิตภัณฑ์ + เลขสารบบ" (KBS-174): ช่องชื่อ (.wide) กว้างพอให้ป้ายยาวอยู่บรรทัดเดียว เลขสารบบสั้นใช้ช่องแคบ · ที่ไม่พอสำหรับทั้งคู่ เลขสารบบลงแถวถัดไปเอง */
+  .fgrid-reg { display: flex; flex-wrap: wrap; }
+  .fgrid-reg > .field { flex: 1 1 16rem; }
+  .fgrid-reg > .field.wide { flex: 999 1 28.5rem; }
   .field { min-width: 0; }
   .field > label:not(.opt) { display: block; font-weight: 600; margin-bottom: var(--space-1); font-size: var(--text-label); }
   .field label .req, .slot .req, .item-h h3 .req { color: var(--error-text); }
