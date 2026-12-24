@@ -305,7 +305,9 @@ var App = (function () {
       '<button data-scroll="prepare">เอกสาร</button>' +
       (content.news && content.news.length ? '<button data-scroll="news">ข่าว</button>' : '') +
       (content.faq && content.faq.length ? '<button data-scroll="faq">FAQ</button>' : '') +
-      '<button data-scroll="contact">ติดต่อเรา</button></nav>' +
+      '<button data-scroll="contact">ติดต่อเรา</button>' +
+      // ลิงก์ไปเว็บระบบเจ้าหน้าที่ (staffUrl ในแท็บตั้งค่า) เปิดแท็บใหม่ · ระบบนั้นตรวจอีเมลและรหัสเอง (KBS-175)
+      (st.staffUrl ? '<button data-staff-site aria-label="ระบบเจ้าหน้าที่ (เปิดในแท็บใหม่)">ระบบเจ้าหน้าที่ ' + icon('external-link', 16) + '</button>' : '') + '</nav>' +
       '<button class="btn btn-gold cta" data-go="portal">' + (S.email ? 'ใบสมัครของฉัน' : '<span>สมัคร / </span>เข้าสู่ระบบ') + '</button>' +
       '</div></header>';
   }
@@ -398,7 +400,7 @@ var App = (function () {
 
   /* คลิกทั่วไป (delegation) */
   document.addEventListener('click', function (ev) {
-    var t = ev.target.closest('[data-go],[data-scroll],[data-toggle-nav]');
+    var t = ev.target.closest('[data-go],[data-scroll],[data-toggle-nav],[data-staff-site]');
     if (t && t.hasAttribute('data-toggle-nav')) {
       setNav(t.getAttribute('aria-expanded') !== 'true');
       return;
@@ -407,6 +409,7 @@ var App = (function () {
     if (!t) return;
     ev.preventDefault();
     if (t.hasAttribute('data-scroll')) { scrollToId(t.getAttribute('data-scroll')); return; }
+    if (t.hasAttribute('data-staff-site')) { window.open(B.settings.staffUrl, '_blank', 'noopener'); return; } // KBS-175
     var v = t.getAttribute('data-go');
     // เน้นประเภทที่เลือกเฉพาะตอนมาจากปุ่ม "สมัครประเภทนี้" — เข้า "ใบสมัครของฉัน" ทางอื่นต้องไม่ค้างไฮไลต์เก่า
     if (v === 'portal') S.preAward = t.getAttribute('data-award') || null;

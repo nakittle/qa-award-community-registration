@@ -164,5 +164,8 @@ function publicSettings_(s) {
   o.sampleDueText = thaiDateText_(s.sampleDueDate);
   o.docLastText = thaiDateText_(s.docRequestLastDate);
   o.sampleContact = sampleContact_();
+  // เมนู "ระบบเจ้าหน้าที่" ด้านบน (KBS-175): ส่งเฉพาะลิงก์ https ที่พิมพ์ถูก · ไม่ตั้ง staffUrl หรือพิมพ์ผิด = ไม่แสดงเมนู
+  var staff = String(s.staffUrl || '').trim();
+  o.staffUrl = /^https:\/\/[^\s"'<>]+$/.test(staff) ? staff : '';
   return o;
 }

@@ -103,6 +103,18 @@ test('KBS-140 วันสุดท้ายส่งตัวอย่างแ
   assert.equal(boot().closeText, '', 'ยังไม่ตั้งวันปิดรับ');
   for (const v of ['12/02/2570', '2027-02-12']) { g.setSetting('closeDate', v); assert.equal(boot().closeText, '12 กุมภาพันธ์ 2570', v); }
   g.setSetting('closeDate', '');
+  // KBS-175: ลิงก์ระบบเจ้าหน้าที่ในเมนูด้านบน ส่งเฉพาะ https ที่พิมพ์ถูก
+  assert.equal(boot().staffUrl, '', 'ยังไม่ตั้ง staffUrl = ไม่มีเมนู');
+  g.setSetting('staffUrl', ' https://script.google.com/macros/s/abc/exec ');
+  assert.equal(boot().staffUrl, 'https://script.google.com/macros/s/abc/exec');
+  for (const bad of ['http://example.com/staff', 'javascript:alert(1)', 'https://example.com/a b', 'https://example.com/"><script>', 'ดูในอีเมล']) {
+    g.setSetting('staffUrl', bad);
+    assert.equal(boot().staffUrl, '', bad);
+  }
+  g.setSetting('staffUrl', '');
+  const core = read('src/js_core.html');
+  assert.match(core, /\(st\.staffUrl \? '<button data-staff-site aria-label="ระบบเจ้าหน้าที่ \(เปิดในแท็บใหม่\)">ระบบเจ้าหน้าที่ ' \+ icon\('external-link', 16\) \+ '<\/button>' : ''\) \+ '<\/nav>'/);
+  assert.match(core, /if \(t\.hasAttribute\('data-staff-site'\)\) \{ window\.open\(B\.settings\.staffUrl, '_blank', 'noopener'\); return; \}/);
   const pages = read('src/js_form.html') + read('src/js_portal.html');
   assert.doesNotMatch(pages, /App\.thDate\((close|B\.settings\.closeDate)\)/, 'ห้ามแปลง closeDate ด้วย thDate ซึ่งอ่านได้เฉพาะ ปปปป-ดด-วว');
   assert.equal(pages.split('B.settings.closeText').length, 3, 'แถบเปิดให้แก้ไขและหน้าใบสมัครของฉันใช้ closeText');
