@@ -450,13 +450,14 @@ function notifySubmitted_(obj, award, sum) {
 
 /**
  * มีใบสมัครใหม่ → แจ้งกรรมการของเขตสุขภาพที่สถานประกอบการตั้งอยู่ (KBS-141) · บอกแค่เลขคำขอ ประเภทรางวัล และจังหวัด
- * การมอบหมายทำที่ระบบเจ้าหน้าที่ (staff/StaffRegion.gs) · ก่อนวันเปิดรับหรือไม่ได้ตั้ง openDate = ไม่แจ้ง (ใบสมัครทดสอบ)
+ * การมอบหมายทำที่ระบบเจ้าหน้าที่ (staff/StaffRegion.gs) · ไม่ได้ตั้ง openDate = ไม่แจ้ง
+ * ตั้ง openDate แล้วส่งทุกใบ รวมใบที่ส่งก่อนวันเปิดรับ (KBS-167): เจ้าหน้าที่ที่ทดสอบก่อนเปิดรับได้อีเมลเหมือนตอนเปิดรับจริง
  * ส่งแยกคนละฉบับ ไม่ให้เห็นอีเมลกัน · ส่งไม่สำเร็จไม่ทำให้การส่งใบสมัครล้ม
  */
 function notifyRegion_(obj, award) {
   try {
     var province = qaProvinceOf_(obj.province), region = qaRegionOf_(province), from = openDateMs_();
-    if (!region || !from || Date.now() < from) return;
+    if (!region || !from) return;
     var to = regionStaff_(region);
     // โควตาเหลือน้อย → เก็บไว้ให้รหัสและอีเมลยืนยันของผู้สมัคร กรรมการยังเห็นคำขอในระบบ
     if (!to.length || MailApp.getRemainingDailyQuota() < AP_MIN_MAIL_QUOTA + to.length) return;

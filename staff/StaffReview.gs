@@ -331,7 +331,7 @@ function apiAssignList(token) {
     return { email: s.email, name: s.name, role: s.role, regions: s.regions, active: s.active, load: load[s.email] || 0 };
   });
   var none = Object.keys(QA_REGIONS).map(Number).filter(function (r) { return !plan.teams[r]; });
-  return { apps: apps, reviewers: reviewers, region: { from: plan.from, none: none }, reopened: reopened, generatedAt: Date.now() };
+  return { apps: apps, reviewers: reviewers, region: { on: plan.on, none: none }, reopened: reopened, generatedAt: Date.now() };
 }
 
 /**

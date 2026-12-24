@@ -2230,7 +2230,7 @@
   test('มอบหมายตามเขตสุขภาพ: เขตที่มีกรรมการคนเดียวได้งานเอง เขตที่มีหลายคนแบ่งกันเอง ผู้ดูแลเห็นว่าต้องมอบหมายเองที่ใด', async function () {
     await areaOn();
     click('#r-reload');
-    await waitFor(function () { return !$('#r-reload').disabled && /ใบสมัครที่ส่งตั้งแต่/.test(text('.r-region')); }, 'โหลดรายการใหม่', 12000);
+    await waitFor(function () { return !$('#r-reload').disabled && /ระบบมอบหมายคำขอตามเขตสุขภาพให้เอง รวมใบที่ส่งก่อนวันเปิดรับ/.test(text('.r-region')); }, 'โหลดรายการใหม่', 12000);
     var apps = Review.A.data.apps;
     var inA = apps.filter(function (a) { return a.region === area.a; }), inB = apps.filter(function (a) { return a.region === area.b; });
     assert(inB.every(function (a) { return a.reviewer === REV && a.status === 'todo'; }), 'เขตที่มีคนเดียวต้องถูกมอบหมายแล้ว');

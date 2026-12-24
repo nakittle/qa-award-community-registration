@@ -72,21 +72,24 @@ test('ผู้ดูแลเปิดหน้ามอบหมายงา�
   assert.ok(by(TOP[0]).every((a) => a.reviewer === ONE && a.status === 'todo' && !a.pool));
   assert.ok(by(TOP[1]).every((a) => !a.reviewer && a.status === 'none' && a.pool === true));
   assert.ok(by(TOP[2]).every((a) => a.status === 'none' && !a.pool), 'เขตไม่มีกรรมการ: ผู้ดูแลมอบหมายเอง');
-  assert.equal(d.region.from, OPEN);
+  assert.equal(d.region.on, true);
   assert.deepEqual(d.region.none, Array.from({ length: 13 }, (_, i) => i + 1).filter((r) => r !== TOP[0] && r !== TOP[1]));
 });
 
-test('ใบสมัครที่ส่งก่อนวันเปิดรับไม่ถูกมอบหมายเอง · ไม่ตั้ง openDate = ปิด · พิมพ์เป็น พ.ศ. ได้', async () => {
-  const day = SENT.map((m) => m.sent.slice(0, 10)).sort()[Math.floor(SENT.length / 2)];
-  const g = await staffGas([[ONE, 'หนึ่ง', '1-13']], day);
-  const late = SENT.filter((m) => m.sent.slice(0, 10) >= day && g.ctx.qaRegionOf_(m.province)).map((m) => m.id).sort();
-  assert.ok(late.length > 0 && late.length < SENT.length);
-  assert.deepEqual(g.call('apiMyWork', login(g, ONE)).items.map((x) => x.id).sort(), late);
+test('ใบสมัครที่ส่งก่อนวันเปิดรับก็เข้าเขต (KBS-167) · ไม่ตั้ง openDate = ปิด · พิมพ์เป็น พ.ศ. ได้', async () => {
+  // วันเปิดรับยังมาไม่ถึง: เจ้าหน้าที่ที่ทดสอบก่อนเปิดรับต้องเห็นคำขอของเขตตัวเองเหมือนตอนเปิดรับจริง
+  const g = await staffGas([[ONE, 'หนึ่ง', '1-13']], '2099-01-01');
+  const every = SENT.filter((m) => g.ctx.qaRegionOf_(m.province)).map((m) => m.id).sort(), t = login(g, ONE);
+  g.call('apiMyWork', t); // ครั้งละไม่เกิน REGION_SYNC_MAX
+  assert.deepEqual(g.call('apiMyWork', t).items.map((x) => x.id).sort(), every);
+  assert.equal(g.call('apiAssignList', login(g, 'admin@example.com')).region.on, true);
+  const two = await staffGas([[AAA, 'เอ', '1-13'], [BBB, 'บี', '1-13', 'ผู้ดูแล']], '2099-01-01');
+  assert.equal(two.call('apiMyWork', login(two, BBB)).region.pool.length, every.length, 'ผู้ดูแลที่ระบุเขตเห็นคำขอที่รอแบ่งของเขต');
   for (const v of ['', 'พรุ่งนี้']) {
     const off = await staffGas([[ONE, 'หนึ่ง', '1-13'], [AAA, 'เอ', '1']], v);
     const w = off.call('apiMyWork', login(off, ONE));
     assert.deepEqual([w.items.length, w.region], [0, undefined], 'openDate = "' + v + '"');
-    assert.equal(off.call('apiAssignList', login(off, 'admin@example.com')).region.from, '');
+    assert.equal(off.call('apiAssignList', login(off, 'admin@example.com')).region.on, false);
   }
   const be = await staffGas([[ONE, 'หนึ่ง', '1-13']], '01/01/2569');
   const all = SENT.filter((m) => be.ctx.qaRegionOf_(m.province)).length, bt = login(be, ONE), max = be.ctx.REGION_SYNC_MAX;
@@ -204,7 +207,7 @@ test('ขอถอนตัว: คนที่ถอนตัวไม่เห
   assert.equal(g.call('apiMyWork', one).items.find((x) => x.id === own).status, 'withdraw');
 });
 
-test('สิทธิ์: คำขอนอกเขต ก่อนวันเปิดรับ คนนอกเขต ผู้ดูแลที่ไม่ระบุเขต ผู้บริหาร และข้อมูลผิดรูปแบบ ทำไม่ได้', async () => {
+test('สิทธิ์: คำขอนอกเขต ไม่ตั้งวันเปิดรับ คนนอกเขต ผู้ดูแลที่ไม่ระบุเขต ผู้บริหาร และข้อมูลผิดรูปแบบ ทำไม่ได้', async () => {
   const g = await staffGas([[AAA, 'เอ', String(TOP[0])], [BBB, 'บี', TOP[0] + ', ' + TOP[1]], [CCC, 'ซี', String(TOP[1])]]);
   const a = login(g, AAA), c = login(g, CCC), w = g.call('apiMyWork', a), me = key(w, 'เอ');
   const other = idsOf(g, TOP[1])[0], own = idsOf(g, TOP[0]);
@@ -219,7 +222,7 @@ test('สิทธิ์: คำขอนอกเขต ก่อนวัน�
   throws(() => g.call('apiRegionAssign', login(g, 'admin@example.com'), [own[0]], me, ''), /ไม่พบกรรมการคนนี้ในเขตที่คุณดูแล/);
   throws(() => g.call('apiRegionAssign', login(g, 'viewer@example.com'), [own[0]], me, ''), /ไม่มีสิทธิ์/);
   throws(() => g.call('apiRegionAssign', 'x', [own[0]], me, ''), /หมดเวลา/);
-  g.setSetting('openDate', '2027-12-28');
+  g.setSetting('openDate', '');
   assert.match(g.call('apiRegionAssign', a, [own[0]], me, '').skipped[0].reason, /ไม่ใช่คำขอที่กรรมการในเขต/);
   assert.deepEqual(reviews(g), [], 'ไม่มีการเขียนจากคำสั่งที่ไม่มีสิทธิ์');
 });
@@ -268,13 +271,14 @@ test('ส่งใบสมัคร: กรรมการและผู้ด
   assert.equal(g.mails.length, 0, 'เขตที่ไม่มีกรรมการไม่ส่ง');
 });
 
-test('ไม่ส่งอีเมลถึงกรรมการ: ก่อนวันเปิดรับ ไม่ตั้งวัน โควตาเหลือน้อย · ส่งไม่สำเร็จไม่ทำให้ล้ม', async () => {
+test('ไม่ส่งอีเมลถึงกรรมการ: ไม่ตั้งวันเปิดรับ โควตาเหลือน้อย · ก่อนวันเปิดรับส่งตามปกติ (KBS-167) · ส่งไม่สำเร็จไม่ทำให้ล้ม', async () => {
   const obj = { id: 'QA70-A-0001', province: 'นนทบุรี' };
-  for (const d of ['', '2099-01-11']) {
-    const g = applicant(REGION4, d);
-    g.ctx.notifyRegion_(obj, g.ctx.QA_AWARDS.annual);
-    assert.equal(g.mails.length, 0, 'openDate = "' + d + '"');
-  }
+  const off = applicant(REGION4, '');
+  off.ctx.notifyRegion_(obj, off.ctx.QA_AWARDS.annual);
+  assert.equal(off.mails.length, 0, 'ไม่ตั้ง openDate = ปิด');
+  const early = applicant(REGION4, '2099-01-11');
+  early.ctx.notifyRegion_(obj, early.ctx.QA_AWARDS.annual);
+  assert.deepEqual(early.mails.map((m) => m.to), [AAA, BBB, 'adm@example.com'], 'ก่อนวันเปิดรับก็แจ้งคนในเขต');
   const g = applicant(REGION4, '2020-01-01');
   g.ctx.MailApp.getRemainingDailyQuota = () => 51;
   g.ctx.notifyRegion_(obj, g.ctx.QA_AWARDS.annual);
