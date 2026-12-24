@@ -81,6 +81,11 @@ test('หน้าแรก: หัวข้อ "ตัวอย่างเอ�
   assert.equal(html.split('href="' + SITE + '"').length - 1, 1);
   assert.match(html, /aria-label="เปิดดูตัวอย่างแบบตรวจประเมินสถานที่ผลิต \(เปิดแท็บใหม่\)"/);
   assert.ok(html.indexOf('<h3>ตัวอย่างเอกสาร</h3>') > html.indexOf('id="prepare"'), 'อยู่ในส่วนเอกสารที่ควรเตรียม');
+  // ลำดับคงที่แม้คีย์มาสลับกัน (google.script.run ไม่รักษาลำดับคีย์ — KBS-157)
+  const B = boot(g);
+  B.sampleDocs = { site: B.sampleDocs.site, econ: B.sampleDocs.econ };
+  const swapped = landing(B);
+  assert.ok(swapped.indexOf('data-sample="econ"') > 0 && swapped.indexOf('data-sample="econ"') < swapped.indexOf('data-sample="site"'), 'ข้อ 1.1 ต้องอยู่ก่อนแบบตรวจสถานที่ผลิต');
   g.setSetting('sampleDocEcon', '');
   g.setSetting('sampleDocSite', '');
   assert.doesNotMatch(landing(boot(g)), /<h3>ตัวอย่างเอกสาร<\/h3>/);
