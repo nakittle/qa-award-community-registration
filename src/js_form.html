@@ -90,8 +90,9 @@ var Form = (function () {
         milestone('current', 'search', 'กำลังตรวจเอกสาร')) +
       (done ? milestone('done', 'check-circle', 'เสร็จสิ้น', '<p>คณะทำงานพิจารณาเสร็จแล้ว รอประกาศผลอย่างเป็นทางการ</p>') :
         milestone('pending', 'clock', 'รอการพิจารณาเสร็จสิ้น')) + '</ol>' +
-      (summaryStep && !docs ? '<p class="tracking-note">ระบบส่งอีเมลยืนยันไปที่ ' + esc(S.email) +
-        ' ใบสมัครที่ส่งแล้วแก้ไขไม่ได้ หากเอกสารไม่ครบ เจ้าหน้าที่จะแจ้งทางอีเมล</p>' : '') + docBanner() + '</section>' +
+      (summaryStep && !docs ? '<p class="tracking-note">ใบสมัครที่ส่งแล้วแก้ไขไม่ได้ ระบบไม่ส่งอีเมลยืนยัน โปรดจดเลขคำขอไว้ ' +
+        'หากเอกสารไม่ครบ เจ้าหน้าที่จะแจ้งไปที่ ' + esc(S.email) + '</p>' : '') + docBanner() +
+      (summaryStep && !done ? nextSteps() : '') + '</section>' +
       (summaryStep ? arrived + '</div>' : '');
   }
   function docBanner() {
@@ -1083,7 +1084,12 @@ var Form = (function () {
    * แจ้งให้ส่งผลิตภัณฑ์ พร้อมที่อยู่ และช่องรับทราบก่อนส่ง
    * P, E = ผลิตภัณฑ์ที่สมัคร 3 ชิ้น (KBS-100) · A, B = ผลิตภัณฑ์อันดับ 1–3 ที่กรอก อย่างละ 1 ชิ้น (KBS-144, KBS-146)
    */
-  function sampleShip() {
+  /** เบอร์โทรไม่ตัดข้ามบรรทัด (KBS-162) — ใช้กับข้อความที่ผ่าน esc แล้ว */
+  function keepPhone(html) {
+    return html.replace(/(?:โทร\.? ?)?0(?:[ -]?\d){8,9}(?!\d)/g, function (m) { return m.replace(/ /g, '\u00a0'); });
+  }
+  /** กล่องบอกวิธีส่งผลิตภัณฑ์ · hint = บรรทัดเล็กท้ายกล่อง (ก่อนกดส่งเท่านั้น) */
+  function sampleInfo(hint) {
     if (!AW.samples) return '';
     var names = qaSampleProducts(AW, ap()), qty = qaSampleQty(AW, names.length), to = String(B.settings.sampleShipTo || '').trim();
     var due = B.settings.sampleDueText, contact = String(B.settings.sampleContact || '').trim();
@@ -1091,9 +1097,19 @@ var Form = (function () {
     return '<div class="notice amber sample-ship" id="sample-ship"><h4>' + App.icon('package') + ' ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา</h4>' +
       '<p>รางวัลประเภทนี้ต้องส่งผลิตภัณฑ์ ' + what + ' <strong>' + esc(qty) + '</strong>' + (names.length > 1 ? ' ตามที่กรอกไว้ ' : ' (ต่อผลิตภัณฑ์ ต่อรางวัล) ') +
       (due ? '<strong>ภายในวันที่ ' + esc(due) + '</strong> ' : '') + 'โดยเขียนเลขคำขอ <strong>' + esc(A.id) + '</strong> ไว้บนกล่องพัสดุ ส่งมาที่</p>' +
-      (to ? '<address class="ship-to">' + esc(to) + '</address>' : '') +
-      '<p>หากผลิตภัณฑ์มีอายุการเก็บรักษาสั้น ยังไม่ต้องส่ง โปรดติดต่อ <strong>' + esc(contact) + '</strong> เพื่อนัดวันส่ง</p>' +
-      '<p class="hint">หลังกดส่งใบสมัคร ระบบจะส่งรายละเอียดนี้ไปทางอีเมลด้วย</p></div>' +
+      (to ? '<address class="ship-to">' + keepPhone(esc(to)) + '</address>' : '') +
+      '<p>ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อ' + (/^โทร/.test(contact) ? ' ' : '') + '<strong>' + keepPhone(esc(contact)) + '</strong></p>' +
+      (hint || '') + '</div>';
+  }
+  /** ส่งใบสมัครแล้ว: สิ่งที่ต้องทำต่อ — ระบบไม่ส่งอีเมลยืนยัน หน้านี้จึงต้องบอกครบ (KBS-162) */
+  function nextSteps() {
+    var pho = qaPhoNotice(ap().province || '');
+    return (pho ? '<div class="notice blue pho-notice">' + esc(pho) + '</div>' : '') + sampleInfo('');
+  }
+  function sampleShip() {
+    if (!AW.samples) return '';
+    var names = qaSampleProducts(AW, ap()), qty = qaSampleQty(AW, names.length);
+    return sampleInfo('<p class="hint">หลังส่งใบสมัครแล้ว เปิดใบสมัครนี้เพื่อดูรายละเอียดนี้ได้อีก</p>') +
       '<label class="consent" for="sample-ack"><input type="checkbox" id="sample-ack" aria-describedby="sample-ship"' +
       (submitting === A ? ' disabled' : '') + (A.data.sampleAck ? ' checked' : '') + '>' +
       '<span>ข้าพเจ้ารับทราบและจะส่งผลิตภัณฑ์ ' + esc(qaSampleNamesText(names)) + ' ' + esc(qty) + ' ตามที่อยู่และกำหนดเวลาข้างต้น</span></label>';

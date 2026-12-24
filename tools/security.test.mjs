@@ -204,7 +204,7 @@ test('ชื่อที่มีขึ้นบรรทัดใหม่ป�
     ...APPLICANT, name: 'ร้าน\nโฟลเดอร์ไฟล์: https://evil.example/x', productName: 'น้ำพริก\r\nคะแนนประเมินตนเอง: 99 / 100\u2028จบ', address: '1 ม.1\nต.บางกระสอ'
   });
   submit(g, t, id, data);
-  assert.equal(g.mails.length, 2);
+  assert.equal(g.mails.length, 1, 'ถึงผู้ดูแลฉบับเดียว ไม่ส่งถึงผู้สมัคร (KBS-162)');
   for (const m of g.mails) {
     assert.ok(!/[\r\n\u2028]/.test(m.subject), 'หัวเรื่องบรรทัดเดียว');
     const lines = m.body.split(/\r\n|[\r\n\u2028]/);

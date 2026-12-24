@@ -1,5 +1,6 @@
 // KBS-100: รางวัลผลิตภัณฑ์ (P, E) ต้องส่งผลิตภัณฑ์ 3 ชิ้นเพื่อประกอบการพิจารณา
-// ผู้สมัครกดรับทราบก่อนส่งใบสมัคร และอีเมลยืนยันบอกชื่อผลิตภัณฑ์ จำนวน และที่อยู่จัดส่ง
+// (KBS-162: ไม่ส่งอีเมลยืนยันถึงผู้สมัครแล้ว ข้อความเดียวกันอยู่ในอีเมลถึงผู้ดูแลและในหน้าใบสมัครหลังส่ง)
+// ผู้สมัครกดรับทราบก่อนส่งใบสมัคร และอีเมลบอกชื่อผลิตภัณฑ์ จำนวน และที่อยู่จัดส่ง
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -63,11 +64,14 @@ test('ส่งใบสมัครผลิตภัณฑ์โดยไม�
   const g = fresh();
   const id = readyProduct(g);
   throws(() => g.api('apiSubmit', id, { applicant: AP, consent: true, answers: ANSWERS }), /รับทราบการส่งผลิตภัณฑ์/);
+  g.setSetting('adminEmails', 'admin@x.com');
+  g.ctx.settingsCache_ = null;
   g.mails.length = 0;
   g.api('apiSubmit', id, { applicant: AP, consent: true, sampleAck: true, answers: ANSWERS });
-  const mail = g.mails.find((m) => m.to === EMAIL);
-  assert.ok(mail, 'ส่งอีเมลยืนยันถึงผู้สมัคร');
-  assert.match(mail.subject, /ยื่นใบสมัครเรียบร้อย/);
+  assert.ok(!g.mails.some((m) => m.to === EMAIL), 'ไม่ส่งอีเมลยืนยันถึงผู้สมัคร (KBS-162)');
+  const mail = g.mails.find((m) => m.to === 'admin@x.com');
+  assert.ok(mail, 'ส่งอีเมลถึงผู้ดูแล');
+  assert.match(mail.subject, /ใบสมัครใหม่/);
   assert.match(mail.body, /ส่งผลิตภัณฑ์ "น้ำยาล้างจานสมุนไพร" จำนวน 3 ชิ้น/);
   assert.match(mail.body, new RegExp('เขียนเลขคำขอ ' + id + ' '));
   assert.match(mail.body, /ส่งผลิตภัณฑ์เพื่อประกอบการพิจารณา ภายในวันที่ 12 กุมภาพันธ์ 2570/);
@@ -83,10 +87,12 @@ for (const [k, code] of [['annual', 'A'], ['best', 'B']]) test('KBS-144, KBS-146
   assert.equal(C.qaSampleNamesText([...C.qaSampleProducts(A, ap)]) + ' ' + C.qaSampleQty(A, 2), '"น้ำพริก" และ "แกงไตปลา" อย่างละ 1 ชิ้น');
   assert.equal(C.qaSampleNamesText(['ก', 'ข', 'ค']), '"ก", "ข" และ "ค"');
   assert.equal(C.qaSampleQty(C.QA_AWARDS.product, 1), 'จำนวน 3 ชิ้น', 'P เดิม');
+  g.setSetting('adminEmails', 'admin@x.com');
+  C.settingsCache_ = null;
   g.mails.length = 0;
   C.notifySubmitted_({ id: 'QA70-' + code + '-0001', email: EMAIL, name: 'n', productName: 'น้ำพริก / แกงไตปลา', fileCount: 1, json: JSON.stringify({ applicant: ap }) }, A, { lo: 1, hi: 1 });
-  const mail = g.mails.find((m) => m.to === EMAIL);
-  assert.match(mail.subject, /โปรดส่งผลิตภัณฑ์ อย่างละ 1 ชิ้น/);
+  assert.deepEqual(g.mails.map((m) => m.to), ['admin@x.com']);
+  const mail = g.mails[0];
   assert.match(mail.body, /โปรดส่งผลิตภัณฑ์ "น้ำพริก" และ "แกงไตปลา" อย่างละ 1 ชิ้น/);
 });
 
@@ -100,10 +106,11 @@ test('KBS-140 วันสุดท้ายส่งตัวอย่างแ
   g.setSetting('contactPhone', '');
   assert.equal(boot().sampleContact, 'ทีมงาน');
   g.setSetting('contactPhone', '0 0000 0000');
-  assert.match(mail(), /วันหมดอายุสั้นยังไม่ต้องส่ง โปรดติดต่อ โทร\. 0 0000 0000 เพื่อนัดวันส่ง/);
+  assert.match(mail(), /^ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อ โทร\. 0 0000 0000$/m);
+  assert.doesNotMatch(mail(), /ยังไม่ต้องส่ง|นัดวันส่ง/, 'KBS-162 ตัดคำว่ายังไม่ต้องส่ง');
   g.setSetting('sampleContact', 'ผู้ประสานงานทดสอบ โทร. 000');
   assert.equal(boot().sampleContact, 'ผู้ประสานงานทดสอบ โทร. 000');
-  assert.match(mail(), /ผู้ประสานงานทดสอบ โทร\. 000/);
+  assert.match(mail(), /^ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อผู้ประสานงานทดสอบ โทร\. 000$/m);
   for (const v of ['', 'กลางเดือน']) { // ไม่มีวันหรืออ่านไม่ได้ = ไม่พูดถึงวัน
     g.setSetting('sampleDueDate', v);
     assert.equal(boot().sampleDueText, '');

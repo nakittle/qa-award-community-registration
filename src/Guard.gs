@@ -44,7 +44,7 @@ function alertAdmins_(kind, msg) {
     var to = adminEmails_(), cache = CacheService.getScriptCache(), key = 'alert:' + kind;
     if (!to.length || cache.get(key)) return;
     cache.put(key, '1', ADMIN_ALERT_S);
-    MailApp.sendEmail(to.join(','), '[' + getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด') + '] ผู้สมัครใช้งานไม่ได้ ต้องให้ผู้ดูแลแก้', [
+    sendMail_(to.join(','), '[' + getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด') + '] ผู้สมัครใช้งานไม่ได้ ต้องให้ผู้ดูแลแก้', [
       'ข้อความที่ผู้สมัครเห็น:', msg, '', 'วิธีแก้:', ADMIN_FIX[kind], '',
       'แก้แล้วผู้สมัครใช้งานต่อได้ทันที ถ้ายังไม่แก้ ระบบจะแจ้งซ้ำไม่เกินชั่วโมงละ 1 ฉบับ'
     ].join('\n'));
