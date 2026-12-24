@@ -382,6 +382,15 @@
     assert($$('#step-body label').map(function (l) { return l.innerText.trim(); }).filter(function (l) { return /ผลิตมากที่สุด/.test(l); }).join('|').replace(/\s*\*\s*(จำเป็น)?/g, '') ===
       'ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 1 (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)|ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 2 (ถ้ามี) (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)|ผลิตภัณฑ์ที่ผลิตมากที่สุดอันดับ 3 (ถ้ามี) (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)',
       'ชื่อผลิตภัณฑ์ 3 ช่อง ทุกช่องบอกว่าให้ตรงตามที่ได้รับอนุญาต (KBS-172)');
+    // KBS-174: จอกว้าง ช่องเลขสารบบแคบกว่าช่องชื่อผลิตภัณฑ์ และป้ายชื่อผลิตภัณฑ์อยู่บรรทัดเดียว · ที่ไม่พอเลขสารบบลงแถวถัดไป กว้างเท่ากัน
+    var nameBox = $('[data-ap="productName"]').closest('.field'), regBox = $('[data-ap="productRegNo"]').closest('.field');
+    var lines = function (k) { var l = $('label[for="ap-' + k + '"]'); return Math.round(l.getBoundingClientRect().height / parseFloat(getComputedStyle(l).lineHeight)); };
+    if (window.innerWidth >= 1200) {
+      assert(regBox.offsetWidth < nameBox.offsetWidth && regBox.offsetTop === nameBox.offsetTop, 'ช่องเลขสารบบต้องแคบกว่าและอยู่แถวเดียวกับชื่อผลิตภัณฑ์: ' + nameBox.offsetWidth + ' / ' + regBox.offsetWidth);
+      assert(['productName', 'productName2', 'productName3', 'productRegNo'].every(function (k) { return lines(k) === 1; }), 'ป้ายในส่วนผลิตภัณฑ์ต้องอยู่บรรทัดเดียว: ' + ['productName', 'productName2', 'productName3', 'productRegNo'].map(lines));
+    } else if (window.innerWidth < 768) {
+      assert(regBox.offsetTop > nameBox.offsetTop && regBox.offsetWidth === nameBox.offsetWidth, 'จอแคบต้องเรียงเป็นคอลัมน์เดียว');
+    }
   });
 
   test('KBS-31 ข้อมูลผู้สมัครยังไม่ครบ: ไปขั้นถัดไป/แนบไฟล์ไม่ได้ · จังหวัดเลือกจากรายการ', async function () {
