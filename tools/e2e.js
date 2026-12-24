@@ -303,6 +303,32 @@
     } finally { box.remove(); }
   });
 
+  test('KBS-175 เมนูด้านบนมี "ระบบเจ้าหน้าที่" เมื่อตั้ง staffUrl: เปิดลิงก์ในแท็บใหม่ · ไม่ตั้ง = ไม่มีเมนู', async function () {
+    var real = window.open, was = App.B.settings.staffUrl, opened = [];
+    try {
+      App.go('home');
+      App.B.settings.staffUrl = '';
+      App.render();
+      assert(!$('[data-staff-site]'), 'ไม่ตั้ง staffUrl ต้องไม่มีเมนูระบบเจ้าหน้าที่');
+      App.B.settings.staffUrl = 'https://example.com/staff/exec';
+      App.render();
+      var b = $('#nav [data-staff-site]');
+      assert(b && b.textContent.trim() === 'ระบบเจ้าหน้าที่' && /เปิดในแท็บใหม่/.test(b.getAttribute('aria-label')) && !b.querySelector('svg'), 'ต้องมีเมนูระบบเจ้าหน้าที่ในเมนูหลัก เป็นข้อความล้วนไม่มีสัญลักษณ์');
+      assert(b === $$('#nav > *').pop(), 'ต้องอยู่ท้ายเมนู');
+      window.open = function (url, target, features) { opened.push([url, target, features].join('|')); return null; };
+      if (!b.offsetWidth) click('[data-toggle-nav]'); // จอแคบ: เปิดเมนูก่อน
+      assert($('#nav [data-staff-site]').offsetWidth > 0, 'เมนูต้องมองเห็น');
+      click('#nav [data-staff-site]');
+      assert(opened.join() === 'https://example.com/staff/exec|_blank|noopener', 'ต้องเปิดลิงก์ระบบเจ้าหน้าที่ในแท็บใหม่: ' + opened.join());
+      assert(App.S.view === 'home', 'กดแล้วหน้าเว็บผู้สมัครต้องอยู่ที่เดิม');
+      assert(document.documentElement.scrollWidth <= document.documentElement.clientWidth, 'เพิ่มเมนูแล้วหน้าต้องไม่เลื่อนแนวนอน');
+    } finally {
+      window.open = real;
+      App.B.settings.staffUrl = was;
+      App.render();
+    }
+  });
+
   test('KBS-102 เมนูเกี่ยวกับรางวัล: เปิดรายการ → รู้จักรางวัล → หลักเกณฑ์การใช้ตรา → กลับไปประเภทรางวัลบนหน้าแรก', async function () {
     App.go('home');
     await waitFor(function () { return $('#qa-trigger'); }, 'เมนูเกี่ยวกับรางวัล');
