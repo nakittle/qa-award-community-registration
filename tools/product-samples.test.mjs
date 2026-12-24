@@ -98,6 +98,14 @@ test('KBS-140 วันสุดท้ายส่งตัวอย่างแ
   const mail = () => { C.settingsCache_ = null; return C.sampleMailLines_({ id: 'QA70-P-0001', productName: 'x' }, C.QA_AWARDS.product).join('\n'); };
   assert.equal(boot().sampleDueText, '12 กุมภาพันธ์ 2570');
   assert.equal(boot().docLastText, '19 กุมภาพันธ์ 2570');
+  // KBS-166: วันปิดรับพิมพ์ได้หลายรูปแบบในแท็บตั้งค่า (ระบบจริงใช้ 12/02/2570) หน้าเว็บต้องได้ข้อความไทยที่แปลงแล้ว
+  g.setSetting('closeDate', '');
+  assert.equal(boot().closeText, '', 'ยังไม่ตั้งวันปิดรับ');
+  for (const v of ['12/02/2570', '2027-02-12']) { g.setSetting('closeDate', v); assert.equal(boot().closeText, '12 กุมภาพันธ์ 2570', v); }
+  g.setSetting('closeDate', '');
+  const pages = read('src/js_form.html') + read('src/js_portal.html');
+  assert.doesNotMatch(pages, /App\.thDate\((close|B\.settings\.closeDate)\)/, 'ห้ามแปลง closeDate ด้วย thDate ซึ่งอ่านได้เฉพาะ ปปปป-ดด-วว');
+  assert.equal(pages.split('B.settings.closeText').length, 3, 'แถบเปิดให้แก้ไขและหน้าใบสมัครของฉันใช้ closeText');
   // ยังไม่ใส่ชื่อผู้ติดต่อ = เบอร์กลาง · ไม่มีเบอร์กลาง = ทีมงาน
   g.setSetting('contactPhone', '');
   assert.equal(boot().sampleContact, 'ทีมงาน');
