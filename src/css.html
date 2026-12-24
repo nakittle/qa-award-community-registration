@@ -485,6 +485,7 @@
   .dl-list .dl-acts { display: flex; flex-wrap: wrap; gap: var(--space-3); }
   .card .dl-list + h3 { margin-top: var(--space-5); } /* ต้องแรงกว่า .card h3 ที่ตั้ง margin เป็น 0 ด้านล่าง */
   .dl-list .dl-acts a { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .dl-list .dl-note { display: block; font-size: var(--text-label); color: var(--muted-text); } /* คำอธิบายใต้ชื่อตัวอย่างเอกสาร (KBS-152) */
   .carousel { margin-bottom: var(--space-7); }
   .carousel img { display: block; width: 100%; height: auto; border-radius: var(--radius-card); }
   .carousel .slide:not(.on), .carousel [hidden] { display: none; }
@@ -739,6 +740,9 @@
   /* ดาวน์โหลดแบบฟอร์มและดูตัวอย่าง ก่อนปุ่มแนบ (KBS-114) */
   .slot-template { display: grid; gap: var(--space-2); padding: var(--space-3); margin-bottom: var(--space-3); border-radius: var(--radius-control); background: var(--info-bg); }
   .slot-template p { margin: 0; color: var(--body-text); }
+  /* ลิงก์ตัวอย่างเอกสารของช่องแนบ (KBS-152): ลิงก์อยู่บรรทัดบน คำอธิบายอยู่บรรทัดล่าง */
+  .slot-sample { display: grid; margin: 0 0 var(--space-3); font-size: var(--text-label); color: var(--muted-text); }
+  .slot-sample a { display: inline-flex; align-items: center; gap: var(--space-1); justify-self: start; min-height: var(--control-height); }
   .item .profile-ref { display: flex; align-items: center; gap: var(--space-2); }
   .application legend { max-width: 100%; font: 600 var(--text-label)/var(--leading-body) var(--font-ui); }
   .application .input:not(textarea) { height: var(--control-height); }
