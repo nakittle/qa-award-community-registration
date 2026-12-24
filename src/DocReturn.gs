@@ -226,7 +226,7 @@ function notifyDocReturn_(id, res) {
   ].join('\n');
   try {
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('โควตาอีเมลวันนี้หมด');
-    MailApp.sendEmail(to, '[' + title + '] ผู้สมัครส่งเอกสารเพิ่มแล้ว คำขอ ' + id, body);
+    sendMail_(to, '[' + title + '] ผู้สมัครส่งเอกสารเพิ่มแล้ว คำขอ ' + id, body);
   } catch (err) {
     console.warn('send reviewer mail failed: ' + err);
   }

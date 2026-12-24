@@ -95,7 +95,7 @@ test('KBS-147 ใบสมัครของฉันและหน้าส่
   assert.match(form, /var arrived = summaryStep \? '<aside class="arrived-art" aria-hidden="true">' \+ Landing\.themeLine\('theme-line'\) \+ Landing\.scene\('arrival'\) \+ '<\/aside>' : '';/);
   assert.equal((form.match(/themeLine/g) || []).length, 1, 'ฟอร์มแสดงคำธีมที่เดียวคือหลังส่งสำเร็จ');
   assert.match(form, /return \(summaryStep \? '<div class="arrived">' : ''\) \+\s*'<section class="card application-tracking'/);
-  assert.match(form, /docBanner\(\) \+ '<\/section>' \+\s*\(summaryStep \? arrived \+ '<\/div>' : ''\);/);
+  assert.match(form, /docBanner\(\) \+\s*\(summaryStep && !done \? nextSteps\(\) : ''\) \+ '<\/section>' \+\s*\(summaryStep \? arrived \+ '<\/div>' : ''\);/);
   // ไม่ใช้ธีมและโหลดภาพไม่ได้: แผงว่างจึงซ่อน การ์ดกลับเป็นเต็มกว้าง
   assert.match(css, /\.arrived-art:empty \{ display: none; \}/);
   assert.match(css, /\.arrived:not\(:has\(\.arrived-art:empty\)\) \{ display: grid;/);

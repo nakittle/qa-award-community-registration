@@ -637,7 +637,7 @@ function reviewMailReviewer_(email, subject, lines, tail) {
     body.push(reviewMailOpen_('งานของฉัน'), '');
     if (tail) body = body.concat(tail, '');
     body.push('อีเมลนี้ส่งจากระบบอัตโนมัติ', site);
-    MailApp.sendEmail(to.email, '[' + site + '] ' + subject, body.join('\n'));
+    sendMail_(to.email, '[' + site + '] ' + subject, body.join('\n'));
     return '';
   } catch (e) {
     console.warn('reviewer mail failed: ' + e);
@@ -650,6 +650,6 @@ function reviewMailAdmins_(subject, body) {
   var to = [];
   try { to = staffList_().filter(function (s) { return s.active && s.role === 'admin' && s.email; }).map(function (s) { return s.email; }); } catch (e) { to = []; }
   to.forEach(function (e) {
-    try { MailApp.sendEmail(e, subject, body); } catch (err) { console.warn('mail admin failed: ' + err); }
+    try { sendMail_(e, subject, body); } catch (err) { console.warn('mail admin failed: ' + err); }
   });
 }

@@ -44,7 +44,7 @@ var DEFAULT_SETTINGS = [
     'ที่อยู่จัดส่งผลิตภัณฑ์ตัวอย่างของทุกประเภทรางวัล — ขึ้นบรรทัดใหม่ในช่องได้ (Ctrl+Enter)'],
   // คำตอบทีมงาน 23 ธ.ค. 2569 (KBS-140)
   ['sampleDueDate', '2027-02-12', 'วันสุดท้ายที่ส่งผลิตภัณฑ์ตัวอย่าง (ทุกประเภท) เช่น 2027-02-12 หรือ 12/02/2570 — ว่างไว้ = ไม่แสดงวันสุดท้าย'],
-  ['sampleContact', '', 'ผู้ติดต่อของผู้สมัคร เช่น คุณ … โทร. … — แสดงท้ายอีเมลถึงผู้สมัครทุกฉบับ และเป็นผู้ติดต่อนัดส่งผลิตภัณฑ์ที่มีวันหมดอายุสั้น · ว่างไว้ = ใช้เบอร์ใน contactPhone'],
+  ['sampleContact', '', 'ผู้ติดต่อของผู้สมัคร เช่น คุณ … โทร. … — แสดงท้ายอีเมลถึงผู้สมัครทุกฉบับ และเป็นผู้ติดต่อของผลิตภัณฑ์ที่มีวันหมดอายุสั้น · ว่างไว้ = ใช้เบอร์ใน contactPhone'],
   ['docRequestLastDate', '2027-02-19', 'วันสุดท้ายที่ผู้สมัครส่งเอกสารเพิ่มเติมได้ (ถึง 23:59 น.) — หลังวันนี้เจ้าหน้าที่ขอเพิ่มไม่ได้และผู้สมัครส่งไม่ได้ · ว่างไว้ = ไม่จำกัด']
 ];
 
@@ -130,6 +130,12 @@ function sampleContact_() {
   return String(getSetting_('sampleContact', '')).trim() || (phone ? 'โทร. ' + phone : 'ทีมงาน');
 }
 
+/** ประโยคของผลิตภัณฑ์ที่มีวันหมดอายุสั้น (KBS-162) — หน้าใบสมัครเขียนประโยคเดียวกันใน js_form.html */
+function sampleShortLifeText_() {
+  var who = sampleContact_();
+  return 'ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อ' + (/^โทร/.test(who) ? ' ' : '') + who;
+}
+
 /**
  * บรรทัดผู้ติดต่อสอบถามท้ายอีเมลถึงผู้สมัครทุกฉบับ (KBS-159) — รหัสเข้าสู่ระบบ ยืนยันการส่ง ขอเอกสารเพิ่ม
  * ใช้ sampleContact · ว่าง = เบอร์ใน contactPhone · ต่อด้วย contactEmail ถ้ามี · ไม่มีค่าใดเลย = ไม่มีบรรทัดนี้
@@ -140,6 +146,54 @@ function mailContactLines_() {
   var mail = String(getSetting_('contactEmail', '')).trim();
   var by = [who || (phone ? 'โทร. ' + phone : ''), mail ? 'อีเมล ' + mail : ''].filter(String);
   return by.length ? ['', 'สอบถามเพิ่มเติม: ' + by.join(' หรือ')] : [];
+}
+
+/* ---------------- อีเมล: ส่งเป็น HTML ด้วย (KBS-162) ---------------- */
+
+/**
+ * ส่งอีเมลทุกฉบับของทั้งสองแอปผ่านที่นี่ — body เป็นข้อความล้วนเหมือนเดิม ระบบทำฉบับ HTML ให้เอง
+ * เหตุผล: Google ตัดบรรทัดของข้อความล้วนเองที่ราว 78 ตัวอักษร โดยตัดที่ช่องว่างที่ใกล้ที่สุด
+ * ภาษาไทยมีช่องว่างน้อย จุดตัดจึงตกกลางวันที่และกลางเบอร์โทร · ฉบับ HTML ไม่ถูกตัดแบบนั้น
+ * โปรแกรมอีเมลที่ไม่แสดง HTML ยังได้ข้อความล้วนชุดเดิม
+ */
+function sendMail_(to, subject, body) {
+  MailApp.sendEmail(to, subject, body, { htmlBody: mailHtml_(body) });
+}
+
+var MAIL_MONTHS_ = 'มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม|' +
+  'ม\\.ค\\.|ก\\.พ\\.|มี\\.ค\\.|เม\\.ย\\.|พ\\.ค\\.|มิ\\.ย\\.|ก\\.ค\\.|ส\\.ค\\.|ก\\.ย\\.|ต\\.ค\\.|พ\\.ย\\.|ธ\\.ค\\.';
+/** สิ่งที่ห้ามตัดข้ามบรรทัด: วันที่ไทย (ต่อด้วยเวลาได้) · เลขคำขอ · เบอร์โทร (รวมคำว่า โทร ข้างหน้า) */
+var MAIL_KEEP_RE_ = new RegExp(
+  '(?:วันที่ )?\\d{1,2} (?:' + MAIL_MONTHS_ + ') \\d{4}(?: เวลา \\d{1,2}[.:]\\d{2}(?: น\\.)?)?' +
+  '|QA\\d{2}-[A-Z]-\\d{4}' +
+  '|(?:โทร\\.? ?)?(?<![0-9A-Za-z-])0(?:[ -]?\\d){8,9}(?![0-9])', 'g');
+
+function mailEsc_(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** หนึ่งบรรทัด → HTML: ลิงก์กดได้ · หัวข้อหน้าเครื่องหมาย : เป็นตัวหนา · รหัส 6 หลักตัวใหญ่ · วันที่กับเบอร์โทรไม่ตัดบรรทัด */
+function mailLineHtml_(line) {
+  if (/^\s*\d{6}\s*$/.test(line)) {
+    return '<span style="font-size:28px;font-weight:700;letter-spacing:6px;white-space:nowrap">' + line.trim() + '</span>';
+  }
+  var keep = function (t) {
+    return t.replace(MAIL_KEEP_RE_, function (m) { return '<span style="white-space:nowrap">' + m + '</span>'; });
+  };
+  var html = mailEsc_(line).split(/(https?:\/\/[^\s<>"]+)/).map(function (part, i) {
+    return i % 2 ? '<a href="' + part + '" style="color:#1a5fb4">' + part + '</a>' : keep(part);
+  }).join('');
+  var label = /^([^:<>&]{1,40}):(?= |$)/.exec(html);
+  return label ? '<strong>' + label[1] + ':</strong>' + html.slice(label[0].length) : html;
+}
+
+/** เนื้ออีเมลข้อความล้วน → HTML: บรรทัดว่างคั่นย่อหน้า บรรทัดในย่อหน้าเดียวกันขึ้นบรรทัดใหม่ตามเดิม */
+function mailHtml_(body) {
+  var blocks = String(body == null ? '' : body).replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/);
+  return '<div style="font-family:Sarabun,\'Noto Sans Thai\',Tahoma,Arial,sans-serif;font-size:15px;line-height:1.7;color:#1f2933;max-width:640px">' +
+    blocks.filter(function (b) { return b.trim(); }).map(function (b) {
+      return '<p style="margin:0 0 14px">' + b.replace(/^\n+|\n+$/g, '').split('\n').map(mailLineHtml_).join('<br>') + '</p>';
+    }).join('') + '</div>';
 }
 
 /** วันเปิดรับ (ms) หรือ null ถ้าไม่ได้ตั้ง */

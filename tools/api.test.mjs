@@ -261,7 +261,7 @@ test('ส่งใบสมัคร: ตรวจความครบถ้ว
   assert.equal(g.mails.length, 0);
 });
 
-test('ส่งใบสมัครสำเร็จ: ล็อกคำขอ ส่งอีเมลผู้สมัครและผู้ดูแล', () => {
+test('ส่งใบสมัครสำเร็จ: ล็อกคำขอ ส่งอีเมลถึงผู้ดูแล ไม่ส่งถึงผู้สมัคร (KBS-162)', () => {
   const g = fresh();
   g.setSetting('adminEmails', 'admin1@x.com, admin2@x.com');
   const { id, data } = fullAnnual(g);
@@ -271,11 +271,17 @@ test('ส่งใบสมัครสำเร็จ: ล็อกคำขอ
   assert.equal(row['สถานะ'], 'ส่งแล้ว');
   assert.ok(row['ส่งเมื่อ']);
   assert.equal(row['คุณสมบัติ (ผ่าน/ทั้งหมด)'], '6/6');
-  assert.equal(g.mails.length, 2);
-  assert.equal(g.mails[0].to, 'owner@example.com');
-  assert.match(g.mails[0].subject, /QA70-A-0001/);
+  assert.equal(g.mails.length, 1);
+  assert.equal(g.mails[0].to, 'admin1@x.com,admin2@x.com');
+  assert.match(g.mails[0].subject, /ใบสมัครใหม่ QA70-A-0001/);
   assert.match(g.mails[0].body, /วิสาหกิจชุมชนทดสอบ/);
-  assert.equal(g.mails[1].to, 'admin1@x.com,admin2@x.com');
+  assert.match(g.mails[0].body, /\nอีเมลผู้สมัคร: owner@example\.com\n/);
+  // ไม่ได้ตั้ง adminEmails = ไม่มีอีเมลเลย ใบสมัครยังส่งได้
+  const g2 = fresh();
+  const second = fullAnnual(g2);
+  g2.mails.length = 0;
+  g2.call('apiSubmit', EMAIL, second.id, second.data);
+  assert.equal(g2.mails.length, 0);
   // หลังส่งแก้ไขอะไรไม่ได้
   throws(() => g.call('apiSaveApp', EMAIL, id, data), /ส่งแล้ว/);
   throws(() => g.call('apiSubmit', EMAIL, id, data), /ส่งแล้ว/);
@@ -702,7 +708,7 @@ test('ส่งอีเมลหลังปลดล็อก (ไม่ถื
   g.setSetting('adminEmails', 'admin@x.com');
   const { id, data } = fullAnnual(g);
   g.call('apiSubmit', EMAIL, id, data);
-  assert.equal(g.mails.length, 2);
+  assert.equal(g.mails.length, 1);
   assert.ok(g.mails.every((m) => m.lockHeld === false));
 });
 
