@@ -252,8 +252,8 @@ var Portal = (function () {
       (stage === 'docs' ? urgent : rest).push(a);
       if (stage === 'draft' && !deleting[a.id] && (!latest || a.updatedAt > latest.updatedAt)) latest = a;
     });
-    var win = B.window || {}, close = B.settings.closeDate;
-    var period = win.open ? 'เปิดรับสมัคร' + (close ? 'ถึง ' + App.thDate(close) : '') : win.reason;
+    var win = B.window || {}, close = B.settings.closeText;
+    var period = win.open ? 'เปิดรับสมัคร' + (close ? 'ถึง ' + close : '') : win.reason;
     var actions = latest ? '<button class="btn btn-gold" data-resume="' + esc(latest.id) + '">' +
       App.icon('pencil') + 'แก้ไขร่างล่าสุด <span class="tnum">' + esc(latest.id) + '</span></button>' : '';
     if (win.open && B.awards.length) {

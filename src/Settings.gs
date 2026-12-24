@@ -160,6 +160,7 @@ function publicSettings_(s) {
   var o = {};
   keys.forEach(function (k) { o[k] = s[k] || ''; });
   // วันที่ส่งเป็นข้อความไทยพร้อมแสดง: ในแท็บตั้งค่าพิมพ์ได้หลายรูปแบบ (KBS-140)
+  o.closeText = thaiDateText_(s.closeDate); // KBS-166: หน้าเว็บห้ามแปลง closeDate เอง
   o.sampleDueText = thaiDateText_(s.sampleDueDate);
   o.docLastText = thaiDateText_(s.docRequestLastDate);
   o.sampleContact = sampleContact_();
