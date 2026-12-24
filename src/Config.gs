@@ -44,7 +44,7 @@ var DEFAULT_SETTINGS = [
     'ที่อยู่จัดส่งผลิตภัณฑ์ตัวอย่างของทุกประเภทรางวัล — ขึ้นบรรทัดใหม่ในช่องได้ (Ctrl+Enter)'],
   // คำตอบทีมงาน 23 ธ.ค. 2569 (KBS-140)
   ['sampleDueDate', '2027-02-12', 'วันสุดท้ายที่ส่งผลิตภัณฑ์ตัวอย่าง (ทุกประเภท) เช่น 2027-02-12 หรือ 12/02/2570 — ว่างไว้ = ไม่แสดงวันสุดท้าย'],
-  ['sampleContact', '', 'ผู้ติดต่อนัดส่งผลิตภัณฑ์ที่มีวันหมดอายุสั้น เช่น คุณ … โทร. … — ว่างไว้ = ใช้เบอร์ใน contactPhone'],
+  ['sampleContact', '', 'ผู้ติดต่อของผู้สมัคร เช่น คุณ … โทร. … — แสดงท้ายอีเมลถึงผู้สมัครทุกฉบับ และเป็นผู้ติดต่อนัดส่งผลิตภัณฑ์ที่มีวันหมดอายุสั้น · ว่างไว้ = ใช้เบอร์ใน contactPhone'],
   ['docRequestLastDate', '2027-02-19', 'วันสุดท้ายที่ผู้สมัครส่งเอกสารเพิ่มเติมได้ (ถึง 23:59 น.) — หลังวันนี้เจ้าหน้าที่ขอเพิ่มไม่ได้และผู้สมัครส่งไม่ได้ · ว่างไว้ = ไม่จำกัด']
 ];
 
@@ -128,6 +128,18 @@ function docRequestLast_() {
 function sampleContact_() {
   var phone = String(getSetting_('contactPhone', '')).trim();
   return String(getSetting_('sampleContact', '')).trim() || (phone ? 'โทร. ' + phone : 'ทีมงาน');
+}
+
+/**
+ * บรรทัดผู้ติดต่อสอบถามท้ายอีเมลถึงผู้สมัครทุกฉบับ (KBS-159) — รหัสเข้าสู่ระบบ ยืนยันการส่ง ขอเอกสารเพิ่ม
+ * ใช้ sampleContact · ว่าง = เบอร์ใน contactPhone · ต่อด้วย contactEmail ถ้ามี · ไม่มีค่าใดเลย = ไม่มีบรรทัดนี้
+ * อีเมลถึงเจ้าหน้าที่ไม่ใช้
+ */
+function mailContactLines_() {
+  var who = String(getSetting_('sampleContact', '')).trim(), phone = String(getSetting_('contactPhone', '')).trim();
+  var mail = String(getSetting_('contactEmail', '')).trim();
+  var by = [who || (phone ? 'โทร. ' + phone : ''), mail ? 'อีเมล ' + mail : ''].filter(String);
+  return by.length ? ['', 'สอบถามเพิ่มเติม: ' + by.join(' หรือ')] : [];
 }
 
 /** วันเปิดรับ (ms) หรือ null ถ้าไม่ได้ตั้ง */
