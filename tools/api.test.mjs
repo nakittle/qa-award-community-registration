@@ -261,7 +261,7 @@ test('ส่งใบสมัคร: ตรวจความครบถ้ว
   assert.equal(g.mails.length, 0);
 });
 
-test('ส่งใบสมัครสำเร็จ: ล็อกคำขอ ส่งอีเมลถึงผู้ดูแล ไม่ส่งถึงผู้สมัคร (KBS-162)', () => {
+test('ส่งใบสมัครสำเร็จ: ล็อกคำขอ ส่งอีเมลยืนยันถึงผู้สมัครและสำเนาถึงผู้ดูแล · ลิงก์โฟลเดอร์ไฟล์อยู่ในฉบับผู้ดูแลเท่านั้น (KBS-164)', () => {
   const g = fresh();
   g.setSetting('adminEmails', 'admin1@x.com, admin2@x.com');
   const { id, data } = fullAnnual(g);
@@ -271,17 +271,24 @@ test('ส่งใบสมัครสำเร็จ: ล็อกคำขอ
   assert.equal(row['สถานะ'], 'ส่งแล้ว');
   assert.ok(row['ส่งเมื่อ']);
   assert.equal(row['คุณสมบัติ (ผ่าน/ทั้งหมด)'], '6/6');
-  assert.equal(g.mails.length, 1);
-  assert.equal(g.mails[0].to, 'admin1@x.com,admin2@x.com');
-  assert.match(g.mails[0].subject, /ใบสมัครใหม่ QA70-A-0001/);
-  assert.match(g.mails[0].body, /วิสาหกิจชุมชนทดสอบ/);
-  assert.match(g.mails[0].body, /\nอีเมลผู้สมัคร: owner@example\.com\n/);
-  // ไม่ได้ตั้ง adminEmails = ไม่มีอีเมลเลย ใบสมัครยังส่งได้
+  assert.equal(g.mails.length, 2);
+  const [mine, admin] = g.mails, folder = g.ctx.findApp_(id).obj.folder;
+  assert.equal(mine.to, 'owner@example.com');
+  assert.match(mine.subject, /ยื่นใบสมัครเรียบร้อย QA70-A-0001/);
+  assert.match(mine.body, /วิสาหกิจชุมชนทดสอบ/);
+  // ผู้สมัครต้องไม่ได้ลิงก์ Google Drive ของโฟลเดอร์ไฟล์แนบ ทั้งฉบับข้อความล้วนและฉบับ HTML
+  assert.match(folder, /^https:\/\/drive\.google\.com\//);
+  assert.ok(!mine.body.includes(folder) && !mine.html.includes(folder), 'ไม่มีลิงก์โฟลเดอร์ในอีเมลถึงผู้สมัคร');
+  assert.doesNotMatch(mine.body + mine.html, /โฟลเดอร์ไฟล์|อีเมลผู้สมัคร|drive\.google|folders\//);
+  assert.equal(admin.to, 'admin1@x.com,admin2@x.com');
+  assert.match(admin.subject, /ใบสมัครใหม่ QA70-A-0001/);
+  assert.equal(admin.body, mine.body + '\n\nอีเมลผู้สมัคร: owner@example.com\nโฟลเดอร์ไฟล์: ' + folder);
+  // ไม่ได้ตั้ง adminEmails = ผู้สมัครยังได้อีเมลยืนยันฉบับเดียว
   const g2 = fresh();
   const second = fullAnnual(g2);
   g2.mails.length = 0;
   g2.call('apiSubmit', EMAIL, second.id, second.data);
-  assert.equal(g2.mails.length, 0);
+  assert.deepEqual(g2.mails.map((m) => m.to), ['owner@example.com']);
   // หลังส่งแก้ไขอะไรไม่ได้
   throws(() => g.call('apiSaveApp', EMAIL, id, data), /ส่งแล้ว/);
   throws(() => g.call('apiSubmit', EMAIL, id, data), /ส่งแล้ว/);
@@ -708,7 +715,7 @@ test('ส่งอีเมลหลังปลดล็อก (ไม่ถื
   g.setSetting('adminEmails', 'admin@x.com');
   const { id, data } = fullAnnual(g);
   g.call('apiSubmit', EMAIL, id, data);
-  assert.equal(g.mails.length, 1);
+  assert.equal(g.mails.length, 2);
   assert.ok(g.mails.every((m) => m.lockHeld === false));
 });
 

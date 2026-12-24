@@ -10,7 +10,7 @@ var MAX_FILE_BYTES = 10 * 1024 * 1024;
 var MAX_APPS_PER_EMAIL = 30; // เจ้าหน้าที่ช่วยกรอกแทนหลายรายได้ (KBS-148 เดิม 20)
 var MAX_DELETED_PER_EMAIL = 20; // แบบร่างที่ลบได้ต่ออีเมล กันสร้างแล้วลบวนจนแท็บใบสมัครยาวไม่จบ (KBS-131)
 var DELETED_MSG = 'ใบสมัครนี้ถูกลบแล้ว';
-var TERMS_VERSION = '2570-4'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
+var TERMS_VERSION = '2570-5'; // ฉบับของข้อกำหนดที่ผู้สมัครต้องยอมรับก่อนสร้างใบสมัคร ตรงกับ VERSION ใน js_terms.html (KBS-127)
 var MAX_FILES_PER_APP = 100; // กันพื้นที่ Drive ของบัญชีเจ้าของสคริปต์เต็ม (KBS-25) — ช่องแนบไฟล์มากสุด 36 ช่อง/ประเภท
 var MAX_FILES_PER_REQUEST = 30; // ไฟล์ที่แนบเพิ่มได้ต่อการขอเอกสาร 1 รอบ แยกจาก 100 ไฟล์แรก: ส่งแล้วลบไฟล์เดิมไม่ได้ ถ้านับรวมจะส่งเอกสารที่ขอไม่ได้เลย (KBS-94)
 var STORAGE_WARN_RATIO = 0.9; // ใช้พื้นที่รวมถึง 90% ของเพดาน → อีเมลเตือนผู้ดูแล 1 ครั้ง (KBS-36)
@@ -369,7 +369,7 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
     writeApp_(hit.row, obj);
     return { obj: obj, award: award, sum: sum };
   });
-  notifySubmitted_(res.obj, res.award, res.sum); // ส่งอีเมลหลังปลดล็อก · ถึงผู้ดูแลเท่านั้น ไม่ส่งถึงผู้สมัคร (KBS-162)
+  notifySubmitted_(res.obj, res.award, res.sum); // ส่งอีเมลหลังปลดล็อก · ยืนยันถึงผู้สมัคร และสำเนาถึงผู้ดูแล (KBS-164)
   notifyRegion_(res.obj, res.award);
   return { submittedAt: res.obj.submittedAt, updatedAt: res.obj.updatedAt, scoreLo: res.sum.lo, scoreHi: res.sum.hi };
 }
@@ -382,7 +382,7 @@ function sampleNamesOf_(obj, award) {
   return names.length ? names : [String(obj.productName || '').trim()].filter(String);
 }
 
-/** ส่วนของอีเมลถึงผู้ดูแลที่บอกสิ่งที่ผู้สมัครต้องส่ง (P, E — KBS-100 · A, B อย่างละ 1 ชิ้น — KBS-144, KBS-146) */
+/** ส่วนของอีเมลยืนยันที่บอกให้ส่งผลิตภัณฑ์ (P, E — KBS-100 · A, B อย่างละ 1 ชิ้น — KBS-144, KBS-146) */
 function sampleMailLines_(obj, award) {
   if (!award.samples) return [];
   var due = thaiDateText_(getSetting_('sampleDueDate', '')), names = sampleNamesOf_(obj, award);
@@ -398,7 +398,7 @@ function sampleMailLines_(obj, award) {
   ];
 }
 
-/** ส่วนของอีเมลถึงผู้ดูแลที่บอกให้ผู้สมัครแจ้ง สสจ. (KBS-140) */
+/** ส่วนของอีเมลยืนยันที่บอกให้แจ้ง สสจ. (KBS-140) */
 function phoMailLines_(obj) {
   var text = qaPhoNotice(qaProvinceOf_(obj.province) || '');
   return text ? ['', 'สิ่งที่ต้องทำต่อ: แจ้งสำนักงานสาธารณสุขจังหวัด', text] : [];
@@ -410,12 +410,11 @@ function adminEmails_() {
 }
 
 /**
- * แจ้งผู้ดูแล (adminEmails) ว่ามีใบสมัครใหม่ พร้อมสิ่งที่ผู้สมัครต้องทำต่อ
- * ไม่ส่งอีเมลยืนยันถึงผู้สมัครแล้ว (KBS-162): ผู้สมัครเห็นเลขคำขอและสิ่งที่ต้องทำต่อที่หน้าใบสมัครหลังกดส่ง
+ * อีเมลหลังส่งใบสมัคร: ยืนยันถึงผู้สมัคร และสำเนาถึงผู้ดูแล (adminEmails)
+ * ลิงก์โฟลเดอร์ไฟล์แนบใน Google Drive และอีเมลผู้สมัคร อยู่ในฉบับถึงผู้ดูแลเท่านั้น
+ * ห้ามใส่ลิงก์ Google Drive ในฉบับถึงผู้สมัคร (KBS-164 · KBS-162 เคยเลิกส่งฉบับนี้ แล้วกลับมาส่งตามเดิม)
  */
 function notifySubmitted_(obj, award, sum) {
-  var admins = adminEmails_();
-  if (!admins.length) return;
   var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด');
   var score = sum.lo === sum.hi ? String(sum.lo) : sum.lo + '–' + sum.hi;
   var body = [
@@ -429,17 +428,23 @@ function notifySubmitted_(obj, award, sum) {
     'จำนวนไฟล์แนบ: ' + obj.fileCount,
     '',
     'คะแนนข้างต้นเป็นการประเมินตนเองเบื้องต้น คณะทำงานจะตรวจสอบหลักฐานและพิจารณาคะแนนจริงอีกครั้ง'
-  ].concat(phoMailLines_(obj), sampleMailLines_(obj, award), [
-    '',
-    'อีเมลผู้สมัคร: ' + obj.email,
-    'โฟลเดอร์ไฟล์: ' + (obj.folder || '-'),
+  ].concat(phoMailLines_(obj), sampleMailLines_(obj, award), mailContactLines_(), [
     '',
     title + ' — ' + getSetting_('orgName', '')
   ]).join('\n');
   try {
-    sendMail_(admins.join(','), '[' + title + '] ใบสมัครใหม่ ' + obj.id + ' — ' + obj.name, body);
+    sendMail_(obj.email, '[' + title + '] ยื่นใบสมัครเรียบร้อย ' + obj.id + (award.samples ? ' — โปรดส่งผลิตภัณฑ์ ' + qaSampleQty(award, sampleNamesOf_(obj, award).length) : ''), body);
   } catch (err) {
-    console.warn('send admin mail failed: ' + err);
+    console.warn('send applicant mail failed: ' + err);
+  }
+  var admins = adminEmails_();
+  if (admins.length) {
+    try {
+      sendMail_(admins.join(','), '[' + title + '] ใบสมัครใหม่ ' + obj.id + ' — ' + obj.name,
+        body + '\n\nอีเมลผู้สมัคร: ' + obj.email + '\nโฟลเดอร์ไฟล์: ' + (obj.folder || '-'));
+    } catch (err2) {
+      console.warn('send admin mail failed: ' + err2);
+    }
   }
 }
 
@@ -453,7 +458,7 @@ function notifyRegion_(obj, award) {
     var province = qaProvinceOf_(obj.province), region = qaRegionOf_(province), from = openDateMs_();
     if (!region || !from || Date.now() < from) return;
     var to = regionStaff_(region);
-    // โควตาเหลือน้อย → เก็บไว้ให้รหัสเข้าสู่ระบบของผู้สมัคร กรรมการยังเห็นคำขอในระบบ
+    // โควตาเหลือน้อย → เก็บไว้ให้รหัสและอีเมลยืนยันของผู้สมัคร กรรมการยังเห็นคำขอในระบบ
     if (!to.length || MailApp.getRemainingDailyQuota() < AP_MIN_MAIL_QUOTA + to.length) return;
     var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด'), url = String(getSetting_('staffUrl', '') || '').trim();
     var body = [
