@@ -113,7 +113,8 @@ var Landing = (function () {
   /** ตัวอย่างเอกสารจากแท็บตั้งค่า (KBS-152): เปิดดูในแท็บใหม่ · ไม่มีลิงก์ = ไม่แสดงหัวข้อ */
   function sampleDocs() {
     var docs = B.sampleDocs || {};
-    var rows = Object.keys(docs).map(function (kind) {
+    // เรียงคีย์เอง: ข้อมูลที่มาทาง google.script.run หลังเข้าสู่ระบบไม่รักษาลำดับคีย์ (KBS-157)
+    var rows = Object.keys(docs).sort().map(function (kind) {
       var doc = docs[kind];
       return '<li><span>' + esc(doc.title) + (doc.note ? '<span class="dl-note">' + esc(doc.note) + '</span>' : '') + '</span>' +
         '<a href="' + esc(doc.url) + '" rel="noopener noreferrer" data-sample="' + esc(kind) + '" aria-label="เปิดดู' + esc(doc.title) + ' (เปิดแท็บใหม่)">' +
