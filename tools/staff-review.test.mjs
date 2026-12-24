@@ -136,9 +136,9 @@ test('มอบหมายให้ผู้ดูแลเป็นกรร�
   staff.push(['admin2@example.com', 'ทดสอบ ผู้ดูแล สอง', 'ผู้ดูแล', '6', 'TRUE', '']);
   const free = SENT.filter((m) => m.id !== a[0].id && m.id !== p[0].id), six = free.find(inRegion(g, 6)), one = free.find(inRegion(g, 1));
   const r2 = g.call('apiAssign', admin, [{ id: six.id, from: '' }, { id: one.id, from: '' }], 'admin2@example.com', '');
-  assert.deepEqual(r2.skipped, [{ id: one.id, reason: 'กรรมการคนนี้ไม่ได้ดูแลเขตสุขภาพที่ 1' }], 'ระบุเขตที่ดูแลไว้ ใช้กติกาเดียวกับกรรมการ');
+  assert.deepEqual([r2.assigned, r2.skipped], [2, []], 'ผู้ดูแลมอบหมายข้ามเขตได้ (KBS-171) กติกาเดียวกับกรรมการ');
   staff.at(-1)[4] = 'FALSE';
-  assert.deepEqual([person('admin2@example.com').active, person('admin2@example.com').load], [false, 1]);
+  assert.deepEqual([person('admin2@example.com').active, person('admin2@example.com').load], [false, 2]);
 });
 
 test('เปลี่ยนกรรมการของคำขอที่ส่งผลแล้ว (KBS-83): ต้องยืนยันและใส่เหตุผล · ผลกับความเห็นเดิมเก็บในประวัติ · คนใหม่เริ่มใหม่', async () => {
@@ -204,18 +204,25 @@ test('โฟลเดอร์รวมของทุกคำขอ (KBS-83): 
   assert.deepEqual(g.call('apiDriveRoot', admin), { id: '' });
 });
 
-test('มอบหมาย: กรรมการต้องดูแลเขตสุขภาพของคำขอ (ว่าง = ทุกเขต) · ร่าง/ไม่มีคำขอ/กรรมการปิดใช้งาน ถูกปฏิเสธ', async () => {
+test('มอบหมาย: ผู้ดูแลมอบหมายข้ามเขตได้ อีเมลบอกว่าเป็นคำขอนอกเขต (KBS-171) · ร่าง/ไม่มีคำขอ/กรรมการปิดใช้งาน ถูกปฏิเสธ', async () => {
   const g = await staffGas();
   const admin = login(g, 'admin@example.com');
   const a = SENT.filter(inRegion(g, 1, 11)), far = SENT.filter(inRegion(g, 5));
   assert.ok(a.length > 2 && far.length > 1, 'ข้อมูลทดสอบต้องมีคำขอในเขต 1, 11 และ 5');
   setApp(g, far[1].id, 'จังหวัด', 'ไม่มีจังหวัดนี้');
-  let r = g.call('apiAssign', admin, [...pick(a, 2), ...pick(far, 2)], 'area@example.com', '');
-  assert.equal(r.assigned, 2);
-  assert.deepEqual(r.skipped, [{ id: far[0].id, reason: 'กรรมการคนนี้ไม่ได้ดูแลเขตสุขภาพที่ 5' },
-    { id: far[1].id, reason: 'ไม่รู้เขตสุขภาพของคำขอนี้ เลือกคนที่ดูแลทุกเขต' }]);
-  r = g.call('apiAssign', admin, [...pick(far, 2), { id: DRAFT[0].id, from: '' }, { id: 'QA70-A-9999', from: '' }], 'any@example.com', '');
-  assert.equal(r.assigned, 2, 'ไม่ระบุเขต = รับได้ทุกเขต');
+  const sent = mailed(g, () => g.call('apiAssign', admin, [...pick(a, 2), ...pick(far, 2)], 'area@example.com', ''));
+  let r = sent.r;
+  assert.deepEqual([r.assigned, r.skipped, r.mailed], [4, [], true], 'คนที่ระบุเขตอื่นรับคำขอข้ามเขตได้เมื่อผู้ดูแลมอบหมาย');
+  assert.deepEqual(sent.mails.map((m) => m.to), ['area@example.com'], 'กรรมการนอกเขตได้อีเมลแจ้ง');
+  const line = (id) => sent.mails[0].body.split('\n').find((x) => x.includes(id));
+  assert.match(line(far[0].id), /\(นอกเขตที่คุณดูแล · เขตสุขภาพที่ 5\)$/);
+  assert.match(line(far[1].id), /\(นอกเขตที่คุณดูแล · ไม่รู้เขตสุขภาพ\)$/);
+  assert.doesNotMatch(line(a[0].id), /นอกเขต/);
+  const free = SENT.filter((m) => ![a[0].id, a[1].id, far[0].id, far[1].id].includes(m.id)).slice(0, 1);
+  const any = mailed(g, () => g.call('apiAssign', admin, [...pick(free, 1), { id: DRAFT[0].id, from: '' }, { id: 'QA70-A-9999', from: '' }], 'any@example.com', ''));
+  r = any.r;
+  assert.equal(r.assigned, 1, 'ไม่ระบุเขต = รับได้ทุกเขต');
+  assert.doesNotMatch(any.mails[0].body, /นอกเขต/, 'คนที่ดูแลทุกเขตไม่ถือว่านอกเขต');
   assert.deepEqual(r.skipped.map((s) => s.reason), ['ยังไม่ได้ส่งใบสมัคร', 'ไม่พบคำขอ']);
   throws(() => g.call('apiAssign', admin, pick(a.slice(2), 1), 'off@example.com', ''), /ไม่พบกรรมการ|ปิดใช้งาน/);
   throws(() => g.call('apiAssign', admin, pick(a.slice(2), 1), 'viewer@example.com', ''), /ไม่พบกรรมการ/);
@@ -224,11 +231,11 @@ test('มอบหมาย: กรรมการต้องดูแลเข
   throws(() => g.call('apiAssign', login(g, 'reviewer@example.com'), pick(a.slice(2), 1), 'reviewer@example.com', ''), /ไม่มีสิทธิ์/);
 
   const tab = rows(g, 'การให้คะแนน');
-  assert.equal(tab.length, 4);
+  assert.equal(tab.length, 5);
   const st = col(g, 'การให้คะแนน', 'สถานะ'), by = col(g, 'การให้คะแนน', 'มอบหมายโดย');
   assert.ok(tab.every((row) => row[st] === 'ยังไม่เริ่ม' && row[by] === 'admin@example.com'));
   const log = rows(g, 'ประวัติการให้คะแนน');
-  assert.equal(log.length, 4, 'บันทึกประวัติทุกการมอบหมาย');
+  assert.equal(log.length, 5, 'บันทึกประวัติทุกการมอบหมาย');
   assert.deepEqual(log[0].slice(1, 7), ['admin@example.com', 'ผู้ดูแล', a[0].id, 'กรรมการ', '', 'area@example.com']);
 
   const list = g.call('apiAssignList', admin);
@@ -236,7 +243,7 @@ test('มอบหมาย: กรรมการต้องดูแลเข
   assert.equal(mine.reviewer, 'area@example.com');
   assert.equal(mine.status, 'todo');
   assert.equal(mine.assignedAt, END_DAY);
-  assert.equal(list.reviewers.find((x) => x.email === 'area@example.com').load, 2);
+  assert.equal(list.reviewers.find((x) => x.email === 'area@example.com').load, 4);
 });
 
 test('เปลี่ยนกรรมการ: ต้องตรงกับที่ผู้ดูแลเห็น (กันมอบหมายทับกัน) · กำลังให้คะแนนต้องใส่เหตุผล · ส่งผลแล้วเปลี่ยนไม่ได้', async () => {
@@ -412,7 +419,7 @@ test('งานของฉัน: กรรมการเห็นเฉพา
   const rev = login(g, 'reviewer@example.com');
   let r = g.call('apiMyWork', rev);
   assert.deepEqual(r.items.map((x) => x.id).sort(), [a[0].id, a[1].id, b[0].id].sort());
-  const allowed = ['id', 'award', 'product', 'status', 'name', 'productName', 'self', 'by', 'assignedAt', 'startedAt', 'submittedAt', 'checked', 'total'];
+  const allowed = ['id', 'award', 'product', 'status', 'name', 'productName', 'score', 'by', 'assignedAt', 'startedAt', 'submittedAt', 'checked', 'total'];
   for (const it of r.items) assert.deepEqual(Object.keys(it).sort(), allowed.slice().sort());
   const sent = JSON.stringify(r);
   for (const v of applicantValues(g, CONTACT)) assert.equal(sent.includes(v), false, 'ข้อมูลติดต่อผู้สมัครหลุด: ' + v);
@@ -420,7 +427,7 @@ test('งานของฉัน: กรรมการเห็นเฉพา
   const it = r.items.find((x) => x.id === a[0].id);
   const sheetRow = g.sheets.get('ใบสมัคร').objects().find((x) => x['เลขคำขอ'] === a[0].id);
   assert.deepEqual([it.name, it.productName, it.by], [String(sheetRow['ชื่อสถานประกอบการ']), String(sheetRow['ผลิตภัณฑ์']), 'ทดสอบ กรรมการ']);
-  assert.deepEqual(it.self, { lo: Number(sheetRow['คะแนนประเมินตนเอง (ต่ำสุด)']), hi: Number(sheetRow['คะแนนประเมินตนเอง (สูงสุด)']) });
+  assert.deepEqual(it.score, { lo: Number(sheetRow['คะแนนประเมินตนเอง (ต่ำสุด)']), hi: Number(sheetRow['คะแนนประเมินตนเอง (สูงสุด)']) }, 'ยังไม่ให้คะแนน = ที่ผู้สมัครประเมิน (KBS-171)');
   assert.equal(it.status, 'todo');
   assert.equal(it.award, 'A');
   assert.equal(it.checked, 0);

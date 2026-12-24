@@ -96,6 +96,53 @@ function reviewItemScore_(item, v, productType) {
   return { score: 0, disqualify: false };
 }
 
+/**
+ * คะแนนรวมล่าสุดของคำขอ (KBS-171) → {lo, hi}: ข้อที่กรรมการให้แล้วใช้คะแนนนั้น
+ * ข้อที่ยังไม่ยืนยันนับตามที่ผู้สมัครประเมินตนเอง (เป็นช่วงได้) — สูตรเดียวกับ itemRange ใน s_score.html
+ * self() → คะแนนประเมินตนเองรายข้อ (reviewSelf_) เรียกเมื่อมีข้อที่ยังไม่ให้คะแนนเท่านั้น
+ */
+function reviewShownTotal_(award, items, productType, self) {
+  var lo = 0, hi = 0, mine = null;
+  award.sections.forEach(function (s) {
+    s.items.forEach(function (it) {
+      if (it.type === 'gate') return;
+      var v = items[it.id];
+      if (v) {
+        var sc = reviewItemScore_(it, v, productType).score;
+        lo += sc; hi += sc;
+        return;
+      }
+      mine = mine || self();
+      var m = mine[it.id] || {};
+      lo += Number(m.lo) || 0;
+      hi += Number(m.hi) || 0;
+    });
+  });
+  return { lo: round1_(lo), hi: round1_(hi) };
+}
+
+/**
+ * คะแนนรวมที่แสดงใน "งานของฉัน" (KBS-171): a = คำขอจาก submittedApps_ · o = แถวการให้คะแนน
+ * ยังไม่ให้คะแนนข้อใด = ที่ผู้สมัครประเมิน (คอลัมน์ในแท็บใบสมัคร ไม่ต้องอ่าน JSON)
+ * ให้ครบแล้วคิดจากคะแนนรายข้อ · ให้แล้วบางข้อจึงอ่าน JSON ของใบนั้น 1 ใบ · อ่านไม่ออก = null ไม่เดา
+ */
+function reviewListScore_(a, o) {
+  var raw = o ? String(cellValue_(o.items) || '').trim() : '';
+  if (!raw) return a.self;
+  var items = readJson_(raw), award = QA_AWARDS[awardIdOf_(a.award)];
+  if (!items || typeof items !== 'object' || Array.isArray(items) || !award) return null;
+  try {
+    return reviewShownTotal_(award, items, a.product, function () {
+      var found = findApp_(a.id), data = found && readJson_(found.obj.json);
+      if (!data || typeof data !== 'object') throw new Error('อ่านใบสมัครไม่ได้');
+      return reviewSelf_(award, data, {}, found.obj.submittedAt); // ข้อคุณสมบัติไม่มีคะแนน จึงไม่ต้องอ่านแท็บไฟล์แนบ
+    });
+  } catch (e) {
+    console.warn('list score ' + a.id + ': ' + e);
+    return null;
+  }
+}
+
 /** เส้นคะแนนได้รางวัล (D5) จากแท็บตั้งค่า: passScore (A/P/E, ค่าเริ่มต้น 70) · passScoreB (B, ค่าเริ่มต้น 80) */
 function reviewThreshold_(code) {
   var key = code === 'B' ? 'passScoreB' : 'passScore', def = code === 'B' ? 80 : 70;
@@ -456,8 +503,9 @@ function reviewFileOut_(ax, fileId) {
 }
 
 /**
- * บันทึกคะแนน (ร่างอัตโนมัติ) — patch: {items: {id: ค่า | null}, comment?, reasons?: {id|'comment': เหตุผล}}
+ * บันทึกคะแนน (ร่างอัตโนมัติ) — patch: {items: {id: ค่า | null}, comment?, reasons?: {id|'comment': เหตุผล}, asSelf?}
  * ผู้ดูแลแก้: ทุกข้อที่เปลี่ยนต้องมี reasons[id] → เก็บค่าเดิม/ค่าใหม่ในประวัติ
+ * asSelf = true: กรรมการกดส่งแล้วตอบว่ายืนยันข้อที่เหลือตามผู้สมัคร (KBS-171) → เก็บเป็นคะแนนกรรมการตามปกติ และลงประวัติว่ายืนยันข้อใด
  */
 function apiReviewSave(token, appId, patch, base) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) || (patch.items !== undefined && (!patch.items || typeof patch.items !== 'object' || Array.isArray(patch.items)))) {
@@ -526,6 +574,8 @@ function apiReviewSave(token, appId, patch, base) {
         adminItems.splice(i, 1);
       });
       o.adminItems = adminItems.join(', ');
+      var confirmed = patch.asSelf === true ? changes.filter(function (c) { return c.id !== 'comment'; }).map(function (c) { return c.id; }) : [];
+      if (confirmed.length) reviewLog_(ax.tabs.log, ax.me, ax.id, REVIEW_AS_SELF, '', confirmed.join(', '), '');
     }
     if (!isAdmin && st === 'todo' && changes.length) { o.status = REVIEW_STATUS.doing; o.startedAt = now; }
     if (changes.length) o.updatedAt = now;

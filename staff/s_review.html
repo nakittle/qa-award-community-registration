@@ -1,7 +1,7 @@
 <script>
 /* ===== ระยะ 2.1 (KBS-47): ผู้ดูแลมอบหมายงาน + กรรมการดูงานของฉัน (แผนหัวข้อ 5, 8.4)
    ไม่มีข้อมูลติดต่อผู้สมัคร · ผู้ดูแลเห็นชื่อสถานประกอบการและผลิตภัณฑ์ของทุกคำขอ (KBS-83)
-   งานของฉันเห็นชื่อและคะแนนที่ผู้สมัครประเมินตนเอง เฉพาะคำขอของตัวเองและของเขตที่ตัวเองดูแล (KBS-169) ===== */
+   งานของฉันเห็นชื่อ เฉพาะคำขอของตัวเองและของเขตที่ตัวเองดูแล (KBS-169) · คะแนนรวม = คะแนนล่าสุดของกรรมการ ข้อที่ยังไม่ยืนยันนับตามผู้สมัคร (KBS-171) ===== */
 var Review = (function () {
   var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B;
   var AWARD_CHIP = { A: 'ประจำปี', B: 'Best of the best', P: 'เศรษฐกิจฐานราก', E: 'ส่งออก' };
@@ -116,14 +116,15 @@ var Review = (function () {
       return opt(r.email, (r.name || r.email) + (r.role === 'admin' ? ' (ผู้ดูแล)' : '') + (r.active ? '' : ' (ไม่ใช้งาน)'), cur);
     }).join('');
   }
-  /** คนที่มอบหมายคำขอ apps ให้ได้ (ดูแลเขตของทุกคำขอที่เลือก) แยกกลุ่มกรรมการ/ผู้ดูแล · busy = อีเมลคนที่ดูแลอยู่แล้ว (เลือกซ้ำไม่ได้) */
+  /** คนที่มอบหมายคำขอ apps ให้ได้ แยกกลุ่มกรรมการ/ผู้ดูแล · คนที่ไม่ได้ดูแลเขตของคำขอเลือกได้ มีคำว่า "นอกเขตของคำขอ" กำกับ (KBS-171) · busy = อีเมลคนที่ดูแลอยู่แล้ว (เลือกซ้ำไม่ได้) */
   function assignOptions(apps, cur, busy) {
     var me = Staff.S.me && Staff.S.me.email;
     return opt('', '— เลือกกรรมการ —', cur) + [['reviewer', 'กรรมการ'], ['admin', 'ผู้ดูแล']].map(function (g) {
       var list = A.data.reviewers.filter(function (r) { return r.role === g[0]; });
       return !list.length ? '' : '<optgroup label="' + g[1] + '">' + list.map(function (r) {
-        var ok = r.active && r.email !== busy && (!r.regions.length || apps.every(function (a) { return r.regions.indexOf(a.region) >= 0; }));
-        return opt(r.email, (r.name || r.email) + (r.email === me ? ' (คุณ)' : '') + ' · ' + (r.regions.length ? 'เขต ' + r.regions.join(', ') : 'ทุกเขต') + ' · งาน ' + r.load +
+        var ok = r.active && r.email !== busy;
+        var away = r.regions.length > 0 && !apps.every(function (a) { return r.regions.indexOf(a.region) >= 0; });
+        return opt(r.email, (r.name || r.email) + (r.email === me ? ' (คุณ)' : '') + ' · ' + (r.regions.length ? 'เขต ' + r.regions.join(', ') : 'ทุกเขต') + ' · งาน ' + r.load + (away ? ' · นอกเขตของคำขอ' : '') +
           (apps.some(function (a) { return withdrew(a, r.email); }) ? ' · เคยขอถอนตัว' : '') + (r.active ? '' : ' · ไม่ใช้งาน') + (r.email === busy ? ' · ดูแลอยู่แล้ว' : ''), cur, !ok);
       }).join('') + '</optgroup>';
     }).join('');
@@ -400,8 +401,8 @@ var Review = (function () {
       return opt(m.key, (m.me ? 'รับเอง' : m.name) + ' · งาน ' + m.load, cur, !regions.every(function (r) { return m.regions.indexOf(r) >= 0; }));
     }).join('');
   }
-  /** คะแนนรวมที่ผู้สมัครประเมินตนเอง (เป็นช่วงได้) · ช่องว่างหรืออ่านไม่ได้ = ขีด ไม่ใช่ 0 (KBS-169) */
-  function selfText(s) { return s ? (s.lo === s.hi ? fmt.n(s.lo) : fmt.n(s.lo) + '–' + fmt.n(s.hi)) : '—'; }
+  /** คะแนนรวมล่าสุด (KBS-171): ข้อที่กรรมการให้แล้วใช้คะแนนนั้น ข้อที่ยังไม่ยืนยันนับตามผู้สมัคร จึงเป็นช่วงได้ · อ่านไม่ได้ = ขีด ไม่ใช่ 0 */
+  function scoreText(s) { return s ? (s.lo === s.hi ? fmt.n(s.lo) : fmt.n(s.lo) + '–' + fmt.n(s.hi)) : '—'; }
   function mateName(key) { return W.data.region.mates.filter(function (m) { return m.key === key; }).map(function (m) { return m.me ? 'คุณ' : m.name; })[0] || ''; }
   function poolBody() {
     var r = W.data.region;
@@ -413,13 +414,13 @@ var Review = (function () {
       (r.pool.length ? '<div class="scroll table-scroll" role="region" tabindex="0" aria-labelledby="w-pool-h"><table class="s-tbl r-tbl data-table compact"><caption class="sr">คำขอที่รอแบ่งงานในเขต</caption><thead><tr>' +
         '<th class="r-ck" scope="col"><label><input type="checkbox" id="w-all"' + (all ? ' checked' : '') + ' aria-label="เลือกทั้งหมด (' + fmt.n(r.pool.length) + ' รายการ)"></label></th>' +
         '<th scope="col">เลขคำขอ</th><th scope="col">สถานประกอบการ / ผลิตภัณฑ์</th><th scope="col">ประเภทผลิตภัณฑ์</th><th scope="col">จังหวัด</th>' + (many ? '<th scope="col">เขตสุขภาพ</th>' : '') +
-        '<th class="n" scope="col">คะแนนรวม (ผู้สมัครประเมิน)</th><th class="n" scope="col">ส่งเมื่อ</th></tr></thead><tbody>' +
+        '<th class="n" scope="col">คะแนนรวม</th><th class="n" scope="col">ส่งเมื่อ</th></tr></thead><tbody>' +
         r.pool.map(function (a) {
           return '<tr' + (W.sel[a.id] ? ' class="sel"' : '') + '><td class="r-ck"><label><input type="checkbox" data-wpick="' + esc(a.id) + '"' + (W.sel[a.id] ? ' checked' : '') + ' aria-label="เลือก ' + esc(a.id) + '"></label></td>' +
             '<th scope="row"><b class="r-id tnum">' + esc(a.id) + '</b>' + awardCell(a.award) + '</th>' +
             '<td class="r-name">' + orNone(a.name) + '<small class="p-sub">' + orNone(a.productName) + '</small></td>' +
             '<td>' + esc(productLabel[a.product] || a.product) + '</td><td>' + orNone(a.province) + '</td>' +
-            (many ? '<td>' + orNone(regionText(a)) + '</td>' : '') + '<td class="n tnum">' + selfText(a.self) + '</td><td class="n">' + esc(fmt.date(a.sent)) + '</td></tr>';
+            (many ? '<td>' + orNone(regionText(a)) + '</td>' : '') + '<td class="n tnum">' + scoreText(a.score) + '</td><td class="n">' + esc(fmt.date(a.sent)) + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '') + '</section><div id="r-bar-slot">' + poolBar() + '</div>';
   }
   function poolBar() {
@@ -550,7 +551,7 @@ var Review = (function () {
           (it.submittedAt ? ' · ส่งผล ' + esc(fmt.date(it.submittedAt)) : '') + '</div>' +
           '<div class="r-sub r-by">ผู้รับมอบหมาย <b>' + esc(by || 'คุณ') + '</b>' + (!it.other && by ? ' (คุณ)' : '') + '</div>' +
           (it.other ? '' : '<div class="r-due"' + (i ? '' : ' id="r-due"') + '>' + due + '</div>') + '</div>' +
-          '<div class="r-score"><span>คะแนนรวม <small>ผู้สมัครประเมิน</small></span><b class="tnum">' + selfText(it.self) + '</b></div>' +
+          '<div class="r-score"><span>คะแนนรวม</span><b class="tnum">' + scoreText(it.score) + '</b></div>' +
           '<div class="r-item-act">' + (it.other && !admin ? '' : '<button class="btn ' + (it.other ? 'btn-outline' : 'btn-primary') + '" type="button" data-open="' + esc(it.id) + '">' + esc(it.other ? 'ดูคำขอ' : act[it.status] || 'เปิด') + Staff.icon('chevron-right', 16) + '</button>') +
           (it.pass ? '<button class="btn btn-ghost" type="button" data-pass="' + esc(it.id) + '" aria-label="ส่งต่อคำขอ ' + esc(it.id) + ' ให้คนในเขต">ส่งต่อให้คนในเขต</button>' : '') + '</div></li>';
       }).join('') + '</ul>' : '<div class="s-empty">ไม่มีรายการในสถานะนี้</div>') + '</section>';

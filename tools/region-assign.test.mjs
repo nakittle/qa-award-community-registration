@@ -145,7 +145,7 @@ test('เขตมีกรรมการหลายคน: ทุกคนเ
   assert.deepEqual(w.region.pool.map((x) => x.id).sort(), ids);
   assert.deepEqual(w.region.regions, [TOP[0]]);
   assert.deepEqual(w.region.mates.map((m) => [m.name, m.me]), [['เอ', true], ['บี', false]], 'เห็นเฉพาะคนในเขตเดียวกัน');
-  assert.deepEqual(Object.keys(w.region.pool[0]).sort(), ['award', 'id', 'name', 'product', 'productName', 'province', 'region', 'self', 'sent']);
+  assert.deepEqual(Object.keys(w.region.pool[0]).sort(), ['award', 'id', 'name', 'product', 'productName', 'province', 'region', 'score', 'sent']);
   assert.doesNotMatch(JSON.stringify(w), /@/, 'ไม่ส่งอีเมลเพื่อนร่วมเขต');
   assert.deepEqual(g.call('apiMyWork', b).region.pool.map((x) => x.id).sort(), idsOf(g, TOP[0], TOP[1]), 'ดูแลสองเขตเห็นทั้งสองเขต');
 
@@ -171,9 +171,9 @@ test('งานของเขตเห็นตลอดแม้มอบใ�
   const sheet = g.sheets.get('ใบสมัคร'), row = (id) => sheet.objects().find((x) => x['เลขคำขอ'] === id);
   const want = (id) => {
     const r = row(id);
-    return { name: String(r['ชื่อสถานประกอบการ']), productName: String(r['ผลิตภัณฑ์']), self: { lo: Number(r['คะแนนประเมินตนเอง (ต่ำสุด)']), hi: Number(r['คะแนนประเมินตนเอง (สูงสุด)']) } };
+    return { name: String(r['ชื่อสถานประกอบการ']), productName: String(r['ผลิตภัณฑ์']), score: { lo: Number(r['คะแนนประเมินตนเอง (ต่ำสุด)']), hi: Number(r['คะแนนประเมินตนเอง (สูงสุด)']) } };
   };
-  const pick = (x) => ({ name: x.name, productName: x.productName, self: x.self });
+  const pick = (x) => ({ name: x.name, productName: x.productName, score: x.score });
   const w = g.call('apiMyWork', a);
   assert.ok(want(ids[0]).name && want(ids[0]).productName, 'seed ต้องมีชื่อสถานประกอบการและผลิตภัณฑ์');
   assert.deepEqual(pick(w.region.pool.find((x) => x.id === ids[0])), want(ids[0]), 'รอแบ่งงาน: ชื่อและคะแนนที่ผู้สมัครประเมิน');
@@ -186,30 +186,39 @@ test('งานของเขตเห็นตลอดแม้มอบใ�
   assert.deepEqual(pick(wa.items[0]), want(ids[0]));
   assert.deepEqual(wa.others.map((x) => [x.id, x.by, x.status]), [[ids[1], 'บี', 'todo']], 'งานที่มอบให้คนอื่นในเขตยังเห็น พร้อมชื่อคนทำ');
   assert.deepEqual(pick(wa.others[0]), want(ids[1]));
-  assert.deepEqual(Object.keys(wa.others[0]).sort(), ['assignedAt', 'award', 'by', 'id', 'name', 'product', 'productName', 'self', 'status', 'submittedAt']);
+  assert.deepEqual(Object.keys(wa.others[0]).sort(), ['assignedAt', 'award', 'by', 'id', 'name', 'product', 'productName', 'score', 'status', 'submittedAt']);
   assert.deepEqual(wb.others.map((x) => [x.id, x.by]), [[ids[0], 'เอ']]);
   assert.doesNotMatch(JSON.stringify(wa), /@/, 'ไม่ส่งอีเมลของใคร');
   throws(() => g.call('apiReviewOpen', a, ids[1]), /ไม่ได้รับมอบหมายให้คุณ/); // เห็นว่าใครทำ แต่เปิดให้คะแนนแทนไม่ได้
-  assert.deepEqual(g.call('apiReviewOpen', a, ids[0]).app.self, want(ids[0]).self, 'หน้าให้คะแนนได้คะแนนรวมที่ผู้สมัครประเมิน');
+  assert.deepEqual(g.call('apiReviewOpen', a, ids[0]).app.self, want(ids[0]).score, 'หน้าให้คะแนนได้คะแนนรวมที่ผู้สมัครประเมิน');
 
   // บีเริ่มให้คะแนน → เอเห็นสถานะเปลี่ยน
   const open = g.call('apiReviewOpen', b, ids[1]), first = open.criteria.sections[0].items[0].id;
   g.call('apiReviewSave', b, ids[1], { items: { [first]: { pass: true } } }, open.review.updatedAt);
-  assert.equal(g.call('apiMyWork', a).others[0].status, 'doing');
+  const seen = g.call('apiMyWork', a).others[0];
+  assert.equal(seen.status, 'doing');
+  assert.deepEqual(seen.score, want(ids[1]).score, 'คะแนนรวมล่าสุดของงานคนอื่น: ข้อคุณสมบัติไม่มีคะแนน จึงยังเท่าที่ผู้สมัครประเมิน (KBS-171)');
 
   // คนเขตอื่นไม่เห็นงานของเขตนี้ · คนที่ถูกลบจากรายชื่อยังบอกได้ว่ามีคนถืออยู่
   const wc = g.call('apiMyWork', c);
   assert.ok(wc.items.length > 0 && wc.items.every((x) => x.by === 'ซี' && x.name !== undefined));
   assert.deepEqual(wc.others, []);
+  // ผู้ดูแลมอบหมายคำขอของเขตนี้ให้คนนอกเขต (KBS-171): คนในเขตยังเห็นว่าใครถืออยู่
+  const adm = login(g, 'admin@example.com');
+  const far = g.call('apiAssign', adm, [{ id: ids[2], from: '' }], CCC, '');
+  assert.deepEqual([far.assigned, far.mailed], [1, true]);
+  assert.match(g.mails.at(-1).body, new RegExp(ids[2] + '.*นอกเขตที่คุณดูแล · เขตสุขภาพที่ ' + TOP[0]));
+  assert.ok(g.call('apiMyWork', c).items.some((x) => x.id === ids[2]), 'คนนอกเขตเห็นงานที่ได้รับ');
+  assert.deepEqual(g.call('apiMyWork', a).others.map((x) => [x.id, x.by]).sort(), [[ids[1], 'บี'], [ids[2], 'ซี']].sort());
   const staff = g.sheets.get('เจ้าหน้าที่');
   staff.rows.splice(staff.rows.findIndex((r) => r[0] === BBB), 1);
   const gone = g.call('apiMyWork', a).others;
-  assert.deepEqual(gone.map((x) => [x.id, x.by]), [[ids[1], 'เจ้าหน้าที่ที่ไม่อยู่ในรายชื่อ']]);
+  assert.deepEqual(gone.map((x) => [x.id, x.by]).sort(), [[ids[1], 'เจ้าหน้าที่ที่ไม่อยู่ในรายชื่อ'], [ids[2], 'ซี']].sort());
 
   // อ่านคะแนนไม่ได้ = null ไม่ใช่ 0 · ไม่ตั้งวันเปิดรับ = ไม่จัดตามเขต
   const at = sheet.rows.findIndex((r) => r[0] === ids[0]), lo = sheet.rows[0].indexOf('คะแนนประเมินตนเอง (ต่ำสุด)');
   sheet.rows[at][lo] = 'abc';
-  assert.equal(g.call('apiMyWork', a).items.find((x) => x.id === ids[0]).self, null);
+  assert.equal(g.call('apiMyWork', a).items.find((x) => x.id === ids[0]).score, null);
   g.setSetting('openDate', '');
   assert.deepEqual(g.call('apiMyWork', a).others, []);
 });
