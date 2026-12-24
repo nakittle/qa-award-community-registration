@@ -90,8 +90,8 @@ var Form = (function () {
         milestone('current', 'search', 'กำลังตรวจเอกสาร')) +
       (done ? milestone('done', 'check-circle', 'เสร็จสิ้น', '<p>คณะทำงานพิจารณาเสร็จแล้ว รอประกาศผลอย่างเป็นทางการ</p>') :
         milestone('pending', 'clock', 'รอการพิจารณาเสร็จสิ้น')) + '</ol>' +
-      (summaryStep && !docs ? '<p class="tracking-note">ใบสมัครที่ส่งแล้วแก้ไขไม่ได้ ระบบไม่ส่งอีเมลยืนยัน โปรดจดเลขคำขอไว้ ' +
-        'หากเอกสารไม่ครบ เจ้าหน้าที่จะแจ้งไปที่ ' + esc(S.email) + '</p>' : '') + docBanner() +
+      (summaryStep && !docs ? '<p class="tracking-note">ระบบส่งอีเมลยืนยันไปที่ ' + esc(S.email) +
+        ' ใบสมัครที่ส่งแล้วแก้ไขไม่ได้ หากเอกสารไม่ครบ เจ้าหน้าที่จะแจ้งทางอีเมล</p>' : '') + docBanner() +
       (summaryStep && !done ? nextSteps() : '') + '</section>' +
       (summaryStep ? arrived + '</div>' : '');
   }
@@ -1113,7 +1113,7 @@ var Form = (function () {
       '<p>ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อ' + (/^โทร/.test(contact) ? ' ' : '') + '<strong>' + keepPhone(esc(contact)) + '</strong></p>' +
       (hint || '') + '</div>';
   }
-  /** ส่งใบสมัครแล้ว: สิ่งที่ต้องทำต่อ — ระบบไม่ส่งอีเมลยืนยัน หน้านี้จึงต้องบอกครบ (KBS-162) */
+  /** ส่งใบสมัครแล้ว: สิ่งที่ต้องทำต่อ — บอกในหน้านี้ด้วย นอกจากในอีเมลยืนยัน (KBS-162, KBS-164) */
   function nextSteps() {
     var pho = qaPhoNotice(ap().province || '');
     return (pho ? '<div class="notice blue pho-notice">' + esc(pho) + '</div>' : '') + sampleInfo('');
@@ -1121,7 +1121,7 @@ var Form = (function () {
   function sampleShip() {
     if (!AW.samples) return '';
     var names = qaSampleProducts(AW, ap()), qty = qaSampleQty(AW, names.length);
-    return sampleInfo('<p class="hint">หลังส่งใบสมัครแล้ว เปิดใบสมัครนี้เพื่อดูรายละเอียดนี้ได้อีก</p>') +
+    return sampleInfo('<p class="hint">หลังกดส่งใบสมัคร ระบบจะส่งรายละเอียดนี้ไปทางอีเมลด้วย</p>') +
       '<label class="consent" for="sample-ack"><input type="checkbox" id="sample-ack" aria-describedby="sample-ship"' +
       (submitting === A ? ' disabled' : '') + (A.data.sampleAck ? ' checked' : '') + '>' +
       '<span>ข้าพเจ้ารับทราบและจะส่งผลิตภัณฑ์ ' + esc(qaSampleNamesText(names)) + ' ' + esc(qty) + ' ตามที่อยู่และกำหนดเวลาข้างต้น</span></label>';

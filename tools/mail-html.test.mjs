@@ -48,12 +48,16 @@ test('ทุกอีเมลของแอปผู้สมัครมี�
   g.ctx.settingsCache_ = null;
   g.call('apiRequestCode', 'new@applicant.com');
   g.ctx.notifySubmitted_({ id: 'QA70-P-0001', email: 'owner@example.com', name: 'n', productName: 'p', fileCount: 1, province: 'นนทบุรี', json: '{}' }, g.ctx.QA_AWARDS.product, { lo: 1, hi: 1 });
-  assert.equal(g.mails.length, 2);
+  assert.equal(g.mails.length, 3);
   for (const m of g.mails) {
     assert.equal(m.html, g.ctx.mailHtml_(m.body), m.subject);
     assert.doesNotMatch(m.body, /<|\u00a0/, 'ข้อความล้วนไม่มี HTML');
   }
-  const [otp, admin] = g.mails;
+  const [otp, mine, admin] = g.mails;
+  assert.equal(mine.to, 'owner@example.com');
+  assert.ok(mine.html.includes('ภายใน' + KEEP('วันที่ 12 กุมภาพันธ์ 2570')));
+  assert.ok(mine.html.includes('โปรดติดต่อผู้ประสานงานทดสอบ ' + KEEP('โทร 000 000 0000')));
+  assert.ok(mine.html.includes(KEEP('QA70-P-0001')));
   assert.match(otp.html, /letter-spacing:6px;white-space:nowrap">\d{6}<\/span>/);
   assert.ok(otp.html.includes(KEEP('โทร 000 000 0000')));
   assert.ok(admin.html.includes('ภายใน' + KEEP('วันที่ 12 กุมภาพันธ์ 2570')));

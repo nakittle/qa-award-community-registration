@@ -774,8 +774,8 @@
     await waitFor(function () { return /ส่งใบสมัครเรียบร้อยแล้ว/.test(text('#step-body')); }, 'ส่งสำเร็จ');
     var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.status === 'ส่งแล้ว', 'สถานะบนเซิร์ฟเวอร์ต้องเป็นส่งแล้ว');
-    // KBS-162: ไม่มีอีเมลยืนยันถึงผู้สมัคร หน้านี้จึงบอกสิ่งที่ต้องทำต่อเอง
-    assert(/ระบบไม่ส่งอีเมลยืนยัน โปรดจดเลขคำขอไว้/.test(text('.tracking-note')), 'ต้องบอกว่าไม่มีอีเมลยืนยัน: ' + text('.tracking-note'));
+    // KBS-164: ระบบส่งอีเมลยืนยันถึงผู้สมัคร · หน้านี้บอกสิ่งที่ต้องทำต่อด้วย (KBS-162)
+    assert(/ระบบส่งอีเมลยืนยันไปที่ /.test(text('.tracking-note')) && text('.tracking-note').indexOf(EMAIL) >= 0, 'ต้องบอกว่าส่งอีเมลยืนยันไปที่อีเมลใด: ' + text('.tracking-note'));
     var after = text('.application-tracking #sample-ship');
     assert(/อย่างละ 1 ชิ้น/.test(after) && after.indexOf(annualId) >= 0 && /ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อ/.test(after), 'หลังส่งต้องบอกวิธีส่งผลิตภัณฑ์: ' + after);
     assert(!$('#sample-ack') && !/ทางอีเมล|เปิดใบสมัครนี้เพื่อดู/.test(after), 'หลังส่งไม่มีช่องติ๊กและไม่มีบรรทัดบอกล่วงหน้า');
@@ -983,7 +983,7 @@
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#sample-ack'); }, 'ช่องรับทราบการส่งผลิตภัณฑ์');
     var box = text('#sample-ship');
-    assert(/ภายในวันที่ 12 กุมภาพันธ์ 2570/.test(box) && /ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อ/.test(box) && !/ยังไม่ต้องส่ง|ทางอีเมล/.test(box), 'ต้องบอกวันสุดท้ายและผู้ติดต่อของผลิตภัณฑ์หมดอายุสั้น (KBS-140): ' + box);
+    assert(/ภายในวันที่ 12 กุมภาพันธ์ 2570/.test(box) && /ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อ/.test(box) && !/ยังไม่ต้องส่ง/.test(box) && /ระบบจะส่งรายละเอียดนี้ไปทางอีเมลด้วย/.test(box), 'ต้องบอกวันสุดท้ายและผู้ติดต่อของผลิตภัณฑ์หมดอายุสั้น (KBS-140): ' + box);
     assert(/แจ้งสำนักงานสาธารณสุขจังหวัด/.test(text('#step-body .pho-notice')), 'ก่อนส่งต้องบอกให้แจ้ง สสจ.');
     assert(/3 ชิ้น/.test(box) && box.indexOf(productId) >= 0 && box.indexOf(APPLICANT.productName) >= 0, 'ต้องบอกจำนวน เลขคำขอ และชื่อผลิตภัณฑ์: ' + box);
     assert(/ติวานนท์/.test(text('#sample-ship .ship-to')) && getComputedStyle($('#sample-ship .ship-to')).whiteSpace === 'pre-line', 'ที่อยู่จัดส่งแสดงตามบรรทัด');

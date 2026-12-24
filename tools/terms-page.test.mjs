@@ -121,9 +121,7 @@ test('KBS-140 แจ้ง สสจ.: ระบุจังหวัดใน�
   assert.match(C.qaPhoNotice(''), /สำนักงานสาธารณสุขจังหวัดที่สถานประกอบการตั้งอยู่/);
   assert.equal(C.qaPhoNotice('กรุงเทพมหานคร'), '');
   assert.match(C.sharedJs_(), /function qaPhoNotice/);
-  g.setSetting('adminEmails', 'admin@x.com'); // KBS-162: ไม่ส่งถึงผู้สมัครแล้ว ข้อความนี้อยู่ในอีเมลถึงผู้ดูแลและในหน้าใบสมัครหลังส่ง
-  C.settingsCache_ = null;
-  const body = (province) => { g.mails.length = 0; C.notifySubmitted_({ id: 'QA70-A-0001', email: EMAIL, name: 'n', province, productName: 'x', fileCount: 1 }, C.QA_AWARDS.annual, { lo: 1, hi: 1 }); return g.mails.find((m) => m.to === 'admin@x.com').body; };
+  const body = (province) => { g.mails.length = 0; C.notifySubmitted_({ id: 'QA70-A-0001', email: EMAIL, name: 'n', province, productName: 'x', fileCount: 1 }, C.QA_AWARDS.annual, { lo: 1, hi: 1 }); return g.mails.find((m) => m.to === EMAIL).body; };
   assert.match(body('น่าน'), /แจ้งสำนักงานสาธารณสุขจังหวัดน่าน/);
   assert.doesNotMatch(body('กรุงเทพมหานคร'), /สาธารณสุขจังหวัด/);
   // ทุกข้อที่ถามประวัติคดีมีข้อความนี้ และแสดงอีกครั้งก่อนส่ง
@@ -135,11 +133,13 @@ test('KBS-140 แจ้ง สสจ.: ระบุจังหวัดใน�
   const form = read('src/js_form.html');
   assert.match(form, /item\.phoNotice \? phoNotice\(\) : ''/);
   assert.match(form, /phoNotice\(\) \+ sampleShip\(\)/);
-  // KBS-162: ไม่มีอีเมลยืนยันแล้ว หน้าใบสมัครหลังส่งต้องบอกเองทั้งเรื่อง สสจ. และการส่งผลิตภัณฑ์
+  // หน้าใบสมัครหลังส่งบอกเรื่อง สสจ. และการส่งผลิตภัณฑ์ด้วย (KBS-162) · อีเมลยืนยันยังส่งถึงผู้สมัคร (KBS-164)
   assert.match(form, /function nextSteps\(\) \{\s*var pho = qaPhoNotice\(ap\(\)\.province \|\| ''\);[\s\S]{0,160}sampleInfo\(''\);/);
   assert.match(form, /\(summaryStep && !done \? nextSteps\(\) : ''\) \+ '<\/section>'/);
-  assert.match(form, /ระบบไม่ส่งอีเมลยืนยัน โปรดจดเลขคำขอไว้/);
-  assert.doesNotMatch(form + read('src/js_terms.html'), /ระบบส่งอีเมลยืนยัน|ระบบจะส่งอีเมลยืนยัน|ไปทางอีเมลด้วย/);
+  assert.match(form, /ระบบส่งอีเมลยืนยันไปที่ ' \+ esc\(S\.email\)/);
+  assert.match(form, /หลังกดส่งใบสมัคร ระบบจะส่งรายละเอียดนี้ไปทางอีเมลด้วย/);
+  assert.match(read('src/js_terms.html'), /ระบบจะส่งอีเมลยืนยันพร้อมเลขคำขอไปยังอีเมลที่ใช้เข้าสู่ระบบ/);
+  assert.doesNotMatch(form + read('src/js_terms.html'), /ไม่ส่งอีเมลยืนยัน|ไม่มีอีเมลยืนยัน/);
 });
 
 test('KBS-140 เนื้อหาเริ่มต้น: กำหนดการจริง และ FAQ บอกว่าส่งแล้วแก้ไม่ได้', () => {
