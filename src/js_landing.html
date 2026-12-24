@@ -110,6 +110,19 @@ var Landing = (function () {
     return rows.length ? '<h3>เกณฑ์รางวัล (PDF)</h3><ul class="dl-list">' + rows.join('') + '</ul>' : '';
   }
 
+  /** ตัวอย่างเอกสารจากแท็บตั้งค่า (KBS-152): เปิดดูในแท็บใหม่ · ไม่มีลิงก์ = ไม่แสดงหัวข้อ */
+  function sampleDocs() {
+    var docs = B.sampleDocs || {};
+    // เรียงคีย์เอง: ข้อมูลที่มาทาง google.script.run หลังเข้าสู่ระบบไม่รักษาลำดับคีย์ (KBS-157)
+    var rows = Object.keys(docs).sort().map(function (kind) {
+      var doc = docs[kind];
+      return '<li><span>' + esc(doc.title) + (doc.note ? '<span class="dl-note">' + esc(doc.note) + '</span>' : '') + '</span>' +
+        '<a href="' + esc(doc.url) + '" rel="noopener noreferrer" data-sample="' + esc(kind) + '" aria-label="เปิดดู' + esc(doc.title) + ' (เปิดแท็บใหม่)">' +
+        icon('external-link', 16) + 'เปิดดู</a></li>';
+    });
+    return rows.length ? '<h3>ตัวอย่างเอกสาร</h3><ul class="dl-list">' + rows.join('') + '</ul>' : '';
+  }
+
   function awards() {
     return '<section class="section" id="awards" tabindex="-1"><div class="wrap">' +
       banner('isan', 'ประเภทรางวัล', 'เลือกประเภทที่ตรงกับสถานประกอบการหรือผลิตภัณฑ์ของคุณ อีเมลเดียวยื่นได้หลายใบสมัคร') +
@@ -152,7 +165,7 @@ var Landing = (function () {
   }
 
   function prepare() {
-    var hist = HistoryForm.landing(B.awards), crit = criteriaFiles();
+    var hist = HistoryForm.landing(B.awards), crit = criteriaFiles() + sampleDocs();
     // แถวแบบฟอร์มประวัติเดิมในแท็บเนื้อหาเว็บที่ยังไม่ใส่ลิงก์ ไม่ต้องแสดงซ้ำกับชุดที่มีให้ดาวน์โหลดแล้ว (KBS-114)
     var dl = (B.content.downloads || []).filter(function (d) {
       return !(hist && !webLink(d.link) && /^แบบฟอร์มประวัติ/.test(String(d.title || '').trim()));

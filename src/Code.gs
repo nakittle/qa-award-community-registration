@@ -89,6 +89,7 @@ function bootData_(page, full) {
     openMs: openDateMs_(), // null = ไม่ได้ตั้งวันเปิดรับ: ใบที่ส่งแล้วนับปีถึงวันที่ส่ง (KBS-110 #9)
     awards: QA_AWARD_ORDER.map(function (id) { return QA_AWARDS[id]; }),
     criteriaPdf: criteriaPdfs_(all),
+    sampleDocs: sampleDocs_(all),
     productTypes: QA_PRODUCT_TYPES,
     herbForms: QA_HERB_FORMS,
     levelPct: QA_LEVEL_PCT,
@@ -109,6 +110,19 @@ function criteriaPdfs_(s) {
   QA_AWARD_ORDER.forEach(function (id) {
     var links = driveLinks_(s['criteriaPdf' + QA_AWARDS[id].code]);
     if (links) out[id] = links;
+  });
+  return out;
+}
+
+/**
+ * ตัวอย่างเอกสาร (KBS-152) จากแถว sampleDocEcon/sampleDocSite ในแท็บ "ตั้งค่า" → { econ: {title, note, url, folder}, site: {...} }
+ * ไฟล์ Google Drive ใช้หน้าดูไฟล์ · โฟลเดอร์ใช้ลิงก์เดิม (folder: true) · เว้นว่างหรือไม่ใช่ https = ไม่แสดง
+ */
+function sampleDocs_(s) {
+  var out = {};
+  Object.keys(QA_SAMPLE_DOCS).forEach(function (kind) {
+    var doc = QA_SAMPLE_DOCS[kind], links = driveLinks_(s[doc.setting]);
+    if (links) out[kind] = { title: doc.title, note: doc.note, url: links.view, folder: /^https:\/\/drive\.google\.com\/drive\/(u\/\d+\/)?folders\//i.test(links.view) };
   });
   return out;
 }

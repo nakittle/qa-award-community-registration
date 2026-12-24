@@ -884,6 +884,13 @@ var Form = (function () {
       box.querySelector('[data-slot-req]').hidden = !st.must;
     });
   }
+  /** ลิงก์ตัวอย่างเอกสารของช่องแนบ (KBS-152) เปิดในแท็บใหม่ · ไม่มีลิงก์ในแท็บตั้งค่า = ไม่แสดง */
+  function sampleHtml(slot) {
+    var doc = slot.sample && (B.sampleDocs || {})[slot.sample];
+    if (!doc) return '';
+    return '<p class="slot-sample"><a href="' + esc(doc.url) + '" rel="noopener noreferrer" data-sample="' + esc(slot.sample) + '" aria-label="ดู' + esc(doc.title) + ' (เปิดแท็บใหม่)">' +
+      App.icon('external-link', 16) + 'ดู' + esc(doc.title) + '</a>' + (doc.note ? '<span>' + esc(doc.note) + '</span>' : '') + '</p>';
+  }
   /** gated: ช่องในขั้นข้อมูลผู้สมัคร (KBS-107) กดแนบได้เมื่อกรอกชื่อและเลือกจังหวัดแล้ว */
   function slotHtml(slot, item, uid, gated) {
     var canUp = !locked() || asked(item.id), key = esc(slot.key), off = !!gated && !locked() && placeMissing(), st = slotState(slot, item);
@@ -892,6 +899,7 @@ var Form = (function () {
       '" data-slot-box="' + key + '" aria-busy="' + !!uploading[slot.key] + '"' + (st.show ? '' : ' hidden') + '><legend><span data-slot-label>' + esc(st.label) +
       '</span> <span class="req" data-slot-req' + (st.must ? '' : ' hidden') + '>* จำเป็น</span></legend>' +
       (slot.template && canUp ? HistoryForm.slot(AW) : '') + // ดาวน์โหลดก่อน แล้วค่อยแนบกลับ (KBS-114)
+      (canUp ? sampleHtml(slot) : '') +
       (canUp ? '<div class="info"><div class="slot-hint" id="file-hint-' + uid + '">' + (slot.hint ? esc(slot.hint) + ' · ' : '') + esc(typesText(slot)) + ' · ไม่เกิน ' +
         esc(B.maxFileMb) + ' MB ต่อไฟล์</div><label for="up-' + uid + '" class="btn btn-outline"' + (gated ? ' data-gated' : '') + (off ? ' aria-disabled="true"' : '') + '>' + App.icon('upload') +
         (locked() ? 'แนบไฟล์เพิ่ม' : 'แนบไฟล์') + '<input id="up-' + uid + '" type="file" class="sr" multiple accept="' +
