@@ -252,6 +252,7 @@ function progressActivity_(sh, names) {
   var out = [];
   var fixed = { 'กรรมการ': 'มอบหมายกรรมการ', 'ส่งผลคะแนน': 'ส่งผลคะแนน', 'ประวัติคดี': 'แก้ผลตรวจประวัติคดี', 'ปลดล็อก': 'ปลดล็อก', 'ขอถอนตัว': 'ขอถอนตัว',
     'ขอเอกสารเพิ่ม': 'ขอเอกสารเพิ่ม', 'ยกเลิกขอเอกสารเพิ่ม': 'ยกเลิกขอเอกสารเพิ่ม', 'ส่งเอกสารเพิ่มกลับ': 'ผู้สมัครส่งเอกสารเพิ่ม' };
+  fixed[REOPEN_ITEM] = REOPEN_ITEM; // ผู้ดูแลเปิดให้ผู้สมัครแก้ไข (KBS-163)
   for (var i = rows.length - 1; i >= 0 && out.length < PROGRESS_ACTIVITY; i--) {
     var o = rowToObj_(REVIEW_LOG_COLS, rows[i]);
     var item = String(o.item || '').trim(), appId = String(o.appId || '').trim();
