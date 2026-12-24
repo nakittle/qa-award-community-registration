@@ -40,7 +40,7 @@ var Form = (function () {
       if (f.key === 'productName') {
         out.push({ key: f.key, label: f.label, req: true, note: f.note }, { key: 'productRegNo', label: REG_LABEL, req: true, hint: 'ของผลิตภัณฑ์อันดับ 1' });
         more.forEach(function (m, i) {
-          out.push({ key: m.key, label: m.label, hint: AS_LICENSED }); // ป้ายมี "(ถ้ามี)" อยู่แล้ว จึงบอกใต้ช่อง (KBS-172)
+          out.push({ key: m.key, label: m.label, note: AS_LICENSED }); // ทั้ง 3 อันดับบอกในป้ายเหมือนกัน (KBS-172)
           if (m.regKey) out.push({ key: m.regKey, label: REG_LABEL, req: 'if', of: m.key, hint: 'ของผลิตภัณฑ์อันดับ ' + (i + 2) + ' · ต้องกรอกเมื่อกรอกชื่อผลิตภัณฑ์' });
         });
       } else if (f.key === 'productRegNo') return;
