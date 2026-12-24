@@ -95,14 +95,44 @@ test('ใบสมัครที่ส่งก่อนวันเปิด�
   assert.equal(be.call('apiMyWork', bt).items.length, all, 'ที่เหลือได้ตอนเปิดครั้งถัดไป');
 });
 
-test('ไม่นับเป็นคนของเขต: ผู้ดูแล ผู้บริหาร คนที่ปิดใช้งาน เว้นช่องเขตว่าง และอีเมลซ้ำ', async () => {
+test('ไม่นับเป็นคนของเขต: ผู้บริหาร คนที่ปิดใช้งาน เว้นช่องเขตว่าง (กรรมการและผู้ดูแล) และอีเมลซ้ำ', async () => {
   const r = String(TOP[0]);
-  const g = await staffGas([['adm@example.com', 'ผู้ดูแลเขต', r, 'ผู้ดูแล'], ['view@example.com', 'ผู้บริหาร', r, 'ผู้บริหาร'],
+  const g = await staffGas([['view@example.com', 'ผู้บริหาร', r, 'ผู้บริหาร'], ['offadm@example.com', 'ผู้ดูแลปิด', r, 'ผู้ดูแล', 'FALSE'],
     ['off@example.com', 'ปิด', r, 'กรรมการ', 'FALSE'], ['any@example.com', 'ทุกเขต', ''], [ONE, 'หนึ่ง', r], [ONE, 'หนึ่งซ้ำ', r]]);
   const w = g.call('apiMyWork', login(g, ONE));
   assert.equal(w.items.length, idsOf(g, TOP[0]).length, 'เหลือคนเดียว → ระบบมอบหมายให้');
   const any = g.call('apiMyWork', login(g, 'any@example.com'));
   assert.deepEqual([any.items.length, any.region], [0, undefined]);
+  const adm = g.call('apiMyWork', login(g, 'admin@example.com')); // ผู้ดูแลใน seed เว้นช่องเขตว่าง
+  assert.deepEqual([adm.items.length, adm.region], [0, undefined], 'ผู้ดูแลที่ไม่ระบุเขตไม่ได้คำขอของเขตใด');
+});
+
+test('ผู้ดูแลที่ระบุเขต (KBS-161): เขตมีผู้ดูแลคนเดียว ระบบมอบหมายให้ · อยู่ร่วมเขตกับกรรมการ แบ่งกันเองได้', async () => {
+  const ADM = 'adm@example.com', ADM2 = 'adm2@example.com';
+  const g = await staffGas([[ADM, 'ผู้ดูแลเขต', String(TOP[0]), 'ผู้ดูแล'], [AAA, 'เอ', String(TOP[1])], [ADM2, 'ผู้ดูแลสอง', String(TOP[1]), 'admin']]);
+  const solo = g.call('apiMyWork', login(g, ADM));
+  assert.deepEqual(solo.items.map((x) => x.id).sort(), idsOf(g, TOP[0]), 'เขตที่มีผู้ดูแลคนเดียว: ได้คำขอทั้งเขต');
+  assert.equal(solo.region, undefined);
+  const row = reviews(g).find((x) => x['เลขคำขอ'] === idsOf(g, TOP[0])[0]);
+  assert.deepEqual([row['มอบหมายโดย'], row['สถานะ']], ['ระบบ', 'ยังไม่เริ่ม']);
+  assert.equal(logs(g)[0]['เหตุผล'], 'มอบหมายตามเขตสุขภาพที่ ' + TOP[0]);
+
+  const a = login(g, AAA), b = login(g, ADM2), ids = idsOf(g, TOP[1]);
+  const wa = g.call('apiMyWork', a), wb = g.call('apiMyWork', b);
+  assert.deepEqual(wa.region.pool.map((x) => x.id).sort(), ids, 'กรรมการเห็นคำขอที่รอแบ่ง');
+  assert.deepEqual(wb.region.pool.map((x) => x.id).sort(), ids, 'ผู้ดูแลในเขตเห็นคำขอที่รอแบ่งเหมือนกัน');
+  assert.deepEqual(wa.region.mates.map((m) => [m.name, m.me]), [['เอ', true], ['ผู้ดูแลสอง', false]]);
+  assert.doesNotMatch(JSON.stringify(wa), /@/, 'ไม่ส่งอีเมลเพื่อนร่วมเขต');
+  const mine = g.call('apiRegionAssign', b, [ids[0]], key(wb, 'ผู้ดูแลสอง'), '');
+  assert.deepEqual([mine.assigned, mine.skipped.length], [1, 0], 'ผู้ดูแลในเขตรับเองได้');
+  const mails = g.mails.length;
+  const give = g.call('apiRegionAssign', a, [ids[1]], key(wa, 'ผู้ดูแลสอง'), '');
+  assert.deepEqual([give.assigned, give.mailed], [1, true], 'กรรมการมอบหมายให้ผู้ดูแลในเขตได้');
+  assert.equal(g.mails[mails].to, ADM2);
+  assert.deepEqual(g.call('apiMyWork', b).items.map((x) => x.id).sort(), ids.slice(0, 2));
+  const d = g.call('apiAssignList', login(g, 'admin@example.com'));
+  assert.ok(d.apps.filter((x) => x.region === TOP[1] && !x.reviewer).every((x) => x.pool === true));
+  assert.ok(!d.region.none.includes(TOP[0]) && !d.region.none.includes(TOP[1]), 'เขตที่มีผู้ดูแลระบุไว้ ไม่นับว่ายังไม่มีผู้รับผิดชอบ');
 });
 
 test('เขตมีกรรมการหลายคน: ทุกคนเห็นคำขอที่รอแบ่ง ไม่มีชื่อสถานประกอบการหรืออีเมล · รับเองแล้วหายจากรายการของคนอื่น', async () => {
@@ -174,7 +204,7 @@ test('ขอถอนตัว: คนที่ถอนตัวไม่เห
   assert.equal(g.call('apiMyWork', one).items.find((x) => x.id === own).status, 'withdraw');
 });
 
-test('สิทธิ์: คำขอนอกเขต ก่อนวันเปิดรับ คนนอกเขต ผู้ดูแล และข้อมูลผิดรูปแบบ ทำไม่ได้', async () => {
+test('สิทธิ์: คำขอนอกเขต ก่อนวันเปิดรับ คนนอกเขต ผู้ดูแลที่ไม่ระบุเขต ผู้บริหาร และข้อมูลผิดรูปแบบ ทำไม่ได้', async () => {
   const g = await staffGas([[AAA, 'เอ', String(TOP[0])], [BBB, 'บี', TOP[0] + ', ' + TOP[1]], [CCC, 'ซี', String(TOP[1])]]);
   const a = login(g, AAA), c = login(g, CCC), w = g.call('apiMyWork', a), me = key(w, 'เอ');
   const other = idsOf(g, TOP[1])[0], own = idsOf(g, TOP[0]);
@@ -186,7 +216,8 @@ test('สิทธิ์: คำขอนอกเขต ก่อนวัน�
   throws(() => g.call('apiRegionAssign', a, [own[0]], AAA, ''), /ไม่พบกรรมการคนนี้/);
   throws(() => g.call('apiRegionAssign', a, own[0], me, ''), /กรุณาเลือกคำขอ/);
   throws(() => g.call('apiRegionAssign', a, [], me, ''), /กรุณาเลือกคำขอ/);
-  throws(() => g.call('apiRegionAssign', login(g, 'admin@example.com'), [own[0]], me, ''), /ไม่มีสิทธิ์/);
+  throws(() => g.call('apiRegionAssign', login(g, 'admin@example.com'), [own[0]], me, ''), /ไม่พบกรรมการคนนี้ในเขตที่คุณดูแล/);
+  throws(() => g.call('apiRegionAssign', login(g, 'viewer@example.com'), [own[0]], me, ''), /ไม่มีสิทธิ์/);
   throws(() => g.call('apiRegionAssign', 'x', [own[0]], me, ''), /หมดเวลา/);
   g.setSetting('openDate', '2027-12-28');
   assert.match(g.call('apiRegionAssign', a, [own[0]], me, '').skipped[0].reason, /ไม่ใช่คำขอที่กรรมการในเขต/);
@@ -219,12 +250,12 @@ const REGION4 = [[AAA, 'เอ', 'กรรมการ', '4', 'TRUE', ''], [BBB
   [CCC, 'ซี', 'กรรมการ', '5', 'TRUE', ''], ['off@example.com', 'ปิด', 'กรรมการ', '4', 'FALSE', ''],
   ['any@example.com', 'ทุกเขต', 'กรรมการ', '', 'TRUE', ''], ['adm@example.com', 'ผู้ดูแล', 'ผู้ดูแล', '4', 'TRUE', '']];
 
-test('ส่งใบสมัคร: กรรมการในเขตได้อีเมลคนละฉบับ ไม่มีชื่อสถานประกอบการ · เขตที่มีคนเดียวบอกว่าได้รับมอบหมาย', async () => {
+test('ส่งใบสมัคร: กรรมการและผู้ดูแลที่ระบุเขตได้อีเมลคนละฉบับ ไม่มีชื่อสถานประกอบการ · เขตที่มีคนเดียวบอกว่าได้รับมอบหมาย', async () => {
   const g = applicant(REGION4, '2020-01-01');
   const obj = { id: 'QA70-A-0001', province: 'จังหวัดนนทบุรี', name: 'วิสาหกิจลับ', email: 'x@example.com' };
   g.ctx.notifyRegion_(obj, g.ctx.QA_AWARDS.annual);
-  assert.deepEqual(g.mails.map((m) => m.to), [AAA, BBB]);
-  assert.match(g.mails[0].body, /เขตนี้มีกรรมการ 2 คน/);
+  assert.deepEqual(g.mails.map((m) => m.to), [AAA, BBB, 'adm@example.com'], 'ผู้ดูแลที่ระบุเขต 4 ได้ด้วย (KBS-161)');
+  assert.match(g.mails[0].body, /เขตนี้มีผู้รับผิดชอบ 3 คน/);
   assert.match(g.mails[0].body, /QA70-A-0001 .* จังหวัดนนทบุรี/);
   assert.match(g.mails[0].body, /https:\/\/example\.com\/staff/);
   assert.doesNotMatch(g.mails[0].subject + g.mails[0].body, /วิสาหกิจลับ|x@example\.com|บี/);
@@ -253,7 +284,7 @@ test('ไม่ส่งอีเมลถึงกรรมการ: ก่อ
   g.ctx.notifyRegion_(obj, g.ctx.QA_AWARDS.annual);
 });
 
-test('ผู้สมัครกดส่งใบสมัครจริง: อีเมลถึงผู้สมัครและกรรมการในเขต', async () => {
+test('ผู้สมัครกดส่งใบสมัครจริง: อีเมลถึงผู้สมัคร กรรมการ และผู้ดูแลที่ระบุเขต', async () => {
   const g = applicant(REGION4, '2020-01-01');
   const tok = g.ctx.createSession_('owner@example.com', true).token;
   const ap = { productType: 'hazard', name: 'วิสาหกิจลับ', chairman: 'c', address: 'a', province: 'นนทบุรี', establishedDate: '2000-01-01',
@@ -265,5 +296,5 @@ test('ผู้สมัครกดส่งใบสมัครจริง: 
   attachRequired(g.ctx, 'product', { applicant: ap, answers }, (...f) => g.call('apiUpload', tok, id, ...f));
   g.mails.length = 0;
   g.call('apiSubmit', tok, id, { applicant: ap, consent: true, sampleAck: true, answers }, now());
-  assert.deepEqual(g.mails.map((m) => m.to).filter((e) => /example\.com$/.test(e)), ['owner@example.com', AAA, BBB]);
+  assert.deepEqual(g.mails.map((m) => m.to).filter((e) => /example\.com$/.test(e)), ['owner@example.com', AAA, BBB, 'adm@example.com']);
 });

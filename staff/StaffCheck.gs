@@ -133,7 +133,7 @@ function checkStaffList_(p) {
     if (staffRegions_(s.text.regions).odd.length) {
       p.warn(at + 'ช่อง "เขตสุขภาพที่ดูแล" มีคำที่ระบบไม่รู้จัก (ใช้เลข 1–13) — อ่านได้เป็น ' + (s.regions.length ? 'เขต ' + s.regions.join(', ') : 'ทุกเขต'));
     }
-    if (s.role === 'reviewer') s.regions.forEach(function (r) { covered[r] = true; });
+    s.regions.forEach(function (r) { covered[r] = true; }); // กรรมการ และผู้ดูแลที่ระบุเขต (KBS-161)
   });
   var open = all.filter(function (r) { return !covered[r]; });
   if (!n.admin) p.bad('ไม่มีผู้ดูแลที่ใช้งานอยู่ — มอบหมายงานไม่ได้ เพิ่มอย่างน้อย 1 คน');
