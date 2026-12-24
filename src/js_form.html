@@ -101,10 +101,10 @@ var Form = (function () {
    */
   function reopenedNotice() {
     if (!A.submittedAt) return '';
-    var close = B.settings.closeDate;
+    var close = B.settings.closeText;
     return '<div class="notice amber reopened" id="reopened" role="region" aria-label="เปิดให้แก้ไขใบสมัคร"><b>' + App.icon('alert-circle') +
       ' เจ้าหน้าที่เปิดให้แก้ไขใบสมัครนี้</b><p>แก้ไขเสร็จแล้วต้องกด <strong>ส่งใบสมัคร</strong> อีกครั้งที่ขั้นสุดท้าย' +
-      (close ? ' <strong class="nowrap">ภายในวันที่ ' + esc(App.thDate(close)) + '</strong>' : '') +
+      (close ? ' <strong class="nowrap">ภายในวันที่ ' + esc(close) + '</strong>' : '') +
       ' ถ้าไม่กดส่งอีกครั้ง ระบบจะถือว่ายังไม่ได้ส่งใบสมัคร</p></div>';
   }
   function docBanner() {
