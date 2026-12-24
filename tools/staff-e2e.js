@@ -2236,7 +2236,7 @@
     assert(inB.every(function (a) { return a.reviewer === REV && a.status === 'todo'; }), 'เขตที่มีคนเดียวต้องถูกมอบหมายแล้ว');
     assert(inA.every(function (a) { return !a.reviewer && a.pool; }), 'เขตที่มีสองคนต้องรอแบ่งกัน');
     var note = text('.r-region');
-    assert(/ยังไม่มีกรรมการ ผู้ดูแลต้องมอบหมายเอง/.test(note), 'ต้องบอกเขตที่ยังไม่มีกรรมการ: ' + note);
+    assert(/ยังไม่มีผู้รับผิดชอบ ผู้ดูแลต้องมอบหมายเอง/.test(note), 'ต้องบอกเขตที่ยังไม่มีกรรมการ: ' + note);
     $('#r-f-region').value = String(area.a);
     $('#r-f-region').dispatchEvent(new Event('change', { bubbles: true }));
     await waitFor(function () { return assignRows().length === Math.min(area.na, 100); }, 'กรองเขต');

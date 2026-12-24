@@ -78,7 +78,7 @@ function staffTab_() {
 
 /**
  * อีเมลกรรมการที่ใช้งานอยู่และระบุว่าดูแลเขตสุขภาพนี้ (KBS-141) — กติกาเดียวกับ regionPlan_ ของระบบเจ้าหน้าที่
- * เว้นช่องเขตว่าง (ทุกเขต) และผู้ดูแล = ไม่ใช่ผู้รับผิดชอบเขต
+ * ผู้ดูแลที่ระบุเขตไว้นับเป็นผู้รับผิดชอบเขตนั้นด้วย (KBS-161) · เว้นช่องเขตว่าง (ทุกเขต) = ไม่ใช่ผู้รับผิดชอบเขต
  */
 function regionStaff_(region) {
   var t = staffTab_();
@@ -90,7 +90,7 @@ function regionStaff_(region) {
   t.rows.forEach(function (r, i) {
     var email = t.email(r);
     if (!email || out.indexOf(email) >= 0 || !t.active(r)) return;
-    if (!/^(reviewer|กรรมการ)$/i.test(String(cellValue_(r[iRole]) || '').trim())) return;
+    if (!/^(reviewer|กรรมการ|admin|ผู้ดูแล|ผู้ดูแลระบบ)$/i.test(String(cellValue_(r[iRole]) || '').trim())) return;
     if (staffRegions_(shown[i][0]).list.indexOf(region) >= 0) out.push(email);
   });
   return out;

@@ -1,11 +1,12 @@
 /**
  * มอบหมายตามเขตสุขภาพ (KBS-141): คำขอไปหากรรมการของเขตที่สถานประกอบการตั้งอยู่
+ * ผู้ดูแลที่ระบุเขตไว้นับเป็นคนของเขตนั้นเหมือนกรรมการ (KBS-161) · คำว่า "กรรมการ" ด้านล่างจึงรวมผู้ดูแลกลุ่มนี้
  *
  *  - เขตมีกรรมการ 1 คน        → ระบบมอบหมายให้คนนั้นเอง
  *  - เขตมีกรรมการมากกว่า 1 คน → คำขอขึ้นใน "งานของฉัน" ของทุกคนในเขต แล้วแบ่งกันเอง (รับเอง มอบหมายให้คนในเขต หรือส่งต่อ)
  *  - เขตยังไม่มีกรรมการ       → ผู้ดูแลมอบหมายที่หน้า "มอบหมายงาน" เหมือนเดิม
  *
- * นับเฉพาะกรรมการที่ใช้งานอยู่และระบุเขตไว้ในแท็บ "เจ้าหน้าที่" · เว้นว่าง = ผู้ดูแลมอบหมายให้ได้ทุกเขต แต่ไม่ใช่ผู้รับผิดชอบเขตใด
+ * นับเฉพาะกรรมการและผู้ดูแลที่ใช้งานอยู่และระบุเขตไว้ในแท็บ "เจ้าหน้าที่" · เว้นว่าง = ผู้ดูแลมอบหมายให้ได้ทุกเขต แต่ไม่ใช่ผู้รับผิดชอบเขตใด
  * นับเฉพาะใบสมัครที่ส่งตั้งแต่วันเปิดรับ (openDate ในแท็บตั้งค่า) · ไม่ตั้ง = ปิด → ใบสมัครทดสอบก่อนเปิดรับไม่ถูกมอบหมายเอง
  * ทำตอนเปิด "งานของฉัน" หรือ "มอบหมายงาน" ไม่ทำตอนผู้สมัครส่งใบ เพราะ lock ของสองโปรเจกต์ไม่กันกัน
  * (อีเมลแจ้งกรรมการในเขตส่งจากแอปผู้สมัครตอนส่งใบ — notifyRegion_ ใน src/Api.gs)
@@ -14,12 +15,12 @@
 var REGION_BY = { email: 'ระบบ', role: 'ระบบ' }; // "มอบหมายโดย" และผู้แก้ในแท็บประวัติ
 var REGION_SYNC_MAX = 50; // มอบหมายเองต่อการเปิดหน้า 1 ครั้ง ที่เหลือทำครั้งถัดไป (กันหน้าแรกรอนาน)
 
-/** → {from: 'yyyy-MM-dd' หรือ '' (ปิด), teams: {เขต: [กรรมการที่ใช้งานอยู่และระบุเขตนี้]}} */
+/** → {from: 'yyyy-MM-dd' หรือ '' (ปิด), teams: {เขต: [กรรมการและผู้ดูแลที่ใช้งานอยู่และระบุเขตนี้]}} */
 function regionPlan_() {
   var d = parseSettingDate_(getSetting_('openDate', ''));
   var teams = {}, seen = bag_();
   staffList_().forEach(function (s) {
-    if (!s.email || !s.active || s.role !== 'reviewer' || seen[s.email]) return;
+    if (!s.email || !canReview_(s) || seen[s.email]) return;
     seen[s.email] = true;
     s.regions.forEach(function (r) { (teams[r] = teams[r] || []).push(s); });
   });
@@ -72,7 +73,7 @@ function regionKey_(email) { return sha256_('region:' + email).slice(0, 16); }
  * → {regions: เขตที่ดูแลร่วมกัน, pool: [{id, award, product, province, region, sent}], mates: [{key, name, regions, load, me}]}
  */
 function regionWork_(me, plan, apps, rv) {
-  if (!plan.from || me.role !== 'reviewer') return null;
+  if (!plan.from || !canReview_(me)) return null;
   var regions = me.regions.filter(function (r) { return (plan.teams[r] || []).length > 1; });
   if (!regions.length) return null;
   var load = bag_(), mates = [], seen = bag_(), pool = [], gone = null;
@@ -107,7 +108,7 @@ function regionWork_(me, plan, apps, rv) {
  * ทำได้เฉพาะคำขอที่ยังไม่มีผู้ดูแล คนก่อนขอถอนตัว หรือเป็นของตัวเองที่ยังไม่ส่งผล → ผลแบบเดียวกับ apiAssign
  */
 function apiRegionAssign(token, ids, who, reason) {
-  var me = requireStaff_(token, ['reviewer']);
+  var me = requireStaff_(token, REVIEWER_ROLES); // ผู้ดูแลที่ระบุเขตแบ่งงานในเขตได้เหมือนกรรมการ (KBS-161)
   var wanted = assignWanted_(Array.isArray(ids) ? ids.map(function (id) { return { id: id }; }) : ids);
   var plan = regionPlan_(), to = null;
   me.regions.forEach(function (r) {
