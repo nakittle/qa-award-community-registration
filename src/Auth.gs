@@ -22,7 +22,7 @@ var AP_OTP_MAX_TRIES = 5;            // ผิดได้ 5 ครั้ง แ
 var AP_OTP_COOLDOWN_S = 60;          // ขอรหัสซ้ำได้ทุก 1 นาที
 var AP_OTP_MAX_PER_HOUR = 5;         // ส่งรหัสถึงอีเมลเดียวกันได้ไม่เกิน 5 ครั้ง/ชั่วโมง
 var AP_OTP_MAX_PER_MIN_ALL = 30;     // ทั้งระบบไม่เกิน 30 ฉบับ/นาที (กันยิงอีเมลมั่วจำนวนมาก)
-var AP_MIN_MAIL_QUOTA = 50;          // เหลือโควตาไว้ส่งอีเมลยืนยันการส่งใบสมัคร
+var AP_MIN_MAIL_QUOTA = 50;          // เหลือโควตาไว้ส่งอีเมลถึงเจ้าหน้าที่ (ใบสมัครใหม่ ขอเอกสารเพิ่มเติม)
 var AP_OTP_MAX_PER_DAY_ALL = 1000;   // รหัสผู้สมัครรวมทั้งระบบต่อวัน (แท็บตั้งค่า applicantCodesPerDay) — เหลือโควตา 1,500 ไว้ให้อีเมลยืนยันและรหัสเจ้าหน้าที่ (KBS-110)
 var AP_OTP_DAY_PROP = 'OTP_DAY_AP';
 var AP_SESSION_LONG_MS = 30 * 24 * 3600 * 1000; // จำเครื่อง 30 วัน (นับจากเข้าระบบ ไม่ต่ออายุ)
@@ -141,7 +141,7 @@ function sendOtpMail_(email, code) {
     title + ' — ' + getSetting_('orgName', '')
   ]).join('\n');
   try {
-    MailApp.sendEmail(email, '[' + title + '] รหัสเข้าสู่ระบบ ' + code, body);
+    sendMail_(email, '[' + title + '] รหัสเข้าสู่ระบบ ' + code, body);
   } catch (err) {
     console.warn('send otp failed: ' + err);
     throw new Error('ส่งอีเมลไม่สำเร็จ กรุณาตรวจสอบอีเมลที่กรอกอีกครั้ง');

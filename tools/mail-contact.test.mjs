@@ -1,4 +1,4 @@
-// KBS-159: อีเมลถึงผู้สมัครทุกฉบับมีบรรทัดผู้ติดต่อสอบถามท้ายอีเมล
+// KBS-159: อีเมลถึงผู้สมัครทุกฉบับมีบรรทัดผู้ติดต่อสอบถามท้ายอีเมล (รหัสเข้าสู่ระบบ · ขอเอกสารเพิ่มเติม — KBS-162 เลิกส่งอีเมลยืนยันการส่ง)
 // ค่ามาจากแถว sampleContact (ว่าง = เบอร์ใน contactPhone) ต่อด้วย contactEmail ถ้ามี · ไม่มีค่าใดเลย = ไม่มีบรรทัดนี้
 // ข้อมูลปลอมทั้งหมด — รันด้วย npm test
 process.env.TZ = 'Asia/Bangkok';
@@ -50,25 +50,22 @@ test('อีเมลรหัสเข้าสู่ระบบ: มีบร
   assert.ok(m.body.trimEnd().split('\n').pop().indexOf('สอบถามเพิ่มเติม') < 0, 'บรรทัดสุดท้ายยังเป็นชื่อระบบ');
 });
 
-test('อีเมลยืนยันหลังส่งใบสมัคร: มีบรรทัดผู้ติดต่อ 1 ครั้ง ต่อจากเรื่องส่งผลิตภัณฑ์', () => {
+test('ส่งใบสมัคร (KBS-162): ไม่ส่งอีเมลถึงผู้สมัคร · อีเมลถึงผู้ดูแลไม่มีบรรทัดผู้ติดต่อของผู้สมัคร แต่มีประโยคผลิตภัณฑ์อายุสั้น', () => {
   const g = fresh();
   set(g, { sampleContact: WHO });
   const C = g.ctx;
-  C.notifySubmitted_({ id: 'QA70-P-0001', email: 'owner@example.com', name: 'วิสาหกิจชุมชนทดสอบ', productName: 'สินค้าทดสอบ', fileCount: 3, province: 'นนทบุรี', json: '{}' },
+  const send = (id) => C.notifySubmitted_({ id, email: 'owner@example.com', name: 'วิสาหกิจชุมชนทดสอบ', productName: 'สินค้าทดสอบ', fileCount: 3, province: 'นนทบุรี', json: '{}' },
     C.QA_AWARDS.product, { lo: 80, hi: 80 });
-  const m = g.mails.find((x) => x.to === 'owner@example.com');
-  assert.ok(m, 'ส่งถึงผู้สมัคร');
-  assert.match(m.body, LINE);
-  assert.equal(m.body.split('สอบถามเพิ่มเติม:').length, 2);
-  assert.match(m.body, /โปรดติดต่อ ผู้ประสานงานทดสอบ โทร\. 000 000 0000 เพื่อนัดวันส่ง/, 'ข้อความนัดส่งผลิตภัณฑ์อายุสั้นยังอยู่');
-  assert.ok(m.body.indexOf('สอบถามเพิ่มเติม') > m.body.indexOf('ส่งถึง:'));
-  // อีเมลถึงผู้ดูแลเป็นสำเนาของฉบับที่ผู้สมัครได้ จึงมีบรรทัดเดียวกัน 1 ครั้ง
+  send('QA70-P-0001');
+  assert.deepEqual(g.mails.map((m) => m.to), [], 'ไม่ได้ตั้ง adminEmails = ไม่มีอีเมล');
   set(g, { adminEmails: 'admin1@x.com' });
-  g.mails.length = 0;
-  C.notifySubmitted_({ id: 'QA70-P-0002', email: 'owner@example.com', name: 'n', productName: 'p', fileCount: 1, province: 'นนทบุรี', json: '{}' }, C.QA_AWARDS.product, { lo: 1, hi: 1 });
-  const mine = g.mails.find((x) => x.to === 'owner@example.com'), admin = g.mails.find((x) => x.to === 'admin1@x.com');
-  assert.ok(admin.body.startsWith(mine.body), 'ผู้ดูแลเห็นข้อความเดียวกับผู้สมัคร');
-  assert.equal(admin.body.split('สอบถามเพิ่มเติม:').length, 2);
+  send('QA70-P-0002');
+  assert.deepEqual(g.mails.map((m) => m.to), ['admin1@x.com']);
+  const m = g.mails[0];
+  assert.doesNotMatch(m.body, /สอบถามเพิ่มเติม/, 'บรรทัดนี้มีเฉพาะอีเมลถึงผู้สมัคร');
+  assert.match(m.body, /\nผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อผู้ประสานงานทดสอบ โทร\. 000 000 0000\n/);
+  assert.match(m.body, /\nอีเมลผู้สมัคร: owner@example\.com\nโฟลเดอร์ไฟล์: -\n/);
+  assert.ok(m.body.indexOf('อีเมลผู้สมัคร:') > m.body.indexOf('ส่งถึง:'));
 });
 
 test('ระบบเจ้าหน้าที่: อีเมลขอเอกสารเพิ่มเติมถึงผู้สมัครมีบรรทัดผู้ติดต่อ · อีเมลรหัสของเจ้าหน้าที่ไม่มี', async () => {

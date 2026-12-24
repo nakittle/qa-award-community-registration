@@ -272,12 +272,22 @@ test('หน้าของผู้ดูแล: ชื่อที่ผู้
   assert.deepEqual(cards, { none: 1, again: 2, wait: 3, done: 1 });
   const rows = Object.fromEntries([...html.matchAll(/<tr data-id="QA70-A-000(\d)">(.*?)<\/tr>/gs)].map((m) => [m[1], m[2]]));
   const buttons = (n) => [...rows[n].matchAll(/<(button|a) [^>]*>(.*?)<\/\1>/gs)].map((m) => m[2].replace(/<svg.*?<\/svg>/gs, '').trim());
-  assert.deepEqual(buttons(1), ['มอบหมาย', 'Google Drive']);
-  assert.deepEqual(buttons(2), ['เปลี่ยนกรรมการ', 'แก้คะแนน', 'Google Drive']);
-  assert.deepEqual(buttons(3), ['เปลี่ยนกรรมการ', 'ให้คะแนน', 'Google Drive'], 'งานของตัวเอง');
-  assert.deepEqual(buttons(4), ['เปลี่ยนกรรมการ', 'แก้คะแนน', 'Google Drive']);
-  assert.deepEqual(buttons(5), ['เปลี่ยนกรรมการ', 'ดูคะแนน', 'Google Drive'], 'ขอถอนตัวแล้วแก้ไม่ได้');
-  assert.deepEqual(buttons(7), ['เปลี่ยนกรรมการ', 'แก้คะแนน']);
+  // "เปิดให้แก้ไข" (KBS-163): ทุกคำขอที่ยังไม่ส่งผลคะแนนและไม่ได้รอเอกสารเพิ่มเติม
+  assert.deepEqual(buttons(1), ['มอบหมาย', 'เปิดให้แก้ไข', 'Google Drive']);
+  assert.deepEqual(buttons(2), ['เปลี่ยนกรรมการ', 'แก้คะแนน', 'เปิดให้แก้ไข', 'Google Drive']);
+  assert.deepEqual(buttons(3), ['เปลี่ยนกรรมการ', 'ให้คะแนน', 'เปิดให้แก้ไข', 'Google Drive'], 'งานของตัวเอง');
+  assert.deepEqual(buttons(4), ['เปลี่ยนกรรมการ', 'แก้คะแนน', 'Google Drive'], 'ส่งผลคะแนนแล้ว ต้องปลดล็อกผลคะแนนก่อน');
+  assert.deepEqual(buttons(5), ['เปลี่ยนกรรมการ', 'ดูคะแนน', 'เปิดให้แก้ไข', 'Google Drive'], 'ขอถอนตัวแล้วแก้ไม่ได้');
+  assert.deepEqual(buttons(7), ['เปลี่ยนกรรมการ', 'แก้คะแนน', 'เปิดให้แก้ไข']);
+  assert.match(rows[1], /<button class="btn btn-sm btn-ghost" type="button" data-reopen="QA70-A-0001" aria-label="เปิดให้แก้ไขคำขอ QA70-A-0001">/);
+  assert.doesNotMatch(html, /m-reopened/, 'ไม่มีคำขอรอส่งใหม่ ไม่ขึ้นแถบ');
+  // คำขอที่เปิดให้แก้ไขและยังไม่ส่งใหม่: แถบเหนือรายการ ชื่อที่ผู้สมัครพิมพ์ถูก escape
+  Review.A.data.reopened = [{ id: 'QA70-A-0009', award: 'A', name: bad, productName: '', province: 'เลย' }];
+  const again = open('manage');
+  assert.match(again, /<div class="s-msg m-reopened" role="note"><strong>.*? เปิดให้ผู้สมัครแก้ไข รอส่งใหม่ 1 คำขอ<\/strong>/s);
+  assert.match(again, /<li><b class="tnum">QA70-A-0009<\/b> — &quot;&gt;&lt;img src=x onerror=alert\(1\)&gt; · เลย<\/li>/);
+  assert.doesNotMatch(again, /<img/);
+  Review.A.data.reopened = [];
   assert.match(rows[7], /ยังไม่มีโฟลเดอร์/);
   assert.match(rows[2], /href="https:\/\/drive\.google\.com\/drive\/folders\/f2" target="_blank" rel="noopener"/);
   assert.match(rows[4], /84\.5.*ผ่านเกณฑ์/s);

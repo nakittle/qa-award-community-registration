@@ -238,7 +238,7 @@ function sendCodeMail_(email, code) {
     title + ' — ' + getSetting_('orgName', '')
   ].join('\n');
   try {
-    MailApp.sendEmail(email, '[' + title + '] รหัสเข้าระบบเจ้าหน้าที่', body);
+    sendMail_(email, '[' + title + '] รหัสเข้าระบบเจ้าหน้าที่', body);
   } catch (err) {
     console.warn('send code mail failed: ' + err); // ไม่แจ้งผู้ใช้ต่างจากปกติ (กันการเดารายชื่อ)
   }

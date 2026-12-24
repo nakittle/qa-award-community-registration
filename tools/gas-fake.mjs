@@ -298,9 +298,9 @@ export function makeGas(opts = {}) {
     },
     MailApp: {
       getRemainingDailyQuota: () => (opts.mailQuota ?? 100),
-      sendEmail: (to, subject, body) => {
+      sendEmail: (to, subject, body, options) => {
         if (opts.mailFails) throw new Error('quota');
-        mails.push({ to, subject, body, lockHeld: lockState.busy });
+        mails.push({ to, subject, body, html: (options && options.htmlBody) || '', lockHeld: lockState.busy });
       }
     },
     Utilities: {

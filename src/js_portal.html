@@ -189,7 +189,8 @@ var Portal = (function () {
       (a.submittedAt ? '<div>ส่งเมื่อ <b>' + esc(App.thDate(a.submittedAt, true)) + '</b></div>' : '') + '</td>' +
       '<td role="cell" class="request-score"><span>ประเมินตนเอง</span> ' +
       (scored ? '<b>' + esc(App.range(Number(a.scoreLo), Number(a.scoreHi))) + '</b> / 100' : '—') + '</td>' +
-      '<td role="cell" class="request-stage">' + statusPill(a) + progress(stage) + '</td>' +
+      '<td role="cell" class="request-stage">' + statusPill(a) + progress(stage) +
+      (draft && a.submittedAt ? '<div class="request-reopened">เจ้าหน้าที่เปิดให้แก้ไข ต้องกดส่งอีกครั้ง</div>' : '') + '</td>' +
       '<td role="cell" class="request-action"><div class="row-actions"><button class="btn btn-sm ' + (draft || docs ? 'btn-primary' : 'btn-secondary') +
       '" data-open="' + esc(a.id) + '"' + (deleting[a.id] ? ' disabled' : '') + '>' + App.icon(docs ? 'upload' : draft ? 'pencil' : 'eye', 16) + action +
       '<span class="sr"> ' + esc(a.id) + '</span></button>' + (draft ? deleteButton(a) : '') + '</div></td></tr>';

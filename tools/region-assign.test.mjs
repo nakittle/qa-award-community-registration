@@ -284,7 +284,7 @@ test('ไม่ส่งอีเมลถึงกรรมการ: ก่อ
   g.ctx.notifyRegion_(obj, g.ctx.QA_AWARDS.annual);
 });
 
-test('ผู้สมัครกดส่งใบสมัครจริง: อีเมลถึงผู้สมัคร กรรมการ และผู้ดูแลที่ระบุเขต', async () => {
+test('ผู้สมัครกดส่งใบสมัครจริง: อีเมลถึงกรรมการและผู้ดูแลที่ระบุเขต ไม่ส่งถึงผู้สมัคร (KBS-161, KBS-162)', async () => {
   const g = applicant(REGION4, '2020-01-01');
   const tok = g.ctx.createSession_('owner@example.com', true).token;
   const ap = { productType: 'hazard', name: 'วิสาหกิจลับ', chairman: 'c', address: 'a', province: 'นนทบุรี', establishedDate: '2000-01-01',
@@ -296,5 +296,5 @@ test('ผู้สมัครกดส่งใบสมัครจริง: 
   attachRequired(g.ctx, 'product', { applicant: ap, answers }, (...f) => g.call('apiUpload', tok, id, ...f));
   g.mails.length = 0;
   g.call('apiSubmit', tok, id, { applicant: ap, consent: true, sampleAck: true, answers }, now());
-  assert.deepEqual(g.mails.map((m) => m.to).filter((e) => /example\.com$/.test(e)), ['owner@example.com', AAA, BBB, 'adm@example.com']);
+  assert.deepEqual(g.mails.map((m) => m.to).filter((e) => /example\.com$/.test(e)), [AAA, BBB, 'adm@example.com']);
 });

@@ -157,7 +157,7 @@ function apiDocRequest(token, appId, req, base, preview) {
   var mailError = '';
   try {
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('โควตาอีเมลวันนี้หมด');
-    MailApp.sendEmail(to, mail.subject, mail.body);
+    sendMail_(to, mail.subject, mail.body);
   } catch (e) {
     mailError = 'บันทึกการขอเอกสารแล้ว แต่ส่งอีเมลถึงผู้สมัครไม่สำเร็จ (' + String(e && e.message || e).slice(0, 120) + ') — แจ้งผู้ดูแลให้ติดต่อผู้สมัคร พร้อมเลขคำขอ ' + ax.id;
     console.warn('doc request mail failed ' + ax.id + ': ' + e);

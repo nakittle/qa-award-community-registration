@@ -774,6 +774,12 @@
     await waitFor(function () { return /ส่งใบสมัครเรียบร้อยแล้ว/.test(text('#step-body')); }, 'ส่งสำเร็จ');
     var r = await server('apiGetApp', tok(EMAIL), annualId);
     assert(r.status === 'ส่งแล้ว', 'สถานะบนเซิร์ฟเวอร์ต้องเป็นส่งแล้ว');
+    // KBS-162: ไม่มีอีเมลยืนยันถึงผู้สมัคร หน้านี้จึงบอกสิ่งที่ต้องทำต่อเอง
+    assert(/ระบบไม่ส่งอีเมลยืนยัน โปรดจดเลขคำขอไว้/.test(text('.tracking-note')), 'ต้องบอกว่าไม่มีอีเมลยืนยัน: ' + text('.tracking-note'));
+    var after = text('.application-tracking #sample-ship');
+    assert(/อย่างละ 1 ชิ้น/.test(after) && after.indexOf(annualId) >= 0 && /ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อ/.test(after), 'หลังส่งต้องบอกวิธีส่งผลิตภัณฑ์: ' + after);
+    assert(!$('#sample-ack') && !/ทางอีเมล|เปิดใบสมัครนี้เพื่อดู/.test(after), 'หลังส่งไม่มีช่องติ๊กและไม่มีบรรทัดบอกล่วงหน้า');
+    assert(/แจ้งสำนักงานสาธารณสุขจังหวัด/.test(text('.application-tracking .pho-notice')), 'หลังส่งต้องบอกให้แจ้ง สสจ.');
   });
 
   test('ส่งแล้ว: อ่านอย่างเดียว และรายการแสดงสถานะ/คะแนน', async function () {
@@ -977,7 +983,7 @@
     goStepTitled('ตรวจทาน');
     await waitFor(function () { return $('#sample-ack'); }, 'ช่องรับทราบการส่งผลิตภัณฑ์');
     var box = text('#sample-ship');
-    assert(/ภายในวันที่ 12 กุมภาพันธ์ 2570/.test(box) && /อายุการเก็บรักษาสั้น ยังไม่ต้องส่ง โปรดติดต่อ/.test(box), 'ต้องบอกวันสุดท้ายและผู้ติดต่อของผลิตภัณฑ์หมดอายุสั้น (KBS-140): ' + box);
+    assert(/ภายในวันที่ 12 กุมภาพันธ์ 2570/.test(box) && /ผลิตภัณฑ์ที่มีวันหมดอายุสั้น โปรดติดต่อ/.test(box) && !/ยังไม่ต้องส่ง|ทางอีเมล/.test(box), 'ต้องบอกวันสุดท้ายและผู้ติดต่อของผลิตภัณฑ์หมดอายุสั้น (KBS-140): ' + box);
     assert(/แจ้งสำนักงานสาธารณสุขจังหวัด/.test(text('#step-body .pho-notice')), 'ก่อนส่งต้องบอกให้แจ้ง สสจ.');
     assert(/3 ชิ้น/.test(box) && box.indexOf(productId) >= 0 && box.indexOf(APPLICANT.productName) >= 0, 'ต้องบอกจำนวน เลขคำขอ และชื่อผลิตภัณฑ์: ' + box);
     assert(/ติวานนท์/.test(text('#sample-ship .ship-to')) && getComputedStyle($('#sample-ship .ship-to')).whiteSpace === 'pre-line', 'ที่อยู่จัดส่งแสดงตามบรรทัด');
@@ -1087,6 +1093,33 @@
       click('#submit'); await okModal();
       await becomesSummary('กดส่งอีกครั้ง');
     } finally { window.fetch = realFetch; }
+  });
+
+  test('KBS-163 เจ้าหน้าที่เปิดให้แก้ไขใบที่ส่งแล้ว: รายการและทุกขั้นเตือนให้กดส่งอีกครั้ง · ไม่มีปุ่มลบ · ส่งใหม่ด้วยเลขคำขอเดิม', async function () {
+    var id = await readyCopy(annualId);
+    await submitElsewhere(id);
+    // สิ่งที่ปุ่ม "เปิดให้แก้ไข" ของผู้ดูแลทำ: สถานะกลับเป็นร่าง เวลาส่งครั้งแรกยังอยู่
+    await fetch('/admin/unlock', { method: 'POST', body: new URLSearchParams({ id: id }) });
+    if ($('.back-link')) await backToList();
+    App.S.apps = null; App.go('portal');
+    var row = function () { var b = $('[data-open="' + id + '"]'); return b ? b.closest('.app-row') : null; };
+    await waitFor(function () { return row() && /เจ้าหน้าที่เปิดให้แก้ไข ต้องกดส่งอีกครั้ง/.test(row().innerText); }, 'รายการบอกว่าต้องกดส่งอีกครั้ง', 15000);
+    assert(/แก้ไขต่อ/.test(row().innerText) && !row().querySelector('[data-delete]'), 'ใบที่เคยส่งแล้ว แก้ไขต่อได้ แต่ไม่มีปุ่มลบ: ' + row().innerText);
+    click('[data-open="' + id + '"]');
+    await waitFor(function () { return text('.form-band .pill') === id && $('#reopened'); }, 'เปิดใบสมัครที่เปิดให้แก้ไข', 12000);
+    var note = text('#reopened');
+    assert(/เจ้าหน้าที่เปิดให้แก้ไขใบสมัครนี้/.test(note) && /ต้องกด ส่งใบสมัคร อีกครั้ง/.test(note.replace(/\s+/g, ' ')) && /ถ้าไม่กดส่งอีกครั้ง ระบบจะถือว่ายังไม่ได้ส่งใบสมัคร/.test(note), 'แถบเตือน: ' + note);
+    assert($('#reopened').getAttribute('role') === 'region' && $('#reopened').getAttribute('aria-label'), 'แถบเตือนมีชื่อให้โปรแกรมอ่านหน้าจอ');
+    assert(!$('[data-ap="nameEn"]').disabled && $('#save-draft'), 'แก้ไขและบันทึกร่างได้');
+    goStepTitled('ตรวจทาน');
+    await waitFor(function () { return $('#submit') && $('#reopened'); }, 'ขั้นตรวจทานยังมีแถบเตือน');
+    if ($('#sample-ack') && !$('#sample-ack').checked) click('#sample-ack');
+    await waitFor(function () { return !$('#submit').disabled; }, 'พร้อมส่งอีกครั้ง');
+    assert($('.notice').scrollWidth <= $('.notice').clientWidth + 1, 'แถบเตือนไม่ล้นจอ');
+    click('#submit'); await okModal();
+    await becomesSummary('ส่งอีกครั้งหลังเปิดให้แก้ไข');
+    assert(!$('#reopened') && text('.form-band .pill') === id, 'ส่งแล้วแถบเตือนหาย เลขคำขอเดิม');
+    assert((await server('apiGetApp', tok(EMAIL), id)).status === 'ส่งแล้ว', 'สถานะกลับเป็นส่งแล้ว');
   });
 
   test('KBS-76 บันทึกล้มเหลวแล้วกดส่งสำเร็จ: กลับหน้ารายการต้องไม่เตือนว่ายังบันทึกไม่สำเร็จ', async function () {
