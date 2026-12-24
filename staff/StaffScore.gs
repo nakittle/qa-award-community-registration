@@ -355,7 +355,7 @@ function reviewFilesMap_(appId, since) {
 
 /* ---------------- API ---------------- */
 
-/** เปิดคำขอเพื่อให้คะแนน: คำตอบผู้สมัคร ไฟล์ต่อช่อง คะแนนประเมินตนเองรายข้อ และคะแนนกรรมการ */
+/** เปิดคำขอเพื่อให้คะแนน: คำตอบผู้สมัคร ไฟล์ต่อช่อง คะแนนประเมินตนเองรายข้อ และคะแนนกรรมการ · app.self = คะแนนรวมที่ผู้สมัครประเมินตนเอง {lo, hi} จากแท็บใบสมัคร ค่าเดียวกับในงานของฉัน (KBS-169) */
 function apiReviewOpen(token, appId) {
   var ax = reviewAccess_(token, appId);
   var ap = {};
@@ -365,8 +365,10 @@ function apiReviewOpen(token, appId) {
   var st = reviewState_(ax, ax.rec.obj);
   var thresholds = {};
   QA_AWARD_ORDER.forEach(function (k) { thresholds[QA_AWARDS[k].code] = reviewThreshold_(QA_AWARDS[k].code); });
+  var lo = finiteIn_(ax.app.scoreLo, 0, 100), hi = finiteIn_(ax.app.scoreHi, 0, 100);
   return {
-    app: { id: ax.id, award: ax.award.code, awardId: ax.award.id, product: intakeProduct_(ax.applicant, ax.app.productType), applicant: ap, submittedAt: dayKey_(ax.app.submittedAt) },
+    app: { id: ax.id, award: ax.award.code, awardId: ax.award.id, product: intakeProduct_(ax.applicant, ax.app.productType), applicant: ap, submittedAt: dayKey_(ax.app.submittedAt),
+      self: lo !== null && hi !== null ? { lo: round1_(lo), hi: round1_(hi) } : null },
     answers: ax.data.answers && typeof ax.data.answers === 'object' ? ax.data.answers : {},
     files: files,
     self: reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt),

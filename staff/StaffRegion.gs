@@ -69,9 +69,36 @@ function regionSync_(apps, plan) {
 /** รหัสแทนอีเมลเพื่อนร่วมเขต (หน้าเว็บของกรรมการเห็นแค่ชื่อ) */
 function regionKey_(email) { return sha256_('region:' + email).slice(0, 16); }
 
+/** ชื่อเจ้าหน้าที่ที่หน้าเว็บของกรรมการเห็น (ไม่ส่งอีเมล) */
+function staffLabel_(s) { return s && s.name || 'กรรมการ (ไม่ได้ใส่ชื่อ)'; }
+
+/**
+ * คำขอของเขตที่ me ดูแล ซึ่งคนอื่นถืออยู่ (KBS-169): งานของเขตเดียวกันต้องเห็นตลอดว่าใครกำลังทำ
+ * รวมคนนอกเขตที่ผู้ดูแลมอบหมายให้ · ไม่รวมคำขอที่ยังรอแบ่ง (อยู่ใน region.pool แล้ว) · ไม่ตั้งวันเปิดรับ หรือ me ไม่ได้ระบุเขต = []
+ * → [{id, award, product, name, productName, self, status, assignedAt, submittedAt, by: ชื่อคนที่ถืออยู่}] — ไม่มีอีเมล ไม่มีคะแนนของกรรมการ
+ */
+function regionOthers_(me, plan, apps, rv, region) {
+  if (!plan.on || !canReview_(me) || !me.regions.length) return [];
+  var pooled = bag_(), names = null, out = [];
+  if (region) region.pool.forEach(function (a) { pooled[a.id] = true; });
+  apps.forEach(function (a) {
+    var r = rv.byId[a.id], by = r ? r.obj.reviewer : '';
+    if (!by || by === me.email || pooled[a.id] || me.regions.indexOf(a.region) < 0) return;
+    if (!names) {
+      names = bag_();
+      staffList_().forEach(function (s) { if (s.email && !names[s.email]) names[s.email] = staffLabel_(s); });
+    }
+    out.push({
+      id: a.id, award: a.award, product: a.product, name: a.name, productName: a.productName, self: a.self, status: r.obj.statusKey,
+      assignedAt: dayKey_(r.obj.assignedAt), submittedAt: dayKey_(r.obj.submittedAt), by: names[by] || 'เจ้าหน้าที่ที่ไม่อยู่ในรายชื่อ'
+    });
+  });
+  return out;
+}
+
 /**
  * ส่วน "คำขอในเขตที่รอแบ่งกัน" ของ "งานของฉัน" · ไม่ใช่กรรมการของเขตที่มีมากกว่า 1 คน = null
- * → {regions: เขตที่ดูแลร่วมกัน, pool: [{id, award, product, province, region, sent}], mates: [{key, name, regions, load, me}]}
+ * → {regions: เขตที่ดูแลร่วมกัน, pool: [{id, award, product, province, region, sent, name, productName, self}], mates: [{key, name, regions, load, me}]}
  */
 function regionWork_(me, plan, apps, rv) {
   if (!plan.on || !canReview_(me)) return null;
@@ -85,7 +112,7 @@ function regionWork_(me, plan, apps, rv) {
     plan.teams[r].forEach(function (s) {
       if (seen[s.email]) return;
       seen[s.email] = true;
-      mates.push({ key: regionKey_(s.email), name: s.name || 'กรรมการ (ไม่ได้ใส่ชื่อ)', regions: s.regions, load: load[s.email] || 0, me: s.email === me.email });
+      mates.push({ key: regionKey_(s.email), name: staffLabel_(s), regions: s.regions, load: load[s.email] || 0, me: s.email === me.email });
     });
   });
   mates.sort(function (a, b) { return b.me - a.me; });
@@ -98,7 +125,7 @@ function regionWork_(me, plan, apps, rv) {
       gone = log ? reviewWithdrawn_(log) : bag_();
     }
     if ((gone[a.id] || {})[me.email]) return; // ถอนตัวไว้แล้ว ไม่ต้องเห็นอีก
-    pool.push({ id: a.id, award: a.award, product: a.product, province: a.province, region: a.region, sent: a.sent });
+    pool.push({ id: a.id, award: a.award, product: a.product, province: a.province, region: a.region, sent: a.sent, name: a.name, productName: a.productName, self: a.self });
   });
   return { regions: regions, pool: pool, mates: mates };
 }

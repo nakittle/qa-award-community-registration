@@ -372,11 +372,16 @@
     assignRows().slice(0, n).forEach(function (tr) { var c = tr.querySelector('[data-pick]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
   }
   function revOption(email) { return $$('#r-rev option').filter(function (o) { return o.value === email; })[0]; }
-  function noApplicantData() {
-    var main = text('#main').replace(/ทดสอบ (กรรมการ|ผู้ดูแล|ผู้บริหาร)[^\n·]*/g, '');
-    assert(main.indexOf('ทดสอบ') < 0, 'พบชื่อผู้สมัคร (ทดสอบ…) บนหน้า');
-    assert(main.indexOf('@') < 0, 'พบอีเมลบนหน้า');
-    assert(!/0800\d{6}/.test(main), 'พบเบอร์โทรบนหน้า');
+  /** งานของฉัน (KBS-169): เห็นชื่อสถานประกอบการ/ผลิตภัณฑ์ คะแนนที่ผู้สมัครประเมิน และผู้รับมอบหมาย · ไม่มีจำนวนข้อที่ตรวจแล้ว ไม่มีข้อมูลติดต่อ */
+  function workCards() {
+    $$('.r-item').forEach(function (li) {
+      var t = li.innerText;
+      assert(/ทดสอบ .+ · /.test(li.querySelector('.r-who').innerText), 'ต้องมีชื่อสถานประกอบการและผลิตภัณฑ์: ' + t);
+      assert(/คะแนนรวม\s*ผู้สมัครประเมิน\s*\d/.test(t), 'ต้องมีคะแนนรวมที่ผู้สมัครประเมิน: ' + t);
+      assert(/ผู้รับมอบหมาย\s*ทดสอบ (กรรมการ|ผู้ดูแล|ผู้บริหาร)/.test(t), 'ต้องมีชื่อผู้รับมอบหมาย: ' + t);
+      assert(!/ตรวจแล้ว/.test(t), 'ต้องไม่แสดงจำนวนข้อที่ตรวจแล้ว: ' + t);
+    });
+    noContact();
   }
 
   part('review');
@@ -555,7 +560,8 @@
     await waitFor(function () { return $$('.r-item').length === 3; }, 'งาน 3 รายการ', 12000);
     var todo = $('[data-card="todo"] .v').textContent.trim();
     assert(todo === '3', 'การ์ดยังไม่เริ่มต้องเป็น 3: ' + todo);
-    assert(/ตรวจแล้ว 0\/\d+ ข้อ/.test(text('.r-item')), 'ต้องแสดงจำนวนข้อที่ตรวจแล้ว');
+    workCards();
+    assert(/\(คุณ\)/.test(text('.r-by')) && !$('.r-other'), 'งานของตัวเองต้องบอกว่าเป็นของคุณ');
     assert(/ยังไม่กำหนดวันส่งผลคะแนน/.test(text('#r-due')), 'ยังไม่ตั้ง reviewDueDate');
     // งานของประเภทที่กรองไว้ถูกย้ายไปหมดแล้ว โหลดใหม่ → เห็นงานที่เหลือ (KBS-95)
     Review.W.award = 'E';
@@ -565,7 +571,7 @@
     await waitFor(function () { return /ไม่มีรายการในสถานะนี้/.test(text('#main')); }, 'การ์ดส่งผลแล้วว่าง');
     click('[data-card="done"]');
     await waitFor(function () { return $$('.r-item').length === 3; }, 'กลับมาทั้งหมด');
-    noApplicantData();
+    workCards();
     noOverflow();
   });
 
@@ -616,6 +622,7 @@
     await scoreReady();
     assert(text('.sc-head h1').indexOf(scoreId) >= 0, 'หัวหน้าต้องเป็นเลขคำขอ ' + scoreId);
     assert(/ตรวจแล้ว 0\/\d+ ข้อ/.test(text('.sc-map')), 'ต้องแสดงความคืบหน้า');
+    assert(/ผู้สมัครประเมินตนเอง\s*\d[\d.–]*\/100/.test(text('.sc-self-tot')) && /รวมที่ให้แล้ว\s*0\/100/.test(text('.sc-map')), 'เปิดครั้งแรกต้องเห็นคะแนนรวมที่ผู้สมัครประเมิน (KBS-169): ' + text('.sc-map'));
     assert($('.s-nav [aria-current]') && /งานของฉัน/.test(text('.s-nav [aria-current]')), 'เมนูงานของฉันต้องยังเป็นหน้าปัจจุบัน');
     assert($('.sc-crit .sc-ans') && $('#sc-score fieldset'), 'ต้องมีคำตอบผู้สมัครและช่องให้คะแนน');
     assert(/ยังไม่ให้คะแนน/.test(text('.sc-now')), 'ข้อที่ยังไม่ตรวจต้องขึ้น "ยังไม่ให้คะแนน"');
@@ -643,7 +650,7 @@
     entering('งานของฉัน');
     await waitFor(function () { return !Review.W.loading && $$('.r-item').length === 3; }, 'กลับงานของฉัน', 12000);
     var row = $$('.r-item').filter(function (r) { return r.innerText.indexOf(scoreId) >= 0; })[0];
-    assert(n === 2 && row.innerText.indexOf('ตรวจแล้ว ' + n + '/') >= 0 &&/กำลังให้คะแนน/.test(row.innerText), 'งานของฉันต้องอัปเดต: ' + row.innerText);
+    assert(n === 2 && /กำลังให้คะแนน/.test(row.innerText) && !/ตรวจแล้ว/.test(row.innerText), 'งานของฉันต้องอัปเดต: ' + row.innerText);
     click(row.querySelector('[data-open]'));
     await scoreReady();
     await toItem(function (x) { return x.it.id === g.id; });
@@ -1422,7 +1429,7 @@
 
     click('[data-nav="mywork"]');
     await waitFor(function () { return !Review.W.loading && $$('.r-item').length === 1; }, 'งานของฉันของผู้ดูแล', 12000);
-    noApplicantData();
+    workCards();
     click('.r-item [data-open]');
     await scoreReady();
     assert(scoreOpen().data.role === 'reviewer' && $('#sc-wd'), 'ผู้ดูแลที่ได้รับมอบหมายต้องทำงานแบบกรรมการ');
@@ -2223,7 +2230,7 @@
     area = null;
   }
   async function workReady(n) {
-    await waitFor(function () { return Staff.S.view === 'mywork' && !Review.W.loading && Review.W.data && $$('.r-item').length === n; }, 'งานของฉัน ' + n + ' รายการ', 12000);
+    await waitFor(function () { return Staff.S.view === 'mywork' && !Review.W.loading && Review.W.data && $$('.r-item:not(.r-other)').length === n; }, 'งานของฉัน ' + n + ' รายการ', 12000);
   }
   function poolRows() { return $$('.r-pool tbody tr'); }
 
@@ -2248,12 +2255,14 @@
     noOverflow();
   });
 
-  test('แบ่งงานในเขต: เลือกคำขอแล้วรับเอง · ส่งต่อให้คนในเขต · คนนั้นเห็นงาน ไม่เห็นอีเมลหรือชื่อผู้สมัคร', async function () {
+  test('แบ่งงานในเขต: เลือกคำขอแล้วรับเอง · ส่งต่อให้คนในเขต · งานที่ส่งต่อยังเห็นพร้อมชื่อคนทำ (KBS-169) · ไม่เห็นอีเมลหรือข้อมูลติดต่อ', async function () {
     try {
       await login(REV);
       await workReady(area.nb);
       assert(poolRows().length === area.na && !$('.r-bar'), 'ต้องเห็นคำขอที่รอแบ่งทั้งเขต: ' + poolRows().length);
       assert(!$('[data-pass]'), 'เขตที่ดูแลคนเดียวไม่มีปุ่มส่งต่อ');
+      assert(/สถานประกอบการ \/ ผลิตภัณฑ์/.test(text('.r-pool thead')) && /คะแนนรวม \(ผู้สมัครประเมิน\)/.test(text('.r-pool thead')), 'ตารางรอแบ่งงานต้องมีชื่อและคะแนนรวม');
+      assert(poolRows().every(function (tr) { return /ทดสอบ/.test(tr.querySelector('.r-name').innerText) && /^\d[\d.–]*$/.test(tr.querySelector('td.tnum').innerText.trim()); }), 'ทุกแถวที่รอแบ่งต้องมีชื่อและคะแนน: ' + poolRows()[0].innerText);
       $$('[data-wpick]').slice(0, 2).forEach(function (c) { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
       assert(/เลือก 2 รายการ/.test(text('.r-bar')), 'แถบต้องบอกจำนวนที่เลือก');
       click('#w-go');
@@ -2271,7 +2280,7 @@
       await waitFor(function () { return /มอบหมาย 2 รายการให้คุณแล้ว/.test(text('.r-result')); }, 'ผลการรับงาน', 12000);
       await workReady(area.nb + 2);
       assert(poolRows().length === area.na - 2 && $$('[data-pass]').length === 2, 'รับแล้วหายจากรายการที่รอแบ่ง และส่งต่อได้');
-      noApplicantData();
+      workCards();
 
       var id = $('[data-pass]').getAttribute('data-pass');
       click('[data-pass]');
@@ -2283,11 +2292,23 @@
       click('.sc-modal [data-m="1"]');
       await waitFor(function () { return /มอบหมาย 1 รายการให้ ทดสอบ ผู้บริหารแล้ว · ส่งอีเมลแจ้งแล้ว/.test(text('.r-result')); }, 'ผลการส่งต่อ', 12000);
       await workReady(area.nb + 1);
+      // งานที่ส่งต่อไปแล้วยังอยู่ใน "งานทั้งหมด" พร้อมชื่อคนที่ทำ · กรรมการเปิดให้คะแนนแทนไม่ได้
+      var gave = $$('.r-other');
+      assert(gave.length === 1 && gave[0].innerText.indexOf(id) >= 0 && /ผู้รับมอบหมาย\s*ทดสอบ ผู้บริหาร/.test(gave[0].innerText) && !/\(คุณ\)/.test(gave[0].innerText), 'งานที่ส่งต่อต้องยังเห็นพร้อมชื่อคนทำ: ' + (gave[0] || {}).innerText);
+      assert(!gave[0].querySelector('[data-open], [data-pass]'), 'งานของคนอื่นไม่มีปุ่มเปิดหรือส่งต่อ');
+      assert(/ของคุณ \d+ · ของคนอื่นในเขต 1/.test(text('.r-work .s-card-h')), 'หัวรายการต้องแยกจำนวน: ' + text('.r-work .s-card-h'));
+      workCards();
+      noOverflow();
+      click('[data-card="todo"]');
+      await waitFor(function () { return !$('.r-other') && $$('.r-item').length === area.nb + 1; }, 'การ์ดกรองเฉพาะงานของตัวเอง');
+      click('[data-card="todo"]');
+      await waitFor(function () { return $$('.r-other').length === 1; }, 'กลับมางานทั้งหมด');
 
       await login(MATE);
       await workReady(1);
-      assert(text('.r-item').indexOf(id) >= 0 && poolRows().length === area.na - 2, 'คนที่รับต่อต้องเห็นงานและรายการที่รอแบ่งเดียวกัน');
-      noApplicantData();
+      assert(text('.r-item:not(.r-other)').indexOf(id) >= 0 && poolRows().length === area.na - 2, 'คนที่รับต่อต้องเห็นงานและรายการที่รอแบ่งเดียวกัน');
+      assert($$('.r-other').length === 1 && /ผู้รับมอบหมาย\s*ทดสอบ กรรมการ/.test(text('.r-other')), 'ต้องเห็นงานที่คนอื่นในเขตรับไว้ เฉพาะเขตของตัวเอง: ' + text('.r-other'));
+      workCards();
       noOverflow();
     } finally {
       await areaOff();

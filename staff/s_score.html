@@ -693,6 +693,7 @@ var Score = (function () {
 
   function tabs() {
     var all = sums(), total = toScore().length, c = checkedCount(), i = -1;
+    var self = P.data.app.self; // คะแนนรวมที่ผู้สมัครประเมินตนเอง เห็นตั้งแต่เปิดครั้งแรก ก่อนกรรมการให้คะแนนข้อใด (KBS-169)
     var full = all.every(function (x) { return !x.miss.length; });
     var opts = '', chips = all.map(function (x) {
       var name = esc(x.sec.short || x.sec.title);
@@ -708,6 +709,7 @@ var Score = (function () {
     return '<div class="s-card sc-map"><div class="sc-map-1"><div class="sc-prog"><span>ตรวจแล้ว <b class="tnum" id="sc-count">' + c + '/' + total + '</b> ข้อ</span>' +
       '<span class="track" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + c + '" aria-label="ตรวจแล้ว ' + c + ' จาก ' + total + ' ข้อ"><i style="width:' + (total ? Math.round(c / total * 100) : 0) + '%"></i></span></div>' +
       '<p class="sc-legend" aria-hidden="true">' + ['same', 'diff', 'bad'].map(function (k) { return '<span class="sc-st ' + k + '">' + STATE[k].icon + STATE[k].t + '</span>'; }).join('') + '</p>' +
+      (self ? '<div class="sc-tot sc-self-tot">ผู้สมัครประเมินตนเอง <span class="tnum"><b>' + rangeTxt(self.lo, self.hi) + '</b>/' + fmt.n(sumOf(all, 'max')) + '</span></div>' : '') +
       '<div class="sc-tot">รวมที่ให้แล้ว <span class="tnum"><b id="sc-sum">' + fmt.n(sumOf(all, 'score')) + '</b>/' + fmt.n(sumOf(all, 'max')) + '</span></div>' +
       '<button type="button" class="btn ' + (full && P.idx >= 0 ? 'btn-primary' : 'btn-outline') + '" data-sec="review"' + (P.idx < 0 ? ' aria-current="step"' : '') + '>' + Staff.icon('list-checks') + ' ตรวจทานและส่ง</button></div>' +
       '<nav class="sc-chips" aria-label="ข้อทั้งหมด">' + chips + '</nav>' +
