@@ -86,8 +86,21 @@ var Manage = (function () {
       '<td data-l="สถานะ">' + R.pill(a.status) + sub(a.status === 'none' ? 'ส่งเมื่อ ' + esc(fmt.date(a.sent)) : 'ตรวจแล้ว ' + fmt.n(a.checked) + '/' + fmt.n(a.items) + ' ข้อ') + '</td>' +
       '<td class="m-score" data-l="คะแนน">' + (a.status === 'done' && a.score != null ? '<b class="tnum">' + fmt.d1(a.score) + '</b>' + (res ? '<small class="' + res[1] + '">' + res[0] + '</small>' : '') : '<span class="r-muted">—</span>') + '</td>' +
       '<td class="m-act"><div>' + button('assign', a.reviewer ? 'เปลี่ยนกรรมการ' : 'มอบหมาย', a.reviewer ? 'btn-outline' : 'btn-primary') + score +
+      (canReopen(a) ? button('reopen', 'เปิดให้แก้ไข', 'btn-ghost') : '') +
       (a.folder ? '<a class="btn btn-sm btn-ghost" href="' + DRIVE + esc(a.folder) + '" target="_blank" rel="noopener" aria-label="เปิดโฟลเดอร์คำขอ ' + id + ' ใน Google Drive (แท็บใหม่)">' + Staff.icon('external-link', 16) + ' Google Drive</a>' :
         '<span class="r-muted">ยังไม่มีโฟลเดอร์</span>') + '</div></td></tr>';
+  }
+  /** เปิดให้ผู้สมัครแก้ไขได้ (KBS-163): ยังไม่ส่งผลคะแนน และไม่ได้รอเอกสารเพิ่มเติม — เซิร์ฟเวอร์ตรวจซ้ำ */
+  function canReopen(a) { return a.status !== 'done' && a.status !== 'waiting'; }
+  /** คำขอที่เปิดให้ผู้สมัครแก้ไขและยังไม่ส่งใหม่: ไม่อยู่ในตารางข้างล่าง จึงบอกไว้ตรงนี้ให้ผู้ดูแลตามได้ */
+  function reopened() {
+    var list = A.data.reopened || [];
+    if (!list.length) return '';
+    return '<div class="s-msg m-reopened" role="note"><strong>' + Staff.icon('pencil', 16) + ' เปิดให้ผู้สมัครแก้ไข รอส่งใหม่ ' + fmt.n(list.length) + ' คำขอ</strong>' +
+      '<p>คำขอกลุ่มนี้ยังไม่นับว่าส่งแล้ว จนกว่าผู้สมัครจะกด "ส่งใบสมัคร" อีกครั้งก่อนปิดรับ</p><ul class="r-skip">' +
+      list.map(function (a) {
+        return '<li><b class="tnum">' + esc(a.id) + '</b> — ' + R.orNone(a.name) + (a.province ? ' · ' + esc(a.province) : '') + '</li>';
+      }).join('') + '</ul></div>';
   }
   function list() {
     var all = filtered();
@@ -104,7 +117,7 @@ var Manage = (function () {
   function draw() {
     if (Staff.S.view !== 'manage') return;
     var el = document.activeElement, y = window.scrollY;
-    Staff.shell(head() + (A.data ? cards() + filters() + (M.result ? R.resultBox(M.result, M.result.text) : '') + list() :
+    Staff.shell(head() + (A.data ? cards() + filters() + (M.result ? R.resultBox(M.result, M.result.text) : '') + reopened() + list() :
       A.error ? R.errBox(A.error) : R.loadingBox('กำลังโหลดรายการคำขอ…')));
     window.scrollTo(0, y);
     bind();
@@ -137,6 +150,7 @@ var Manage = (function () {
     on('m-more', 'click', function () { M.shown += R.PAGE; draw(); });
     on('r-result-x', 'click', function () { M.result = null; draw(); });
     each('data-assign', assignDialog);
+    each('data-reopen', reopenDialog);
     each('data-score', function (id) { Staff.go('score', { id: id, from: 'manage' }); });
   }
   function load() { R.load(draw); }
@@ -181,6 +195,37 @@ var Manage = (function () {
     if (sel) sel.addEventListener('change', function () {
       sel.removeAttribute('aria-invalid');
       document.getElementById('m-note').innerHTML = note(a, sel.value);
+    });
+  }
+  /* ---------------- เปิดให้ผู้สมัครแก้ไข (KBS-163) ---------------- */
+  function reopenDialog(id) {
+    var a = A.data.apps.filter(function (x) { return x.id === id; })[0];
+    if (!a) return;
+    if (M.result) { M.result = null; draw(); }
+    var started = a.reviewer && a.status !== 'none' && a.status !== 'withdraw';
+    Staff.modal({
+      title: 'เปิดให้ผู้สมัครแก้ไขคำขอ ' + a.id,
+      body: '<p>' + R.orNone(a.name) + '</p><ul class="m-points">' +
+        '<li>ใบสมัครกลับเป็นร่าง ผู้สมัครแก้ข้อมูลและไฟล์ได้ทุกข้อ</li>' +
+        '<li>ผู้สมัครต้องกด "ส่งใบสมัคร" อีกครั้งก่อนปิดรับ ถ้าไม่กด ระบบถือว่ายังไม่ได้ส่ง</li>' +
+        '<li>ระบบส่งอีเมลแจ้งผู้สมัครพร้อมเหตุผลข้างล่าง' + (started ? ' และแจ้ง ' + esc(R.revName(a.reviewer)) : '') + '</li>' +
+        (started ? '<li>คะแนนที่ให้ไว้ยังอยู่ คำขอกลับเข้างานของกรรมการคนเดิมเมื่อผู้สมัครส่งใหม่</li>' : '') + '</ul>',
+      ok: 'เปิดให้แก้ไข', danger: true, reason: 'เหตุผลที่เปิดให้แก้ไข',
+      onOk: function (box) {
+        return Staff.call('apiAppReopen', a.id, box.querySelector('#sc-m-why').value.trim()).then(function (r) {
+          var errs = [r.mailError, r.reviewerMailError].filter(String).join(' · ');
+          M.result = { skipped: [], mailError: errs, text: 'เปิดให้ผู้สมัครแก้ไขคำขอ ' + a.id + ' แล้ว' + (r.mailed ? ' · ส่งอีเมลแจ้งผู้สมัครแล้ว' : '') };
+          Staff.announce(M.result.text + (errs ? ' · ' + errs : ''));
+          load();
+        }, function (e) {
+          if (!e.stale && !box.isConnected) Staff.toast(e.message || 'เปิดให้แก้ไขไม่สำเร็จ', true); // ปิดกล่องไปก่อนรู้ผล
+          throw e;
+        });
+      }
+    }).then(function () {
+      if (Staff.S.view !== 'manage' || document.activeElement !== document.body) return;
+      var next = document.getElementById('r-result-x') || document.getElementById('m-list-h');
+      if (next && next.focus) next.focus();
     });
   }
   /** คำเตือนตามคนที่เลือก */

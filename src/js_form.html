@@ -95,6 +95,18 @@ var Form = (function () {
       (summaryStep && !done ? nextSteps() : '') + '</section>' +
       (summaryStep ? arrived + '</div>' : '');
   }
+  /**
+   * เจ้าหน้าที่เปิดให้แก้ไขใบที่ส่งแล้ว (KBS-163): เป็นร่างที่มีเวลาส่งครั้งแรก
+   * แถบนี้อยู่บนทุกขั้น เพราะใบนี้ไม่นับว่าส่งแล้วจนกว่าจะกดส่งอีกครั้ง
+   */
+  function reopenedNotice() {
+    if (!A.submittedAt) return '';
+    var close = B.settings.closeDate;
+    return '<div class="notice amber reopened" id="reopened" role="region" aria-label="เปิดให้แก้ไขใบสมัคร"><b>' + App.icon('alert-circle') +
+      ' เจ้าหน้าที่เปิดให้แก้ไขใบสมัครนี้</b><p>แก้ไขเสร็จแล้วต้องกด <strong>ส่งใบสมัคร</strong> อีกครั้งที่ขั้นสุดท้าย' +
+      (close ? ' <strong class="nowrap">ภายในวันที่ ' + esc(App.thDate(close)) + '</strong>' : '') +
+      ' ถ้าไม่กดส่งอีกครั้ง ระบบจะถือว่ายังไม่ได้ส่งใบสมัคร</p></div>';
+  }
   function docBanner() {
     var r = docReq();
     if (!r) return '';
@@ -1173,7 +1185,7 @@ var Form = (function () {
       '<div class="form-grid"><aside class="panel card" id="panel" aria-label="คะแนนประเมินตนเอง">' +
       '<button class="panel-toggle" aria-controls="panel-details" aria-expanded="false" aria-label="รายละเอียดคะแนนประเมินตนเอง">' +
       App.icon('chevron-down') + '</button><div id="panel-content">' + panel(sm) + '</div></aside>' +
-      '<div id="step-body">' + (locked() ? tracking() : '') +
+      '<div id="step-body">' + (locked() ? tracking() : reopenedNotice()) +
       stepBody(sm) + nav + '</div></div></main></div>';
   }
 

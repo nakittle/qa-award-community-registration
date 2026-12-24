@@ -1095,6 +1095,33 @@
     } finally { window.fetch = realFetch; }
   });
 
+  test('KBS-163 เจ้าหน้าที่เปิดให้แก้ไขใบที่ส่งแล้ว: รายการและทุกขั้นเตือนให้กดส่งอีกครั้ง · ไม่มีปุ่มลบ · ส่งใหม่ด้วยเลขคำขอเดิม', async function () {
+    var id = await readyCopy(annualId);
+    await submitElsewhere(id);
+    // สิ่งที่ปุ่ม "เปิดให้แก้ไข" ของผู้ดูแลทำ: สถานะกลับเป็นร่าง เวลาส่งครั้งแรกยังอยู่
+    await fetch('/admin/unlock', { method: 'POST', body: new URLSearchParams({ id: id }) });
+    if ($('.back-link')) await backToList();
+    App.S.apps = null; App.go('portal');
+    var row = function () { var b = $('[data-open="' + id + '"]'); return b ? b.closest('.app-row') : null; };
+    await waitFor(function () { return row() && /เจ้าหน้าที่เปิดให้แก้ไข ต้องกดส่งอีกครั้ง/.test(row().innerText); }, 'รายการบอกว่าต้องกดส่งอีกครั้ง', 15000);
+    assert(/แก้ไขต่อ/.test(row().innerText) && !row().querySelector('[data-delete]'), 'ใบที่เคยส่งแล้ว แก้ไขต่อได้ แต่ไม่มีปุ่มลบ: ' + row().innerText);
+    click('[data-open="' + id + '"]');
+    await waitFor(function () { return text('.form-band .pill') === id && $('#reopened'); }, 'เปิดใบสมัครที่เปิดให้แก้ไข', 12000);
+    var note = text('#reopened');
+    assert(/เจ้าหน้าที่เปิดให้แก้ไขใบสมัครนี้/.test(note) && /ต้องกด ส่งใบสมัคร อีกครั้ง/.test(note.replace(/\s+/g, ' ')) && /ถ้าไม่กดส่งอีกครั้ง ระบบจะถือว่ายังไม่ได้ส่งใบสมัคร/.test(note), 'แถบเตือน: ' + note);
+    assert($('#reopened').getAttribute('role') === 'region' && $('#reopened').getAttribute('aria-label'), 'แถบเตือนมีชื่อให้โปรแกรมอ่านหน้าจอ');
+    assert(!$('[data-ap="nameEn"]').disabled && $('#save-draft'), 'แก้ไขและบันทึกร่างได้');
+    goStepTitled('ตรวจทาน');
+    await waitFor(function () { return $('#submit') && $('#reopened'); }, 'ขั้นตรวจทานยังมีแถบเตือน');
+    if ($('#sample-ack') && !$('#sample-ack').checked) click('#sample-ack');
+    await waitFor(function () { return !$('#submit').disabled; }, 'พร้อมส่งอีกครั้ง');
+    assert($('.notice').scrollWidth <= $('.notice').clientWidth + 1, 'แถบเตือนไม่ล้นจอ');
+    click('#submit'); await okModal();
+    await becomesSummary('ส่งอีกครั้งหลังเปิดให้แก้ไข');
+    assert(!$('#reopened') && text('.form-band .pill') === id, 'ส่งแล้วแถบเตือนหาย เลขคำขอเดิม');
+    assert((await server('apiGetApp', tok(EMAIL), id)).status === 'ส่งแล้ว', 'สถานะกลับเป็นส่งแล้ว');
+  });
+
   test('KBS-76 บันทึกล้มเหลวแล้วกดส่งสำเร็จ: กลับหน้ารายการต้องไม่เตือนว่ายังบันทึกไม่สำเร็จ', async function () {
     var id = await readyCopy(annualId), realFetch = window.fetch, fails = 0;
     await openDraft(id);

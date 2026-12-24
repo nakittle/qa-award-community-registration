@@ -365,6 +365,11 @@
   .m-tbl td.m-act { min-width: 15rem; }
   .m-act > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .m-act .btn { white-space: nowrap; }
+  .m-reopened { background: var(--warning-bg); color: var(--warning-text); }
+  .m-reopened strong { display: flex; align-items: center; gap: var(--space-2); }
+  .m-reopened p { margin: var(--space-1) 0; color: var(--body-text); }
+  .m-points { margin: var(--space-2) 0 0; padding-left: var(--space-5); }
+  .m-points li + li { margin-top: var(--space-1); }
   .m-note { margin: var(--space-2) 0 0; font-size: var(--text-label); color: var(--warning-text); }
   .m-note:empty { display: none; }
   @container requests (max-width: 61.99rem) {

@@ -1503,6 +1503,38 @@
     noOverflow();
   });
 
+  test('KBS-163 จัดการคำขอ: เปิดให้ผู้สมัครแก้ไข ต้องใส่เหตุผล · คำขอย้ายไปแถบ "รอส่งใหม่" · ส่งผลแล้วไม่มีปุ่ม', async function () {
+    await noCard();
+    await card('done');
+    assert(manageRows().length && !$('.m-tbl [data-reopen]'), 'คำขอที่ส่งผลคะแนนแล้วต้องไม่มีปุ่มเปิดให้แก้ไข');
+    await card('none');
+    var id = rowId(manageRows()[manageRows().length - 1]);
+    var btn = manageRow(id).querySelector('[data-reopen]');
+    assert(btn && /^เปิดให้แก้ไข$/.test(btn.innerText.trim()) && /คำขอ /.test(btn.getAttribute('aria-label')), 'ปุ่มเปิดให้แก้ไขท้ายแถว');
+    // ยกเลิก: ไม่เปลี่ยนอะไร
+    click(btn);
+    await dialog(/เปิดให้ผู้สมัครแก้ไขคำขอ[\s\S]*ใบสมัครกลับเป็นร่าง[\s\S]*ส่งอีเมลแจ้งผู้สมัคร/, false);
+    assert(manageRow(id) && !$('.m-reopened'), 'ยกเลิกแล้วคำขอยังอยู่ในรายการ');
+    // ไม่ใส่เหตุผล: กล่องไม่ปิด
+    click('[data-reopen="' + id + '"]');
+    await waitFor(function () { return $('.sc-modal #sc-m-why'); }, 'กล่องเปิดให้แก้ไข');
+    assert($('.sc-modal').contains(document.activeElement), 'โฟกัสอยู่ในกล่อง');
+    click(modalBtn('1'));
+    await waitFor(function () { return /กรุณาใส่เหตุผลที่เปิดให้แก้ไข/.test(text('#sc-m-err')) && $('#sc-m-why').getAttribute('aria-invalid') === 'true'; }, 'แจ้งให้ใส่เหตุผล');
+    $('#sc-m-why').value = 'ทดสอบ ผู้สมัครแจ้งว่าแนบไฟล์ผิด';
+    click(modalBtn('1'));
+    await assigned();
+    assert(new RegExp('เปิดให้ผู้สมัครแก้ไขคำขอ ' + id + ' แล้ว').test(text('.r-result')) && /ส่งอีเมลแจ้งผู้สมัครแล้ว/.test(text('.r-result')), 'ผลลัพธ์: ' + text('.r-result'));
+    await noCard();
+    assert(!manageRow(id), 'คำขอออกจากตารางคำขอที่ส่งแล้ว');
+    var box = $('.m-reopened');
+    assert(box && box.getAttribute('role') === 'note' && /รอส่งใหม่ 1 คำขอ/.test(box.innerText) && box.innerText.indexOf(id) >= 0 && /ยังไม่นับว่าส่งแล้ว/.test(box.innerText), 'แถบรอส่งใหม่: ' + (box && box.innerText));
+    var d = await server('apiAssignList', Staff.S.token);
+    assert(d.reopened.length === 1 && d.reopened[0].id === id && !d.apps.some(function (x) { return x.id === id; }), 'เซิร์ฟเวอร์: คำขออยู่ในรายการรอส่งใหม่');
+    noContact();
+    noOverflow();
+  });
+
   /* ---------------- ติดตามการให้คะแนน (KBS-30) ---------------- */
   async function progressPage() {
     click('[data-nav="progress"]');

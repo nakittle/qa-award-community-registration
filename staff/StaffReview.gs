@@ -226,7 +226,7 @@ function reviewLabel_(v) {
  * คำขอที่ส่งแล้ว (ไม่อ่าน JSON) → [{id, award, product, province, region, sent}]
  * forAdmin = true: เพิ่ม name, productName และ folder (id โฟลเดอร์ของคำขอใน Drive) — ส่งให้ผู้ดูแลเท่านั้น (KBS-83)
  */
-function submittedApps_(forAdmin) {
+function submittedApps_(forAdmin, reopened) {
   var sh = sheet_(SHEET_APPS);
   var last = sh.getLastRow();
   if (last < 2) return [];
@@ -238,6 +238,10 @@ function submittedApps_(forAdmin) {
   sh.getRange(2, 1, last - 1, width).getValues().forEach(function (r) {
     var o = rowToObj_(cols, r);
     var award = intakeAward_(o);
+    // ใบที่ผู้ดูแลเปิดให้แก้ไขและผู้สมัครยังไม่ส่งใหม่ (KBS-163): เป็นร่างที่มีเวลาส่งครั้งแรก
+    if (reopened && o.id && award && o.status === STATUS_DRAFT && o.submittedAt) {
+      reopened.push({ id: String(o.id), award: award.code, name: reviewLabel_(o.name), productName: reviewLabel_(o.productName), province: staffProvinceOf_(o.province) });
+    }
     if (!o.id || !award || o.status !== STATUS_SUBMITTED) return;
     var prov = staffProvinceOf_(o.province);
     var a = {
@@ -288,11 +292,13 @@ function reviewWithdrawn_(logSh) {
  * withdrew: อีเมลกรรมการที่ขอถอนตัวจากคำขอนี้ไว้ (มีเฉพาะคำขอที่มีคนถอนตัว)
  * pool: true = ยังไม่มีผู้ดูแล และกรรมการในเขตแบ่งกันเอง · region: {from: วันแรกที่มอบหมายตามเขต, none: เขตที่ยังไม่มีกรรมการ} (KBS-141)
  * reviewers: กรรมการทุกคน + ผู้ดูแลที่ใช้งานอยู่หรือยังมีงาน
+ * reopened: คำขอที่ผู้ดูแลเปิดให้ผู้สมัครแก้ไขและยังไม่ส่งใหม่ [{id, award, name, productName, province}] (KBS-163)
  */
 function apiAssignList(token) {
   requireStaff_(token, ['admin']);
   var tabs = reviewTabs_();
-  var plan = regionPlan_(), list = submittedApps_(true);
+  var reopened = [];
+  var plan = regionPlan_(), list = submittedApps_(true, reopened);
   var rv = regionSync_(list, plan); // เขตที่มีกรรมการคนเดียว: มอบหมายก่อนอ่านรายการ (KBS-141)
   var gone = reviewWithdrawn_(tabs.log), cases = caseRows_();
   var load = bag_();
@@ -325,7 +331,7 @@ function apiAssignList(token) {
     return { email: s.email, name: s.name, role: s.role, regions: s.regions, active: s.active, load: load[s.email] || 0 };
   });
   var none = Object.keys(QA_REGIONS).map(Number).filter(function (r) { return !plan.teams[r]; });
-  return { apps: apps, reviewers: reviewers, region: { from: plan.from, none: none }, generatedAt: Date.now() };
+  return { apps: apps, reviewers: reviewers, region: { from: plan.from, none: none }, reopened: reopened, generatedAt: Date.now() };
 }
 
 /**
