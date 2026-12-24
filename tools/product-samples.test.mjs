@@ -113,7 +113,7 @@ test('KBS-140 วันสุดท้ายส่งตัวอย่างแ
   }
   g.setSetting('staffUrl', '');
   const core = read('src/js_core.html');
-  assert.match(core, /\(st\.staffUrl \? '<button data-staff-site aria-label="ระบบเจ้าหน้าที่ \(เปิดในแท็บใหม่\)">ระบบเจ้าหน้าที่ ' \+ icon\('external-link', 16\) \+ '<\/button>' : ''\) \+ '<\/nav>'/);
+  assert.match(core, /\(st\.staffUrl \? '<button data-staff-site aria-label="ระบบเจ้าหน้าที่ \(เปิดในแท็บใหม่\)">ระบบเจ้าหน้าที่<\/button>' : ''\) \+ '<\/nav>'/);
   assert.match(core, /if \(t\.hasAttribute\('data-staff-site'\)\) \{ window\.open\(B\.settings\.staffUrl, '_blank', 'noopener'\); return; \}/);
   const pages = read('src/js_form.html') + read('src/js_portal.html');
   assert.doesNotMatch(pages, /App\.thDate\((close|B\.settings\.closeDate)\)/, 'ห้ามแปลง closeDate ด้วย thDate ซึ่งอ่านได้เฉพาะ ปปปป-ดด-วว');

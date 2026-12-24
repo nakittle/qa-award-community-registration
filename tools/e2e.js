@@ -313,7 +313,7 @@
       App.B.settings.staffUrl = 'https://example.com/staff/exec';
       App.render();
       var b = $('#nav [data-staff-site]');
-      assert(b && b.textContent.trim() === 'ระบบเจ้าหน้าที่' && /เปิดในแท็บใหม่/.test(b.getAttribute('aria-label')) && b.querySelector('svg'), 'ต้องมีเมนูระบบเจ้าหน้าที่ในเมนูหลัก');
+      assert(b && b.textContent.trim() === 'ระบบเจ้าหน้าที่' && /เปิดในแท็บใหม่/.test(b.getAttribute('aria-label')) && !b.querySelector('svg'), 'ต้องมีเมนูระบบเจ้าหน้าที่ในเมนูหลัก เป็นข้อความล้วนไม่มีสัญลักษณ์');
       assert(b === $$('#nav > *').pop(), 'ต้องอยู่ท้ายเมนู');
       window.open = function (url, target, features) { opened.push([url, target, features].join('|')); return null; };
       if (!b.offsetWidth) click('[data-toggle-nav]'); // จอแคบ: เปิดเมนูก่อน
