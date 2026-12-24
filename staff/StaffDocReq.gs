@@ -108,6 +108,7 @@ function docReqMail_(ax, clean) {
     '',
     'วิธีส่ง: เข้าระบบรับสมัครด้วยอีเมลนี้ เปิดคำขอ ' + ax.id + ' แนบไฟล์ในข้อที่ขอ แล้วกด "ส่งเอกสารเพิ่มเติม"');
   if (/^https:\/\//.test(url)) lines.push(url);
+  lines = lines.concat(mailContactLines_()); // ผู้ติดต่อสอบถาม (KBS-159)
   lines.push('', 'อีเมลนี้ส่งจากระบบอัตโนมัติ', site);
   return { subject: '[' + site + '] ขอเอกสารเพิ่มเติม คำขอ ' + ax.id, body: lines.join('\n') };
 }

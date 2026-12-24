@@ -423,7 +423,7 @@ function notifySubmitted_(obj, award, sum) {
     'จำนวนไฟล์แนบ: ' + obj.fileCount,
     '',
     'คะแนนข้างต้นเป็นการประเมินตนเองเบื้องต้น คณะทำงานจะตรวจสอบหลักฐานและพิจารณาคะแนนจริงอีกครั้ง'
-  ].concat(phoMailLines_(obj), sampleMailLines_(obj, award), [
+  ].concat(phoMailLines_(obj), sampleMailLines_(obj, award), mailContactLines_(), [
     '',
     title + ' — ' + getSetting_('orgName', '')
   ]).join('\n');
