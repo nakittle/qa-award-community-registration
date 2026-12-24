@@ -480,6 +480,66 @@ test('หน้าให้คะแนน 3 ส่วน (KBS-135): แถบ�
   assert.match(shown(), /id="sc-pv".*data-pv-close/s);
 });
 
+test('งานของฉัน: ชื่อสถานประกอบการ/ผลิตภัณฑ์ คะแนนที่ผู้สมัครประเมิน และผู้รับมอบหมาย · งานของคนอื่นในเขตเห็นแต่เปิดไม่ได้ · ไม่มี "ตรวจแล้ว กี่ข้อ" (KBS-169)', () => {
+  const { Staff, Score, Review, shown } = staffPages();
+  const mine = { id: 'QA70-A-0001', award: 'A', status: 'doing', product: 'food', checked: 2, total: 21, assignedAt: '2026-12-19', name: '<i>กลุ่ม</i>', productName: 'น้ำพริก & แกง', self: { lo: 61, hi: 67 }, by: 'เอ' };
+  const other = { id: 'QA70-A-0002', award: 'A', status: 'todo', product: 'food', assignedAt: '2026-12-20', submittedAt: '', name: 'กลุ่มสอง', productName: '', self: { lo: 80, hi: 80 }, by: '<บี>' };
+  const pool = { id: 'QA70-A-0003', award: 'A', product: 'food', province: 'เลย', region: 8, sent: '2026-12-19', name: 'กลุ่มสาม', productName: 'ชาใบหม่อน', self: null };
+  const draw = (role, card) => {
+    Staff.S.me = { email: 'a@example.com', role, name: 'เอ' };
+    Review.W.card = card || 'all';
+    Review.W.data = { items: [mine], others: [other], region: { regions: [8], pool: [pool], mates: [] } };
+    Staff.S.view = 'mywork';
+    Staff.views.mywork.show();
+    return shown();
+  };
+  const opens = (html) => [...html.matchAll(/data-open="([^"]+)"[^>]*>([^<]*)/g)].map((m) => [m[1], m[2]]);
+  const item = (html, id) => html.split('<li class="r-item').find((x) => x.includes('>' + id + '<'));
+  let html = draw('reviewer');
+  assert.doesNotMatch(html, /ตรวจแล้ว/, 'ไม่แสดงจำนวนข้อที่ตรวจแล้ว');
+  assert.match(item(html, mine.id), /&lt;i&gt;กลุ่ม&lt;\/i&gt;.*น้ำพริก &amp; แกง/s, 'ชื่อที่ผู้สมัครพิมพ์ถูก escape');
+  assert.match(item(html, mine.id), /คะแนนรวม.*ผู้สมัครประเมิน.*>61–67</s);
+  assert.match(item(html, mine.id), /ผู้รับมอบหมาย.*>เอ<.*\(คุณ\)/s);
+  assert.match(item(html, other.id), /กลุ่มสอง.*ไม่ระบุชื่อผลิตภัณฑ์/s);
+  assert.match(item(html, other.id), />80</);
+  assert.match(item(html, other.id), /ผู้รับมอบหมาย.*&lt;บี&gt;/s);
+  assert.doesNotMatch(item(html, other.id), /\(คุณ\)|data-open|data-pass/);
+  assert.deepEqual(opens(html), [[mine.id, 'ทำต่อ']], 'กรรมการเปิดได้เฉพาะงานของตัวเอง');
+  assert.match(html, /งานทั้งหมด<\/h2><p>2 รายการ · ของคุณ 1 · ของคนอื่นในเขต 1<\/p>/);
+  const cards = Object.fromEntries([...html.matchAll(/data-card="(todo|doing|done)".*?class="v[^"]*"[^>]*>(\d+)/gs)].map((m) => [m[1], m[2]]));
+  assert.deepEqual(cards, { todo: '0', doing: '1', done: '0' }, 'การ์ดนับเฉพาะงานของตัวเอง');
+  // ตารางรอแบ่งงาน
+  const table = html.slice(html.indexOf('id="w-pool-h"'), html.indexOf('</table>'));
+  assert.match(table, /<th scope="col">สถานประกอบการ \/ ผลิตภัณฑ์<\/th>.*<th class="n" scope="col">คะแนนรวม \(ผู้สมัครประเมิน\)<\/th>/s);
+  assert.match(table, /กลุ่มสาม.*ชาใบหม่อน.*<td class="n tnum">—<\/td>/s, 'อ่านคะแนนไม่ได้แสดงขีด');
+  // กรองด้วยการ์ด = เฉพาะงานของตัวเอง · ผู้ดูแลที่ระบุเขตเปิดดูงานของคนอื่นได้
+  assert.doesNotMatch(draw('reviewer', 'doing'), /QA70-A-0002/);
+  assert.doesNotMatch(draw('reviewer', 'todo'), /QA70-A-000[12]<|class="r-item/);
+  assert.deepEqual(opens(draw('admin')), [[mine.id, 'ทำต่อ'], [other.id, 'ดูคำขอ']]);
+  // ไม่มีงานของตัวเอง แต่มีงานของคนอื่นในเขต → ยังเห็นรายการ
+  Review.W.data = { items: [], others: [other] };
+  Review.W.card = 'all';
+  Staff.S.me.role = 'reviewer';
+  Staff.views.mywork.show();
+  assert.match(shown(), /class="r-item.*QA70-A-0002/s);
+  assert.doesNotMatch(shown(), /ยังไม่มีงานที่ได้รับมอบหมาย/);
+  assert.match(shown(), /id="r-due"/);
+
+  // หน้าให้คะแนน: คะแนนรวมที่ผู้สมัครประเมินเห็นตั้งแต่เปิดครั้งแรก
+  Staff.S.view = 'score';
+  const data = (self) => ({ app: { id: mine.id, award: 'A', product: 'food', applicant: {}, self }, role: 'reviewer', canEdit: true,
+    review: { status: 'todo', items: {}, adminItems: [] }, criteria: { sections: [{ items: [{ id: '2.1', title: 'x', type: 'level', max: 100, levels: [] }], max: 100 }] },
+    answers: {}, self: { '2.1': { lo: 61, hi: 67, answered: true } }, origItems: {}, summary: {}, thresholds: {}, files: {} });
+  Score.P().data = data({ lo: 61, hi: 67 });
+  Score.goItem(0);
+  assert.match(shown(), /class="sc-tot sc-self-tot">ผู้สมัครประเมินตนเอง <span class="tnum"><b>61–67<\/b>\/100<\/span><\/div><div class="sc-tot">รวมที่ให้แล้ว <span class="tnum"><b id="sc-sum">0<\/b>\/100/);
+  Score.goItem(-1);
+  assert.match(shown(), /sc-self-tot/, 'หน้าตรวจทานก็เห็น');
+  Score.P().data = data(null);
+  Score.goItem(0);
+  assert.doesNotMatch(shown(), /sc-self-tot/, 'อ่านคะแนนไม่ได้ไม่แสดง 0');
+});
+
 test('staff review markup keeps actions, locked states and escaped evidence', () => {
   const { Staff, Score, Review } = staffPages();
   let html;
@@ -493,7 +553,7 @@ test('staff review markup keeps actions, locked states and escaped evidence', ()
   Review.W.data = { items: [row] };
   Staff.S.view = 'mywork';
   Staff.views.mywork.show();
-  assert.match(html, /<button [^>]*data-card="doing"[^>]*>.*<svg .*ตรวจแล้ว .*0\/1.*data-open="QA70-A-0001"/);
+  assert.match(html, /<button [^>]*data-card="doing"[^>]*>.*<svg .*data-open="QA70-A-0001"/);
   // ขอถอนตัวแล้วไม่นับเป็น "ยังไม่เริ่ม" แต่ยังเห็นใน "งานทั้งหมด" (KBS-68)
   const cards = () => Object.fromEntries([...html.matchAll(/data-card="(todo|doing|done)".*?class="v[^"]*"[^>]*>(\d+)/gs)].map(m => [m[1], m[2]]));
   Review.W.data = { items: [{ ...row, status: 'withdraw' }, { ...row, id: 'QA70-A-0002', status: 'todo' }] };

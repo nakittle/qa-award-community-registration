@@ -7,7 +7,8 @@
  *  - "ขอเอกสารเพิ่ม"       1 แถว = การขอ 1 ครั้ง (ใช้ในงาน 2.4)
  *
  * ข้อมูลที่ส่งไปหน้าเว็บ: เลขคำขอ ประเภทรางวัล/ผลิตภัณฑ์ จังหวัด · ไม่มีที่อยู่ เบอร์โทร อีเมล หรือชื่อบุคคลของผู้สมัคร
- * ชื่อสถานประกอบการ ชื่อผลิตภัณฑ์ และโฟลเดอร์ใน Drive ส่งให้ผู้ดูแลเท่านั้น (apiAssignList — KBS-83) · "งานของฉัน" ไม่มี
+ * ชื่อสถานประกอบการ ชื่อผลิตภัณฑ์ และคะแนนรวมที่ผู้สมัครประเมินตนเอง: ผู้ดูแลเห็นทุกคำขอ · "งานของฉัน" เห็นเฉพาะคำขอของตัวเองและของเขตที่ตัวเองดูแล (KBS-169)
+ * โฟลเดอร์ใน Drive ส่งให้ผู้ดูแลเท่านั้น (apiAssignList — KBS-83)
  * ชื่อแท็บ/คอลัมน์/สถานะอยู่ใน src/ReviewTabs.gs — แอปผู้สมัครอ่านสถานะ และเขียนตอนส่งเอกสารเพิ่มกลับ (KBS-51)
  */
 
@@ -223,14 +224,15 @@ function reviewLabel_(v) {
 }
 
 /**
- * คำขอที่ส่งแล้ว (ไม่อ่าน JSON) → [{id, award, product, province, region, sent}]
- * forAdmin = true: เพิ่ม name, productName และ folder (id โฟลเดอร์ของคำขอใน Drive) — ส่งให้ผู้ดูแลเท่านั้น (KBS-83)
+ * คำขอที่ส่งแล้ว (ไม่อ่าน JSON) → [{id, award, product, province, region, sent, name, productName, self}]
+ * name, productName: ชื่อที่ผู้สมัครพิมพ์ (ตัดความยาว) · self: คะแนนรวมที่ผู้สมัครประเมินตนเอง {lo, hi} — ช่องว่างหรืออ่านไม่ได้ = null (KBS-169)
+ * forAdmin = true: เพิ่ม folder (id โฟลเดอร์ของคำขอใน Drive) — ส่งให้ผู้ดูแลเท่านั้น (KBS-83)
  */
 function submittedApps_(forAdmin, reopened) {
   var sh = sheet_(SHEET_APPS);
   var last = sh.getLastRow();
   if (last < 2) return [];
-  var need = ['id', 'award', 'status', 'submittedAt', 'productType', 'province'].concat(forAdmin ? ['name', 'productName', 'folder'] : []);
+  var need = ['id', 'award', 'status', 'submittedAt', 'productType', 'province', 'name', 'productName', 'scoreLo', 'scoreHi'].concat(forAdmin ? ['folder'] : []);
   var width = 0;
   need.forEach(function (k) { width = Math.max(width, colIndex_(APP_COLS, k) + 1); });
   var cols = APP_COLS.slice(0, width);
@@ -244,13 +246,14 @@ function submittedApps_(forAdmin, reopened) {
     }
     if (!o.id || !award || o.status !== STATUS_SUBMITTED) return;
     var prov = staffProvinceOf_(o.province);
+    var lo = finiteIn_(o.scoreLo, 0, 100), hi = finiteIn_(o.scoreHi, 0, 100);
     var a = {
       id: String(o.id), award: award.code, product: intakeProduct_({}, o.productType),
-      province: prov, region: prov ? qaRegionOf_(prov) : null, sent: dayKey_(o.submittedAt)
+      province: prov, region: prov ? qaRegionOf_(prov) : null, sent: dayKey_(o.submittedAt),
+      name: reviewLabel_(o.name), productName: reviewLabel_(o.productName),
+      self: lo !== null && hi !== null ? { lo: round1_(lo), hi: round1_(hi) } : null
     };
     if (forAdmin) {
-      a.name = reviewLabel_(o.name);
-      a.productName = reviewLabel_(o.productName);
       a.folder = (/\/folders\/([\w-]+)/.exec(String(o.folder || '')) || [])[1] || '';
     }
     out.push(a);
@@ -502,6 +505,8 @@ function assignRow_(sh, cur, id, email, by, now) {
 
 /**
  * คำขอที่ได้รับมอบหมาย (เฉพาะของผู้เรียก) + วันครบกำหนดส่งผลจากแท็บตั้งค่า reviewDueDate (D8 — ไม่ตั้ง = ไม่แสดง)
+ * items: by = ชื่อของผู้เรียก · name, productName, self = ชื่อสถานประกอบการ ชื่อผลิตภัณฑ์ และคะแนนรวมที่ผู้สมัครประเมินตนเอง (KBS-169)
+ * others: คำขอของเขตที่ผู้เรียกดูแล ซึ่งคนอื่นถืออยู่ — เห็นว่าใครทำและสถานะ เปิดให้คะแนนแทนไม่ได้ (KBS-169 ดู regionOthers_)
  * region: คำขอในเขตที่รอแบ่งกัน + คนในเขต (เฉพาะกรรมการของเขตที่มีมากกว่า 1 คน — KBS-141 ดู StaffRegion.gs)
  */
 function apiMyWork(token) {
@@ -519,6 +524,7 @@ function apiMyWork(token) {
     if (!a) return; // คำขอถูกลบ/ยังไม่ส่ง (แถวที่ผู้ดูแลพิมพ์เอง)
     var it = {
       id: o.appId, award: a.award, product: a.product, status: o.statusKey,
+      name: a.name, productName: a.productName, self: a.self, by: staffLabel_(me),
       assignedAt: dayKey_(o.assignedAt), startedAt: dayKey_(o.startedAt), submittedAt: dayKey_(o.submittedAt),
       checked: reviewChecked_(o.items, QA_AWARDS[awardIdOf_(a.award)]), total: reviewItemCount_(QA_AWARDS[awardIdOf_(a.award)])
     };
@@ -527,7 +533,7 @@ function apiMyWork(token) {
     items.push(it);
   });
   var due = reviewDue_();
-  var out = { items: items, due: due.due, daysLeft: due.daysLeft, dueInvalid: due.dueInvalid };
+  var out = { items: items, others: regionOthers_(me, plan, list, rv, region), due: due.due, daysLeft: due.daysLeft, dueInvalid: due.dueInvalid };
   if (region) out.region = region;
   return out;
 }

@@ -82,7 +82,7 @@ test('รายการมอบหมาย: เฉพาะผู้ดูแ
   const r = g.call('apiAssignList', login(g, 'admin@example.com'));
   assert.equal(r.apps.length, SENT.length);
   assert.deepEqual(r.apps.map((a) => a.id).sort(), SENT.map((m) => m.id).sort());
-  const allowed = ['id', 'award', 'product', 'province', 'region', 'sent', 'name', 'productName', 'folder', 'reviewer', 'status', 'assignedAt', 'checked', 'items', 'score', 'result'];
+  const allowed = ['id', 'award', 'product', 'province', 'region', 'sent', 'name', 'productName', 'self', 'folder', 'reviewer', 'status', 'assignedAt', 'checked', 'items', 'score', 'result'];
   for (const a of r.apps) for (const k of Object.keys(a)) assert.ok(allowed.includes(k), 'คีย์ที่ไม่ควรส่ง: ' + k);
   assert.deepEqual(Object.keys(r.apps[0]).sort(), allowed.slice().sort());
   // ไม่มีข้อมูลผู้สมัครหลุดไปหน้าเว็บ
@@ -403,7 +403,7 @@ test('กรรมการที่เคยขอถอนตัว: คำข
   assert.equal('withdrew' in listed(), false);
 });
 
-test('งานของฉัน: กรรมการเห็นเฉพาะงานของตัวเอง · ไม่มีข้อมูลผู้สมัคร · วันครบกำหนดจากแท็บตั้งค่า (ไม่ตั้ง = ไม่แสดง)', async () => {
+test('งานของฉัน: กรรมการเห็นเฉพาะงานของตัวเอง · มีชื่อสถานประกอบการ/ผลิตภัณฑ์ (KBS-169) ไม่มีข้อมูลติดต่อผู้สมัคร · วันครบกำหนดจากแท็บตั้งค่า (ไม่ตั้ง = ไม่แสดง)', async () => {
   const g = await staffGas();
   const admin = login(g, 'admin@example.com');
   const a = sentOf('A'), b = sentOf('B');
@@ -412,9 +412,15 @@ test('งานของฉัน: กรรมการเห็นเฉพา
   const rev = login(g, 'reviewer@example.com');
   let r = g.call('apiMyWork', rev);
   assert.deepEqual(r.items.map((x) => x.id).sort(), [a[0].id, a[1].id, b[0].id].sort());
-  const allowed = ['id', 'award', 'product', 'status', 'assignedAt', 'startedAt', 'submittedAt', 'checked', 'total'];
+  const allowed = ['id', 'award', 'product', 'status', 'name', 'productName', 'self', 'by', 'assignedAt', 'startedAt', 'submittedAt', 'checked', 'total'];
   for (const it of r.items) assert.deepEqual(Object.keys(it).sort(), allowed.slice().sort());
+  const sent = JSON.stringify(r);
+  for (const v of applicantValues(g, CONTACT)) assert.equal(sent.includes(v), false, 'ข้อมูลติดต่อผู้สมัครหลุด: ' + v);
+  assert.deepEqual(r.others, [], 'ไม่ตั้งวันเปิดรับ: ไม่มีงานของเขต');
   const it = r.items.find((x) => x.id === a[0].id);
+  const sheetRow = g.sheets.get('ใบสมัคร').objects().find((x) => x['เลขคำขอ'] === a[0].id);
+  assert.deepEqual([it.name, it.productName, it.by], [String(sheetRow['ชื่อสถานประกอบการ']), String(sheetRow['ผลิตภัณฑ์']), 'ทดสอบ กรรมการ']);
+  assert.deepEqual(it.self, { lo: Number(sheetRow['คะแนนประเมินตนเอง (ต่ำสุด)']), hi: Number(sheetRow['คะแนนประเมินตนเอง (สูงสุด)']) });
   assert.equal(it.status, 'todo');
   assert.equal(it.award, 'A');
   assert.equal(it.checked, 0);
