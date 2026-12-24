@@ -12,6 +12,7 @@ var Form = (function () {
     'สุโขทัย', 'สุพรรณบุรี', 'สุราษฎร์ธานี', 'สุรินทร์', 'หนองคาย', 'หนองบัวลำภู', 'อ่างทอง', 'อำนาจเจริญ', 'อุดรธานี',
     'อุตรดิตถ์', 'อุทัยธานี', 'อุบลราชธานี'];
 
+  var AS_LICENSED = 'โปรดระบุให้ตรงตามที่ได้รับอนุญาต'; // ต่อท้ายป้ายช่องชื่อผลิตภัณฑ์ (ป้ายมาจากเกณฑ์ของแต่ละรางวัล — KBS-172)
   var APPLICANT_FIELDS = [
     { key: 'name', label: 'ชื่อสถานประกอบการ (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)', req: true, full: true },
     { key: 'nameEn', label: 'ชื่อภาษาอังกฤษ', full: true, hint: 'ใช้ทำสไลด์นำเสนอและเกียรติบัตร' },
@@ -20,7 +21,7 @@ var Form = (function () {
     { key: 'address', label: 'ที่ตั้งสถานที่ผลิต (โปรดระบุให้ตรงตามที่ได้รับอนุญาต)', req: true, full: true, area: true },
     { key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true },
     { key: 'establishedDate', label: 'วันที่จัดตั้ง / ได้รับอนุญาต', req: true, type: 'date', hint: 'วันที่ตามเอกสารจดทะเบียนหรือใบอนุญาต' },
-    { key: 'productName', label: null, req: true },
+    { key: 'productName', label: null, req: true, note: AS_LICENSED },
     { key: 'productRegNo', label: 'เลขสารบบ / เลขที่อนุญาตผลิตภัณฑ์', req: true },
     { key: 'coordinator', label: 'ชื่อผู้ประสานงาน', req: true },
     { key: 'phone', label: 'เบอร์โทรศัพท์', req: true, type: 'tel', hint: 'กรอกได้เฉพาะตัวเลขและเครื่องหมาย - เช่น 081-234-5678' }
@@ -37,9 +38,9 @@ var Form = (function () {
     var out = [];
     list.forEach(function (f) {
       if (f.key === 'productName') {
-        out.push({ key: f.key, label: f.label, req: true }, { key: 'productRegNo', label: REG_LABEL, req: true, hint: 'ของผลิตภัณฑ์อันดับ 1' });
+        out.push({ key: f.key, label: f.label, req: true, note: f.note }, { key: 'productRegNo', label: REG_LABEL, req: true, hint: 'ของผลิตภัณฑ์อันดับ 1' });
         more.forEach(function (m, i) {
-          out.push({ key: m.key, label: m.label });
+          out.push({ key: m.key, label: m.label, hint: AS_LICENSED }); // ป้ายมี "(ถ้ามี)" อยู่แล้ว จึงบอกใต้ช่อง (KBS-172)
           if (m.regKey) out.push({ key: m.regKey, label: REG_LABEL, req: 'if', of: m.key, hint: 'ของผลิตภัณฑ์อันดับ ' + (i + 2) + ' · ต้องกรอกเมื่อกรอกชื่อผลิตภัณฑ์' });
         });
       } else if (f.key === 'productRegNo') return;
@@ -571,7 +572,7 @@ var Form = (function () {
       : f.type === 'tel'
       ? '<input' + attrs + ' type="tel" inputmode="tel" autocomplete="tel" value="' + esc(a[f.key]) + '" maxlength="40">'
       : '<input' + attrs + ' type="text" value="' + esc(a[f.key]) + '" maxlength="500">';
-    return '<div class="field' + (f.full ? ' full' : '') + '"><label for="' + id + (f.type === 'date' ? '-d' : '') + '">' + esc(f.label || AW.productLabel) +
+    return '<div class="field' + (f.full ? ' full' : '') + '"><label for="' + id + (f.type === 'date' ? '-d' : '') + '">' + esc(f.label || AW.productLabel) + (f.note ? ' (' + esc(f.note) + ')' : '') +
       (req === 'if' ? '<span data-req-of="' + f.key + '"' + (must ? '' : ' hidden') + '>' + requiredMark() + '</span>' : req ? requiredMark() : '') + '</label>' + input +
       (hint ? '<div class="hint" id="' + hint + '">' + esc(f.hint) + '</div>' : '') + (req ? fieldError(f.key) : '') + '</div>';
   }

@@ -113,6 +113,12 @@ test('KBS-96 หน้าฟอร์ม: ข้อความช่องส�
   const js = read('src/js_form.html');
   assert.match(js, /label: 'ชื่อสถานประกอบการ \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
   assert.match(js, /label: 'ที่ตั้งสถานที่ผลิต \(โปรดระบุให้ตรงตามที่ได้รับอนุญาต\)'/);
+  // KBS-172: ช่องชื่อผลิตภัณฑ์ทุกรางวัลต่อท้ายป้ายด้วยข้อความเดียวกัน · อันดับ 2 และ 3 (A, B) บอกใต้ช่อง
+  assert.match(js, /var AS_LICENSED = 'โปรดระบุให้ตรงตามที่ได้รับอนุญาต';/);
+  assert.match(js, /\{ key: 'productName', label: null, req: true, note: AS_LICENSED \}/);
+  assert.match(js, /\{ key: f\.key, label: f\.label, req: true, note: f\.note \}/);
+  assert.match(js, /\{ key: m\.key, label: m\.label, hint: AS_LICENSED \}/);
+  assert.match(js, /esc\(f\.label \|\| AW\.productLabel\) \+ \(f\.note \? ' \(' \+ esc\(f\.note\) \+ '\)' : ''\)/);
   assert.match(js, /key: 'siteLicense', label: 'เลขที่ใบอนุญาตสถานที่ผลิต', req: true }/);
   assert.match(js, /APPLICANT_FIELDS\.filter\(function \(f\) \{ return !qaApplicantHidden\(f\.key, ap\(\)\); \}\)/); // KBS-140
 });
