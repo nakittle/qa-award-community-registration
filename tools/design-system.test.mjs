@@ -480,7 +480,7 @@ test('หน้าให้คะแนน 3 ส่วน (KBS-135): แถบ�
   assert.match(shown(), /id="sc-pv".*data-pv-close/s);
 });
 
-test('งานของฉัน: ชื่อสถานประกอบการ/ผลิตภัณฑ์ คะแนนที่ผู้สมัครประเมิน และผู้รับมอบหมาย · งานของคนอื่นในเขตเห็นแต่เปิดไม่ได้ · ไม่มี "ตรวจแล้ว กี่ข้อ" (KBS-169)', () => {
+test('งานของฉัน: ชื่อสถานประกอบการ/ผลิตภัณฑ์ คะแนนรวมล่าสุด (ไม่มีคำว่าผู้สมัครประเมิน — KBS-171) และผู้รับมอบหมาย · งานของคนอื่นในเขตเห็นแต่เปิดไม่ได้ · ไม่มี "ตรวจแล้ว กี่ข้อ" (KBS-169)', () => {
   const { Staff, Score, Review, shown } = staffPages();
   const mine = { id: 'QA70-A-0001', award: 'A', status: 'doing', product: 'food', checked: 2, total: 21, assignedAt: '2026-12-19', name: '<i>กลุ่ม</i>', productName: 'น้ำพริก & แกง', score: { lo: 61, hi: 67 }, by: 'เอ' };
   const other = { id: 'QA70-A-0002', award: 'A', status: 'todo', product: 'food', assignedAt: '2026-12-20', submittedAt: '', name: 'กลุ่มสอง', productName: '', score: { lo: 80, hi: 80 }, by: '<บี>' };
