@@ -8,7 +8,7 @@
     deployment id `AKfycbwIqXWlezx0LyU634lSkZ8c66wavqq_QzraJTAn2x-aMDHcD16FAVyVd-DjFw0_8uyBVg` (เวอร์ชันล่าสุด @64, 25 ธ.ค. 69 — ดูของจริงด้วย `npx clasp list-deployments`)
     · Sheet id = `parentId` ใน `.clasp.json`
   - **ระบบเจ้าหน้าที่** `staff/` + ไฟล์ร่วมจาก `src/` → build เป็น `staff-dist/` → clasp `-P .clasp-staff.json` (ไฟล์ที่ราก repo, rootDir `staff-dist` · ตั้งค่าและ deploy แล้ว)
-    deployment id `AKfycbyu5Y-xYEQAa7ryFGsico_m19DpcTb7HtTwejoUYY2PdkRCsKSkyfN0AUR4lAIhMhxm` (เวอร์ชันล่าสุด @47, 25 ธ.ค. 69 — ดูของจริงด้วย `npx clasp -P .clasp-staff.json list-deployments`)
+    deployment id `AKfycbyu5Y-xYEQAa7ryFGsico_m19DpcTb7HtTwejoUYY2PdkRCsKSkyfN0AUR4lAIhMhxm` (เวอร์ชันล่าสุด @49, 25 ธ.ค. 69 — ดูของจริงด้วย `npx clasp -P .clasp-staff.json list-deployments`)
 - ไฟล์ร่วม (ทั้งสองโปรเจกต์ใช้): `src/Criteria.gs` `Store.gs` `Config.gs` `Regions.gs` `ReviewTabs.gs` `PdfLib.gs` `css.html` `assets.html` `bedate.html` `pdf.html` `pdflib.html` `pdfworker.html` — รายการอยู่ที่ `SHARED` ใน `tools/staff-files.mjs`
 - เกณฑ์ทางการฉบับ 22.12.69 ทั้ง 4 ประเภท · รางวัล A ประจำปี / B Best of the best / P เศรษฐกิจฐานราก / E ส่งออก · เลขคำขอ `QA70-A-0001`
 - เอกสารทีม (Obsidian vault) อยู่ใน `docs/` — แผนระบบเจ้าหน้าที่: `docs/แผนระบบเจ้าหน้าที่ (ให้คะแนน + Dashboard).md`
