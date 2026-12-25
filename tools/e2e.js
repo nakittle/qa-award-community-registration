@@ -1606,9 +1606,10 @@
       assert($('[data-ap="productRegNo"]').value === TYPED, 'ต้องไม่แก้ข้อความที่ผู้สมัครพิมพ์: ' + $('[data-ap="productRegNo"]').value);
       assert(box().scrollWidth <= box().clientWidth + 1, 'คำเตือนต้องไม่ล้นกรอบ');
       // เซิร์ฟเวอร์ไม่รับส่ง แม้เรียกตรง ๆ
-      var cur = await server('apiGetApp', tok(EMAIL), id), err = '';
+      var me = App.S.token; // บัญชีที่ล็อกอินอยู่ตอนนี้ (ข้อก่อนหน้าอาจสลับบัญชี) เป็นเจ้าของใบที่เพิ่งสร้าง
+      var cur = await server('apiGetApp', me, id), err = '';
       assert(cur.pastAward && cur.pastAward.year === '2567', 'เปิดใบสมัครใหม่ต้องได้คำเตือนเดิม');
-      try { await server('apiSubmit', tok(EMAIL), id, Object.assign({}, cur.data, { consent: true, sampleAck: true }), cur.updatedAt); } catch (e) { err = String(e && e.message || e); }
+      try { await server('apiSubmit', me, id, Object.assign({}, cur.data, { consent: true, sampleAck: true }), cur.updatedAt); } catch (e) { err = String(e && e.message || e); }
       assert(/เคยได้รับรางวัล/.test(err), 'ส่งต้องถูกปฏิเสธด้วยเหตุผลนี้: ' + err);
       // เปลี่ยนเป็นเลขอื่น → คำเตือนหายเองหลังบันทึก
       type('[data-ap="productRegNo"]', '10-1-99999-5-0002');
@@ -1618,8 +1619,11 @@
       await waitFor(function () { return box() && !box().hidden; }, 'คำเตือนกลับมา', 20000);
     } finally {
       await past({ clear: '1' });
-      if (id) { await saved().catch(function () {}); await server('apiDeleteApp', tok(EMAIL), id).catch(function () {}); }
-      if ($('.back-link')) await backToList().catch(function () {});
+      // ข้อถัดไปเริ่มจากใบสมัครที่เปิดค้างอยู่: ทิ้งร่างนี้เปิดไว้ โดยใส่เลขที่ไม่อยู่ในรายชื่อให้คำเตือนหาย
+      if (id && $('[data-ap="productRegNo"]')) {
+        type('[data-ap="productRegNo"]', '10-1-99999-5-0002');
+        await waitFor(function () { return $('#past-award') && $('#past-award').hidden; }, 'คำเตือนหายก่อนจบข้อ', 20000).catch(function () {});
+      }
     }
   });
 
