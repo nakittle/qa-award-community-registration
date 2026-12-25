@@ -446,7 +446,7 @@
     noOverflow();
   });
 
-  test('เขตสุขภาพที่ดูแล (KBS-83): กรองคำขอตามเขต · กรรมการที่ดูแลเฉพาะบางเขตเลือกได้เฉพาะคำขอในเขตนั้น', async function () {
+  test('เขตสุขภาพที่ดูแล (KBS-83, KBS-171): กรองคำขอตามเขต · กรรมการที่ดูแลเขตอื่นยังเลือกได้ มีคำกำกับว่านอกเขตของคำขอ', async function () {
     click('[data-award="all"]');
     var regions = $$('#r-f-region option').map(function (o) { return o.value; });
     assert(regions[0] === 'all' && regions.length > 3 && regions.slice(1).every(function (r) { return r === 'none' || r >= 1 && r <= 13; }), 'ตัวกรองเขต: ' + regions.join());
@@ -1502,6 +1502,16 @@
     // ตอบใช่: บันทึกข้อที่เหลือตามผู้สมัคร แล้วถามยืนยันส่งผลตามปกติ
     await waitFor(function () { return modalBtn('1') && /ยืนยันส่งผลคะแนน/.test(text('.sc-modal')); }, 'กล่องยืนยันส่งผลหลังยืนยันตามผู้สมัคร', 12000);
     var open = await server('apiReviewOpen', Staff.S.token, id);
+    // ค่าที่บันทึกต้องตรงกับคำตอบของผู้สมัครจริง — เทียบกับคำตอบในใบสมัครโดยตรง ไม่ใช้ผลของ Score.unconfirmed() เป็นตัวตัดสิน (KBS-182)
+    var sortedIds = function (x) { return JSON.stringify((x || []).slice().sort()); };
+    var wrong = auto.auto.filter(function (k) {
+      var it = Score.flat().filter(function (x) { return x.it.id === k; })[0].it, v = open.review.items[k] || {}, s = open.self[k] || {}, a = open.answers[k] || {};
+      if (it.type === 'gate') return !(v.pass === true && s.ok);
+      if (it.type === 'checks') return sortedIds(v.checks) !== sortedIds((a.checks || []).filter(function (c) { return it.options.some(function (o) { return o.id === c; }); }));
+      if (it.type === 'level') return !(s.below ? v.level === 'below' : v.level === s.choice && v.score === s.lo && s.lo === s.hi);
+      return v.choice !== (it.type === 'choice' ? a.choice : s.choice);
+    });
+    assert(!wrong.length, 'ข้อที่ยืนยันรวดเดียวต้องบันทึกค่าเดียวกับที่ผู้สมัครเลือก ข้อที่ไม่ตรง: ' + wrong.join(', '));
     assert(open.summary.complete && auto.auto.every(function (k) { return open.review.items[k]; }) && open.review.status !== 'done', 'ข้อที่เหลือต้องบันทึกเป็นคะแนนของกรรมการ ยังไม่ส่งผลจนกว่าจะยืนยัน');
     assert(text('#sc-total') === sumBefore && !/ยังขาด/.test(text('.sc-rv-tbl')), 'ยืนยันตามผู้สมัครแล้วคะแนนรวมต้องเท่าเดิม: ' + sumBefore + ' → ' + text('#sc-total'));
     click(modalBtn('1'));
@@ -2375,9 +2385,11 @@
     assert(!/จัดการคำขอ|มอบหมายงาน|งานของฉัน/.test(text('.s-nav')), 'ผู้บริหารดูได้อย่างเดียว: ' + text('.s-nav'));
   });
 
-  test('กรรมการเห็นเฉพาะ "งานของฉัน" และเรียกข้อมูลการรับสมัครตรง ๆ ไม่ได้', async function () {
+  test('กรรมการเห็นเมนู "งานของฉัน" กับ "ความคืบหน้าของฉัน" เท่านั้น และเรียกข้อมูลการรับสมัครตรง ๆ ไม่ได้', async function () {
     await login('reviewer@example.com');
     await waitFor(function () { return /งานของฉัน/.test(text('#main h1')); }, 'หน้างานของฉัน');
+    var navIds = $$('.s-nav [data-nav]').map(function (b) { return b.getAttribute('data-nav'); });
+    assert(navIds.join() === 'mywork,progress', 'เมนูของกรรมการต้องมี 2 รายการตามลำดับ: ' + navIds.join());
     assert(!/การรับสมัคร|จัดการคำขอ|มอบหมายงาน/.test(text('.s-nav')), 'กรรมการต้องไม่เห็นเมนูของผู้ดูแล: ' + text('.s-nav'));
     Staff.go('manage');
     assert(/งานของฉัน/.test(text('#main h1')), 'เปิดหน้าจัดการคำขอผ่าน URL/โค้ดไม่ได้');

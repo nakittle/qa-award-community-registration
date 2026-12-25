@@ -165,7 +165,7 @@ test('เขตมีกรรมการหลายคน: ทุกคนเ
   assert.match(late.skipped[0].reason, /มีคนในเขตดูแลคำขอนี้แล้ว/);
 });
 
-test('งานของเขตเห็นตลอดแม้มอบให้คนอื่นแล้ว พร้อมชื่อผู้รับผิดชอบ ชื่อสถานประกอบการ/ผลิตภัณฑ์ และคะแนนที่ผู้สมัครประเมิน (KBS-169)', async () => {
+test('งานของเขตเห็นตลอดแม้มอบให้คนอื่นแล้ว พร้อมชื่อผู้รับผิดชอบ ชื่อสถานประกอบการ/ผลิตภัณฑ์ และคะแนนรวมล่าสุด (เริ่มเท่าที่ผู้สมัครประเมิน เปลี่ยนเมื่อกรรมการให้คะแนนต่างออกไป) (KBS-169)', async () => {
   const g = await staffGas([[AAA, 'เอ', String(TOP[0])], [BBB, 'บี', String(TOP[0])], [CCC, 'ซี', String(TOP[1])]]);
   const a = login(g, AAA), b = login(g, BBB), c = login(g, CCC), ids = idsOf(g, TOP[0]);
   const sheet = g.sheets.get('ใบสมัคร'), row = (id) => sheet.objects().find((x) => x['เลขคำขอ'] === id);
@@ -198,6 +198,16 @@ test('งานของเขตเห็นตลอดแม้มอบใ�
   const seen = g.call('apiMyWork', a).others[0];
   assert.equal(seen.status, 'doing');
   assert.deepEqual(seen.score, want(ids[1]).score, 'คะแนนรวมล่าสุดของงานคนอื่น: ข้อคุณสมบัติไม่มีคะแนน จึงยังเท่าที่ผู้สมัครประเมิน (KBS-171)');
+  // บีให้คะแนนข้อที่มีคะแนนต่างจากผู้สมัคร → คะแนนรวมที่เอเห็นเปลี่ยนตามทันที (KBS-171)
+  const scored = open.criteria.sections.flatMap((s) => s.items).filter((it) => it.type === 'choice' && !it.adminCheck && open.self[it.id].answered && open.self[it.id].lo === open.self[it.id].hi)
+    .map((it) => ({ it, to: it.options.find((o) => !o.disqualify && (o.points || 0) !== open.self[it.id].lo) })).find((x) => x.to);
+  assert.ok(scored, 'seed ต้องมีข้อเลือก 1 ข้อที่ให้คะแนนต่างจากผู้สมัครได้');
+  const now = g.call('apiReviewOpen', b, ids[1]);
+  g.call('apiReviewSave', b, ids[1], { items: { [scored.it.id]: { choice: scored.to.id, note: 'ทดสอบ' } } }, now.review.updatedAt);
+  const shift = (scored.to.points || 0) - open.self[scored.it.id].lo, base = want(ids[1]).score;
+  assert.notEqual(shift, 0);
+  assert.deepEqual(g.call('apiMyWork', a).others[0].score, { lo: base.lo + shift, hi: base.hi + shift }, 'คะแนนรวมล่าสุดของงานคนอื่นเปลี่ยนตามคะแนนที่กรรมการให้');
+  assert.deepEqual(g.call('apiMyWork', b).items.find((x) => x.id === ids[1]).score, { lo: base.lo + shift, hi: base.hi + shift }, 'เจ้าของงานเห็นคะแนนเดียวกัน');
 
   // คนเขตอื่นไม่เห็นงานของเขตนี้ · คนที่ถูกลบจากรายชื่อยังบอกได้ว่ามีคนถืออยู่
   const wc = g.call('apiMyWork', c);
