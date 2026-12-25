@@ -185,7 +185,10 @@ function selfTestRun_() {
       var appId = folderIdOf_(findApp_(id).obj), est = parentOf_(DriveApp.getFolderById(appId));
       if (!est || est.getName() !== '=ทดสอบระบบ') throw new Error('ไม่พบโฟลเดอร์ของคำขอทดสอบ');
       est.setTrashed(true);
-      inTrash_(function () { return DriveApp.getFolderById(appId); }); // Drive อาจใช้เวลาปรับของข้างใน
+      // Drive ใช้เวลาปรับสถานะของข้างใน: ถ้าโฟลเดอร์คำขอยังไม่ขึ้นสถานะ ข้อนี้ทดสอบไม่ได้ — บอกตามนั้น ไม่รายงานว่าระบบรับไฟล์ผิด (KBS-186)
+      if (!inTrash_(function () { return DriveApp.getFolderById(appId); })) {
+        throw new Error('ทดสอบข้อนี้ไม่ได้ในรอบนี้: Drive ยังไม่ปรับสถานะโฟลเดอร์คำขอเป็นถังขยะภายใน 5 วินาที ให้รันเมนูทดสอบระบบอีกครั้ง');
+      }
       var b64 = Utilities.base64Encode(Utilities.newBlob('%PDF-1.4 selftest', 'application/pdf').getBytes());
       expectError(function () { apiUpload_(tok, id, '1.1a', 'selftest.pdf', 'application/pdf', b64); }, /โฟลเดอร์เก็บไฟล์ของระบบถูกลบ/); // apiUpload_ = ไม่ส่งอีเมลหาผู้ดูแล
     });
