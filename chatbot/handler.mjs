@@ -4,7 +4,7 @@
  */
 import { answerQuestion, MAX_QUESTION } from './answer.mjs';
 
-const MAX_BODY = 4000, PER_MINUTE = 10, PER_DAY = 300; // คนในสำนักงานหรือเครือข่ายมือถือเดียวกันใช้ IP ร่วมกัน เพดานต่อวันจึงต้องสูง
+const MAX_BODY = 8000, PER_MINUTE = 10, PER_DAY = 300; // คนในสำนักงานหรือเครือข่ายมือถือเดียวกันใช้ IP ร่วมกัน เพดานต่อวันจึงต้องสูง
 const LIVE_KEYS = { closeDate: 'ปิดรับสมัคร', sampleDue: 'วันสุดท้ายส่งผลิตภัณฑ์ตัวอย่าง', docLast: 'วันสุดท้ายส่งเอกสารเพิ่ม (เฉพาะใบสมัครที่ถูกขอ)', phone: 'โทรศัพท์', email: 'อีเมล', line: 'ช่องทางอื่น' };
 
 /** จำกัดจำนวนคำถามต่อคนในหน่วยความจำ · Worker มีหลายเครื่อง จึงเป็นด่านแรกเท่านั้น เพดานจริงคือโควตาของผู้ให้บริการ */
@@ -40,7 +40,7 @@ export async function handleChat(deps, { method, body, who }) {
   if (q.length > MAX_QUESTION) return reply(400, { error: 'คำถามยาวเกิน ' + MAX_QUESTION + ' ตัวอักษร กรุณาย่อให้สั้นลง' });
   const limited = deps.limit ? deps.limit(who || 'unknown') : '';
   if (limited) return reply(429, { error: limited });
-  const r = await answerQuestion({ ...deps, live: liveText(input.live) }, q);
+  const r = await answerQuestion({ ...deps, live: liveText(input.live), history: input.history }, q);
   if (deps.count) deps.count(r.mode, r.error ? r.error.status || 'network' : '');
   return reply(200, { mode: r.mode, text: r.text, sources: r.sources, topics: r.topics || [] });
 }

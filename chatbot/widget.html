@@ -8,6 +8,8 @@
   .qa-chat-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); background: var(--inverse-bg); color: var(--inverse-text); }
   .qa-chat-head h2 { margin: 0; font-size: var(--text-body); color: inherit; }
   .qa-chat-head button { display: grid; place-items: center; width: var(--control-height); height: var(--control-height); background: transparent; border: 0; border-radius: var(--radius-control); color: inherit; cursor: pointer; }
+  .qa-chat-tools { display: flex; align-items: center; }
+  .qa-chat-head .qa-chat-reset { width: auto; padding: 0 var(--space-3); font: inherit; font-size: var(--text-label); }
   .qa-chat-head button:hover { background: var(--c-royal); }
   .qa-chat-head button:focus-visible { outline-color: var(--c-gold-light); }
   .qa-chat-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); background: var(--page-bg); }
@@ -37,6 +39,9 @@
   var url = window.QA_CHAT_URL, B = App.B, esc = App.esc, icon = App.icon;
   if (!url) return;
   var busy = false, started = false, MAX = 300;
+  // บทสนทนา 3 คู่ล่าสุดอยู่ในตัวแปรของหน้านี้เท่านั้น ปิดหรือรีเฟรชแล้วหาย · talk เพิ่มเมื่อกดเริ่มใหม่ คำตอบที่ค้างอยู่จึงไม่โผล่ในบทสนทนาใหม่
+  var turns = [], talk = 0;
+  function remember(q, a) { turns.push({ q: String(q).slice(0, MAX), a: String(a || '').slice(0, 600) }); turns = turns.slice(-3); }
 
   function linkify(text) {
     return esc(text).replace(/https:\/\/[^\s<"')\u0E00-\u0E7F]+/g, function (u) {
@@ -56,7 +61,8 @@
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-labelledby', 'qa-chat-title');
   box.innerHTML = '<div class="qa-chat-head"><h2 id="qa-chat-title">ผู้ช่วยตอบคำถาม</h2>' +
-    '<button type="button" aria-label="ปิดผู้ช่วย" data-chat-close>' + icon('x') + '</button></div>' +
+    '<div class="qa-chat-tools"><button type="button" class="qa-chat-reset" data-chat-reset>เริ่มใหม่</button>' +
+    '<button type="button" aria-label="ปิดผู้ช่วย" data-chat-close>' + icon('x') + '</button></div></div>' +
     '<div class="qa-chat-log" role="log" aria-live="polite" tabindex="0" aria-label="บทสนทนา"></div>' +
     '<form class="qa-chat-form"><label class="sr" for="qa-chat-q">พิมพ์คำถาม</label><div class="qa-chat-row">' +
     '<input class="input" id="qa-chat-q" maxlength="' + MAX + '" autocomplete="off" placeholder="พิมพ์คำถาม" aria-describedby="qa-chat-note">' +
@@ -78,7 +84,7 @@
     if (started) return;
     started = true;
     var faq = (B.content && B.content.faq || []).slice(0, 4);
-    add('<p>ถามเรื่องการสมัคร เอกสาร และเกณฑ์รางวัลได้ที่นี่ ผู้ช่วยเปิดดูใบสมัครของคุณไม่ได้</p>');
+    add('<p>ถามเรื่องการสมัคร เอกสาร และเกณฑ์รางวัลได้ที่นี่ ผู้ช่วยเปิดดูใบสมัครของคุณไม่ได้</p><p>ถามต่อเนื่องได้ ผู้ช่วยจำ 3 คำถามล่าสุดจนกว่าจะปิดหรือรีเฟรชหน้านี้</p>');
     if (!faq.length) return;
     var quick = document.createElement('div');
     quick.className = 'qa-chat-quick';
@@ -89,11 +95,23 @@
       var f = faq[+b.getAttribute('data-chat-faq')]; // คำตอบจาก FAQ ของหน้าเว็บ ไม่ใช้ AI
       add('<p>' + esc(f.title) + '</p>', 'qa-chat-me');
       add('<p>' + linkify(f.detail) + '</p>');
+      remember(f.title, f.detail);
     });
     log.appendChild(quick);
   }
   // จอเล็กหน้าต่างแชตเต็มจอ กด Tab ต้องไม่หลุดไปหน้าข้างหลัง
   function cover(on) { document.getElementById('app').inert = on && window.matchMedia('(max-width: 767px)').matches; }
+  function reset() {
+    talk++;
+    turns = [];
+    started = false;
+    busy = false;
+    send.disabled = false;
+    log.innerHTML = '';
+    start();
+    field.value = '';
+    field.focus();
+  }
   function toggle(show) {
     cover(show);
     box.hidden = !show;
@@ -136,27 +154,34 @@
   }
 
   open.addEventListener('click', function () { toggle(true); });
-  box.addEventListener('click', function (e) { if (e.target.closest('[data-chat-close]')) toggle(false); });
+  box.addEventListener('click', function (e) { if (e.target.closest('[data-chat-close]')) toggle(false); else if (e.target.closest('[data-chat-reset]')) reset(); });
   box.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); toggle(false); } });
   box.querySelector('form').addEventListener('submit', function (e) {
     e.preventDefault();
     var q = mask(field.value.trim()).slice(0, MAX);
     if (!q || busy) return;
+    var mine = talk;
     busy = true;
     send.disabled = true;
     add('<p>' + esc(q) + '</p>', 'qa-chat-me');
     field.value = '';
     var wait = add('<p>กำลังค้นคำตอบ…</p>');
     wait.setAttribute('aria-busy', 'true');
-    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, live: live() }) })
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, live: live(), history: turns }) })
       .then(function (res) { return res.json().then(function (d) { if (!res.ok) throw { shown: d.error }; return d; }); })
-      .then(function (d) { wait.remove(); show(d); })
+      .then(function (d) {
+        if (mine !== talk) return;
+        wait.remove();
+        show(d);
+        if (d.mode !== 'off') remember(q, d.mode === 'ai' ? d.text : '');
+      })
       .catch(function (err) {
+        if (mine !== talk) return;
         wait.remove();
         add('<p>' + esc(err && err.shown || 'เชื่อมต่อผู้ช่วยไม่ได้ กรุณาลองใหม่ หรือดูคำถามที่พบบ่อยในหน้านี้') + '</p>', 'qa-chat-err');
         if (!field.value) field.value = q; // ไม่ต้องพิมพ์ใหม่
       })
-      .then(function () { busy = false; send.disabled = false; });
+      .then(function () { if (mine === talk) { busy = false; send.disabled = false; } });
   });
   sync();
   new MutationObserver(sync).observe(document.getElementById('app'), { childList: true });

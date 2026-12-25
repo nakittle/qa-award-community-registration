@@ -65,7 +65,7 @@ export function buildIndex(chunks) {
 /** รางวัลที่ผู้ถามเอ่ยถึง ['A','B','P','E'] · ไม่เอ่ย = [] */
 export function awardsIn(question) {
   const q = normalize(question), hit = new Set();
-  for (const m of q.matchAll(/(?:รางวัล|ประเภท|แบบ|กลุ่ม)\s*([abpe])(?![a-z])/g)) hit.add(m[1].toUpperCase());
+  for (const m of q.matchAll(/(?:รางวัล|ประเภท|แบบ|กลุ่ม|ของ|แล้ว|ส่วน|กับ|และ|หรือ)\s*([abpe])(?![a-z0-9])/g)) hit.add(m[1].toUpperCase());
   if (/best of|เบสท์|เบสต์/.test(q)) hit.add('B');
   // "ประจำปี 2570" อยู่ในชื่อโครงการ ไม่ได้แปลว่ารางวัล A
   if (/ประจำปี(?!\s*(?:พ\.?\s*ศ\.?\s*)?25)/.test(q)) hit.add('A');

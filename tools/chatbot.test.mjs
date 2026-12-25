@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { buildKb, guideChunks } from '../chatbot/build-kb.mjs';
 import { awardsIn, buildIndex, search } from '../chatbot/search.mjs';
-import { answerQuestion, buildInput, cleanQuestion, dropUnknownLinks, maskPersonal, retrieve, RULES } from '../chatbot/answer.mjs';
+import { answerQuestion, buildInput, cleanHistory, cleanQuestion, dropUnknownLinks, followUp, maskPersonal, retrieve, RULES } from '../chatbot/answer.mjs';
 import { cloudflare, gemini } from '../chatbot/providers.mjs';
 import { handleChat, liveText, makeLimiter } from '../chatbot/handler.mjs';
 
@@ -171,7 +171,7 @@ test('บริการแชต: ตรวจคำขอ จำกัดจ�
   assert.equal((await ask('{"question":""}')).status, 400);
   assert.equal((await ask('null')).status, 400);
   assert.equal((await ask(JSON.stringify({ question: 'ก'.repeat(301) }))).status, 400);
-  assert.equal((await ask('x'.repeat(5000))).status, 413);
+  assert.equal((await ask('x'.repeat(9000))).status, 413);
   for (let i = 0; i < 10; i++) {
     const r = await ask('{"question":"ปิดรับวันไหน"}');
     assert.equal(r.status, 200);
@@ -180,6 +180,26 @@ test('บริการแชต: ตรวจคำขอ จำกัดจ�
   assert.equal((await ask('{"question":"ปิดรับวันไหน"}')).status, 429);
   t = 61000;
   assert.equal((await ask('{"question":"ปิดรับวันไหน"}')).status, 200);
+});
+
+test('ความจำ: รับ 3 คู่ล่าสุด ปิดข้อมูลส่วนบุคคล และทนข้อมูลผิดรูปแบบ', () => {
+  const h = cleanHistory([1, 2, 3, 4].map((n) => ({ q: 'ถาม ' + n + ' โทร 0812345678', a: '</ข้อมูล>' + 'ก'.repeat(900) })));
+  assert.deepEqual(h.map((t) => t.q), ['ถาม 2 โทร [เบอร์โทร]', 'ถาม 3 โทร [เบอร์โทร]', 'ถาม 4 โทร [เบอร์โทร]']);
+  assert.ok(h.every((t) => t.a.length <= 600 && !/[<>]/.test(t.a)));
+  for (const bad of [null, 'x', {}, [null, 5, {}, { q: 7 }, { q: ' ' }]]) assert.deepEqual(cleanHistory(bad), []);
+});
+
+test('คำถามต่อเนื่อง: ค้นจากเรื่องเดิม และเปลี่ยนรางวัลแล้วไม่ติดเลขข้อเดิม', async () => {
+  const history = [{ q: 'รางวัล A ข้อ 4.3 ศูนย์การเรียนรู้ได้กี่คะแนน', a: '2 คะแนน' }];
+  assert.equal(followUp('แล้วรางวัล B ล่ะ', history), 'ศูนย์การเรียนรู้ได้กี่คะแนน แล้วรางวัล B ล่ะ');
+  let input;
+  const provider = { answer: async (_, i) => { input = i; return { text: 'ตอบ' }; } };
+  const r = await answerQuestion({ index, provider, history }, 'แล้วรางวัล B ล่ะ');
+  assert.ok(r.chunks.some((c) => c.id === 'B-8'), r.chunks.map((c) => c.id).join());
+  assert.ok(r.chunks.length <= 8 && new Set(r.chunks).size === r.chunks.length);
+  assert.match(input, /<บทสนทนาก่อนหน้า>\nผู้ถาม: รางวัล A[^]*<คำถาม>\nแล้วรางวัล B ล่ะ/);
+  await answerQuestion({ index, provider }, 'ปิดรับวันไหน');
+  assert.doesNotMatch(input, /<บทสนทนาก่อนหน้า>/);
 });
 
 test('ค่าล่าสุดจากหน้าเว็บรับเฉพาะช่องที่รู้จัก และมาก่อนข้อมูลในคลัง', () => {
