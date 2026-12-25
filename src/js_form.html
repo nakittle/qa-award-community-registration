@@ -333,10 +333,33 @@ var Form = (function () {
    * ครั้งก่อนไม่รู้ผล → ส่งชุดเดิมซ้ำก่อน เซิร์ฟเวอร์จะตอบเวอร์ชันล่าสุดถ้าเขียนไปแล้ว (KBS-94)
    * ถ้าส่งชุดใหม่เลย เซิร์ฟเวอร์จะเข้าใจว่าแก้จากอีกหน้าจอ แล้วข้อความที่พิมพ์ต่อหาย
    */
+  /**
+   * ผลิตภัณฑ์ที่เคยได้รับรางวัลประเภทนี้แล้ว ส่งสมัครซ้ำไม่ได้ (KBS-183) — เซิร์ฟเวอร์เทียบเลขสารบบกับรายชื่อ แล้วส่งผลกลับตอนเปิดและทุกครั้งที่บันทึก
+   * app.pastAward = null | {year, text} · หน้าเว็บไม่มีรายชื่อ จึงแสดงตามผลล่าสุดของเซิร์ฟเวอร์เท่านั้น
+   */
+  function setPastAward(app, r) {
+    var was = app.pastAward ? app.pastAward.text : '';
+    app.pastAward = r && r.pastAward && r.pastAward.text ? { year: String(r.pastAward.year || ''), text: String(r.pastAward.text) } : null;
+    if (A === app && was !== (app.pastAward ? app.pastAward.text : '')) refreshPastAward();
+  }
+  function pastAwardText() { return A && A.pastAward && !locked() ? A.pastAward.text : ''; }
+  function pastAwardNotice() {
+    if (locked()) return '';
+    var t = pastAwardText();
+    return '<div class="notice red" id="past-award" role="alert"' + (t ? '>' + esc(t) : ' hidden>') + '</div>';
+  }
+  /** คำเตือนเปลี่ยนหลังบันทึก: แก้ข้อความในหน้าโดยไม่วาดฟอร์มใหม่ (ผู้สมัครอาจกำลังพิมพ์ช่องอื่น) และปรับปุ่มส่งให้ตรง */
+  function refreshPastAward() {
+    var box = document.getElementById('past-award'), t = pastAwardText();
+    if (box) { box.hidden = !t; box.textContent = t; }
+    if (steps[S.step] && steps[S.step].id === 'review') App.render();
+  }
+
   function settleSave(app, em) {
     if (!app.unsure) return Promise.resolve();
     return App.api('apiSaveApp', em, app.id, app.unsure, app.updatedAt).then(function (r) {
       app.updatedAt = r.updatedAt;
+      setPastAward(app, r);
       app.unsure = null;
     }, function (e) {
       if (isStale(app, e) || unknownResult(e) || !S.token || /ทำงานหนัก/.test(e.message)) throw e;
@@ -366,6 +389,7 @@ var Form = (function () {
     }).then(function (r) {
       app.saves--;
       app.updatedAt = r.updatedAt;
+      setPastAward(app, r);
       retryN = 0;
       delete unsaved[app.id]; // บันทึกทั้งฟอร์มสำเร็จ (ชุดนี้ใหม่กว่าชุดที่ล้มก่อนหน้า เพราะคิวทำทีละคำสั่ง)
       if (A === app && !dirty) setSave(app.saves ? 'saving' : 'saved'); // ยังมีชุดที่ใหม่กว่ารอส่ง
@@ -589,7 +613,8 @@ var Form = (function () {
       groups.forEach(function (group, i) {
         if (f.key !== group.start) return;
         if (i) html += '</div></section>';
-        html += '<section><h3>' + App.icon(group.icon) + esc(group.title) + '</h3><div class="fgrid' + (group.grid ? ' ' + group.grid : '') + '">';
+        html += '<section><h3>' + App.icon(group.icon) + esc(group.title) + '</h3>' + (group.start === 'productName' ? pastAwardNotice() : '') +
+          '<div class="fgrid' + (group.grid ? ' ' + group.grid : '') + '">';
       });
       html += applicantField(f);
       // เลือกประเภทก่อน: เลขที่ใบอนุญาตสถานที่ผลิตถามเฉพาะบางประเภท (KBS-139, KBS-140)
@@ -1059,6 +1084,7 @@ var Form = (function () {
   }
   function problems(current) {
     var out = sectionProblems(current || summary());
+    if (pastAwardText()) out.unshift({ step: 0, text: pastAwardText() }); // เคยได้รางวัลประเภทนี้แล้ว: เซิร์ฟเวอร์ไม่รับส่ง (KBS-183)
     if (anyUploading()) out.push({ step: S.step, text: 'กำลังอัปโหลดไฟล์ กรุณารอให้เสร็จก่อนส่ง' });
     return out;
   }

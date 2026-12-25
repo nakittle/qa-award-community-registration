@@ -77,6 +77,10 @@ function setup() {
   if (st.getLastRow() < 2) st.getRange(2, 1, DEFAULT_SETTINGS.length, 3).setValues(DEFAULT_SETTINGS);
   else added = addMissingSettings_(st);
 
+  // รายชื่อผลิตภัณฑ์ที่เคยได้รับรางวัล (KBS-183): ทีมงานวางรายชื่อเอง · เลขสารบบและปีเป็นข้อความ เลขจะได้ไม่ถูกแปลงรูปแบบ
+  var pa = ensureSheet_(ss, SHEET_PAST_AWARDS, PAST_AWARD_HEADERS);
+  pa.getRange('A:C').setNumberFormat('@');
+
   var ct = ensureSheet_(ss, SHEET_CONTENT, CONTENT_HEADERS);
   ct.getRange('E:E').setNumberFormat('@');
   if (ct.getLastRow() < 2) ct.getRange(2, 1, DEFAULT_CONTENT.length, CONTENT_HEADERS.length).setValues(DEFAULT_CONTENT);

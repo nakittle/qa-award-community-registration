@@ -130,6 +130,14 @@ createServer(async (req, res) => {
       const gg = gas();
       if (url.pathname === '/admin/reset') { rmSync(DATA, { recursive: true, force: true }); mkdirSync(FILES, { recursive: true }); g = null; gas(); }
       if (url.pathname === '/admin/setting') { gg.setSetting(form.get('key'), form.get('value')); gg.cache.delete('boot:v1'); gg.cache.delete('site:open'); }
+      if (url.pathname === '/admin/past-award') { // KBS-183: เพิ่มหรือล้างรายชื่อผลิตภัณฑ์ที่เคยได้รับรางวัลในข้อมูลจำลอง (ใช้ใน E2E)
+        const C = gg.ctx;
+        C.ensureSheet_(C.ss_(), C.SHEET_PAST_AWARDS, C.PAST_AWARD_HEADERS);
+        const sh = gg.sheets.get(C.SHEET_PAST_AWARDS);
+        if (form.get('clear')) sh.rows.length = 1;
+        else sh.rows.push([form.get('reg'), form.get('award'), form.get('year'), '', '', '']);
+        gg.cache.delete('pastAwards:1');
+      }
       if (url.pathname === '/admin/unlock') {
         const sh = gg.sheets.get('ใบสมัคร');
         const i = sh.rows.findIndex((r) => r[0] === form.get('id'));

@@ -141,7 +141,7 @@ function apiCreateApp_(token, awardId, terms) {
       id: id,
       app: {
         id: id, award: award.id, status: STATUS_DRAFT, createdAt: now, updatedAt: now, submittedAt: '',
-        data: data, files: {}, review: { stage: '', request: null, newFiles: [] }
+        data: data, files: {}, review: { stage: '', request: null, newFiles: [] }, pastAward: null // ใบใหม่ยังไม่มีเลขสารบบ (รูปเดียวกับ apiGetApp_ — KBS-183)
       }
     };
   });
@@ -190,7 +190,8 @@ function apiGetApp_(token, id) {
   }
   return {
     id: o.id, award: o.award, status: o.status, createdAt: o.createdAt, updatedAt: o.updatedAt,
-    submittedAt: o.submittedAt, data: data, files: filesMap_(o.id), review: appReview_(o)
+    submittedAt: o.submittedAt, data: data, files: filesMap_(o.id), review: appReview_(o),
+    pastAward: o.status === STATUS_SUBMITTED ? null : pastAwardFor_(o, data.applicant) // เคยได้รางวัลประเภทนี้แล้ว (KBS-183 ดู PastAwards.gs)
   };
 }
 
@@ -323,15 +324,18 @@ function apiSaveApp_(token, id, data, baseUpdatedAt) {
     obj.updatedAt = nowIso_(obj.updatedAt);
     applySummary_(obj, award, clean, files);
     writeApp_(hit.row, obj);
-    return { obj: obj, moved: !!folderIdOf_(obj) && !samePlace_(before, placeOf_(obj)) };
+    return { obj: obj, moved: !!folderIdOf_(obj) && !samePlace_(before, placeOf_(obj)), applicant: clean.applicant };
   });
   if (res.moved) relocateAfterSave_(res.obj); // ย้ายโฟลเดอร์ใน Drive หลังปลดล็อก (KBS-31)
-  return { updatedAt: res.obj.updatedAt };
+  // pastAward: เลขสารบบที่บันทึกเคยได้รางวัลประเภทนี้แล้ว → หน้าเว็บเตือนทันที (KBS-183) · ส่งชุดเดิมซ้ำ (ไม่มี applicant) อ่านจากแถวที่เก็บไว้
+  return { updatedAt: res.obj.updatedAt, pastAward: pastAwardFor_(res.obj, res.applicant || { productRegNo: res.obj.productRegNo }) };
 }
 
 /** รายการที่ยังส่งไม่ได้ (ใช้ตรวจตอนส่ง) */
 function submitProblems_(award, clean, sum) {
   var out = [];
+  var past = pastAwardOf_(award, clean.applicant); // ผลิตภัณฑ์ที่เคยได้รางวัลประเภทนี้แล้วส่งซ้ำไม่ได้ (KBS-183)
+  if (past) out.push(past.text);
   var missing = REQUIRED_APPLICANT.filter(function (k) { return !qaApplicantHidden(k, clean.applicant) && !String(clean.applicant[k] || '').trim(); });
   if (clean.applicant.productType === 'herb' && !clean.applicant.herbForm) missing.push('herbForm');
   (award.moreProducts || []).forEach(function (m) { // เลขสารบบบังคับเมื่อกรอกชื่อผลิตภัณฑ์อันดับนั้น (KBS-144)
