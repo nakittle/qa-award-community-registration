@@ -1587,6 +1587,42 @@
     });
   });
 
+  test('KBS-183 ผลิตภัณฑ์ที่เคยได้รับรางวัลประเภทเดิม: เตือนในส่วนผลิตภัณฑ์หลังบันทึก ส่งไม่ได้ และเปลี่ยนเลขสารบบแล้วคำเตือนหาย', async function () {
+    var past = function (body) { return fetch('/admin/past-award', { method: 'POST', body: new URLSearchParams(body) }); };
+    var WON = '10-1-99999-5-0001', TYPED = 'อย. ๑๐ ๑ ๙๙๙๙๙ ๕ ๐๐๐๑'; // เลขสมมติ · ผู้สมัครพิมพ์เลขไทย มีคำนำหน้า และเว้นวรรคแทนขีด
+    await past({ reg: WON, award: 'เศรษฐกิจฐานราก', year: '2567' });
+    var id = '';
+    try {
+      if (!App.S.token) await login(EMAIL); // รันข้อนี้ข้อเดียว (?only=) ก็ผ่านได้
+      if ($('.back-link')) await backToList(); else { App.S.apps = null; App.go('portal'); await waitFor(function () { return $('.choose-grid'); }, 'หน้ารายการ', 15000); }
+      id = await create('product');
+      await fillApplicant('food');
+      var box = function () { return $('#past-award'); };
+      assert(box() && box().hidden && box().getAttribute('role') === 'alert', 'ยังไม่กรอกเลขที่เคยได้รางวัล ต้องไม่มีคำเตือน');
+      type('[data-ap="productRegNo"]', TYPED);
+      await waitFor(function () { return box() && !box().hidden; }, 'คำเตือนหลังบันทึกอัตโนมัติ', 20000);
+      assert(/เคยได้รับรางวัล.*เศรษฐกิจฐานราก.*เมื่อปี 2567.*อีกไม่ได้/.test(text('#past-award')), 'ข้อความคำเตือน: ' + text('#past-award'));
+      assert(box().closest('section').querySelector('[data-ap="productRegNo"]'), 'คำเตือนต้องอยู่ในส่วนผลิตภัณฑ์');
+      assert($('[data-ap="productRegNo"]').value === TYPED, 'ต้องไม่แก้ข้อความที่ผู้สมัครพิมพ์: ' + $('[data-ap="productRegNo"]').value);
+      assert(box().scrollWidth <= box().clientWidth + 1, 'คำเตือนต้องไม่ล้นกรอบ');
+      // เซิร์ฟเวอร์ไม่รับส่ง แม้เรียกตรง ๆ
+      var cur = await server('apiGetApp', tok(EMAIL), id), err = '';
+      assert(cur.pastAward && cur.pastAward.year === '2567', 'เปิดใบสมัครใหม่ต้องได้คำเตือนเดิม');
+      try { await server('apiSubmit', tok(EMAIL), id, Object.assign({}, cur.data, { consent: true, sampleAck: true }), cur.updatedAt); } catch (e) { err = String(e && e.message || e); }
+      assert(/เคยได้รับรางวัล/.test(err), 'ส่งต้องถูกปฏิเสธด้วยเหตุผลนี้: ' + err);
+      // เปลี่ยนเป็นเลขอื่น → คำเตือนหายเองหลังบันทึก
+      type('[data-ap="productRegNo"]', '10-1-99999-5-0002');
+      await waitFor(function () { return box() && box().hidden; }, 'คำเตือนหายหลังเปลี่ยนเลข', 20000);
+      // รางวัลประเภทอื่นไม่ใช้กฎนี้: เลขเดียวกันในรายชื่อ P ไม่กระทบใบ E
+      type('[data-ap="productRegNo"]', WON);
+      await waitFor(function () { return box() && !box().hidden; }, 'คำเตือนกลับมา', 20000);
+    } finally {
+      await past({ clear: '1' });
+      if (id) { await saved().catch(function () {}); await server('apiDeleteApp', tok(EMAIL), id).catch(function () {}); }
+      if ($('.back-link')) await backToList().catch(function () {});
+    }
+  });
+
   test('ออกจากระบบขณะกำลังเปิดคำขอ: คำตอบที่มาช้าต้องไม่แสดงใบสมัคร (KBS-94)', async function () {
     var id = $('.form-band .pill').textContent, g = gate(), got = false;
     await backToList();

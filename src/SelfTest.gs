@@ -47,6 +47,13 @@ function selfTestRun_() {
     if (root.isTrashed()) throw adminError_('trash', '"' + root.getName() + '" อยู่ในถังขยะ');
     return root.getName();
   });
+  // KBS-183: อ่านจากแท็บโดยตรง (ไม่ใช้ชุดที่จำไว้ 5 นาที) ให้ผู้ดูแลเห็นทันทีว่ารายชื่อที่วางไว้ใช้ได้กี่รายการ · ไม่มีแท็บหรือหัวคอลัมน์ผิด = ระบบไม่บล็อกใคร จึงบอกเป็นหมายเหตุ ไม่ใช่ข้อผิดพลาด
+  check('รายชื่อผลิตภัณฑ์ที่เคยได้รับรางวัล', function () {
+    var p = pastAwardsRead_();
+    if (p.problem) return p.problem + ' — ยังไม่มีการห้ามสมัครซ้ำ (รันเมนู "ตั้งค่าระบบ (ครั้งแรก)" เพื่อสร้างแท็บ แล้ววางรายชื่อ)';
+    if (!p.rows) return 'แท็บว่าง — ยังไม่มีการห้ามสมัครซ้ำ';
+    return 'ใช้ได้ ' + p.rows + ' แถว · เศรษฐกิจฐานราก (P) ' + Object.keys(p.P).length + ' เลข · ส่งออก (E) ' + Object.keys(p.E).length + ' เลข';
+  });
   check('ค่าตั้งค่า', function () {
     var s = getSettings_(), notes = [];
     ['openDate', 'closeDate'].forEach(function (k) {
