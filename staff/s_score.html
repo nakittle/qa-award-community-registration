@@ -16,16 +16,18 @@ var Score = (function () {
   function blank() {
     return { id: '', from: 'mywork', data: null, error: '', req: 0, idx: 0, pend: {}, pendComment: undefined, local: {}, reasons: {},
       timer: null, saving: false, sending: null, flight: null, save: { st: 'idle', at: 0, msg: '' }, conflict: '', files: {}, full: false, shown: {}, tick: 0, fileTimer: null, wide: false, pdfBox: null, pdfOff: null, busy: false, localComment: undefined,
-      emptied: {} }; // ข้อที่กรรมการเอาเครื่องหมายออกเองจนหมด: ไม่เลือกค่าของผู้สมัครกลับให้ (KBS-179)
+      emptied: {}, asSelf: {} }; // asSelf: {เลขข้อ: ค่าที่ยืนยันตามผู้สมัครตอนกดส่ง (JSON)} — ส่งไปลงประวัติเฉพาะเมื่อค่าที่บันทึกยังเป็นค่านั้น (KBS-180) // ข้อที่กรรมการเอาเครื่องหมายออกเองจนหมด: ไม่เลือกค่าของผู้สมัครกลับให้ (KBS-179)
   }
-  /* ข้อมูลบน Sheet เปลี่ยนไปแล้ว (เซิร์ฟเวอร์ไม่บันทึก): หน้าล็อกจนกว่าจะโหลดใหม่ · P.conflict = สาเหตุ 'docs' | 'edit' (KBS-79) */
+  /* ข้อมูลบน Sheet เปลี่ยนไปแล้ว (เซิร์ฟเวอร์ไม่บันทึก): หน้าล็อกจนกว่าจะโหลดใหม่ · P.conflict = สาเหตุ 'docs' | 'app' | 'case' | 'edit' (KBS-79, KBS-180) */
   function isConflict(e) {
     var msg = String(e && e.message || '');
     if (!CONFLICT.test(msg)) return false;
-    P.conflict = /ผู้สมัครส่งเอกสาร/.test(msg) ? 'docs' : 'edit';
+    P.conflict = /ผู้สมัครส่งเอกสาร/.test(msg) ? 'docs' : /ผู้สมัครแก้ไขและส่งใบสมัครใหม่/.test(msg) ? 'app' : /ผลตรวจประวัติคดี/.test(msg) ? 'case' : 'edit';
     return true;
   }
-  function conflictText() { return P.conflict === 'docs' ? 'ผู้สมัครส่งเอกสารเพิ่มแล้ว' : 'มีการแก้ไขจากอีกหน้าจอ'; }
+  function conflictText() {
+    return { docs: 'ผู้สมัครส่งเอกสารเพิ่มแล้ว', app: 'ผู้สมัครแก้ไขและส่งใบสมัครใหม่แล้ว', case: 'ผู้ดูแลบันทึกผลตรวจประวัติคดีใหม่ คะแนนรวมและผลเปลี่ยนแล้ว' }[P.conflict] || 'มีการแก้ไขจากอีกหน้าจอ';
+  }
   /** เรียกเซิร์ฟเวอร์จากในกล่อง: ข้อผิดพลาดแสดงในกล่อง (ข้อความที่พิมพ์ไว้ไม่หาย) แล้วขึ้นแถบให้โหลดใหม่เมื่อปิดกล่อง */
   function boxCall() { return Staff.call.apply(null, arguments).catch(function (e) { isConflict(e); throw e; }); }
   function showConflict() {
@@ -80,6 +82,11 @@ var Score = (function () {
   function askClosed() { return !!P.data.docReqLast && P.data.docReqLast <= P.data.today; }
   function canAsk() { return mayAsk() && !askClosed(); }
   function productType() { return (P.data.app.applicant || {}).productType || ''; }
+  /** คีย์ของแบบตรวจอ้างอิง: สมุนไพรแยกตามรูปแบบผลิตภัณฑ์ (herb_external / herb_internal) — กติกาเดียวกับ refKey ใน src/js_form.html (KBS-180) */
+  function refKey() {
+    var a = P.data.app.applicant || {};
+    return a.productType === 'herb' ? (a.herbForm ? 'herb_' + a.herbForm : '') : a.productType || '';
+  }
   function isAdmin() { return P.data.role === 'admin'; }
 
   /** ค่าที่บันทึกแล้ว / ค่าบนจอ */
@@ -204,12 +211,14 @@ var Score = (function () {
     var patch = { items: P.pend, reasons: {} };
     Object.keys(P.pend).forEach(function (id) { if (P.reasons[id]) patch.reasons[id] = String(P.reasons[id]).trim(); });
     if (P.pendComment !== undefined) { patch.comment = P.pendComment; if (P.reasons.comment) patch.reasons.comment = String(P.reasons.comment).trim(); }
-    if (P.asSelf) patch.asSelf = true; // กดส่งแล้วยืนยันข้อที่เหลือตามผู้สมัคร → เซิร์ฟเวอร์ลงประวัติ (KBS-171)
+    // กดส่งแล้วยืนยันข้อที่เหลือตามผู้สมัคร → เซิร์ฟเวอร์ลงประวัติ (KBS-171) · กรรมการแก้ข้อนั้นเองภายหลัง ค่าไม่ตรงแล้วจึงไม่ส่ง (KBS-180)
+    var marked = Object.keys(P.pend).filter(function (id) { return has(P.asSelf, id) && P.asSelf[id] === JSON.stringify(P.pend[id]); });
+    if (marked.length) patch.asSelf = marked;
     return patch;
   }
   /** Staff.api ไม่ใช่ Staff.call: ออกจากหน้าแล้วยังต้องรู้ผลของคำสั่งนี้ เพื่อส่งค่าที่เหลือต่อ (leave) */
-  function sendSave(token, id, patch, base) {
-    return Staff.api('apiReviewSave', token, id, patch, base).then(function (r) { Staff.S.writes++; return r; });
+  function sendSave(token, id, patch, base, seen) {
+    return Staff.api('apiReviewSave', token, id, patch, base, seen).then(function (r) { Staff.S.writes++; return r; });
   }
 
   function flush() {
@@ -221,11 +230,11 @@ var Score = (function () {
     var page = P, my = P.req, before = {};
     var gone = function () { return page !== P || my !== P.req; };
     Object.keys(items).forEach(function (id) { before[id] = saved(id); });
-    P.flight = sendSave(Staff.S.token, P.id, patch, P.data.review.updatedAt);
+    P.flight = sendSave(Staff.S.token, P.id, patch, P.data.review.updatedAt, P.data.seen);
     return P.flight.then(function (r) {
       if (gone()) return false;
       P.saving = false; P.sending = P.flight = null;
-      if (patch.asSelf) P.asSelf = false;
+      (patch.asSelf || []).forEach(function (id) { delete P.asSelf[id]; });
       applyState(r);
       Object.keys(P.pend).forEach(function (id) { if (same(P.pend[id], saved(id))) delete P.pend[id]; });
       if (P.pendComment === String(r.review.comment || '')) P.pendComment = undefined;
@@ -493,7 +502,7 @@ var Score = (function () {
       if (a.pct != null && a.pct !== '') line('ร้อยละผลตรวจที่กรอก', esc(String(a.pct)) + '%');
       var l = lvl(it, self.choice);
       line('ระดับ', l ? 'ระดับ' + esc(l.label) + ' (' + rangeTxt(l.lo, l.hi) + ')' : self.below ? '<span class="sc-bad">ต่ำกว่าเกณฑ์</span>' : '<span class="r-muted">ไม่ได้ตอบ</span>');
-      var ref = it.refs && it.refs[productType()];
+      var ref = it.refs && it.refs[refKey()];
       if (ref) line('แบบตรวจอ้างอิง', esc(ref));
     } else if (it.type === 'calc' && self.choice === 'none') {
       rows.push(pick(opt(it, 'none')));
@@ -630,6 +639,7 @@ var Score = (function () {
     if (!self.answered || self.disqualify) return null;
     if (it.type === 'choice' || it.type === 'calc') { var id = it.type === 'choice' ? a.choice : self.choice; return opt(it, id) ? { choice: id } : null; }
     if (it.type === 'checks') { var c = (a.checks || []).filter(function (x) { return opt(it, x); }); return c.length || saidNone(it) ? { checks: c } : null; }
+    if (it.type === 'level' && self.below) return { level: 'below' }; // ผู้สมัครประเมินว่าต่ำกว่าเกณฑ์ และไม่เข้าข่ายตัดสิทธิ์ (KBS-180)
     var l = it.type === 'level' && lvl(it, self.choice);
     return l && l.lo === l.hi ? { level: l.id, score: l.lo } : null;
   }
@@ -1201,14 +1211,17 @@ var Score = (function () {
       return modal({
         title: 'มีข้อที่ยังไม่ได้ตรวจสอบ ' + left.auto.length + ' ข้อ',
         body: '<p>ข้อ ' + esc(ids(left.auto)) + ' ยังไม่ได้ยืนยันคะแนน</p><p><b>จะยืนยันคะแนนตามที่ผู้สมัครกรอกมาในข้อที่เหลือใช่หรือไม่</b></p>' +
-          '<p class="sc-hint-s">ถ้าตอบใช่ ระบบบันทึกข้อเหล่านี้เป็นคะแนนของคุณตามที่ผู้สมัครเลือก แล้วไปขั้นยืนยันส่งผล</p>',
+          confirmList(left.auto) +
+          '<p class="sc-hint-s">ถ้าตอบใช่ ระบบบันทึกข้อเหล่านี้เป็นคะแนนของคุณตามรายการข้างบน แล้วไปขั้นยืนยันส่งผล</p>',
         ok: 'ใช่ ยืนยันตามผู้สมัคร'
       }).then(function (r) {
         if (!r || P.conflict || !P.data.canEdit) return;
-        P.asSelf = true;
         left.auto.forEach(function (it) {
           var s2 = confirmValue(it), note = cur(it.id);
-          if (s2) setValue(it, Object.assign(note && note.note ? { note: note.note } : {}, s2), 0);
+          if (!s2) return;
+          var v = Object.assign(note && note.note ? { note: note.note } : {}, s2);
+          P.asSelf[it.id] = JSON.stringify(clean(it, v));
+          setValue(it, v, 0);
         });
         return settle().then(function (ok2) {
           if (!ok2) return;
@@ -1218,6 +1231,14 @@ var Score = (function () {
         });
       });
     });
+  }
+  /** รายการในกล่องยืนยันรวดเดียว: แต่ละข้อจะถูกบันทึกเป็นอะไร (KBS-180) · ข้อคุณสมบัติ "ผ่าน" มาจากการที่ผู้สมัครแนบเอกสารครบ ระบบไม่ได้อ่านเนื้อหา */
+  function confirmList(list) {
+    var gates = list.filter(function (it) { return it.type === 'gate'; }).length;
+    return '<ul class="sc-confirm-list">' + list.map(function (it) {
+      return '<li><span class="sc-confirm-id">ข้อ ' + esc(it.id) + '</span> <b>' + esc(valueText(it, selfValue(it))) + '</b></li>';
+    }).join('') + '</ul>' +
+      (gates ? '<p class="sc-hint-s">ข้อคุณสมบัติ ' + fmt.n(gates) + ' ข้อจะบันทึกว่า "ผ่าน" เพราะผู้สมัครแนบเอกสารครบ ระบบไม่ได้ตรวจเนื้อหาในเอกสาร ถ้ายังไม่ได้เปิดดู กด "ยกเลิก" แล้วกลับไปตรวจก่อน</p>' : '');
   }
   /** ครบแล้ว: ยืนยันคะแนนรวมและผล แล้วส่ง (ล็อก) */
   function confirmSubmit() {
@@ -1232,7 +1253,7 @@ var Score = (function () {
         if (!r) return;
         P.busy = true; redrawSoft();
         var my = P.req;
-        return Staff.call('apiReviewSubmit', P.id, P.data.review.updatedAt).then(function (st) {
+        return Staff.call('apiReviewSubmit', P.id, P.data.review.updatedAt, P.data.seen).then(function (st) {
           if (my !== P.req) return;
           P.busy = false; applyState(st);
           Staff.announce('ส่งผลคะแนนคำขอ ' + P.id + ' แล้ว');
@@ -1430,15 +1451,17 @@ var Score = (function () {
     clearTimeout(P.fileTimer);
     var done;
     if (P.data && P.data.canEdit && !P.conflict && (P.flight || hasPending())) {
-      var id = P.id, token = Staff.S.token, base = P.data.review.updatedAt, patch = pendPatch(), more = hasPending(), sent = P.sending;
-      var work = !P.flight ? sendSave(token, id, patch, base) : P.flight.then(function (r) {
-        return more ? sendSave(token, id, patch, r.review.updatedAt) : r;
+      var id = P.id, token = Staff.S.token, base = P.data.review.updatedAt, patch = pendPatch(), more = hasPending(), sent = P.sending, seen = P.data.seen;
+      var work = !P.flight ? sendSave(token, id, patch, base, seen) : P.flight.then(function (r) {
+        return more ? sendSave(token, id, patch, r.review.updatedAt, seen) : r;
       }, function (e) {
         if (/หมดเวลาเข้าระบบ|ไม่มีสิทธิ์/.test(e.message) || CONFLICT.test(e.message)) throw e;
         var all = { items: Object.assign({}, sent.items, patch.items), reasons: Object.assign({}, sent.reasons, patch.reasons) };
         var comment = patch.comment !== undefined ? patch.comment : sent.comment;
         if (comment !== undefined) all.comment = comment;
-        return sendSave(token, id, all, base);
+        var marked = (sent.asSelf || []).concat(patch.asSelf || []);
+        if (marked.length) all.asSelf = marked;
+        return sendSave(token, id, all, base, seen);
       });
       done = tail[id] = work.then(function () {
         // รายการอาจโหลดก่อนบันทึกเสร็จ → โหลดใหม่ให้ความคืบหน้าและคะแนนตรง
