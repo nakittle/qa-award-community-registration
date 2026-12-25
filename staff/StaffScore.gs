@@ -667,10 +667,9 @@ function apiReviewWithdraw(token, appId, reason, base) {
   return out;
 }
 
-/** บรรทัดบอกวิธีเข้าระบบในอีเมลถึงเจ้าหน้าที่: เมนูที่ต้องเปิด + ลิงก์ (ถ้าตั้ง staffUrl ไว้) */
+/** บรรทัดบอกวิธีเข้าระบบในอีเมลถึงเจ้าหน้าที่ — ข้อความและตัวตรวจลิงก์อยู่ที่ staffOpenLine_ ใน Config.gs (ไฟล์ร่วม, KBS-177) */
 function reviewMailOpen_(menu) {
-  var url = String(getSetting_('staffUrl', '') || '').trim();
-  return 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้ แล้วเปิดเมนู "' + menu + '"' + (/^https:\/\//.test(url) ? '\n' + url : '');
+  return staffOpenLine_(menu);
 }
 
 /**

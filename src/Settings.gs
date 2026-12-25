@@ -165,7 +165,8 @@ function publicSettings_(s) {
   o.docLastText = thaiDateText_(s.docRequestLastDate);
   o.sampleContact = sampleContact_();
   // เมนู "ระบบเจ้าหน้าที่" ด้านบน (KBS-175): ส่งเฉพาะลิงก์ https ที่พิมพ์ถูก · ไม่ตั้ง staffUrl หรือพิมพ์ผิด = ไม่แสดงเมนู
+  // กฎเดียวกับลิงก์ในอีเมลถึงเจ้าหน้าที่ (settingLink_ ใน Config.gs — KBS-177)
   var staff = String(s.staffUrl || '').trim();
-  o.staffUrl = /^https:\/\/[^\s"'<>]+$/.test(staff) ? staff : '';
+  o.staffUrl = SETTING_LINK_RE.test(staff) ? staff : '';
   return o;
 }
