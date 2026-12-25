@@ -165,11 +165,11 @@ function reviewTabsNow_() {
 }
 
 /**
- * แถวทั้งหมดในแท็บ "การให้คะแนน" → { byId: {appId: {row, obj}}, list: [...] }
- * เลขคำขอซ้ำ (ผู้ดูแลพิมพ์เอง) ใช้แถวล่างสุด · แถวว่างข้าม
+ * แถวทั้งหมดในแท็บ "การให้คะแนน" → { byId: {appId: {row, obj}}, list: [...], all: [...] } · all = ทุกแถวรวมแถวซ้ำ (ใช้ในตัวตรวจระบบเท่านั้น)
+ * เลขคำขอซ้ำ (ผู้ดูแลพิมพ์เองหรือคัดลอกแถว) ใช้แถวล่างสุด ทั้งใน byId และ list — คำขอเดียวไม่ขึ้นสองที่ (KBS-180) · แถวว่างข้าม
  */
 function reviewRows_(sh) {
-  var out = { byId: bag_(), list: [] };
+  var out = { byId: bag_(), list: [], all: [] };
   var last = sh.getLastRow();
   if (last < 2) return out;
   sh.getRange(2, 1, last - 1, REVIEW_COLS.length).getValues().forEach(function (r, i) {
@@ -182,6 +182,8 @@ function reviewRows_(sh) {
     out.byId[o.appId] = rec;
     out.list.push(rec);
   });
+  out.all = out.list;
+  out.list = out.all.filter(function (rec) { return out.byId[rec.obj.appId] === rec; });
   return out;
 }
 
@@ -484,12 +486,14 @@ function assignTo_(me, rev, wanted, reason, deny) {
         returned[p.id] = reviewChecked_(draft) ? ' (มอบหมายคืน คะแนนที่ให้ไว้ยังอยู่)' : ' (มอบหมายคืน)';
         return;
       }
-      assignRow_(tabs.reviews, p.cur, p.id, email, me.email, now);
+      // คำขอเอกสารที่ยังค้างเป็นของคำขอ ไม่ใช่ของกรรมการ: คนใหม่ต้องเห็นว่ายังรอผู้สมัคร และส่งผลไม่ได้จนกว่าจะได้เอกสารหรือยกเลิก (KBS-180)
+      var waiting = docReqOpen_(docReqRows_(tabs.docs, p.id));
+      assignRow_(tabs.reviews, p.cur, p.id, email, me.email, now, waiting ? 'waiting' : 'todo');
       reviewLog_(tabs.log, me, p.id, 'กรรมการ', p.curRev, email, why);
       // กรรมการใหม่เริ่มให้คะแนนใหม่ — คะแนนและความเห็นรวมของกรรมการเดิมเก็บไว้ในประวัติ ไม่หาย
       if (draft) reviewLog_(tabs.log, me, p.id, (p.done ? 'ผลคะแนน' : 'ร่างคะแนน') + REVIEW_OLD_SUFFIX, draft.slice(0, 45000), '', why);
       if (o.comment) reviewLog_(tabs.log, me, p.id, 'ความเห็นรวม' + REVIEW_OLD_SUFFIX, String(o.comment), '', why);
-      out.items.push({ id: p.id, status: 'todo' });
+      out.items.push({ id: p.id, status: waiting ? 'waiting' : 'todo' });
     });
     return out;
   });
@@ -505,15 +509,15 @@ function assignTo_(me, rev, wanted, reason, deny) {
   return res;
 }
 
-/** เขียนแถวมอบหมายใหม่ (ยังไม่เริ่มให้คะแนน) ทับแถวเดิมของคำขอ หรือเพิ่มแถว */
-function assignRow_(sh, cur, id, email, by, now) {
+/** เขียนแถวมอบหมายใหม่ (ยังไม่เริ่มให้คะแนน) ทับแถวเดิมของคำขอ หรือเพิ่มแถว · status = 'todo' (ค่าเริ่มต้น) หรือ 'waiting' เมื่อยังรอเอกสารเพิ่มจากผู้สมัคร */
+function assignRow_(sh, cur, id, email, by, now, status) {
   var next = {};
   REVIEW_COLS.forEach(function (c) { next[c[0]] = ''; });
   next.appId = id;
   next.reviewer = email;
   next.assignedAt = now;
   next.assignedBy = by;
-  next.status = REVIEW_STATUS.todo;
+  next.status = REVIEW_STATUS[status || 'todo'];
   next.updatedAt = now;
   var row = objToRow_(REVIEW_COLS, next);
   if (cur) sh.getRange(cur.row, 1, 1, REVIEW_COLS.length).setValues([row]);

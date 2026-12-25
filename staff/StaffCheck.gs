@@ -261,7 +261,7 @@ function checkAssignments_(p) {
   var ids = appIds_(), reviewers = bag_(), byId = bag_();
   staffList_().forEach(function (s) { if (canReview_(s)) reviewers[s.email] = true; });
   var gone = [], twice = [], away = [], odd = [], assigned = 0, done = 0;
-  if (tabs[SHEET_REVIEWS]) reviewRows_(tabs[SHEET_REVIEWS]).list.forEach(function (r) {
+  if (tabs[SHEET_REVIEWS]) reviewRows_(tabs[SHEET_REVIEWS]).all.forEach(function (r) { // all: ต้องเห็นแถวซ้ำเพื่อเตือน (KBS-180)
     var o = r.obj, status = String(o.status || '').trim();
     if (byId[o.appId]) byId[o.appId].push(r.row);
     else { byId[o.appId] = [r.row]; if (o.reviewer) assigned++; if (o.statusKey === 'done') done++; }

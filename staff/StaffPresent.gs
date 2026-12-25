@@ -98,8 +98,8 @@ function presentEdit_(it, v, productType) {
 /** รายละเอียด 1 สถานประกอบการสำหรับสไลด์ · ผู้ดูแลได้ edit เพิ่ม (บันทึกผ่าน apiReviewSave ตัวเดิม ซึ่งตรวจสิทธิ์ เหตุผล และการแก้ชนกันเอง) */
 function apiPresentApp(token, appId) {
   var ax = presentAccess_(token, appId);
-  var items = readJson_(ax.rec.obj.items), canEdit = ax.staff.role === 'admin';
-  if (!items || typeof items !== 'object' || Array.isArray(items)) throw new Error('อ่านคะแนนของคำขอ ' + ax.id + ' ไม่ได้ กรุณาแจ้งผู้ดูแลระบบ');
+  // เซลล์ว่าง = ส่งผลว่าไม่ผ่านคุณสมบัติโดยไม่ได้ให้คะแนนข้อใด (เช่น ผลตรวจประวัติคดีตัดสิทธิ์) ยังเปิดสไลด์ได้ · อ่านไม่ออก = หยุด (KBS-180)
+  var items = reviewItemsOf_(ax.rec.obj), canEdit = ax.staff.role === 'admin';
   items = caseMerge_(ax.award, items, ax.kase);
   var files = reviewFilesMap_(ax.id, docReqFirstAt_(docReqRows_(ax.tabs.docs, ax.id)));
   var self = reviewSelf_(ax.award, ax.data, files, ax.app.submittedAt), slots = reviewSlots_(ax.award, ax.data, files, ax.app.submittedAt);
