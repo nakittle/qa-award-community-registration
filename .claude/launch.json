@@ -18,6 +18,14 @@
         "staff:preview"
       ],
       "port": 5174
+    },
+    {
+      "name": "chatbot-demo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "chatbot/demo.mjs"
+      ],
+      "port": 5175
     }
   ]
 }
