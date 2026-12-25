@@ -262,7 +262,10 @@ test('ขอถอนตัว: คนที่ถอนตัวไม่เห
 
   const own = g.call('apiMyWork', one).items[0].id;
   g.call('apiReviewWithdraw', one, own, 'มีส่วนได้เสีย', g.call('apiReviewOpen', one, own).review.updatedAt);
-  assert.equal(g.call('apiMyWork', one).items.find((x) => x.id === own).status, 'withdraw');
+  // KBS-179: คนที่ถอนตัวไม่เห็นคำขอนั้นในงานของฉันอีก · ผู้ดูแลยังเห็นว่ารอมอบหมายคนใหม่ และระบบไม่มอบหมายให้คนเดิมซ้ำ
+  assert.ok(!g.call('apiMyWork', one).items.some((x) => x.id === own));
+  const row = g.call('apiAssignList', login(g, 'admin@example.com')).apps.find((x) => x.id === own);
+  assert.deepEqual([row.status, row.reviewer], ['withdraw', ONE]);
 });
 
 test('สิทธิ์: คำขอนอกเขต ไม่ตั้งวันเปิดรับ คนนอกเขต ผู้ดูแลที่ไม่ระบุเขต ผู้บริหาร และข้อมูลผิดรูปแบบ ทำไม่ได้', async () => {

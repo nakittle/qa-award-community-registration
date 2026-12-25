@@ -18,7 +18,7 @@ function apiPresentList(token, awardCode, opts) {
   requireStaff_(token, PRESENT_ROLES);
   var award = presentAward_(awardCode);
   var full = progressCached_(!!(opts && opts.refresh));
-  var apps = full.apps.filter(function (a) { return a.award === award.code && a.st === 'done' && typeof a.total === 'number'; })
+  var apps = full.apps.filter(function (a) { return a.award === award.code && a.st === 'done' && typeof a.total === 'number' && !!a.result; }) // ไม่มีผล = คะแนนไม่ครบ ยังนำเสนอไม่ได้ (KBS-179)
     .map(function (a) {
       return { id: a.id, name: a.name || '', product: a.product, province: a.province, region: a.province ? qaRegionOf_(a.province) : 0,
         total: a.total, result: a.result || '', upd: a.upd || '', secs: (a.secs || []).map(function (s) { return s[1]; }) };

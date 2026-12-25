@@ -77,20 +77,23 @@ function staffLabel_(s) { return s && s.name || 'กรรมการ (ไม�
  * รวมคนนอกเขตที่ผู้ดูแลมอบหมายให้ · ไม่รวมคำขอที่ยังรอแบ่ง (อยู่ใน region.pool แล้ว) · ไม่ตั้งวันเปิดรับ หรือ me ไม่ได้ระบุเขต = []
  * → [{id, award, product, name, productName, score, status, assignedAt, submittedAt, by: ชื่อคนที่ถืออยู่}] — ไม่มีอีเมล
  * score = คะแนนรวมล่าสุดของคนที่ถืออยู่ (KBS-171 ดู reviewListScore_) ไม่มีคะแนนรายข้อ
+ * ไม่รวมคำขอที่ me ขอถอนตัวไว้ (มีส่วนได้เสีย): ไม่เห็นว่าใครทำต่อและคะแนนเท่าไร (KBS-179)
+ * seen = {cases, load, gone} ตัวอ่านที่ใช้ร่วมกันใน apiMyWork
  */
-function regionOthers_(me, plan, apps, rv, region) {
+function regionOthers_(me, plan, apps, rv, region, seen) {
   if (!plan.on || !canReview_(me) || !me.regions.length) return [];
   var pooled = bag_(), names = null, out = [];
   if (region) region.pool.forEach(function (a) { pooled[a.id] = true; });
   apps.forEach(function (a) {
     var r = rv.byId[a.id], by = r ? r.obj.reviewer : '';
     if (!by || by === me.email || pooled[a.id] || me.regions.indexOf(a.region) < 0) return;
+    if ((seen.gone()[a.id] || {})[me.email]) return;
     if (!names) {
       names = bag_();
       staffList_().forEach(function (s) { if (s.email && !names[s.email]) names[s.email] = staffLabel_(s); });
     }
     out.push({
-      id: a.id, award: a.award, product: a.product, name: a.name, productName: a.productName, score: reviewListScore_(a, r.obj), status: r.obj.statusKey,
+      id: a.id, award: a.award, product: a.product, name: a.name, productName: a.productName, score: reviewListScore_(a, r.obj, seen.cases[a.id], seen.load), status: r.obj.statusKey,
       assignedAt: dayKey_(r.obj.assignedAt), submittedAt: dayKey_(r.obj.submittedAt), by: names[by] || 'เจ้าหน้าที่ที่ไม่อยู่ในรายชื่อ'
     });
   });
@@ -100,20 +103,20 @@ function regionOthers_(me, plan, apps, rv, region) {
 /**
  * ส่วน "คำขอในเขตที่รอแบ่งกัน" ของ "งานของฉัน" · ไม่ใช่กรรมการของเขตที่มีมากกว่า 1 คน = null
  * → {regions: เขตที่ดูแลร่วมกัน, pool: [{id, award, product, province, region, sent, name, productName, score}], mates: [{key, name, regions, load, me}]}
- * pool.score = ที่ผู้สมัครประเมินตนเอง (ยังไม่มีใครให้คะแนน · คนที่รับต่อจากคนที่ถอนตัวเริ่มใหม่)
+ * pool.score = ที่ผู้สมัครประเมินตนเอง (ยังไม่มีใครให้คะแนน · คนที่รับต่อจากคนที่ถอนตัวเริ่มใหม่) ข้อประวัติคดีใช้ผลของผู้ดูแลถ้าบันทึกแล้ว (KBS-179)
  */
-function regionWork_(me, plan, apps, rv) {
+function regionWork_(me, plan, apps, rv, seen) {
   if (!plan.on || !canReview_(me)) return null;
   var regions = me.regions.filter(function (r) { return (plan.teams[r] || []).length > 1; });
   if (!regions.length) return null;
-  var load = bag_(), mates = [], seen = bag_(), pool = [], gone = null;
+  var load = bag_(), mates = [], listed = bag_(), pool = [];
   rv.list.forEach(function (r) {
     if (['todo', 'doing', 'waiting'].indexOf(r.obj.statusKey) >= 0) load[r.obj.reviewer] = (load[r.obj.reviewer] || 0) + 1;
   });
   regions.forEach(function (r) {
     plan.teams[r].forEach(function (s) {
-      if (seen[s.email]) return;
-      seen[s.email] = true;
+      if (listed[s.email]) return;
+      listed[s.email] = true;
       mates.push({ key: regionKey_(s.email), name: staffLabel_(s), regions: s.regions, load: load[s.email] || 0, me: s.email === me.email });
     });
   });
@@ -122,12 +125,9 @@ function regionWork_(me, plan, apps, rv) {
     if (!regionShared_(plan, me, a)) return;
     var r = rv.byId[a.id], by = r ? r.obj.reviewer : '';
     if (by && (by === me.email || r.obj.statusKey !== 'withdraw')) return;
-    if (!gone) {
-      var log = staffSs_().getSheetByName(SHEET_REVIEW_LOG);
-      gone = log ? reviewWithdrawn_(log) : bag_();
-    }
-    if ((gone[a.id] || {})[me.email]) return; // ถอนตัวไว้แล้ว ไม่ต้องเห็นอีก
-    pool.push({ id: a.id, award: a.award, product: a.product, province: a.province, region: a.region, sent: a.sent, name: a.name, productName: a.productName, score: a.self });
+    if ((seen.gone()[a.id] || {})[me.email]) return; // ถอนตัวไว้แล้ว ไม่ต้องเห็นอีก
+    pool.push({ id: a.id, award: a.award, product: a.product, province: a.province, region: a.region, sent: a.sent, name: a.name, productName: a.productName,
+      score: reviewListScore_(a, null, seen.cases[a.id], seen.load) });
   });
   return { regions: regions, pool: pool, mates: mates };
 }
@@ -136,6 +136,7 @@ function regionWork_(me, plan, apps, rv) {
  * กรรมการแบ่งงานกันเองในเขต: รับเอง มอบหมายให้เพื่อนร่วมเขต หรือส่งต่องานของตัวเอง
  * ids: เลขคำขอ · who: key ของคนในเขต (regionWork_.mates) · reason: บังคับเมื่อส่งต่องานที่เริ่มให้คะแนนแล้ว
  * ทำได้เฉพาะคำขอที่ยังไม่มีผู้ดูแล คนก่อนขอถอนตัว หรือเป็นของตัวเองที่ยังไม่ส่งผล → ผลแบบเดียวกับ apiAssign
+ * คำขอที่ตัวเองขอถอนตัวไว้ (มีส่วนได้เสีย) แบ่งหรือส่งต่อไม่ได้ ให้คนอื่นในเขตรับเองหรือผู้ดูแลมอบหมาย (KBS-179)
  */
 function apiRegionAssign(token, ids, who, reason) {
   var me = requireStaff_(token, REVIEWER_ROLES); // ผู้ดูแลที่ระบุเขตแบ่งงานในเขตได้เหมือนกรรมการ (KBS-161)
@@ -145,8 +146,9 @@ function apiRegionAssign(token, ids, who, reason) {
     (plan.teams[r] || []).forEach(function (s) { if (regionKey_(s.email) === String(who || '')) to = s; });
   });
   if (!to) throw new Error('ไม่พบกรรมการคนนี้ในเขตที่คุณดูแล กรุณาโหลดหน้านี้ใหม่');
-  return assignTo_(me, to, wanted, reason, function (a, cur, status) {
+  return assignTo_(me, to, wanted, reason, function (a, cur, status, withdrew) {
     if (!regionShared_(plan, me, a)) return 'ไม่ใช่คำขอที่กรรมการในเขตของคุณแบ่งกันเอง';
+    if (withdrew[me.email]) return 'คุณขอถอนตัวจากคำขอนี้แล้ว จึงแบ่งหรือส่งต่อคำขอนี้ไม่ได้';
     if (cur && cur !== me.email && status !== 'withdraw') return 'มีคนในเขตดูแลคำขอนี้แล้ว กรุณาโหลดหน้านี้ใหม่';
     return '';
   });

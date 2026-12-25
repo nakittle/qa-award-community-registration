@@ -15,7 +15,8 @@ var Score = (function () {
   function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   function blank() {
     return { id: '', from: 'mywork', data: null, error: '', req: 0, idx: 0, pend: {}, pendComment: undefined, local: {}, reasons: {},
-      timer: null, saving: false, sending: null, flight: null, save: { st: 'idle', at: 0, msg: '' }, conflict: '', files: {}, full: false, shown: {}, tick: 0, fileTimer: null, wide: false, pdfBox: null, pdfOff: null, busy: false, localComment: undefined };
+      timer: null, saving: false, sending: null, flight: null, save: { st: 'idle', at: 0, msg: '' }, conflict: '', files: {}, full: false, shown: {}, tick: 0, fileTimer: null, wide: false, pdfBox: null, pdfOff: null, busy: false, localComment: undefined,
+      emptied: {} }; // ข้อที่กรรมการเอาเครื่องหมายออกเองจนหมด: ไม่เลือกค่าของผู้สมัครกลับให้ (KBS-179)
   }
   /* ข้อมูลบน Sheet เปลี่ยนไปแล้ว (เซิร์ฟเวอร์ไม่บันทึก): หน้าล็อกจนกว่าจะโหลดใหม่ · P.conflict = สาเหตุ 'docs' | 'edit' (KBS-79) */
   function isConflict(e) {
@@ -616,7 +617,7 @@ var Score = (function () {
     if (it.adminCheck && !v) return 'ตอนนี้: <b>ยังไม่มีผลตรวจ</b>';
     // ยังไม่ให้คะแนน: คะแนนรวมนับข้อนี้ตามที่ผู้สมัครประเมินไปก่อน (KBS-171)
     var self = P.data.self[it.id] || {}, r = itemRange(it);
-    var counted = !v && it.type !== 'gate' && self.answered ? ' · คะแนนรวมนับข้อนี้ตามผู้สมัคร <b class="tnum">' + rangeTxt(r.lo, r.hi) + '</b> คะแนน จนกว่าจะยืนยันหรือเปลี่ยน' : '';
+    var counted = !v && it.type !== 'gate' && self.answered && !zeroRest() ? ' · คะแนนรวมนับข้อนี้ตามผู้สมัคร <b class="tnum">' + rangeTxt(r.lo, r.hi) + '</b> คะแนน จนกว่าจะยืนยันหรือเปลี่ยน' : '';
     return 'ตอนนี้: <b>' + esc(valueText(it, v)) + '</b>' + (disqualifies(it, v) ? disqualifyBadge() : '') + counted;
   }
   function itemReason(it) {
@@ -639,13 +640,13 @@ var Score = (function () {
     return !(it.adminCheck || !P.data.canEdit || P.conflict || P.busy || isAdmin() || effective(it.id) || chosen(cur(it.id)));
   }
   /** ปุ่มยืนยันตามใบสมัคร: ข้อที่ยังไม่ได้เลือกอะไร และค่าตามผู้สมัครครบพอจะบันทึกได้ */
-  function confirmValue(it) { return untouched(it) ? selfValue(it) : null; }
+  function confirmValue(it) { return untouched(it) && !P.emptied[it.id] ? selfValue(it) : null; }
   /**
    * ค่าเริ่มต้นที่เลือกไว้ให้ในช่องให้คะแนน (KBS-171): ตามที่ผู้สมัครเลือก ยังไม่บันทึกจนกว่ากรรมการจะยืนยันหรือเปลี่ยน
    * ข้อระดับที่คะแนนเป็นช่วง: เลือกระดับให้ คะแนนในช่วงกรรมการเลือกเอง · null = ไม่มีค่าเริ่มต้น (ไม่ได้ตอบ ตัดสิทธิ์ เอกสารไม่ครบ)
    */
   function draftValue(it) {
-    if (!untouched(it)) return null;
+    if (!untouched(it) || P.emptied[it.id]) return null;
     var s = selfValue(it);
     if (s) return s;
     var self = P.data.self[it.id] || {}, l = it.type === 'level' && self.answered && !self.disqualify && lvl(it, self.choice);
@@ -656,15 +657,20 @@ var Score = (function () {
     if (it.type === 'gate') return { lo: 0, hi: 0 };
     var sc = scoreOf(it, effective(it.id));
     if (sc !== null) return { lo: sc, hi: sc };
+    if (zeroRest()) return { lo: 0, hi: 0 };
     var s = P.data.self[it.id] || {};
     return { lo: Number(s.lo) || 0, hi: Number(s.hi) || 0 };
   }
-  /** ข้อที่ยังไม่ได้ให้คะแนน: auto = ยืนยันตามผู้สมัครได้ · manual = กรรมการต้องให้คะแนนเอง (ผู้ดูแลต้องให้เองทุกข้อ) */
+  /** ส่งผลแล้วและมีข้อคุณสมบัติที่ไม่ผ่าน: ข้อที่ไม่ได้ให้คะแนนเป็น 0 ตรงกับคะแนนที่ระบบบันทึก ไม่นับตามผู้สมัคร (KBS-179) — กติกาเดียวกับ reviewZeroRest_ */
+  function zeroRest() {
+    return P.data.review.status === 'done' && flat().some(function (x) { var v = effective(x.it.id); return x.it.type === 'gate' && !!v && v.pass === false; });
+  }
+  /** ข้อที่ยังไม่ได้ให้คะแนน: auto = ยืนยันตามผู้สมัครได้ · manual = กรรมการต้องให้คะแนนเอง (ผู้ดูแลต้องให้เองทุกข้อ และข้อที่กรรมการเอาเครื่องหมายออกเอง) */
   function unconfirmed() {
     var out = { auto: [], manual: [] };
     toScore().forEach(function (x) {
       if (effective(x.it.id)) return;
-      (!isAdmin() && selfValue(x.it) ? out.auto : out.manual).push(x.it);
+      (!isAdmin() && selfValue(x.it) && !P.emptied[x.it.id] ? out.auto : out.manual).push(x.it);
     });
     return out;
   }
@@ -1083,11 +1089,14 @@ var Score = (function () {
       on('[data-ck]', 'change', function () {
         var v = base();
         v.checks = Array.prototype.filter.call(document.querySelectorAll('[data-ck]'), function (c) { return c.checked; }).map(function (c) { return c.value; });
-        if (v.checks.length) setValue(it, v); else setValue(it, null); // ไม่ติ๊กเลย = ยังไม่ให้คะแนน (0 ต้องเลือก "ไม่เข้าเกณฑ์รายการใดเลย")
+        // ไม่ติ๊กเลย = ยังไม่ให้คะแนน (0 ต้องเลือก "ไม่เข้าเกณฑ์รายการใดเลย") และไม่ติ๊กค่าของผู้สมัครกลับให้ (KBS-179)
+        P.emptied[it.id] = !v.checks.length;
+        if (v.checks.length) setValue(it, v); else setValue(it, null);
         drawPanel();
       });
       on('[data-cknone]', 'change', function (c) {
         var v = base();
+        P.emptied[it.id] = !c.checked;
         if (c.checked) { v.checks = []; setValue(it, v); } else setValue(it, null);
         drawPanel();
       });
@@ -1119,6 +1128,7 @@ var Score = (function () {
       on('[data-clear]', 'click', function () {
         modal({ title: 'ล้างคะแนนข้อ ' + it.id + '?', body: '<p>ข้อนี้จะกลับเป็น "ยังไม่ให้คะแนน"</p>', ok: 'ล้างคะแนน', danger: true }).then(function (r) {
           if (!r || P.conflict || !P.data.canEdit) return; // ระหว่างเปิดกล่อง บันทึกอัตโนมัติอาจพบว่ามีคนแก้จากอีกหน้าจอ
+          delete P.emptied[it.id];
           setValue(it, null);
           drawPanel();
         });

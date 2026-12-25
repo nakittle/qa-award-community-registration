@@ -99,10 +99,12 @@ function reviewItemScore_(item, v, productType) {
 /**
  * คะแนนรวมล่าสุดของคำขอ (KBS-171) → {lo, hi}: ข้อที่กรรมการให้แล้วใช้คะแนนนั้น
  * ข้อที่ยังไม่ยืนยันนับตามที่ผู้สมัครประเมินตนเอง (เป็นช่วงได้) — สูตรเดียวกับ itemRange ใน s_score.html
- * self() → คะแนนประเมินตนเองรายข้อ (reviewSelf_) เรียกเมื่อมีข้อที่ยังไม่ให้คะแนนเท่านั้น
+ * items รวมผลตรวจประวัติคดีแล้ว (caseMerge_) · ข้อประวัติคดีที่ผู้ดูแลยังไม่บันทึกก็นับตามผู้สมัครไปก่อน (KBS-179)
+ * done = ส่งผลแล้ว: ถ้าไม่ผ่านคุณสมบัติ ข้อที่ไม่ได้ให้คะแนนนับ 0 ตรงกับคะแนนที่ระบบบันทึก (reviewZeroRest_)
+ * self() → คะแนนประเมินตนเองรายข้อ (reviewSelf_) เรียกเมื่อมีข้อที่ต้องนับตามผู้สมัครเท่านั้น
  */
-function reviewShownTotal_(award, items, productType, self) {
-  var lo = 0, hi = 0, mine = null;
+function reviewShownTotal_(award, items, productType, self, done) {
+  var lo = 0, hi = 0, mine = null, zero = reviewZeroRest_(award, items, done);
   award.sections.forEach(function (s) {
     s.items.forEach(function (it) {
       if (it.type === 'gate') return;
@@ -112,6 +114,7 @@ function reviewShownTotal_(award, items, productType, self) {
         lo += sc; hi += sc;
         return;
       }
+      if (zero) return;
       mine = mine || self();
       var m = mine[it.id] || {};
       lo += Number(m.lo) || 0;
@@ -121,22 +124,55 @@ function reviewShownTotal_(award, items, productType, self) {
   return { lo: round1_(lo), hi: round1_(hi) };
 }
 
+/** ส่งผลแล้วและมีข้อคุณสมบัติที่ไม่ผ่าน: กรรมการข้ามข้อที่เหลือได้ ข้อเหล่านั้นจึงเป็น 0 ไม่ใช่คะแนนของผู้สมัคร (KBS-179) — กติกาเดียวกับ itemRange ใน s_score.html */
+function reviewZeroRest_(award, items, done) {
+  return !!done && award.sections.some(function (s) {
+    return s.items.some(function (it) { return it.type === 'gate' && items[it.id] && items[it.id].pass === false; });
+  });
+}
+
 /**
- * คะแนนรวมที่แสดงใน "งานของฉัน" (KBS-171): a = คำขอจาก submittedApps_ · o = แถวการให้คะแนน
- * ยังไม่ให้คะแนนข้อใด = ที่ผู้สมัครประเมิน (คอลัมน์ในแท็บใบสมัคร ไม่ต้องอ่าน JSON)
- * ให้ครบแล้วคิดจากคะแนนรายข้อ · ให้แล้วบางข้อจึงอ่าน JSON ของใบนั้น 1 ใบ · อ่านไม่ออก = null ไม่เดา
+ * ตัวอ่านใบสมัครสำหรับคิดคะแนนในรายการ: อ่านแท็บใบสมัครครั้งเดียวเมื่อมีใบแรกที่ต้องใช้ แล้วใช้ซ้ำทั้งคำสั่ง (KBS-179)
+ * → function (id) → {json, submittedAt} หรือ null
  */
-function reviewListScore_(a, o) {
+function appDataLoader_() {
+  var map = null;
+  return function (id) {
+    if (!map) {
+      map = bag_();
+      var sh = sheet_(SHEET_APPS), last = sh.getLastRow();
+      if (last >= 2) sh.getRange(2, 1, last - 1, APP_COLS.length).getValues().forEach(function (r) {
+        var o = rowToObj_(APP_COLS, r);
+        if (o.id) map[String(o.id)] = { json: o.json, submittedAt: o.submittedAt };
+      });
+    }
+    return map[id] || null;
+  };
+}
+
+/**
+ * คะแนนรวมที่แสดงใน "งานของฉัน" (KBS-171): a = คำขอจาก submittedApps_ · o = แถวการให้คะแนน (ไม่มี = ยังไม่มีใครถือ)
+ * kase = ผลตรวจประวัติคดีของคำขอ (แถวจาก caseRows_): ผู้ดูแลบันทึกแล้วใช้ผลนั้น ไม่ใช่คำตอบของผู้สมัคร (KBS-179)
+ * load = appDataLoader_() ใช้ร่วมกันทั้งรายการ
+ * ยังไม่มีข้อคะแนนที่มีค่า = ที่ผู้สมัครประเมิน (คอลัมน์ในแท็บใบสมัคร ไม่ต้องอ่าน JSON)
+ * ให้ครบแล้วคิดจากคะแนนรายข้อ · ให้แล้วบางข้อจึงอ่าน JSON ของใบนั้น · อ่านไม่ออก = null ไม่เดา
+ */
+function reviewListScore_(a, o, kase, load) {
   var raw = o ? String(cellValue_(o.items) || '').trim() : '';
-  if (!raw) return a.self;
-  var items = readJson_(raw), award = QA_AWARDS[awardIdOf_(a.award)];
+  var hasCase = !!(kase && kase.key);
+  if (!raw && !hasCase) return a.self;
+  var items = raw ? readJson_(raw) : {}, award = QA_AWARDS[awardIdOf_(a.award)];
   if (!items || typeof items !== 'object' || Array.isArray(items) || !award) return null;
+  items = caseMerge_(award, items, kase);
+  var done = !!o && o.statusKey === 'done';
+  var scored = award.sections.some(function (s) { return s.items.some(function (it) { return it.type !== 'gate' && items[it.id]; }); });
+  if (!scored && !reviewZeroRest_(award, items, done)) return a.self; // มีแต่ข้อคุณสมบัติ: คะแนนยังเท่าที่ผู้สมัครประเมิน
   try {
     return reviewShownTotal_(award, items, a.product, function () {
-      var found = findApp_(a.id), data = found && readJson_(found.obj.json);
+      var found = (load || appDataLoader_())(a.id), data = found && readJson_(found.json);
       if (!data || typeof data !== 'object') throw new Error('อ่านใบสมัครไม่ได้');
-      return reviewSelf_(award, data, {}, found.obj.submittedAt); // ข้อคุณสมบัติไม่มีคะแนน จึงไม่ต้องอ่านแท็บไฟล์แนบ
-    });
+      return reviewSelf_(award, data, {}, found.submittedAt); // ข้อคุณสมบัติไม่มีคะแนน จึงไม่ต้องอ่านแท็บไฟล์แนบ
+    }, done);
   } catch (e) {
     console.warn('list score ' + a.id + ': ' + e);
     return null;
@@ -289,7 +325,7 @@ function reviewCanEdit_(me, status) {
 
 /**
  * ตรวจสิทธิ์ + อ่านคำขอ → {staff, me, id, tabs, rec, app, data, award, productType, kase (ผลตรวจประวัติคดี)}
- * กรรมการ: เฉพาะคำขอที่ได้รับมอบหมาย · ผู้ดูแล: ทุกคำขอที่มอบหมายแล้ว
+ * กรรมการ: เฉพาะคำขอที่ได้รับมอบหมายและยังไม่ขอถอนตัว · ผู้ดูแล: ทุกคำขอที่มอบหมายแล้ว
  * staff = ผู้เรียกตามรายชื่อเจ้าหน้าที่ · me = คนเดียวกันในบทบาทที่ใช้กับคำขอนี้ (reviewActing_)
  */
 function reviewAccess_(token, appId, roles) {
@@ -300,6 +336,8 @@ function reviewAccess_(token, appId, roles) {
   var rec = reviewRows_(tabs.reviews).byId[id];
   if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + id + ' ยังไม่ได้มอบหมายให้กรรมการ');
   if (staff.role === 'reviewer' && rec.obj.reviewer !== staff.email) throw new Error('คำขอ ' + id + ' ไม่ได้รับมอบหมายให้คุณ');
+  // ขอถอนตัวเพราะมีส่วนได้เสียแล้ว: เปิดดูคำตอบ ไฟล์ และคะแนนไม่ได้อีก จนกว่าผู้ดูแลจะมอบหมายคืน (KBS-179)
+  if (staff.role === 'reviewer' && rec.obj.statusKey === 'withdraw') throw new Error('คุณขอถอนตัวจากคำขอ ' + id + ' แล้ว เปิดดูไม่ได้');
   var found = findApp_(id);
   if (!found || found.obj.status !== STATUS_SUBMITTED) throw new Error('ไม่พบคำขอ ' + id + ' ที่ส่งแล้ว');
   var award = intakeAward_(found.obj);
