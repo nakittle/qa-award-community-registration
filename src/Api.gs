@@ -282,11 +282,13 @@ function applySummary_(obj, award, data, files) {
   obj.productType = (QA_PRODUCT_TYPES.filter(function (t) { return t.id === ap.productType; })[0] || {}).label || '';
   ['name', 'nameEn', 'chairman', 'address', 'province', 'siteLicense', 'establishedDate', 'productName',
     'productRegNo', 'coordinator', 'phone'].forEach(function (k) { obj[k] = ap[k] || ''; });
-  // คอลัมน์ "ผลิตภัณฑ์" แสดงครบทุกอันดับที่กรอก (KBS-139)
-  obj.productName = ['productName'].concat((award.moreProducts || []).map(function (f) { return f.key; }))
-    .map(function (k) { return String(ap[k] || '').trim(); }).filter(String).join(' / ');
-  obj.productRegNo = ['productRegNo'].concat((award.moreProducts || []).map(function (f) { return f.regKey; }).filter(Boolean))
-    .map(function (k) { return String(ap[k] || '').trim(); }).filter(String).join(' / '); // KBS-144
+  // คอลัมน์ "ผลิตภัณฑ์" และ "เลขสารบบ" แสดงทุกอันดับที่กรอกชื่อ เรียงตรงกัน (KBS-139, KBS-144)
+  // เลขของอันดับ 2, 3 ที่ไม่มีชื่อไม่นับ: ลบชื่อแล้วเลขยังค้างในช่อง (KBS-177) · อันดับที่มีชื่อแต่ยังไม่กรอกเลข = "-" ให้ตำแหน่งตรงกับชื่อ
+  var ranks = [{ key: 'productName', regKey: 'productRegNo' }].concat(award.moreProducts || []).map(function (m) {
+    return { name: String(ap[m.key] || '').trim(), reg: m.regKey ? String(ap[m.regKey] || '').trim() : '' };
+  }).filter(function (r, i) { return r.name || (i === 0 && r.reg); });
+  obj.productName = ranks.map(function (r) { return r.name; }).filter(String).join(' / ');
+  obj.productRegNo = ranks.some(function (r) { return r.reg; }) ? ranks.map(function (r) { return r.reg || '-'; }).join(' / ') : '';
   obj.gates = sum.gates.ok + '/' + sum.gates.total;
   obj.scoreLo = sum.lo;
   obj.scoreHi = sum.hi;
@@ -355,6 +357,7 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
   var res = withLock_(function () {
     var hit = ownApp_(email, id);
     if (hit.obj.status === STATUS_SUBMITTED) throw new Error('ใบสมัครนี้ส่งแล้ว');
+    var again = !!hit.obj.submittedAt; // ร่างที่มี "ส่งเมื่อ" = ผู้ดูแลเปิดให้แก้ไข แล้วส่งใหม่ (KBS-163)
     var w = applyWindow_();
     if (!w.open) throw new Error(w.reason);
     checkBase_(hit.obj, baseUpdatedAt);
@@ -367,10 +370,10 @@ function apiSubmit_(token, id, data, baseUpdatedAt) {
     obj.status = STATUS_SUBMITTED;
     obj.updatedAt = obj.submittedAt = nowIso_(obj.updatedAt);
     writeApp_(hit.row, obj);
-    return { obj: obj, award: award, sum: sum };
+    return { obj: obj, award: award, sum: sum, again: again };
   });
   notifySubmitted_(res.obj, res.award, res.sum); // ส่งอีเมลหลังปลดล็อก · ยืนยันถึงผู้สมัคร และสำเนาถึงผู้ดูแล (KBS-164)
-  notifyRegion_(res.obj, res.award);
+  notifyRegion_(res.obj, res.award, res.again);
   return { submittedAt: res.obj.submittedAt, updatedAt: res.obj.updatedAt, scoreLo: res.sum.lo, scoreHi: res.sum.hi };
 }
 
@@ -453,31 +456,67 @@ function notifySubmitted_(obj, award, sum) {
  * การมอบหมายทำที่ระบบเจ้าหน้าที่ (staff/StaffRegion.gs) · ไม่ได้ตั้ง openDate = ไม่แจ้ง
  * ตั้ง openDate แล้วส่งทุกใบ รวมใบที่ส่งก่อนวันเปิดรับ (KBS-167): เจ้าหน้าที่ที่ทดสอบก่อนเปิดรับได้อีเมลเหมือนตอนเปิดรับจริง
  * ส่งแยกคนละฉบับ ไม่ให้เห็นอีเมลกัน · ส่งไม่สำเร็จไม่ทำให้การส่งใบสมัครล้ม
+ *
+ * again = ผู้สมัครส่งใหม่หลังผู้ดูแลเปิดให้แก้ไข (KBS-177): คำขออาจมีผู้รับผิดชอบอยู่แล้ว จึงไม่ใช้ข้อความของใบใหม่
+ * หัวเรื่องและบรรทัดแรกบอกว่าเป็นการส่งใหม่ · บรรทัดสถานะตามผู้รับผิดชอบปัจจุบัน (regionHolder_) ·
+ * ผู้รับผิดชอบได้อีเมลด้วยแม้อยู่นอกเขต (ผู้ดูแลมอบหมายข้ามเขต — KBS-171) · ไม่บอกชื่อหรืออีเมลผู้รับผิดชอบ
  */
-function notifyRegion_(obj, award) {
+function notifyRegion_(obj, award, again) {
   try {
     var province = qaProvinceOf_(obj.province), region = qaRegionOf_(province), from = openDateMs_();
     if (!region || !from) return;
-    var to = regionStaff_(region);
+    var team = regionStaff_(region), hold = again ? regionHolder_(obj.id) : null;
+    var to = team.slice();
+    if (hold && hold.email && hold.active && !hold.withdrawn && to.indexOf(hold.email) < 0) to.push(hold.email);
     // โควตาเหลือน้อย → เก็บไว้ให้รหัสและอีเมลยืนยันของผู้สมัคร กรรมการยังเห็นคำขอในระบบ
     if (!to.length || MailApp.getRemainingDailyQuota() < AP_MIN_MAIL_QUOTA + to.length) return;
-    var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด'), url = String(getSetting_('staffUrl', '') || '').trim();
-    var body = [
-      'มีใบสมัครใหม่ในเขตสุขภาพที่ ' + region + ' ที่คุณดูแล',
-      '',
-      '- ' + obj.id + ' ' + award.title + ' จังหวัด' + province,
-      '',
-      to.length === 1 ? 'ระบบมอบหมายคำขอนี้ให้คุณ' : 'เขตนี้มีผู้รับผิดชอบ ' + to.length + ' คน คำขอนี้ยังไม่มีผู้ดูแล รับเองหรือมอบหมายให้คนในเขตได้',
-      'เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้ แล้วเปิดเมนู "งานของฉัน"' + (/^https:\/\//.test(url) ? '\n' + url : ''),
-      '',
-      'อีเมลนี้ส่งจากระบบอัตโนมัติ',
-      title
-    ].join('\n');
+    var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด');
+    var pool = team.length === 1 ? '' : 'เขตนี้มีผู้รับผิดชอบ ' + team.length + ' คน ';
+    var status = function (e) {
+      if (!again) return team.length === 1 ? 'ระบบมอบหมายคำขอนี้ให้คุณ' : pool + 'คำขอนี้ยังไม่มีผู้ดูแล รับเองหรือมอบหมายให้คนในเขตได้';
+      if (hold.unknown) return 'ดูผู้รับผิดชอบปัจจุบันได้ในเมนู "งานของฉัน"';
+      if (!hold.email) return team.length === 1 ? 'ระบบมอบหมายคำขอนี้ให้คุณ' : pool + 'คำขอนี้ยังไม่มีผู้รับผิดชอบ รับเองหรือมอบหมายให้คนในเขตได้';
+      if (hold.withdrawn) return 'ผู้รับผิดชอบเดิมขอถอนตัว คำขอนี้รอผู้รับผิดชอบคนใหม่';
+      return e === hold.email ? 'คำขอนี้อยู่ในความรับผิดชอบของคุณ คะแนนที่ให้ไว้ยังอยู่ โปรดตรวจคำตอบและไฟล์ที่ผู้สมัครแก้อีกครั้งก่อนส่งผลคะแนน' :
+        'คำขอนี้มีผู้รับผิดชอบอยู่แล้ว ดูชื่อได้ในเมนู "งานของฉัน"';
+    };
+    var subject = '[' + title + '] ' + (again ? 'ผู้สมัครส่งคำขอที่แก้ไขแล้ว: ' : 'ใบสมัครใหม่ในเขตสุขภาพที่ ' + region + ': ') + obj.id;
     to.forEach(function (e) {
-      try { sendMail_(e, '[' + title + '] ใบสมัครใหม่ในเขตสุขภาพที่ ' + region + ': ' + obj.id, body); } catch (err) { console.warn('send region mail failed: ' + err); }
+      var body = [
+        again ? 'ผู้สมัครแก้ไขและส่งคำขอนี้ใหม่ หลังผู้ดูแลเปิดให้แก้ไข' : 'มีใบสมัครใหม่ในเขตสุขภาพที่ ' + region + ' ที่คุณดูแล',
+        '',
+        '- ' + obj.id + ' ' + award.title + ' จังหวัด' + province + (again ? ' เขตสุขภาพที่ ' + region : ''),
+        '',
+        status(e),
+        staffOpenLine_('งานของฉัน'),
+        '',
+        'อีเมลนี้ส่งจากระบบอัตโนมัติ',
+        title
+      ].join('\n');
+      try { sendMail_(e, subject, body); } catch (err) { console.warn('send region mail failed: ' + err); }
     });
   } catch (err2) {
     console.warn('notify region failed: ' + err2);
+  }
+}
+
+/**
+ * ผู้รับผิดชอบปัจจุบันของคำขอ จากแท็บ "การให้คะแนน" (อ่านอย่างเดียว — แท็บเป็นของระบบเจ้าหน้าที่) · ใช้ตอนผู้สมัครส่งใหม่ (KBS-177)
+ * → {email: '' = ยังไม่มี, withdrawn: ขอถอนตัว, active: ยังใช้งานอยู่ในแท็บ "เจ้าหน้าที่", unknown: อ่านแท็บไม่ได้ (หัวคอลัมน์เพี้ยน)}
+ */
+function regionHolder_(id) {
+  var none = { email: '', withdrawn: false, active: false, unknown: false };
+  try {
+    var sh = reviewSheets_().reviews;
+    if (!sh) return none;
+    if (colsProblem_(sh, REVIEW_COLS)) return { email: '', withdrawn: false, active: false, unknown: true };
+    var rv = reviewRowOf_(sh, String(id));
+    var email = rv ? String(rv.obj.reviewer || '').trim().toLowerCase() : '';
+    if (!email) return none;
+    return { email: email, withdrawn: reviewStatusKey_(rv.obj.status) === 'withdraw', active: docReturnReviewerActive_(email), unknown: false };
+  } catch (err) {
+    console.warn('read reviewer failed: ' + err);
+    return { email: '', withdrawn: false, active: false, unknown: true };
   }
 }
 

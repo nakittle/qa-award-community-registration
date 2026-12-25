@@ -285,6 +285,14 @@ test('ตัวตรวจระบบ: ลิงก์ในอีเมลว
   has(empty, /^! staffUrl ยังว่าง.*กรรมการ/);
   has(await run('script.google.com/macros/s/X/exec', STAFF_URL), /^! applicantUrl .*https:\/\//);
   has(await run(APP_URL, STAFF_URL.replace('/exec', '/dev')), /^! staffUrl .*\/dev.*\/exec/);
+  // กฎเดียวกับเมนูและอีเมล (KBS-177): มีช่องว่างกลางลิงก์ = ระบบไม่ใช้ลิงก์นี้ ต้องเตือน
+  has(await run(APP_URL, STAFF_URL.replace('/s/', '/s /')), /^! staffUrl .*ช่องว่าง/);
+  has(await run(APP_URL.replace('/s/', '/s /'), STAFF_URL), /^! applicantUrl .*ช่องว่าง/);
+  // ไฟล์อื่นอ่านลิงก์สองแถวนี้ผ่านตัวตรวจใน Config.gs เท่านั้น
+  for (const d of [SRC, STAFF]) for (const n of readdirSync(d).filter((x) => x.endsWith('.gs'))) {
+    if (n === 'Config.gs' || n === 'StaffCheck.gs' || n === 'Settings.gs') continue;
+    assert.doesNotMatch(readFileSync(join(d, n), 'utf8'), /getSetting_\('(staffUrl|applicantUrl)'/, n + ' ต้องใช้ settingLink_()');
+  }
   has(await run(STAFF_URL, STAFF_URL), /ลิงก์เดียวกัน/);
 });
 

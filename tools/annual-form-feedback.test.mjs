@@ -92,3 +92,28 @@ test('เลขสารบบของผลิตภัณฑ์อันด�
   assert.match(js, /if \(m\.regKey\) out\.push\(\{ key: m\.regKey, label: REG_LABEL, req: 'if', of: m\.key/);
   assert.match(js, /productRegNo2: 'เลขสารบบผลิตภัณฑ์อันดับ 2'/);
 });
+
+test('ลบชื่อผลิตภัณฑ์แล้วเลขสารบบยังค้างในช่อง: คอลัมน์สรุปนับเลขเฉพาะอันดับที่มีชื่อ เรียงตรงกับชื่อ (KBS-177)', () => {
+  const g = makeGas();
+  g.asOwner(() => g.ctx.setup());
+  const tok = g.ctx.createSession_('owner@example.com', true).token;
+  const { id } = g.call('apiCreateApp', tok, 'annual');
+  const save = (more) => {
+    g.call('apiSaveApp', tok, id, { applicant: { ...AP, ...more }, answers: {} }, g.ctx.findApp_(id).obj.updatedAt);
+    return g.ctx.findApp_(id).obj;
+  };
+  const all = { productName2: 'แกงไตปลา', productRegNo2: '12-1-2', productName3: 'กะปิ', productRegNo3: '12-1-3' };
+  let o = save(all);
+  assert.equal(o.productName, 'น้ำพริกเผา / แกงไตปลา / กะปิ');
+  assert.equal(o.productRegNo, '12-1-1-1 / 12-1-2 / 12-1-3');
+  o = save({ ...all, productName2: '' });
+  assert.equal(o.productName, 'น้ำพริกเผา / กะปิ');
+  assert.equal(o.productRegNo, '12-1-1-1 / 12-1-3', 'เลขของอันดับ 2 ที่ไม่มีชื่อไม่นับ');
+  assert.equal(plain(g.call('apiGetApp', tok, id)).data.applicant.productRegNo2, '12-1-2', 'เลขที่พิมพ์ไว้ยังอยู่ในช่อง ไม่ถูกลบ');
+  o = save({ ...all, productRegNo2: '' });
+  assert.equal(o.productRegNo, '12-1-1-1 / - / 12-1-3', 'ร่างที่ยังไม่กรอกเลขอันดับ 2: ตำแหน่งยังตรงกับชื่อ');
+  o = save({ productRegNo: '' });
+  assert.equal(o.productRegNo, '', 'ยังไม่กรอกเลขเลย = ว่าง');
+  o = save({ productName: '', productName2: '', productRegNo2: '12-1-2' });
+  assert.equal(o.productRegNo, '12-1-1-1', 'อันดับ 1 ใช้เลขของตัวเองเสมอ');
+});

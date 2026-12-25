@@ -91,7 +91,7 @@ function docReqClean_(award, req) {
 function docReqMail_(ax, clean) {
   var map = reviewItemMap_(ax.award);
   var site = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570');
-  var url = String(getSetting_('applicantUrl', '') || '').trim();
+  var url = settingLink_('applicantUrl');
   var lines = [
     'เรียน ผู้สมัคร',
     '',
@@ -107,7 +107,7 @@ function docReqMail_(ax, clean) {
     'กรุณาส่งเอกสารภายในวันที่ ' + thaiDateText_(clean.due),
     '',
     'วิธีส่ง: เข้าระบบรับสมัครด้วยอีเมลนี้ เปิดคำขอ ' + ax.id + ' แนบไฟล์ในข้อที่ขอ แล้วกด "ส่งเอกสารเพิ่มเติม"');
-  if (/^https:\/\//.test(url)) lines.push(url);
+  if (url) lines.push(url);
   lines = lines.concat(mailContactLines_()); // ผู้ติดต่อสอบถาม (KBS-159)
   lines.push('', 'อีเมลนี้ส่งจากระบบอัตโนมัติ', site);
   return { subject: '[' + site + '] ขอเอกสารเพิ่มเติม คำขอ ' + ax.id, body: lines.join('\n') };

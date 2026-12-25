@@ -63,7 +63,7 @@ function reopenMailApplicant_(id, job, why) {
     if (!job.email) throw new Error('ใบสมัครไม่มีอีเมลผู้สมัคร');
     if (MailApp.getRemainingDailyQuota() < 1) throw new Error('โควตาอีเมลวันนี้หมด');
     var site = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด 2570');
-    var url = String(getSetting_('applicantUrl', '') || '').trim();
+    var url = settingLink_('applicantUrl');
     var close = thaiDateText_(getSetting_('closeDate', ''));
     var lines = [
       'เรียน ผู้สมัคร',
@@ -75,7 +75,7 @@ function reopenMailApplicant_(id, job, why) {
         (close ? ' ภายในวันที่ ' + close : ''),
       'ถ้าไม่กดส่งอีกครั้ง ระบบจะถือว่ายังไม่ได้ส่งใบสมัคร'
     ];
-    if (/^https:\/\//.test(url)) lines.push(url);
+    if (url) lines.push(url);
     lines = lines.concat(mailContactLines_()); // ผู้ติดต่อสอบถาม (KBS-159)
     lines.push('', 'อีเมลนี้ส่งจากระบบอัตโนมัติ', site);
     sendMail_(job.email, '[' + site + '] เปิดให้แก้ไขใบสมัคร ' + id + ' — โปรดกดส่งอีกครั้ง', lines.join('\n'));

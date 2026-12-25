@@ -45,7 +45,9 @@ test('ที่อยู่จัดส่งอยู่ในแท็บต�
   assert.ok(row, 'มีแถว sampleShipTo');
   assert.match(row[1], /กองส่งเสริมงานคุ้มครองผู้บริโภค/);
   assert.match(row[1], /88\/24 ถนนติวานนท์/);
-  assert.match(row[1], /11000/);
+  assert.match(row[1], /11000$/);
+  // เบอร์ผู้ติดต่ออยู่ที่ Sheet (แถว sampleShipTo / sampleContact) ไม่อยู่ในโค้ด (KBS-177)
+  for (const r of g.ctx.DEFAULT_SETTINGS) assert.doesNotMatch(String(r[1]), /0\d[\d -]{7,}\d/, r[0] + ' มีเบอร์โทรในค่าเริ่มต้น');
   const year = g.ctx.DEFAULT_SETTINGS.find((r) => r[0] === 'awardYear')[1];
   assert.deepEqual(row[1].match(/25\d\d/g), [year], 'ปีในที่อยู่ตรงกับปีรางวัล (KBS-117)');
   assert.ok(g.sheets.get('ตั้งค่า').objects().some((o) => Object.values(o).includes('sampleShipTo')), 'setup เขียนแถวลงแท็บ');
@@ -111,6 +113,12 @@ test('KBS-140 วันสุดท้ายส่งตัวอย่างแ
     g.setSetting('staffUrl', bad);
     assert.equal(boot().staffUrl, '', bad);
   }
+  // ตัวตรวจเดียวกับลิงก์ในอีเมลถึงเจ้าหน้าที่ (KBS-177): ลิงก์ที่เมนูไม่แสดง อีเมลก็ไม่ใส่
+  const openLine = () => { g.ctx.settingsCache_ = null; return g.ctx.staffOpenLine_('งานของฉัน'); };
+  g.setSetting('staffUrl', 'https://example.com/a b');
+  assert.equal(openLine(), 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้ แล้วเปิดเมนู "งานของฉัน"');
+  g.setSetting('staffUrl', ' https://example.com/staff/exec ');
+  assert.equal(openLine(), 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้ แล้วเปิดเมนู "งานของฉัน"\nhttps://example.com/staff/exec');
   g.setSetting('staffUrl', '');
   const core = read('src/js_core.html');
   assert.match(core, /\(st\.staffUrl \? '<button data-staff-site aria-label="ระบบเจ้าหน้าที่ \(เปิดในแท็บใหม่\)">ระบบเจ้าหน้าที่<\/button>' : ''\) \+ '<\/nav>'/);
