@@ -361,9 +361,10 @@ async function withdrawn(prepare) {
 const scoreOne = ({ g, rev, id, open }) => g.call('apiReviewSave', rev, id, { items: { 1.1: { pass: true } } }, open().review.updatedAt);
 
 test('มอบหมายคืนให้กรรมการที่เพิ่งขอถอนตัว: ไม่ยืนยัน = ข้ามพร้อมเหตุผล · ยืนยันแล้วทำต่อจากคะแนนเดิม (KBS-79)', async () => {
-  const { g, id, REV, rev, open, assign, listed } = await withdrawn(scoreOne);
+  const { g, admin, id, REV, rev, open, assign, listed } = await withdrawn(scoreOne);
   assert.deepEqual(listed().withdrew, [REV], 'รายการบอกหน้าเว็บว่าใครขอถอนตัวไว้');
-  const day = listed().assignedAt, base = open().review.updatedAt;
+  assert.throws(() => open(), /ขอถอนตัวจากคำขอ .* แล้ว เปิดดูไม่ได้/, 'คนที่ถอนตัวเปิดคำขอไม่ได้ จนกว่าจะได้รับมอบหมายคืน (KBS-179)');
+  const day = listed().assignedAt, base = g.call('apiReviewOpen', admin, id).review.updatedAt;
   let r = assign(REV);
   assert.equal(r.assigned, 0);
   assert.equal(r.skipped[0].id, id);

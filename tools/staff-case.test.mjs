@@ -71,7 +71,7 @@ test('ผลตรวจ → คะแนน: ไม่พบประวัต�
   for (const code of ['A', 'B', 'P', 'E']) {
     const { g, admin, app, put, row, st } = await setup(code);
     const open = () => plain(g.call('apiReviewOpen', admin, app.id)), sheet = () => cells(g, 'การให้คะแนน', app.id);
-    assert.deepEqual(put('clean'), { saved: 1, skipped: [] });
+    assert.deepEqual(put('clean'), { saved: 1, skipped: [], reopened: [], mailErrors: [] });
     assert.equal(open().summary.total, 100, code);
     assert.equal(open().summary.result, 'pass', code);
     assert.equal(Number(sheet()['คะแนนรวม']), 100, code + ' คอลัมน์สรุปในแท็บตรงกัน');

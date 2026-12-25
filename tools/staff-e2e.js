@@ -795,6 +795,27 @@
     assert(want > 0 && v.checks.length === want && v.note === 'ขอดูเอกสารก่อน', 'เลือกแล้วความเห็นที่พิมพ์ไว้ต้องอยู่: ' + JSON.stringify(v));
   });
 
+  test('เอาเครื่องหมายออกจนหมด: ระบบไม่ติ๊กค่าของผู้สมัครกลับให้ ข้อนั้นกลับเป็นยังไม่ให้คะแนนและต้องเลือกเอง (KBS-179)', async function () {
+    var mine = function (id) { return ((scoreOpen().data.answers[id] || {}).checks || []); };
+    var it = await toItem(function (x) { return x.it.type === 'checks' && mine(x.it.id).length > 0; });
+    var ticked = function () { return $$('[data-ck]').filter(function (c) { return c.checked; }); };
+    // ติ๊กทุกรายการก่อน ให้มีค่าที่บันทึกแล้วแน่นอน
+    for (var n = 0; n < 12; n++) { var off = $$('[data-ck]').filter(function (c) { return !c.checked; })[0]; if (!off) break; click(off); }
+    for (n = 0; n < 30 && ((await onServer(it.id)) || { checks: [] }).checks.length !== it.options.length; n++) await sleep(300);
+    assert((await onServer(it.id)).checks.length === it.options.length, 'ติ๊กครบทุกรายการแล้วต้องบันทึก');
+    for (n = 0; n < 12; n++) { var on1 = ticked()[0]; if (!on1) break; click(on1); }
+    assert(!ticked().length && !$('[data-cknone]').checked, 'เอาออกจนหมดแล้วต้องไม่มีช่องใดถูกติ๊กกลับ: ' + ticked().map(function (c) { return c.value; }).join(','));
+    assert(!$('#sc-ok') && /ยังไม่ให้คะแนน/.test(text('.sc-now')), 'ข้อกลับเป็นยังไม่ให้คะแนน และไม่มีปุ่มยืนยันตามผู้สมัคร: ' + text('.sc-now'));
+    for (n = 0; n < 30 && (await onServer(it.id)); n++) await sleep(300);
+    assert(!(await onServer(it.id)), 'เซิร์ฟเวอร์ต้องไม่มีคะแนนของข้อนี้แล้ว');
+    var un = Score.unconfirmed(), has = function (list) { return list.indexOf(it.id) >= 0; };
+    assert(has(un.manual) && !has(un.auto), 'ข้อที่ล้างเองต้องไม่ถูกยืนยันตามผู้สมัครตอนกดส่ง');
+    // เลือกตามผู้สมัครกลับ (เทสต์ถัดไปใช้คะแนนของข้อนี้ตามเดิม)
+    mine(it.id).forEach(function (id) { click($$('[data-ck]').filter(function (c) { return c.value === id; })[0]); });
+    for (n = 0; n < 30 && ((await onServer(it.id)) || { checks: [] }).checks.length !== mine(it.id).length; n++) await sleep(300);
+    assert((await onServer(it.id)).checks.length === mine(it.id).length, 'เลือกเองใหม่แล้วต้องบันทึก');
+  });
+
   test('กดส่งผลระหว่างบันทึก แล้วแก้ข้ออื่นค้างไว้: ไม่ส่งด้วยค่าเก่า · ผลรวมไม่ขัดกับคะแนน (KBS-95)', async function () {
     var g = await toItem(function (x) { return x.it.type === 'gate'; });
     if (!scoreOpen().data.review.items[g.id]) { // ช่อง "ผ่าน" อาจเลือกไว้ตามผู้สมัครโดยยังไม่บันทึก (KBS-171)
