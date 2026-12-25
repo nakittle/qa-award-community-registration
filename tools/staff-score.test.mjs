@@ -617,7 +617,17 @@ test('ยืนยันข้อที่เหลือตามผู้ส�
   const log = rows(g, 'ประวัติการให้คะแนน').slice(before);
   assert.equal(log.length, 1);
   assert.deepEqual(log[0].slice(1, 5), ['other@example.com', 'กรรมการ', app.id, 'ยืนยันตามผู้สมัคร']);
-  assert.equal(log[0][6], ids.slice(1).join(', '));
+  // KBS-180: ลงเฉพาะข้อที่ค่าที่บันทึกตรงกับที่ผู้สมัครเลือกจริง (ชุดนี้ให้คะแนนเต็มทุกข้อ จึงมีทั้งข้อที่ตรงและไม่ตรง)
+  const map = Object.fromEntries(g.ctx.QA_AWARDS[open.app.awardId].sections.flatMap((s) => s.items).map((it) => [it.id, it]));
+  const sorted = (x) => JSON.stringify([...(x || [])].sort());
+  const sameAs = (it, v, s, a = {}) => it.type === 'gate' ? v.pass === true && s.ok
+    : !s.answered || s.disqualify ? false
+      : it.type === 'checks' ? sorted(v.checks) === sorted(a.checks)
+        : it.type === 'level' ? (s.below ? v.level === 'below' : v.level === s.choice && s.lo === s.hi && v.score === s.lo)
+          : v.choice === s.choice;
+  const expected = ids.slice(1).filter((id) => sameAs(map[id], all[id], open.self[id], open.answers[id]));
+  assert.ok(expected.length > 0 && expected.length < ids.length - 1, 'ชุดทดสอบต้องมีทั้งข้อที่ตรงและไม่ตรงกับผู้สมัคร');
+  assert.equal(log[0][6], expected.join(', '));
   r = g.call('apiReviewSave', reviewer, app.id, { items: rest, asSelf: true }, r.review.updatedAt);
   assert.equal(rows(g, 'ประวัติการให้คะแนน').length, before + 1, 'ไม่มีข้อเปลี่ยน ไม่ลงประวัติซ้ำ');
   const act = g.call('apiProgressDashboard', login(g, 'admin@example.com'), { refresh: true });

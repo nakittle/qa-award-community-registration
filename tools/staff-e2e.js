@@ -1491,6 +1491,10 @@
     assert(auto.auto.length > 0 && !auto.manual.length && /ยังขาด/.test(text('.sc-rv-tbl')), 'ต้องเหลือเฉพาะข้อที่ยืนยันตามผู้สมัครได้: ' + JSON.stringify(auto));
     click(await waitFor(function () { return $('#sc-submit'); }, 'หน้าตรวจทาน'));
     var ask = new RegExp('มีข้อที่ยังไม่ได้ตรวจสอบ ' + auto.auto.length + ' ข้อ[\\s\\S]*จะยืนยันคะแนนตามที่ผู้สมัครกรอกมาในข้อที่เหลือใช่หรือไม่');
+    // KBS-180: กล่องบอกว่าแต่ละข้อจะบันทึกเป็นอะไร ไม่ใช่แค่เลขข้อ
+    await waitFor(function () { return $('.sc-modal .sc-confirm-list'); }, 'รายการในกล่องยืนยัน');
+    var lis = $$('.sc-modal .sc-confirm-list li');
+    assert(lis.length === auto.auto.length && lis.every(function (li, i) { return li.textContent.indexOf('ข้อ ' + auto.auto[i] + ' ') === 0 && /ผ่าน|คะแนน/.test(li.textContent); }), 'กล่องต้องบอกว่าแต่ละข้อจะบันทึกเป็นอะไร: ' + text('.sc-confirm-list'));
     await dialog(ask, false);
     assert(Object.keys((await server('apiReviewOpen', Staff.S.token, id)).review.items).length === had, 'ตอบยกเลิก: ต้องไม่บันทึกอะไร');
     click('#sc-submit');

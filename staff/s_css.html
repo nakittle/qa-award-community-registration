@@ -612,6 +612,10 @@
   .sc-m-body :is(.sc-hint-s, .m-note) { margin-top: var(--space-2); }
   .sc-confirm-total { background: var(--info-bg); color: var(--info-text); padding: var(--space-3); border-radius: var(--radius-control); }
   .sc-confirm-total b { font-size: var(--text-card); }
+  .sc-confirm-list { margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); list-style: none; max-height: 40vh; overflow: auto; border: 1px solid var(--divider); border-radius: var(--radius-control); }
+  .sc-confirm-list li { display: flex; gap: var(--space-2); justify-content: space-between; padding: var(--space-1) 0; }
+  .sc-confirm-list li + li { border-top: 1px solid var(--divider); }
+  .sc-confirm-id { color: var(--muted-text); white-space: nowrap; }
   .sc-modal .sc-err:empty { display: none; }
   .sc-modal .btn-danger { background: var(--error-text); border-color: var(--error-text); color: var(--inverse-text); }
   .sc-modal .btn-danger:hover { text-decoration: underline; }
