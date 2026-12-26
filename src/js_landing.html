@@ -41,15 +41,16 @@ var Landing = (function () {
 
   function hero() {
     var st = B.settings, win = B.window || {};
+    // ปีอยู่ในคำอธิบายแล้ว ไม่แสดงซ้ำแถวบน · คำอธิบายที่ไม่มีปียังแสดงปีให้ (KBS-185)
+    var year = st.awardYear && String(st.heroNote || '').indexOf(st.awardYear) < 0 ? '<span>ประจำปี พ.ศ. ' + esc(st.awardYear) + '</span>' : '';
     return '<section class="hero">' + scene('hero', 'heroSmall') + '<div class="wrap">' +
       '<div class="hero-copy"><div class="hero-meta">' +
-      (st.awardYear ? '<span>ประจำปี พ.ศ. ' + esc(st.awardYear) + '</span>' : '') +
-      '<span class="hero-status">' + icon(win.open ? 'check-circle' : 'clock', 16) +
+      year + '<span class="hero-status">' + icon(win.open ? 'check-circle' : 'clock', 16) +
       (win.open ? 'เปิดรับสมัครออนไลน์' : esc(win.reason || 'ปิดรับสมัคร')) + '</span></div>' +
-      '<div class="hero-title" lang="en">ORYOR QUALITY <span>AWARD</span></div>' +
+      '<div class="hero-title" lang="en"><span class="ht-org">ThaiFDA</span> <span>Quality Award</span> <span class="ht-cat">Community Health Products</span></div>' +
       '<h1>' + esc(st.heroTitle) + '</h1>' +
-      heroTag(st) +
       (st.heroNote ? '<p class="hero-note">' + esc(st.heroNote) + '</p>' : '') +
+      heroTag(st) +
       '<div class="hero-actions">' +
       '<button class="btn btn-gold btn-lg" data-go="portal">สมัครรางวัลออนไลน์' + icon('arrow-right') + '</button>' +
       '<button class="btn btn-ghost btn-lg" data-scroll="awards">ดูเกณฑ์รางวัล</button>' +

@@ -283,22 +283,24 @@
   .hero-meta > span:first-child:not(:last-child) { padding-right: var(--space-4); border-right: 1px solid var(--c-gold); }
   .hero-status { color: var(--inverse-text); gap: var(--space-2); }
   .hero-status .icon { color: var(--c-gold-light); }
+  /* ชื่อรางวัลภาษาอังกฤษ 3 บรรทัด (KBS-185): หน่วยงาน · ชื่อรางวัลตัวใหญ่ · ประเภท */
   .hero-title {
-    font: 700 var(--text-hero)/1.06 var(--font-display); letter-spacing: -.035em;
+    font: 700 var(--text-hero)/1.06 var(--font-display); letter-spacing: -.03em; white-space: nowrap;
     margin-bottom: var(--space-5);
   }
-  .hero-title span { display: flex; align-items: center; gap: var(--space-5); color: var(--c-gold-light); }
-  .hero-title span::after {
-    content: ""; width: 28%; height: 1px; background: linear-gradient(90deg, var(--c-gold), transparent);
-  }
+  .hero-title span { display: block; }
+  .hero-title :is(.ht-org, .ht-cat) { color: var(--c-gold-light); }
+  .hero-title .ht-org { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-1); font-size: .56em; letter-spacing: 0; }
+  .hero-title .ht-org::after { content: ""; flex: 1; max-width: 9rem; height: 1px; background: linear-gradient(90deg, var(--c-gold), transparent); }
+  .hero-title .ht-cat { margin-top: var(--space-3); font-size: clamp(.9375rem, 2.25vw, 1.75rem); line-height: 1.3; letter-spacing: .04em; }
   .hero .hero-tag { margin-top: var(--space-1); color: var(--c-gold-light); font-weight: 600; font-size: var(--text-card); }
   /* ธีมประจำปี (KBS-145): เส้นทอง ชื่อธีมภาษาอังกฤษด้วยตัวแสดงผล แล้วคำไทย · จอเล็กเรียงสองบรรทัดกึ่งกลาง */
-  .hero .hero-theme { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin-top: var(--space-3); line-height: var(--leading-heading); }
+  .hero .hero-theme { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin-top: var(--space-4); line-height: var(--leading-heading); }
   .hero-theme::before { content: ""; flex: none; width: var(--space-7); height: 1px; background: var(--accent-bg); }
   .hero-theme [lang="en"] { font-family: var(--font-display); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
   .hero-theme [lang="en"] + span { padding-left: var(--space-3); border-left: 1px solid var(--c-gold); color: var(--inverse-text); }
-  .hero .hero-note { max-width: 60ch; margin-top: var(--space-2); color: var(--divider); }
-  .hero-actions { flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-6); }
+  .hero .hero-note { max-width: 60ch; margin-top: var(--space-1); color: var(--divider); }
+  .hero-actions { flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-5); }
   .hero-actions .btn-ghost { background: var(--inverse-bg); border-color: var(--c-gold); color: var(--inverse-text); }
   .hero-actions .btn-ghost:hover { background: var(--c-royal); }
   .medal-art {
@@ -335,14 +337,15 @@
   @media (max-width: 767px) {
     .hero .wrap { grid-template-columns: minmax(0, 1fr); text-align: center; padding-block: var(--space-6) var(--space-7); }
     .hero .medal-art { grid-row: 1; width: min(36vw, 11rem); }
-    .hero-meta, .hero-actions, .hero-title span { justify-content: center; }
+    .hero-meta, .hero-actions, .hero-title .ht-org { justify-content: center; }
     .hero-meta { gap: var(--space-2); font-size: var(--text-meta); margin-bottom: var(--space-4); }
     .hero-meta > span:first-child:not(:last-child) { padding-right: var(--space-2); }
-    .hero-title { font-size: var(--text-hero-mobile); margin-bottom: var(--space-4); }
-    .hero-title span { gap: var(--space-3); }
-    .hero-title span::before, .hero-title span::after { content: ""; width: 12%; height: 1px; background: var(--c-gold); }
+    .hero-title { font-size: var(--text-hero-mobile); margin-bottom: var(--space-3); }
+    .hero-title .ht-org { font-size: .62em; }
+    .hero-title .ht-org::before, .hero-title .ht-org::after { content: ""; flex: 1; max-width: 3rem; height: 1px; background: var(--c-gold); }
+    .hero-title .ht-cat { margin-top: var(--space-2); font-size: clamp(.8125rem, 4.1vw, 1.5rem); letter-spacing: .02em; }
     .hero .hero-note { margin-inline: auto; text-wrap: pretty; }
-    .hero .hero-theme { flex-direction: column; font-size: var(--text-body); }
+    .hero .hero-theme { flex-direction: column; margin-top: var(--space-3); font-size: var(--text-body); }
     .hero-theme::before { width: var(--space-8); }
     .hero-theme [lang="en"] + span { padding: 0; border: 0; }
     .hero-actions { margin-top: var(--space-5); }
@@ -1332,7 +1335,7 @@
     .hero-copy > :nth-child(4) { --i: 3; }
     .hero-copy > :nth-child(5) { --i: 4; }
     .hero-copy > :nth-child(6) { --i: 5; }
-    .hero-title span::after { transform-origin: 0 50%; animation: rule-draw var(--dur-ceremony) var(--ease-out) 700ms backwards; }
+    .hero-title .ht-org::after { transform-origin: 0 50%; animation: rule-draw var(--dur-ceremony) var(--ease-out) 700ms backwards; }
     .hero .medal-art { animation: medal-arrive 1.2s var(--ease-emphasis) 150ms backwards; }
 
     /* แต่ละส่วนของหน้าแรกลอยขึ้นและชัดขึ้นครั้งเดียวเมื่อเลื่อนถึง (KBS-92) · Landing.mount() ใส่ .reveal ให้ชิ้นที่รอ และ .shown เมื่อถึงจอ
