@@ -1,0 +1,18 @@
+{
+  "name": "qa-award-chat",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prep": "node ../vectors.mjs && node ../mascot.mjs",
+    "check": "npm run prep && cf deploy --dry-run",
+    "dev": "npm run prep && cf dev --port 8788 --host 127.0.0.1",
+    "deploy": "npm run prep && cf deploy",
+    "mascot": "vite build -c mascot.config.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.3",
+    "cf": "1.4.0",
+    "three": "0.188.0",
+    "vite": "8.4.6"
+  }
+}

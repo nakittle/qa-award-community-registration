@@ -1,0 +1,3 @@
+# ลายนิ้วมือ (integrity) ใน src/js_chat.html ตรวจทุกไบต์ ห้าม Git แปลงขึ้นบรรทัดใหม่
+chatbot/mascot/samphao-3d.js -text
+*.glb binary
