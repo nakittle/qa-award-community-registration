@@ -94,6 +94,50 @@ test('KBS-149 โฟลเดอร์ที่จำไว้: โฟลเด�
   assert.equal(live().length, 2);
 });
 
+test('KBS-186 โฟลเดอร์ที่จำไว้: สถานะถังขยะยังไปไม่ถึงโฟลเดอร์หมวด → ดูโฟลเดอร์คำขอและโฟลเดอร์หลักด้วย ไม่สร้างไฟล์ในโฟลเดอร์ที่ถูกลบ', () => {
+  const { g, C, create, upload, fileRows, live } = setup();
+  const id = create();
+  upload(id); // จำโฟลเดอร์หมวดไว้แล้ว
+  const made = (name) => [...g.drive.files.values()].filter((f) => new RegExp(name + '$').test(f.blob.name)).length;
+  const app = g.drive.folders.get(C.folderIdOf_(C.findApp_(id).obj)), est = g.drive.folders.get(app.parent);
+  const section = [...g.drive.folders.values()].find((f) => f.parent === app.id);
+  assert.ok(app && est && section, 'โครงโฟลเดอร์: สถานประกอบการ → คำขอ → หมวด');
+
+  // ลบโฟลเดอร์สถานประกอบการ: Drive ปรับสถานะให้โฟลเดอร์คำขอ (ชั้นถัดไป) แต่ยังไม่ถึงโฟลเดอร์หมวด
+  g.drive.trashDepth = 1;
+  est.setTrashed(true);
+  assert.deepEqual([app.trashed, section.trashed], [true, false], 'สถานการณ์ที่จำลอง');
+  throws(() => upload(id, '1.1a', 'b.pdf'), /โฟลเดอร์เก็บไฟล์ของระบบถูกลบ/);
+  assert.equal(made('b\\.pdf'), 0, 'ไม่สร้างไฟล์ในโฟลเดอร์ที่ถูกลบ');
+  assert.equal(fileRows(id).length, 1);
+  est.setTrashed(false);
+  upload(id, '1.1a', 'c.pdf');
+  assert.equal(fileRows(id).length, 2, 'กู้คืนแล้วแนบต่อได้');
+
+  // ลบโฟลเดอร์หลัก: สถานะยังไม่ถึงชั้นใดข้างในเลย
+  g.drive.trashDepth = 0;
+  const root = g.drive.folders.get(C.PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID'));
+  root.setTrashed(true);
+  assert.deepEqual([app.trashed, section.trashed], [false, false]);
+  throws(() => upload(id, '1.1a', 'd.pdf'), /โฟลเดอร์เก็บไฟล์ของระบบถูกลบ/);
+  assert.equal(made('d\\.pdf'), 0);
+  root.setTrashed(false);
+  upload(id, '1.1a', 'e.pdf');
+  assert.equal(live().length, 3);
+});
+
+test('KBS-186 โฟลเดอร์ที่จำไว้: การตรวจที่เพิ่มไม่ไล่โฟลเดอร์ใน Drive ใหม่ ใช้แค่เปิดโฟลเดอร์หลัก โฟลเดอร์คำขอ และโฟลเดอร์ที่จำไว้', () => {
+  const { g, C, create, upload } = setup();
+  const id = create();
+  upload(id);
+  const opens = [], real = C.DriveApp.getFolderById;
+  C.DriveApp.getFolderById = (fid) => { opens.push(fid); return real(fid); };
+  try { upload(id, '1.1a', 'b.pdf'); } finally { C.DriveApp.getFolderById = real; }
+  const app = C.folderIdOf_(C.findApp_(id).obj), rootId = C.PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
+  assert.equal(opens.length, 3, 'เปิดโฟลเดอร์ 3 ครั้งต่อไฟล์: ' + opens.length);
+  assert.ok(opens.includes(app) && opens.includes(rootId));
+});
+
 test('KBS-149 โฟลเดอร์ที่จำไว้: โฟลเดอร์หมวดถูกลบหรือหายไป → ไฟล์ถัดไปลงโฟลเดอร์ใหม่ ไม่ลงถังขยะ · แคชใช้ไม่ได้ก็ยังแนบได้', () => {
   const { g, C, create, upload, live } = setup();
   const id = create();
