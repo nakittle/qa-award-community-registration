@@ -50,6 +50,8 @@ export function gemini({ key, model = 'gemini-3.8-flash', level, fetcher = fetch
     name: 'gemini:' + model + ':' + thinking,
     async answer(system, input) {
       const out = await post(fetcher, GEMINI + 'interactions', { ...headers, 'Api-Revision': '2026-05-20' }, {
+        // ค่าเริ่มต้นของ Google เก็บบทสนทนาไว้ 55 วัน และรอเก็บเสร็จก่อนส่งคำตอบ (ช้าลงราว 2–3 วินาที)
+        store: false,
         model, system_instruction: system, input,
         generation_config: { max_output_tokens: MAX_OUTPUT, thinking_level: thinking },
       });
