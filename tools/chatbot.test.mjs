@@ -193,6 +193,7 @@ test('ตัวต่อ Gemini และ Cloudflare ส่งและอ่า
   assert.deepEqual(g, { text: 'คำตอบ', input: 5, output: 3 });
   assert.equal(calls[0].body.model, 'gemini-3.8-flash');
   assert.equal(calls[0].body.generation_config.thinking_level, 'low');
+  assert.equal(calls[0].body.store, false); // ไม่ให้ Google เก็บคำถามผู้สมัคร และไม่ต้องรอเก็บเสร็จ (เร็วขึ้นราวครึ่งหนึ่ง)
   assert.ok(!calls[0].url.includes('K=') && calls[0].init.headers['x-goog-api-key'] === 'K');
   for (const wrap of [(x) => x, (x) => ({ success: true, result: x })]) {
     const c = await cloudflare({ account: 'acc', token: 'T', fetcher: fake(wrap({ choices: [{ message: { content: ' ตอบ ' } }] })) }).answer('กฎ', 'ถาม');
