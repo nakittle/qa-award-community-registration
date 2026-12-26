@@ -27,7 +27,7 @@ export function cleanMarkdown(md) {
     .replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
 }
 
-function awardsFromCode() {
+export function awardsFromCode() {
   const ctx = {};
   vm.createContext(ctx);
   vm.runInContext(read('src/Criteria.gs'), ctx);
@@ -51,6 +51,21 @@ function formLines(item) {
   return out.map((l) => '\n' + l).join('');
 }
 
+/**
+ * จุดที่เอกสารเกณฑ์พิมพ์ไม่ตรงกับที่ใช้จริง และเจ้าของระบบยืนยันแล้ว · แก้เฉพาะข้อความที่บอตอ่าน ไม่แก้เอกสารทางการ
+ * เอกสารออกฉบับแก้ไขแล้วไม่พบข้อความเดิม = โยน error ให้มาลบรายการนั้นออก
+ */
+const CONFIRMED = {
+  'A-3.2': ['เฉลี่ยมากกว่า 3 หัวข้อ', 'เฉลี่ยตั้งแต่ 3 หัวข้อขึ้นไป'], // 26 ธ.ค. 2569: 3 หัวข้อพอดีได้ 1 คะแนน ตรงกับใบสมัคร
+};
+
+function confirmed(chunk) {
+  const fix = CONFIRMED[chunk.id];
+  if (!fix) return chunk;
+  if (!chunk.text.includes(fix[0])) throw new Error('เอกสารเกณฑ์ ' + chunk.id + ' เปลี่ยนแล้ว ตรวจรายการ CONFIRMED ใน build-kb.mjs');
+  return { ...chunk, text: chunk.text.replaceAll(fix[0], fix[1]) };
+}
+
 export function criteriaChunks() {
   const awards = awardsFromCode(), out = [];
   for (const [code, path] of AWARD_FILES) {
@@ -68,7 +83,7 @@ export function criteriaChunks() {
       }
     }
   }
-  return out;
+  return out.map(confirmed);
 }
 
 /** ไฟล์ทุกไฟล์ใน docs/Chatbot/ · หัวข้อ ## ละ 1 ชิ้น · วางไฟล์ใหม่ในโฟลเดอร์นี้แล้วบอตใช้ได้เลย */

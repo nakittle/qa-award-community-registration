@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { buildKb, guideChunks } from '../chatbot/build-kb.mjs';
-import { awardsIn, buildIndex, search } from '../chatbot/search.mjs';
+import { awardsIn, buildIndex, counterpart, search } from '../chatbot/search.mjs';
 import { answerQuestion, buildInput, cleanHistory, cleanQuestion, dropUnknownLinks, followUp, maskPersonal, retrieve, RULES } from '../chatbot/answer.mjs';
 import { cloudflare, gemini } from '../chatbot/providers.mjs';
 import { handleChat, liveText, makeLimiter } from '../chatbot/handler.mjs';
@@ -78,6 +78,12 @@ test('หน้าเว็บปิดข้อมูลส่วนบุค�
   }
 });
 
+test('ฉลากผิด 3 หัวข้อ (A 3.2): เกณฑ์และคู่มือในคลังพูดตรงกัน', () => {
+  const text = kb.find((c) => c.id === 'A-3.2').text;
+  assert.match(text, /เฉลี่ยตั้งแต่ 3 หัวข้อขึ้นไป/);
+  assert.doesNotMatch(text, /มากกว่า 3 หัวข้อ/);
+});
+
 test('ไฟล์แนบในคลังบอกเงื่อนไข และข้อคดีบอกว่าไม่ต้องแนบเอกสาร', () => {
   const text = (id) => kb.find((c) => c.id === id).text;
   assert.match(text('A-1.3'), /อันดับ 2 \(บังคับเมื่อกรอกผลิตภัณฑ์อันดับ 2/);
@@ -92,6 +98,22 @@ test('ชื่อโครงการ "ประจำปี 2570" ไม่�
   assert.deepEqual(awardsIn('อย. ควอลิตี้ อวอร์ด ประจำปี พ.ศ. 2570'), []);
   assert.deepEqual(awardsIn('สถานประกอบการดีเด่นประจำปี'), ['A']);
   assert.deepEqual(awardsIn('รางวัลส่งเสริมเศรษฐกิจฐานราก'), ['P']);
+  assert.deepEqual(awardsIn('รางวัล B ส่งออก 4 ประเทศ'), ['B']);
+});
+
+test('จับคู่ข้อเดียวกันข้ามรางวัลได้ถูก', () => {
+  const id = (a, b) => (counterpart(index, kb.find((c) => c.id === a), b) || {}).id;
+  assert.deepEqual([id('A-4.7', 'B'), id('A-4.3', 'B'), id('A-4.8', 'P'), id('P-3.8', 'E'), id('A-3.4', 'E'), id('A-4.6', 'B')], ['B-9', 'B-8', 'P-3.15', 'E-3.8', 'E-3.5', undefined]);
+});
+
+test('ถามเทียบหลายรางวัล ได้เกณฑ์ของทุกรางวัลที่เอ่ยถึง', () => {
+  const ids = (q) => retrieve(index, q).map((c) => c.id);
+  const csr = ids('รางวัล A กับ B เรื่อง CSR คะแนนต่างกันไหม');
+  assert.ok(csr.includes('A-4.7') && csr.includes('B-9'), csr.join());
+  const learn = ids('ศูนย์การเรียนรู้ได้กี่คะแนน'); // ไม่บอกรางวัล ต้องเห็นครบทุกรางวัลที่มีข้อนี้
+  assert.ok(learn.includes('A-4.3') && learn.includes('B-8'), learn.join());
+  const all = ids('บรรจุภัณฑ์ของรางวัล P และ E ต่างกันไหม');
+  assert.ok(all.includes('P-3.8') && all.includes('E-3.8') && all.length <= 9, all.join());
 });
 
 test('AI ได้กฎ ข้อมูล และคำถามที่ปิดข้อมูลแล้ว · ลิงก์ที่แต่งขึ้นถูกตัด', async () => {
@@ -103,6 +125,15 @@ test('AI ได้กฎ ข้อมูล และคำถามที่ป
   assert.ok(!seen.input.includes('0812345678') && seen.input.includes('[เบอร์โทร]'));
   assert.ok(r.text.includes('1vF6q-q-kePwPL') && !r.text.includes('evil.example'));
   assert.equal(dropUnknownLinks('https://a.example/', []), '(ดูที่หน้าแรก)');
+});
+
+test('หัวข้อใต้คำตอบตรงกับคำตอบ ไม่ใช่หัวข้อที่ค้นติดมา', async () => {
+  const say = (text) => ({ answer: async () => ({ text }) });
+  const pho = await answerQuestion({ index, provider: say('ต้องแจ้งสำนักงานสาธารณสุขจังหวัด (สสจ.) ที่สถานประกอบการตั้งอยู่ว่าสมัครรางวัลนี้ เพื่อให้ สสจ. ทำหนังสือยืนยันประวัติการดำเนินคดีส่งให้ อย.') }, 'ต้องติดต่อ สสจ. เรื่องอะไร');
+  assert.equal(pho.sources[0].title, 'ต้องแจ้ง สสจ. หรือไม่');
+  assert.ok(pho.sources.length <= 2 && !pho.sources.some((s) => /Customer/.test(s.title)), pho.sources.map((s) => s.title).join());
+  const close = await answerQuestion({ index, provider: say('ปิดรับสมัครวันที่ 12 กุมภาพันธ์ 2570 เวลา 23:59 น.') }, 'ปิดรับสมัครวันไหน');
+  assert.match(close.sources[0].title, /วันสำคัญ|หลังปิดรับสมัคร/);
 });
 
 test('นอกเรื่องและไม่มีข้อมูล: ได้ข้อความตายตัวเสมอ ไม่มีหัวข้ออ้างอิง', async () => {
@@ -131,6 +162,8 @@ test('AI ล่มหรือโควตาหมด: แสดงหัวข
     assert.match(r.text, /สรุปคำตอบให้ไม่ได้/);
     assert.equal(r.topics.length, 3);
     assert.ok(r.topics.some((t) => t.text.includes('12 กุมภาพันธ์ 2570')));
+    const next = await answerQuestion({ index, provider: p, history: [{ q: 'ฉลากผิด 3 หัวข้อ รางวัล A ได้กี่คะแนน', a: '' }] }, 'ต้องไปส่งเอกสารที่ อย. เองไหม');
+    assert.ok(next.topics[0].title === 'ส่งเอกสารทางไหน' && !next.topics.some((t) => /ฉลาก/.test(t.title)), next.topics.map((t) => t.title).join());
   }
 });
 
@@ -196,7 +229,7 @@ test('คำถามต่อเนื่อง: ค้นจากเรื่
   const provider = { answer: async (_, i) => { input = i; return { text: 'ตอบ' }; } };
   const r = await answerQuestion({ index, provider, history }, 'แล้วรางวัล B ล่ะ');
   assert.ok(r.chunks.some((c) => c.id === 'B-8'), r.chunks.map((c) => c.id).join());
-  assert.ok(r.chunks.length <= 8 && new Set(r.chunks).size === r.chunks.length);
+  assert.ok(r.chunks.length <= 10 && r.chunks.some((c) => c.id === 'guide:วันสำคัญและกำหนดการ') && new Set(r.chunks).size === r.chunks.length);
   assert.match(input, /<บทสนทนาก่อนหน้า>\nผู้ถาม: รางวัล A[^]*<คำถาม>\nแล้วรางวัล B ล่ะ/);
   await answerQuestion({ index, provider }, 'ปิดรับวันไหน');
   assert.doesNotMatch(input, /<บทสนทนาก่อนหน้า>/);

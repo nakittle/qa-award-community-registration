@@ -23,8 +23,10 @@ const SPOKEN = [
   [/รูป/, 'ภาพ'],
   [/เสียตัง|เสียเงิน|กี่บาท/, 'ค่าใช้จ่าย'],
   [/อั[พป]โหลด|ใส่ไฟล์/, 'แนบไฟล์'],
-  [/สาธารณสุขจังหวัด/, 'สสจ.'],
+  [/สาธารณสุขจังหวัด|สสจ/, 'ต้องแจ้ง สสจ. สำนักงานสาธารณสุขจังหวัด หนังสือยืนยันประวัติคดี'],
   [/ทั้ง.{2,40}และ|ทั้งคู่|ทั้งสอง|หลายราง|หลายประเภท|มากกว่า (1|หนึ่ง)/, 'หลายประเภท แยกใบสมัคร จำนวนใบสมัคร'],
+  [/csr|ช่วยเหลือสังคม|ตอบแทนสังคม/, 'กิจกรรมความรับผิดชอบต่อสังคม'],
+  [/กี่ใบ|ลงอันไหน|ลงอะไรดี|สมัครอันไหน/, 'จำนวนใบสมัคร แยกใบสมัคร ประเภทรางวัล เลือกประเภท'],
   [/qa\d\d-[abpe]-\d+|ถึงไหนแล้ว/, 'สถานะใบสมัคร ใบสมัครของฉัน'],
 ];
 /** คำลงท้ายและคำถามที่ไม่ช่วยค้น */
@@ -66,6 +68,7 @@ export function buildIndex(chunks) {
 export function awardsIn(question) {
   const q = normalize(question), hit = new Set();
   for (const m of q.matchAll(/(?:รางวัล|ประเภท|แบบ|กลุ่ม|ของ|แล้ว|ส่วน|กับ|และ|หรือ)\s*([abpe])(?![a-z0-9])/g)) hit.add(m[1].toUpperCase());
+  if (hit.size) return [...hit]; // บอกตัวอักษรแล้ว ไม่ต้องเดาจากคำอื่น ("รางวัล B ส่งออก 4 ประเทศ" ไม่ได้ถามถึง E)
   if (/best of|เบสท์|เบสต์/.test(q)) hit.add('B');
   // "ประจำปี 2570" อยู่ในชื่อโครงการ ไม่ได้แปลว่ารางวัล A
   if (/ประจำปี(?!\s*(?:พ\.?\s*ศ\.?\s*)?25)/.test(q)) hit.add('A');
@@ -73,6 +76,19 @@ export function awardsIn(question) {
   if (/ส่งออก/.test(q)) hit.add('E');
   if (/ผลิตภัณฑ์ดีเด่น/.test(q) && !hit.has('P') && !hit.has('E')) { hit.add('P'); hit.add('E'); }
   return [...hit];
+}
+
+const words = (c) => new Set(tokens(c.title.replace(/^รางวัล .*? ข้อ [\d.]+ /, '').replace(/\(.*?\)/g, '')));
+/** ข้อเดียวกันของอีกรางวัล (ชื่อข้อคล้ายกันอย่างน้อย 45%) เช่น A 4.7 กับ B 9 เรื่องความรับผิดชอบต่อสังคม · ไม่มี = undefined */
+export function counterpart(index, chunk, award) {
+  const mine = words(chunk);
+  let best, top = 0.45;
+  for (const c of index.chunks) {
+    if (c.award !== award || !c.item) continue;
+    const other = words(c), same = [...mine].filter((t) => other.has(t)).length, score = same / Math.min(mine.size, other.size);
+    if (score > top) { top = score; best = c; }
+  }
+  return best;
 }
 
 export function search(index, question, limit = 6) {

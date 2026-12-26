@@ -146,7 +146,7 @@
       html += '<details><summary>' + esc(t.title) + icon('chevron-down', 16) + '</summary><p>' + linkify(t.text + (t.link ? '\n' + t.link : '')) + '</p></details>';
     });
     if (r.mode === 'ai' && r.sources && r.sources.length) {
-      html += '<p class="qa-chat-src">หัวข้อที่ใช้ค้นคำตอบ</p><ul class="qa-chat-list">' + r.sources.map(function (s) {
+      html += '<p class="qa-chat-src">หัวข้อที่เกี่ยวข้อง</p><ul class="qa-chat-list">' + r.sources.map(function (s) {
         return '<li>' + esc(s.title) + (s.link ? ' ' + linkify(s.link) : '') + '</li>';
       }).join('') + '</ul>';
     }

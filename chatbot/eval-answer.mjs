@@ -6,7 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { buildKb } from './build-kb.mjs';
+import { awardsFromCode, buildKb } from './build-kb.mjs';
 import { buildIndex } from './search.mjs';
 import { answerQuestion } from './answer.mjs';
 import { cloudflare, gemini } from './providers.mjs';
@@ -33,7 +33,12 @@ let vectors;
 try { vectors = await loadVectors(kb, provider, kind); } catch (err) { console.log('ค้นด้วยความหมายไม่ได้ (' + err.message + ') ใช้การค้นด้วยคำอย่างเดียว'); }
 
 const load = (f) => JSON.parse(readFileSync(here(f), 'utf8'));
-const questions = ['heldout', 'fresh', 'judge'].includes(scope) ? load('questions-' + scope + '.json') : scope === 'all' ? [...load('questions.json'), ...load('questions-heldout.json')] : load('questions.json');
+const EXTRA = ['heldout', 'fresh', 'judge', 'cross', 'spoken', 'trap'];
+/** ครบทุกข้อเกณฑ์: เฉลยคะแนนเต็มมาจาก src/Criteria.gs จึงตรงกับใบสมัครเสมอ */
+const itemQuestions = () => Object.values(awardsFromCode()).flatMap((a) => a.sections.flatMap((s) => s.items).map((i) => ({
+  q: 'รางวัล ' + a.code + ' เรื่อง' + i.title + ' เต็มกี่คะแนน แล้วต้องแนบอะไร', source: [a.code + '-' + i.id],
+  must: i.max ? [i.max + ' คะแนน'] : ['ผ่าน|คุณสมบัติ|ไม่มีคะแนน|ไม่ได้กำหนด'], critical: !!i.max })));
+const questions = scope === 'items' ? itemQuestions() : EXTRA.includes(scope) ? load('questions-' + scope + '.json') : scope === 'all' ? [...load('questions.json'), ...load('questions-heldout.json')] : load('questions.json');
 // เริ่มข้อใหม่ตามเพดานของแต่ละเจ้า ไม่รอข้อก่อนหน้าตอบเสร็จ: Gemini ฟรีราว 15 ครั้งต่อนาที · Cloudflare 300 ครั้งต่อนาที
 const GAP = Number(env.EVAL_GAP_MS) || (kind === 'gemini' ? 4200 : 300); // คีย์เสียเงินใช้ EVAL_GAP_MS=500
 // ถามซ้ำข้อเดิมเพื่อดูว่าตอบเหมือนกันทุกครั้งไหม: EVAL_REPEAT=3
