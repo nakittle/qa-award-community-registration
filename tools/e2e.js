@@ -330,14 +330,25 @@
   });
 
   test('KBS-102 เมนูเกี่ยวกับรางวัล: เปิดรายการ → รู้จักรางวัล → หลักเกณฑ์การใช้ตรา → กลับไปประเภทรางวัลบนหน้าแรก', async function () {
+    if (!App.S.token) await login(EMAIL); // รันข้อนี้ข้อเดียว (?only=) ก็ผ่านได้
     App.go('home');
-    await waitFor(function () { return $('#qa-trigger'); }, 'เมนูเกี่ยวกับรางวัล');
-    var trig = $('#qa-trigger');
-    assert(trig.getAttribute('aria-expanded') === 'false', 'เริ่มต้นปิด');
-    trig.focus(); click(trig);
-    assert(trig.getAttribute('aria-expanded') === 'true', 'กดแล้วเปิด');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    assert(trig.getAttribute('aria-expanded') === 'false' && document.activeElement === trig, 'Esc ปิดและคืนโฟกัส');
+    await waitFor(function () { return $('.landing') && $('#qa-trigger'); }, 'เมนูเกี่ยวกับรางวัล');
+    await sleep(50);
+    var trig = $('#qa-trigger'), burger = $('[data-toggle-nav]');
+    var esc = function () { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); };
+    if (burger.getClientRects().length) { // จอแคบ: ไม่มีปุ่มเปิดรายการ รายการย่อยอยู่ในเมนูสามขีดเลย (KBS-156)
+      click(burger);
+      assert($('#nav.open') && $('#qa-links [data-go="about"]').getClientRects().length && !trig.getClientRects().length, 'เปิดเมนูแล้วเห็นรายการย่อยทันที');
+      esc();
+      assert(!$('#nav.open') && document.activeElement === burger, 'จอแคบ: Esc ปิดเมนูและคืนโฟกัสปุ่มสามขีด');
+      click(burger);
+    } else {
+      assert(trig.getAttribute('aria-expanded') === 'false', 'เริ่มต้นปิด');
+      trig.focus(); click(trig);
+      assert(trig.getAttribute('aria-expanded') === 'true', 'กดแล้วเปิด');
+      esc();
+      assert(trig.getAttribute('aria-expanded') === 'false' && document.activeElement === trig, 'Esc ปิดและคืนโฟกัส');
+    }
     click('#qa-links [data-go="about"]');
     await waitFor(function () { return $('main.qa-info'); }, 'หน้ารู้จักรางวัล');
     assert(document.activeElement === $('#qa-title'), 'โฟกัสหัวเรื่อง');
@@ -1699,6 +1710,103 @@
       frame.remove();
       fresh();
     }
+  });
+
+  // ปุ่มที่ข้ออื่นเรียกผ่านฟังก์ชันหรือไม่ได้กด — วัดด้วยการดักทุกปุ่มระหว่างรันทั้งชุด 26 ธ.ค. 69 (KBS-190)
+  test('KBS-190 ปุ่มที่เหลือ: คำถามที่พบบ่อย เมนู ขอรหัสใหม่ จำเครื่อง ยื่นใหม่ แก้ไขร่างล่าสุด ลิงก์ไปขั้น และเอกสารตัวอย่าง', async function () {
+    var mail = 'sweep-' + RUN + '@example.com', id = '';
+    var samples = function (where) {
+      var a = $$('a[data-sample]').filter(function (x) { return x.getClientRects().length; });
+      assert(a.length, 'ต้องมีลิงก์เอกสารตัวอย่าง' + where);
+      var base = $('base[target]').target; // ทุกลิงก์เปิดแท็บใหม่ด้วย <base target> (Drive เปิดในกรอบของ Google ไม่ได้)
+      a.forEach(function (x) { assert(/^https:\/\//.test(x.href) && (x.target || base) === '_blank' && /noopener/.test(x.rel), 'ลิงก์ตัวอย่าง' + where + ': ' + x.href + ' ' + x.target); });
+    };
+    fresh();
+    App.go('home');
+    await waitFor(function () { return $('.landing'); }, 'หน้าแรก');
+    var boxes = $$('.landing details');
+    assert(boxes.length >= 11, 'ต้องมีเกณฑ์ 4 ประเภทและคำถามที่พบบ่อย: ' + boxes.length);
+    for (var b = 0; b < boxes.length; b++) {
+      var d = boxes[b], sm = d.querySelector('summary');
+      if (d.open) sm.click();
+      sm.click(); // เนื้อหาเลื่อนเปิดแบบมีภาพเคลื่อนไหว จึงรอจนเห็น
+      await waitFor(function () { return d.open && sm.nextElementSibling.getClientRects().length && d.offsetHeight > sm.offsetHeight + 10; }, 'กดแล้วเห็นเนื้อหา: ' + sm.innerText);
+      sm.click();
+      assert(!d.open, 'กดซ้ำแล้วต้องปิด: ' + sm.innerText);
+    }
+    samples('หน้าแรก');
+    // เมนูบนหัวเว็บทุกปุ่มพาไปหน้าของตัวเอง
+    var keys = $$('.site-header [data-go]').map(function (b) { return b.getAttribute('data-go'); }).filter(function (k, i, all) { return all.indexOf(k) === i; });
+    assert(keys.indexOf('home') >= 0 && keys.indexOf('portal') >= 0, 'เมนู: ' + keys.join());
+    for (var i = 0; i < keys.length; i++) {
+      click('.site-header [data-go="' + keys[i] + '"]');
+      await waitFor(function () { return App.S.view === keys[i]; }, 'เมนู ' + keys[i]);
+    }
+
+    await fetch('/admin/clear-otp', { method: 'POST' });
+    fresh();
+    await waitFor(function () { return $('#email'); }, 'ช่องอีเมล');
+    await sleep(50);
+    $('#email').value = mail;
+    click('#login-form button[type="submit"]');
+    await waitFor(function () { return $('#otp') && !$('#resend').disabled; }, 'ช่องรหัส', 15000);
+    await sleep(50);
+    var one = await lastCode(mail);
+    click('#remember');
+    var keep = $('#remember').checked;
+    click('#resend');
+    await waitFor(function () { return $('#resend') && $('#resend').disabled; }, 'กำลังขอรหัสใหม่');
+    await waitFor(function () { return $('#resend') && !$('#resend').disabled; }, 'ได้รหัสใหม่', 15000);
+    await sleep(50);
+    var two = await lastCode(mail);
+    assert(one && two && $('#remember').checked === keep && !keep, 'ขอรหัสใหม่แล้วช่องจำเครื่องต้องคงที่เลือกไว้');
+    $('#otp').value = two;
+    click('#code-form button[type="submit"]');
+    await waitFor(function () { return $('.choose-grid'); }, 'เข้าระบบด้วยรหัสใหม่', 15000);
+    assert(!localStorage.getItem('qa_session'), 'ไม่ติ๊กจำเครื่อง ต้องไม่เก็บ session ถาวร');
+
+    click('#new-request');
+    assert(document.activeElement === $('#choose-title'), 'ยื่นสมัครใหม่ต้องพาไปหัวข้อเลือกประเภท');
+    id = await create('product');
+    await backToList();
+    assert($('[data-resume]').getAttribute('data-resume') === id, 'ปุ่มแก้ไขร่างล่าสุดชี้ใบที่เพิ่งสร้าง');
+    click('[data-resume]');
+    await waitFor(function () { return $('.form-band') && App.S.app && App.S.app.id === id; }, 'เปิดร่างล่าสุด', 15000);
+    await fillApplicant('food');
+    // ทุกขั้น: เอกสารตัวอย่างที่มีในขั้นนั้นเปิดได้ · ขั้นสุดท้ายเป็นหน้าตรวจทาน
+    var n = $$('[data-step]').length, seen = 0;
+    for (var s = 0; s < n; s++) {
+      click('[data-step="' + s + '"]');
+      await waitFor(function () { return App.S.step === s; }, 'ขั้นที่ ' + (s + 1));
+      if ($$('a[data-sample]').some(function (x) { return x.getClientRects().length; })) { samples('ขั้นที่ ' + (s + 1)); seen++; }
+      var ref = $('.profile-ref [data-step-link]');
+      if (ref) {
+        ref.click();
+        await waitFor(function () { return App.S.step === 0; }, 'ลิงก์ไปขั้นข้อมูลผู้สมัคร');
+        click('[data-step="' + s + '"]');
+        await waitFor(function () { return App.S.step === s; }, 'กลับขั้นที่ ' + (s + 1));
+      }
+    }
+    assert(seen, 'ใบสมัครประเภท P ต้องมีเอกสารตัวอย่าง');
+    var again = $('.terms-again summary');
+    again.click();
+    assert(again.parentNode.open, 'อ่านข้อกำหนดอีกครั้ง');
+    // รายการที่ยังขาดทุกแถวต้องพาไปขั้นของตัวเอง
+    var total = $$('.issues [data-step-link]').length;
+    assert(total > 0, 'ใบที่ยังไม่ครบต้องมีรายการที่ขาด');
+    for (var k = 0; k < total; k++) {
+      var a = $$('.issues [data-step-link]')[k], to = Number(a.getAttribute('data-step-link')), item = a.getAttribute('data-go-item');
+      a.click();
+      await waitFor(function () { return App.S.step === to && $('#step-body'); }, 'รายการที่ขาดแถว ' + (k + 1) + ' ไปขั้น ' + (to + 1) + (item ? ' ข้อ ' + item : ''));
+      click('[data-step="' + (n - 1) + '"]');
+      await waitFor(function () { return $$('.issues [data-step-link]').length === total; }, 'กลับหน้าตรวจทาน');
+    }
+    click('.recap-edit');
+    await waitFor(function () { return App.S.step === 0; }, 'ปุ่มแก้ไขข้อมูลผู้สมัคร');
+    await backToList();
+    click('.breadcrumbs [data-go="home"]');
+    await waitFor(function () { return $('.landing'); }, 'เส้นทางกลับหน้าแรก');
+    fresh();
   });
 
   // ต้องเป็นกรณีสุดท้าย
