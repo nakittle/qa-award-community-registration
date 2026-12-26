@@ -190,11 +190,12 @@ var Cases = (function () {
   }
   /** ส่งทีละชุด (เซิร์ฟเวอร์รับครั้งละ data.max) · ชุดหลังล้มเหลว = บอกจำนวนที่บันทึกไปแล้ว */
   function save(apps, key, note) {
-    var saved = 0, skipped = [], max = C.data.max, label = C.data.results[key] || 'ล้างผลตรวจ';
+    var saved = 0, skipped = [], reopened = [], mailErrors = [], max = C.data.max, label = C.data.results[key] || 'ล้างผลตรวจ';
     var step = function (at) {
       if (at >= apps.length) return finish('');
       return Staff.call('apiCaseSave', apps.slice(at, at + max).map(function (a) { return { id: a.id, saw: a.res ? a.res.at : '' }; }), key, note).then(function (r) {
         saved += r.saved; skipped = skipped.concat(r.skipped);
+        reopened = reopened.concat(r.reopened || []); mailErrors = mailErrors.concat(r.mailErrors || []);
         return step(at + max);
       }, function (e) {
         if (e.stale || !saved) throw e;
@@ -203,8 +204,10 @@ var Cases = (function () {
     };
     var finish = function (tail) {
       C.sel = {};
-      C.result = { skipped: skipped, mailError: '', text: 'บันทึกผล "' + label + '" แล้ว ' + fmt.n(saved) + ' รายการ' + (skipped.length ? ' · ข้าม ' + fmt.n(skipped.length) + ' รายการ' : '') + tail };
-      Staff.announce(C.result.text);
+      // ผลตรวจใหม่ทำให้คะแนนของกรรมการไม่ครบ: ระบบเปิดให้ให้คะแนนต่อ ผู้ดูแลต้องรู้ว่าคำขอไหนกลับไปรอกรรมการ (KBS-179)
+      var again = reopened.length ? ' · เปิดให้กรรมการให้คะแนนต่อ ' + fmt.n(reopened.length) + ' คำขอ (' + reopened.join(', ') + ') เพราะคะแนนยังไม่ครบ' : '';
+      C.result = { skipped: skipped, mailError: mailErrors.join(' · '), text: 'บันทึกผล "' + label + '" แล้ว ' + fmt.n(saved) + ' รายการ' + (skipped.length ? ' · ข้าม ' + fmt.n(skipped.length) + ' รายการ' : '') + again + tail };
+      Staff.announce(C.result.text + (C.result.mailError ? ' · ' + C.result.mailError : ''));
       Review.A.data = null; // หน้า "จัดการคำขอ" แสดงผลจากรายการที่โหลดไว้ → โหลดใหม่
       load();
     };

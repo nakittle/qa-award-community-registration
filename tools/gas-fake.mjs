@@ -205,11 +205,16 @@ export function makeGas(opts = {}) {
    * ถังขยะเหมือน Drive จริง (ลองจริง 20 ธ.ค. 69 — KBS-88): ลบโฟลเดอร์ → ของข้างในที่มีอยู่แล้วอยู่ในถังขยะด้วย
    * ของที่สร้างในโฟลเดอร์นั้นทีหลังสร้างได้ตามปกติและไม่ขึ้นว่าอยู่ในถังขยะ · กู้โฟลเดอร์ → กลับมาเฉพาะของที่ไปถังขยะพร้อมโฟลเดอร์
    */
-  function trashInside(id, t) {
+  /**
+   * drive.trashDepth (KBS-186): จำนวนชั้นข้างในที่ได้สถานะถังขยะทันทีเมื่อลบโฟลเดอร์ · ไม่ตั้ง = ทุกชั้น
+   * ข้อสันนิษฐาน ยังไม่ได้ยืนยันบน Drive จริง: ชั้นลึกขึ้นสถานะช้ากว่า (เมนูทดสอบระบบ 26 ธ.ค. 69: ลบโฟลเดอร์สถานประกอบการแล้วระบบยังรับไฟล์) · กู้คืนไม่จำกัดชั้น
+   */
+  function trashInside(id, t, depth = 0) {
+    if (t && depth >= (drive.trashDepth ?? Infinity)) return;
     for (const x of [...drive.folders.values(), ...drive.files.values()]) {
       if (x.parent !== id || (t ? x.trashed : !x.withParent)) continue;
       x.trashed = x.withParent = t;
-      if (drive.folders.has(x.id)) trashInside(x.id, t);
+      if (drive.folders.has(x.id)) trashInside(x.id, t, depth + 1);
     }
   }
   /**

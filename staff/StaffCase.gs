@@ -97,7 +97,8 @@ function caseTold_() {
 /**
  * บันทึกผลตรวจให้หลายคำขอพร้อมกัน (ผู้ดูแล) — list: [{id, saw: เวลาที่ตรวจล่าสุดที่หน้าเว็บเห็น หรือ ''}]
  * result: key ของ CASE_RESULT หรือ '' = ล้างผล · พบประวัติหรือล้างผลต้องมีรายละเอียด
- * → {saved, skipped: [{id, reason}]} · เปลี่ยนผลเดิมลงแท็บประวัติการให้คะแนน (บันทึกครั้งแรกดูได้จากแท็บนี้เอง)
+ * → {saved, skipped: [{id, reason}], reopened: [เลขคำขอ], mailErrors: [ข้อความ]} · เปลี่ยนผลเดิมลงแท็บประวัติการให้คะแนน (บันทึกครั้งแรกดูได้จากแท็บนี้เอง)
+ * reopened: คำขอที่ส่งผลแล้ว แต่ผลตรวจใหม่ทำให้คะแนนของกรรมการไม่ครบ ระบบเปิดให้ให้คะแนนต่อและแจ้งกรรมการทางอีเมล (KBS-179 ดู caseRefresh_)
  */
 function apiCaseSave(token, list, result, note) {
   var me = requireStaff_(token, ['admin']);
@@ -110,7 +111,8 @@ function apiCaseSave(token, list, result, note) {
   if (key !== 'clean' && !why) throw new Error(key ? 'กรุณาใส่เลขที่หนังสือหรือรายละเอียดของคดี' : 'กรุณาใส่เหตุผลที่ล้างผลตรวจ');
   var apps = bag_(), seen = bag_();
   submittedApps_().forEach(function (a) { apps[a.id] = a; });
-  var out = { saved: 0, skipped: [] };
+  var out = { saved: 0, skipped: [], reopened: [], mailErrors: [] };
+  var reopened = [];
   withLock_(function () {
     var tabs = reviewTabsNow_(), sh = ensureTab_(SHEET_CASES, CASE_COLS), rows = caseRows_(sh), now = staffNow_(), fresh = [], done = [];
     list.forEach(function (x) {
@@ -130,25 +132,54 @@ function apiCaseSave(token, list, result, note) {
       out.saved++;
     });
     if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, CASE_COLS.length).setValues(fresh);
-    caseRefresh_(tabs.reviews, done);
+    reopened = caseRefresh_(tabs, done, me);
   });
   progressCacheClear_();
+  // อีเมลส่งหลังปล่อยล็อก · ส่งไม่สำเร็จไม่ทำให้ผลที่บันทึกแล้วล้ม หน้าเว็บแสดงให้ผู้ดูแลแจ้งกรรมการเอง
+  reopened.forEach(function (r) {
+    out.reopened.push(r.id);
+    var err = reviewMailReviewer_(r.reviewer, 'ผลตรวจประวัติคดีเปลี่ยน คำขอ ' + r.id + ' กลับมาให้คะแนนต่อ', [
+      'ผู้ดูแลแก้ผลตรวจประวัติคดีของคำขอ ' + r.id + ' (' + r.title + ')',
+      'ผลคะแนนที่คุณส่งไว้ยังมีข้อที่ไม่ได้ให้คะแนน ' + r.missing + ' ข้อ ระบบจึงเปิดคำขอนี้ให้ให้คะแนนต่อ คะแนนที่ให้ไว้แล้วยังอยู่',
+      '',
+      'ให้คะแนนข้อที่เหลือให้ครบ แล้วกด "ส่งผลคะแนน" อีกครั้ง'
+    ]);
+    if (err) out.mailErrors.push(r.id + ': ' + err);
+  });
   return out;
 }
 
-/** คอลัมน์สรุปในแท็บการให้คะแนนของคำขอที่ส่งผลแล้วต้องตรงกับผลตรวจล่าสุด (คำขออื่นเขียนตอนกรรมการบันทึก) */
-function caseRefresh_(sh, done) {
-  if (!done.length) return;
+/** เหตุผลในแท็บประวัติเมื่อระบบปลดล็อกผลคะแนนเพราะผลตรวจประวัติคดีเปลี่ยน (KBS-179) */
+var CASE_REOPEN_WHY = 'ผลตรวจประวัติคดีเปลี่ยน คะแนนของกรรมการยังไม่ครบ ระบบเปิดให้ให้คะแนนต่อ';
+
+/**
+ * คอลัมน์สรุปในแท็บการให้คะแนนของคำขอที่ส่งผลแล้วต้องตรงกับผลตรวจล่าสุด (คำขออื่นเขียนตอนกรรมการบันทึก)
+ * ผลตรวจเดิมทำให้ไม่ผ่านคุณสมบัติ กรรมการจึงส่งผลโดยข้ามข้ออื่นได้ · ผลใหม่ผ่าน = คะแนนไม่ครบ → กลับเป็น "กำลังให้คะแนน"
+ * ไม่ปล่อยให้ใบที่คะแนนไม่ครบค้างเป็น "ส่งผลแล้ว" และเข้าหน้านำเสนอ (KBS-179) → [{id, reviewer, title, missing}] ที่ถูกเปิดให้คะแนนต่อ
+ */
+function caseRefresh_(tabs, done, me) {
+  var reopened = [];
+  if (!done.length) return reopened;
+  var sh = tabs.reviews;
   var rv = reviewRows_(sh).byId, from = colIndex_(REVIEW_COLS, 'total') + 1, iRes = colIndex_(REVIEW_COLS, 'result') + 1;
   checkCols_(sh, REVIEW_COLS);
+  var put = function (row, key, v) { sh.getRange(row, colIndex_(REVIEW_COLS, key) + 1).setValue(cellSafe_(v)); };
   done.forEach(function (d) {
     var rec = rv[d.id];
     if (!rec || !rec.obj.reviewer || rec.obj.statusKey !== 'done') return;
     var items, award = QA_AWARDS[awardIdOf_(d.award)], found = findApp_(d.id);
     try { items = reviewItemsOf_(rec.obj); } catch (e) { return; } // เซลล์คะแนนเสีย: หน้าอื่นแจ้งอยู่แล้ว
     var data = found ? readJson_(found.obj.json) : null;
-    var s = reviewCells_(reviewSummary_(award, caseMerge_(award, items, d.kase), data && data.applicant && data.applicant.productType));
+    var sum = reviewSummary_(award, caseMerge_(award, items, d.kase), data && data.applicant && data.applicant.productType);
+    var s = reviewCells_(sum);
     sh.getRange(rec.row, from, 1, 4).setValues([[s.total, s.bySection, s.gates, s.disqualify]]);
     sh.getRange(rec.row, iRes).setValue(s.result);
+    if (sum.complete) return;
+    put(rec.row, 'status', REVIEW_STATUS.doing);
+    put(rec.row, 'submittedAt', '');
+    put(rec.row, 'updatedAt', reviewStamp_(rec.obj.updatedAt)); // หน้าจอที่เปิดค้างไว้ต้องโหลดใหม่ก่อนแก้
+    reviewLog_(tabs.log, me, d.id, 'ปลดล็อก', REVIEW_STATUS.done, REVIEW_STATUS.doing, CASE_REOPEN_WHY);
+    reopened.push({ id: d.id, reviewer: rec.obj.reviewer, title: award.title, missing: sum.missing.length });
   });
+  return reopened;
 }

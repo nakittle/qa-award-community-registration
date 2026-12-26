@@ -77,6 +77,10 @@ function setup() {
   if (st.getLastRow() < 2) st.getRange(2, 1, DEFAULT_SETTINGS.length, 3).setValues(DEFAULT_SETTINGS);
   else added = addMissingSettings_(st);
 
+  // รายชื่อผลิตภัณฑ์ที่เคยได้รับรางวัล (KBS-183): ทีมงานวางรายชื่อเอง · เลขสารบบและปีเป็นข้อความ เลขจะได้ไม่ถูกแปลงรูปแบบ
+  var pa = ensureSheet_(ss, SHEET_PAST_AWARDS, PAST_AWARD_HEADERS);
+  pa.getRange('A:C').setNumberFormat('@');
+
   var ct = ensureSheet_(ss, SHEET_CONTENT, CONTENT_HEADERS);
   ct.getRange('E:E').setNumberFormat('@');
   if (ct.getLastRow() < 2) ct.getRange(2, 1, DEFAULT_CONTENT.length, CONTENT_HEADERS.length).setValues(DEFAULT_CONTENT);
@@ -164,5 +168,9 @@ function publicSettings_(s) {
   o.sampleDueText = thaiDateText_(s.sampleDueDate);
   o.docLastText = thaiDateText_(s.docRequestLastDate);
   o.sampleContact = sampleContact_();
+  // เมนู "ระบบเจ้าหน้าที่" ด้านบน (KBS-175): ส่งเฉพาะลิงก์ https ที่พิมพ์ถูก · ไม่ตั้ง staffUrl หรือพิมพ์ผิด = ไม่แสดงเมนู
+  // กฎเดียวกับลิงก์ในอีเมลถึงเจ้าหน้าที่ (settingLink_ ใน Config.gs — KBS-177)
+  var staff = String(s.staffUrl || '').trim();
+  o.staffUrl = SETTING_LINK_RE.test(staff) ? staff : '';
   return o;
 }

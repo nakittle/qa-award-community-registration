@@ -446,7 +446,7 @@
     noOverflow();
   });
 
-  test('เขตสุขภาพที่ดูแล (KBS-83): กรองคำขอตามเขต · กรรมการที่ดูแลเฉพาะบางเขตเลือกได้เฉพาะคำขอในเขตนั้น', async function () {
+  test('เขตสุขภาพที่ดูแล (KBS-83, KBS-171): กรองคำขอตามเขต · กรรมการที่ดูแลเขตอื่นยังเลือกได้ มีคำกำกับว่านอกเขตของคำขอ', async function () {
     click('[data-award="all"]');
     var regions = $$('#r-f-region option').map(function (o) { return o.value; });
     assert(regions[0] === 'all' && regions.length > 3 && regions.slice(1).every(function (r) { return r === 'none' || r >= 1 && r <= 13; }), 'ตัวกรองเขต: ' + regions.join());
@@ -793,6 +793,27 @@
     await savedOk();
     var v = await onServer(it.id);
     assert(want > 0 && v.checks.length === want && v.note === 'ขอดูเอกสารก่อน', 'เลือกแล้วความเห็นที่พิมพ์ไว้ต้องอยู่: ' + JSON.stringify(v));
+  });
+
+  test('เอาเครื่องหมายออกจนหมด: ระบบไม่ติ๊กค่าของผู้สมัครกลับให้ ข้อนั้นกลับเป็นยังไม่ให้คะแนนและต้องเลือกเอง (KBS-179)', async function () {
+    var mine = function (id) { return ((scoreOpen().data.answers[id] || {}).checks || []); };
+    var it = await toItem(function (x) { return x.it.type === 'checks' && mine(x.it.id).length > 0; });
+    var ticked = function () { return $$('[data-ck]').filter(function (c) { return c.checked; }); };
+    // ติ๊กทุกรายการก่อน ให้มีค่าที่บันทึกแล้วแน่นอน
+    for (var n = 0; n < 12; n++) { var off = $$('[data-ck]').filter(function (c) { return !c.checked; })[0]; if (!off) break; click(off); }
+    for (n = 0; n < 30 && ((await onServer(it.id)) || { checks: [] }).checks.length !== it.options.length; n++) await sleep(300);
+    assert((await onServer(it.id)).checks.length === it.options.length, 'ติ๊กครบทุกรายการแล้วต้องบันทึก');
+    for (n = 0; n < 12; n++) { var on1 = ticked()[0]; if (!on1) break; click(on1); }
+    assert(!ticked().length && !$('[data-cknone]').checked, 'เอาออกจนหมดแล้วต้องไม่มีช่องใดถูกติ๊กกลับ: ' + ticked().map(function (c) { return c.value; }).join(','));
+    assert(!$('#sc-ok') && /ยังไม่ให้คะแนน/.test(text('.sc-now')), 'ข้อกลับเป็นยังไม่ให้คะแนน และไม่มีปุ่มยืนยันตามผู้สมัคร: ' + text('.sc-now'));
+    for (n = 0; n < 30 && (await onServer(it.id)); n++) await sleep(300);
+    assert(!(await onServer(it.id)), 'เซิร์ฟเวอร์ต้องไม่มีคะแนนของข้อนี้แล้ว');
+    var un = Score.unconfirmed(), has = function (list) { return list.indexOf(it.id) >= 0; };
+    assert(has(un.manual) && !has(un.auto), 'ข้อที่ล้างเองต้องไม่ถูกยืนยันตามผู้สมัครตอนกดส่ง');
+    // เลือกตามผู้สมัครกลับ (เทสต์ถัดไปใช้คะแนนของข้อนี้ตามเดิม)
+    mine(it.id).forEach(function (id) { click($$('[data-ck]').filter(function (c) { return c.value === id; })[0]); });
+    for (n = 0; n < 30 && ((await onServer(it.id)) || { checks: [] }).checks.length !== mine(it.id).length; n++) await sleep(300);
+    assert((await onServer(it.id)).checks.length === mine(it.id).length, 'เลือกเองใหม่แล้วต้องบันทึก');
   });
 
   test('กดส่งผลระหว่างบันทึก แล้วแก้ข้ออื่นค้างไว้: ไม่ส่งด้วยค่าเก่า · ผลรวมไม่ขัดกับคะแนน (KBS-95)', async function () {
@@ -1470,6 +1491,10 @@
     assert(auto.auto.length > 0 && !auto.manual.length && /ยังขาด/.test(text('.sc-rv-tbl')), 'ต้องเหลือเฉพาะข้อที่ยืนยันตามผู้สมัครได้: ' + JSON.stringify(auto));
     click(await waitFor(function () { return $('#sc-submit'); }, 'หน้าตรวจทาน'));
     var ask = new RegExp('มีข้อที่ยังไม่ได้ตรวจสอบ ' + auto.auto.length + ' ข้อ[\\s\\S]*จะยืนยันคะแนนตามที่ผู้สมัครกรอกมาในข้อที่เหลือใช่หรือไม่');
+    // KBS-180: กล่องบอกว่าแต่ละข้อจะบันทึกเป็นอะไร ไม่ใช่แค่เลขข้อ
+    await waitFor(function () { return $('.sc-modal .sc-confirm-list'); }, 'รายการในกล่องยืนยัน');
+    var lis = $$('.sc-modal .sc-confirm-list li');
+    assert(lis.length === auto.auto.length && lis.every(function (li, i) { return li.textContent.indexOf('ข้อ ' + auto.auto[i] + ' ') === 0 && /ผ่าน|คะแนน/.test(li.textContent); }), 'กล่องต้องบอกว่าแต่ละข้อจะบันทึกเป็นอะไร: ' + text('.sc-confirm-list'));
     await dialog(ask, false);
     assert(Object.keys((await server('apiReviewOpen', Staff.S.token, id)).review.items).length === had, 'ตอบยกเลิก: ต้องไม่บันทึกอะไร');
     click('#sc-submit');
@@ -1477,6 +1502,16 @@
     // ตอบใช่: บันทึกข้อที่เหลือตามผู้สมัคร แล้วถามยืนยันส่งผลตามปกติ
     await waitFor(function () { return modalBtn('1') && /ยืนยันส่งผลคะแนน/.test(text('.sc-modal')); }, 'กล่องยืนยันส่งผลหลังยืนยันตามผู้สมัคร', 12000);
     var open = await server('apiReviewOpen', Staff.S.token, id);
+    // ค่าที่บันทึกต้องตรงกับคำตอบของผู้สมัครจริง — เทียบกับคำตอบในใบสมัครโดยตรง ไม่ใช้ผลของ Score.unconfirmed() เป็นตัวตัดสิน (KBS-182)
+    var sortedIds = function (x) { return JSON.stringify((x || []).slice().sort()); };
+    var wrong = auto.auto.filter(function (k) {
+      var it = Score.flat().filter(function (x) { return x.it.id === k; })[0].it, v = open.review.items[k] || {}, s = open.self[k] || {}, a = open.answers[k] || {};
+      if (it.type === 'gate') return !(v.pass === true && s.ok);
+      if (it.type === 'checks') return sortedIds(v.checks) !== sortedIds((a.checks || []).filter(function (c) { return it.options.some(function (o) { return o.id === c; }); }));
+      if (it.type === 'level') return !(s.below ? v.level === 'below' : v.level === s.choice && v.score === s.lo && s.lo === s.hi);
+      return v.choice !== (it.type === 'choice' ? a.choice : s.choice);
+    });
+    assert(!wrong.length, 'ข้อที่ยืนยันรวดเดียวต้องบันทึกค่าเดียวกับที่ผู้สมัครเลือก ข้อที่ไม่ตรง: ' + wrong.join(', '));
     assert(open.summary.complete && auto.auto.every(function (k) { return open.review.items[k]; }) && open.review.status !== 'done', 'ข้อที่เหลือต้องบันทึกเป็นคะแนนของกรรมการ ยังไม่ส่งผลจนกว่าจะยืนยัน');
     assert(text('#sc-total') === sumBefore && !/ยังขาด/.test(text('.sc-rv-tbl')), 'ยืนยันตามผู้สมัครแล้วคะแนนรวมต้องเท่าเดิม: ' + sumBefore + ' → ' + text('#sc-total'));
     click(modalBtn('1'));
@@ -2342,6 +2377,268 @@
     }
   });
 
+  /* ---------------- ปุ่มที่ข้ออื่นไม่ได้กด (KBS-190) ---------------- */
+  // วัดด้วยการดักทุกปุ่มระหว่างรันทั้งชุด 26 ธ.ค. 69 แล้วเก็บปุ่มที่ไม่เคยถูกกดมาไว้ที่นี่ · รันกลุ่มนี้กลุ่มเดียวได้: ?e2e=1&part=sweep
+  part('sweep');
+  function choose(sel, v) { var el = $(sel); assert(el, 'ไม่พบ ' + sel); el.value = v; assert(el.value === v, 'ไม่มีตัวเลือก ' + v + ' ใน ' + sel); el.dispatchEvent(new Event('change', { bubbles: true })); }
+  function tick(sel, on) { var el = $(sel); assert(el && !el.disabled, 'ติ๊กไม่ได้ ' + sel); if (el.checked !== on) el.click(); }
+  /** ค่าที่ใช้กรองได้จริง: ค่าของ get ที่มีจำนวนน้อยกว่าทั้งหมด */
+  function someOf(list, get) { var n = {}; list.forEach(function (x) { var v = get(x); if (v) n[v] = (n[v] || 0) + 1; }); return Object.keys(n).filter(function (k) { return n[k] < list.length; })[0]; }
+  async function printed(sel) {
+    var real = window.print, n = 0;
+    window.print = function () { n++; };
+    try { click(sel); await sleep(80); } finally { window.print = real; }
+    assert(n === 1, sel + ' ต้องเปิดหน้าต่างพิมพ์ 1 ครั้ง: ' + n);
+  }
+
+  test('ปุ่มที่เหลือ · เข้าระบบ เมนู และจัดการคำขอ: ขอรหัสใหม่ พับเมนู ข้ามไปเนื้อหา แสดงเพิ่ม และตัวกรอง (KBS-190)', async function () {
+    await dev('reviews-clear');
+    await dev('seed-reviews');
+    await askCode('admin@example.com');
+    click('#s-resend');
+    await waitFor(function () { return $('#s-resend') && !$('#s-resend').disabled && text('#s-login-msg'); }, 'ผลของการขอรหัสใหม่');
+    assert($('#s-code') && !/undefined|Error:/.test(text('#s-login-msg')), 'ขอรหัสใหม่แล้วอยู่หน้าใส่รหัส: ' + text('#s-login-msg'));
+    await login('admin@example.com');
+    await managePage();
+    var skip = $('a.s-skip');
+    assert(skip && skip.getAttribute('href') === '#main' && $('#main'), 'ลิงก์ข้ามไปเนื้อหาหลัก');
+    var col = $('#s-collapse');
+    if (col && col.offsetWidth) {
+      var was = col.getAttribute('aria-expanded');
+      col.click();
+      await waitFor(function () { return $('#s-collapse').getAttribute('aria-expanded') !== was; }, 'พับเมนู');
+      $('#s-collapse').click();
+      await waitFor(function () { return $('#s-collapse').getAttribute('aria-expanded') === was; }, 'ขยายเมนูกลับ');
+    }
+    var all = Review.A.data.apps, before = manageRows().length;
+    assert(all.length > before, 'ข้อมูลจำลองต้องเกิน 1 หน้า');
+    click('#m-more');
+    assert(manageRows().length === Math.min(all.length, before * 2), 'แสดงเพิ่ม: ' + before + ' → ' + manageRows().length + ' จาก ' + all.length);
+    var product = someOf(all, function (a) { return a.product; });
+    choose('#m-f-product', product);
+    await waitFor(function () { return manageRows().length === Math.min(100, all.filter(function (a) { return a.product === product; }).length); }, 'กรองประเภทผลิตภัณฑ์ ' + product);
+    click('#m-clear');
+    var rev = someOf(all, function (a) { return a.reviewer; });
+    choose('#m-f-reviewer', rev);
+    await waitFor(function () { return manageRows().length === Math.min(100, all.filter(function (a) { return a.reviewer === rev; }).length); }, 'กรองกรรมการ');
+    click('#m-clear');
+    // ลิงก์ Drive: ชี้โฟลเดอร์ของคำขอแถวนั้น เปิดแท็บใหม่ ไม่ส่งสิทธิ์หน้าเดิม
+    manageRows().forEach(function (r) {
+      var a = r.querySelector('a[href*="drive.google.com"]'), app = all.filter(function (x) { return x.id === rowId(r); })[0];
+      if (!app.folder) return assert(!a, 'ไม่มีโฟลเดอร์ ต้องไม่มีลิงก์ ' + app.id);
+      assert(a && a.href === 'https://drive.google.com/drive/folders/' + app.folder && a.target === '_blank' && /noopener/.test(a.rel), 'ลิงก์ Drive ของ ' + app.id + ': ' + (a && a.href));
+    });
+    noOverflow();
+  });
+
+  test('ปุ่มที่เหลือ · มอบหมายงาน: เลือกทั้งหมดที่ตรงตัวกรอง แสดงเพิ่ม และตัวกรอง (KBS-190)', async function () {
+    await assignPage();
+    var all = Review.A.data.apps;
+    choose('#r-f-status', 'all');
+    var before = assignRows().length;
+    if ($('#r-more')) { click('#r-more'); assert(assignRows().length > before, 'แสดงเพิ่ม'); }
+    var product = someOf(all, function (a) { return a.product; }), want = all.filter(function (a) { return a.product === product; });
+    choose('#r-f-product', product);
+    await waitFor(function () { return assignRows().length === Math.min(100, want.length); }, 'กรองประเภทผลิตภัณฑ์');
+    tick('#r-all', true);
+    var sel = function () { return Object.keys(Review.A.sel).sort().join(); };
+    assert(sel() === want.map(function (a) { return a.id; }).sort().join(), 'เลือกทั้งหมดต้องได้เฉพาะที่ตรงตัวกรอง ' + want.length + ' รายการ ได้ ' + Object.keys(Review.A.sel).length);
+    assert(text('.r-bar').indexOf(nf(want.length)) >= 0, 'แถบบอกจำนวนที่เลือก: ' + text('.r-bar'));
+    tick('#r-all', false);
+    assert(!sel(), 'เอาออกแล้วไม่เหลือที่เลือก');
+    choose('#r-f-product', 'all');
+    var rev = someOf(all, function (a) { return a.reviewer; });
+    choose('#r-f-reviewer', rev);
+    await waitFor(function () { return assignRows().length === Math.min(100, all.filter(function (a) { return a.reviewer === rev; }).length); }, 'กรองกรรมการ');
+    noOverflow();
+  });
+
+  test('ปุ่มที่เหลือ · ตรวจประวัติคดี: ค้นหา ตัวกรอง เลือกทั้งหมด ล้าง แสดงเพิ่ม โหลดใหม่ (KBS-190)', async function () {
+    await casesPage();
+    var all = Cases.C.data.apps, rows = function () { return $$('tr[data-id]'); }, before = rows().length;
+    if ($('#c-more')) { click('#c-more'); assert(rows().length > before, 'แสดงเพิ่ม'); }
+    var region = someOf(all, function (a) { return a.region; }), want = all.filter(function (a) { return String(a.region) === region; });
+    choose('#c-f-region', region);
+    await waitFor(function () { return rows().length === Math.min(100, want.length); }, 'กรองเขต');
+    tick('#c-all', true);
+    assert(Object.keys(Cases.C.sel).length === want.length, 'เลือกทั้งหมดตามตัวกรอง: ' + Object.keys(Cases.C.sel).length + '/' + want.length);
+    click('#c-clear');
+    assert(!Object.keys(Cases.C.sel).length && !$('#c-clear'), 'ล้างที่เลือกแล้วแถบหาย');
+    var prov = want[0].province;
+    choose('#c-f-province', prov);
+    await waitFor(function () { return rows().length === Math.min(100, all.filter(function (a) { return a.province === prov && String(a.region) === region; }).length); }, 'กรองจังหวัด');
+    var id = want[0].id;
+    type('#c-f-q', id.slice(-4));
+    await waitFor(function () { return rows().length && rows().every(function (r) { return r.getAttribute('data-id').indexOf(id.slice(-4)) >= 0 || r.innerText.indexOf(id.slice(-4)) >= 0; }); }, 'ค้นหาเลขคำขอ');
+    click('#c-reload');
+    await waitFor(function () { return $('#c-reload') && !$('#c-reload').disabled && Cases.C.data; }, 'โหลดใหม่', 12000);
+    noOverflow();
+  });
+
+  test('ปุ่มที่เหลือ · หน้าให้คะแนน: ข้อถัดไป/ก่อนหน้า ไฟล์ถัดไป/ก่อนหน้า ดาวน์โหลด เลือกคะแนนในช่วง และเหตุผลแก้ความเห็น (KBS-190)', async function () {
+    await login('reviewer@example.com');
+    await waitFor(function () { return Staff.S.view === 'mywork' && !Review.W.loading && Review.W.data; }, 'งานของฉัน', 12000);
+    // ตัวกรองประเภทใน "งานของฉัน"
+    var items = Review.W.data.items, award = someOf(items, function (a) { return a.award; });
+    if (award) {
+      click('[data-waward="' + award + '"]');
+      await waitFor(function () { return $$('.r-item').length === items.concat(Review.W.data.others).filter(function (a) { return a.award === award; }).length; }, 'กรองประเภท ' + award);
+      click($$('[data-waward]').filter(function (b) { return /ทั้งหมด/.test(b.textContent); })[0]);
+    }
+    // ประเภท B: ประเภทเดียวที่มีข้อแบบเลือกระดับแล้วเลือกคะแนนในช่วง
+    var mine = items.filter(function (a) { return a.award === 'B' && (a.status === 'todo' || a.status === 'doing'); })[0];
+    assert(mine, 'ข้อมูลจำลองต้องมีงานประเภท B ที่ยังให้คะแนนได้');
+    click($$('[data-open]').filter(function (b) { return b.getAttribute('data-open') === mine.id; })[0]);
+    await scoreReady();
+    Score.goItem(0);
+    await waitFor(function () { return $('#sc-next'); }, 'ข้อแรก');
+    assert($('#sc-prev').disabled, 'ข้อแรกย้อนกลับไม่ได้');
+    click('#sc-next');
+    await waitFor(function () { return Score.P().idx === 1; }, 'ข้อถัดไป');
+    click('#sc-prev');
+    await waitFor(function () { return Score.P().idx === 0; }, 'ข้อก่อนหน้า');
+    // ข้อที่มีหลายไฟล์
+    var d = scoreOpen().data, multi = Score.flat().findIndex(function (x) { return x.it.id && (x.it.files || []).reduce(function (n, f) { return n + (d.files[f.key] || []).length; }, 0) > 1; });
+    assert(multi >= 0, 'ต้องมีข้อที่มีหลายไฟล์');
+    {
+      Score.goItem(multi);
+      await waitFor(function () { return $('#sc-fnext') && !$('#sc-fnext').disabled; }, 'ปุ่มไฟล์ถัดไป', 12000);
+      var at = function () { return /ไฟล์ (\d+) จาก/.exec(text('.sc-pv-t'))[1]; };
+      assert(at() === '1' && $('#sc-fprev').disabled, 'เริ่มที่ไฟล์แรก');
+      click('#sc-fnext');
+      await waitFor(function () { return at() === '2'; }, 'ไฟล์ที่ 2', 12000);
+      click('#sc-fprev');
+      await waitFor(function () { return at() === '1'; }, 'กลับไฟล์แรก', 12000);
+    }
+    // เปิดในแท็บใหม่ และดาวน์โหลด
+    var tab = await waitFor(function () { return $$('.sc-pv-act a[target="_blank"]')[0]; }, 'ลิงก์เปิดในแท็บใหม่', 15000);
+    assert(/^blob:/.test(tab.href) && /noopener/.test(tab.rel), 'เปิดในแท็บใหม่ใช้ไฟล์ที่ตรวจสิทธิ์แล้ว ไม่ใช่ลิงก์ Drive: ' + tab.href);
+    var got = '', real = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () { if (this.download) got = this.download + '|' + this.href; else real.call(this); };
+    try { click('[data-dl]'); await waitFor(function () { return got; }, 'ดาวน์โหลดไฟล์', 12000); } finally { HTMLAnchorElement.prototype.click = real; }
+    assert(/\.\w+\|blob:/.test(got), 'ดาวน์โหลดต้องมีชื่อไฟล์พร้อมนามสกุล: ' + got);
+    // เลือกคะแนนในช่วงของระดับ
+    var lv = Score.flat().findIndex(function (x) { return x.it.type === 'level' && x.it.levels.some(function (l) { return l.hi > l.lo; }); });
+    assert(lv >= 0, 'ประเภท B ต้องมีข้อที่ให้คะแนนเป็นช่วง');
+    {
+      Score.goItem(lv);
+      await waitFor(function () { return $('#sc-score'); }, 'ข้อระดับ');
+      var it = Score.flat()[lv].it, wide = it.levels.filter(function (l) { return l.hi > l.lo; })[0];
+      click('[data-f="sc-' + it.id + ':' + wide.id + '"]');
+      await waitFor(function () { return $$('[data-pt]').length === wide.hi - wide.lo + 1; }, 'ช่องคะแนนในช่วง ' + wide.lo + '–' + wide.hi);
+      click($$('[data-pt]').filter(function (r) { return Number(r.value) === wide.lo; })[0]);
+      await savedOk();
+      await waitFor(function () { return (scoreOpen().data.review.items[it.id] || {}).score === wide.lo; }, 'บันทึกคะแนนที่เลือก', 12000);
+    }
+    // ไปหน้าตรวจทานจากปุ่มในหน้า แล้วกลับด้วยเส้นทางด้านบน
+    var gate = Score.flat().findIndex(function (x) { return x.it.type === 'gate' && !x.it.adminCheck; }), gid = Score.flat()[gate].it.id;
+    Score.goItem(gate);
+    await waitFor(function () { return $('[data-f="sc-' + gid + ':fail"]'); }, 'ข้อคุณสมบัติ');
+    click('[data-f="sc-' + gid + ':fail"]');
+    await waitFor(function () { return $('[data-goreview]'); }, 'ไม่ผ่านคุณสมบัติแล้วมีปุ่มไปตรวจทาน');
+    click('[data-goreview]');
+    await waitFor(function () { return Score.P().idx === -1 && $('#sc-comment'); }, 'หน้าตรวจทาน');
+    // ไม่ผ่านต้องมีเหตุผลจึงบันทึก ออกจากหน้าตอนนี้ระบบจะถามก่อน → เลือกผ่านกลับแล้วค่อยออก
+    Score.goItem(gate);
+    await waitFor(function () { return $('[data-f="sc-' + gid + ':pass"]'); }, 'กลับข้อคุณสมบัติ');
+    click('[data-f="sc-' + gid + ':pass"]');
+    await waitFor(function () { return !$('[data-goreview]'); }, 'ผ่านแล้วปุ่มหาย');
+    await savedOk();
+    click('#s-parent');
+    await waitFor(function () { return Staff.S.view === 'mywork'; }, 'กลับงานของฉันจากเส้นทางด้านบน', 12000);
+  });
+
+  test('ปุ่มที่เหลือ · ผู้ดูแลแก้ความเห็นรวมต้องมีเหตุผล · ติดตาม สถิติ พิมพ์ (KBS-190)', async function () {
+    await login('admin@example.com');
+    await managePage();
+    var done = Review.A.data.apps.filter(function (a) { return a.status === 'done'; })[0];
+    assert(done, 'ข้อมูลจำลองต้องมีคำขอที่ส่งผลแล้ว');
+    type('#m-f-q', done.id);
+    await waitFor(function () { return manageRow(done.id) && manageRows().length === 1; }, 'ค้นหาคำขอ');
+    click(manageRow(done.id).querySelector('[data-score]'));
+    await scoreReady();
+    click('[data-sec="review"]');
+    await waitFor(function () { return $('#sc-comment'); }, 'ช่องความเห็นรวม');
+    var old = scoreOpen().data.review.comment;
+    type('#sc-comment', 'ความเห็นที่ผู้ดูแลแก้');
+    await waitFor(function () { return $('#sc-creason'); }, 'ช่องเหตุผล');
+    await sleep(1600);
+    assert((await server('apiReviewOpen', Staff.S.token, done.id)).review.comment === old, 'ยังไม่ใส่เหตุผล ต้องไม่บันทึก');
+    type('#sc-creason', 'แก้คำผิด');
+    for (var n = 0; n < 40 && (await server('apiReviewOpen', Staff.S.token, done.id)).review.comment !== 'ความเห็นที่ผู้ดูแลแก้'; n++) await sleep(250);
+    assert((await server('apiReviewOpen', Staff.S.token, done.id)).review.comment === 'ความเห็นที่ผู้ดูแลแก้', 'ใส่เหตุผลแล้วต้องบันทึก');
+    click('#sc-back');
+    await manageReady();
+
+    click('[data-nav="progress"]');
+    await waitFor(function () { return $('#p-print') && $('#p-f-product'); }, 'หน้าติดตาม', 15000);
+    await printed('#p-print');
+    var opt = $$('#p-f-product option').filter(function (o) { return o.value !== 'all'; })[0].value;
+    choose('#p-f-product', opt);
+    await sleep(200);
+    assert($('#p-f-product').value === opt && !cardErrors().length, 'กรองประเภทผลิตภัณฑ์แล้วไม่พัง');
+    noOverflow();
+    click('[data-nav="stats"]');
+    await waitFor(function () { return $('#t-print') && $('.t-tbl'); }, 'หน้าสถิติ', 15000);
+    await printed('#t-print');
+  });
+
+  test('ปุ่มที่เหลือ · โหมดนำเสนอ: ปุ่มถัดไป ก่อนหน้า ข้ามข้อ เต็มจอ สารบัญ ดูภาพทั้งหมด ยกเลิกปรับคะแนน และออก (KBS-190)', async function () {
+    await presentPage();
+    var apps = Present.P.data.apps, pass = apps.filter(function (a) { return a.result === 'pass'; }).length;
+    click('#pr-pass');
+    assert(text('#pr-count') === nf(pass) && $$('[data-pick]:checked').length === pass, 'เฉพาะที่ผ่านเกณฑ์ ' + pass + ' ราย: ' + text('#pr-count'));
+    click('#pr-reload');
+    await waitFor(function () { return $('#pr-reload') && !$('#pr-reload').disabled && Present.P.data; }, 'โหลดรายชื่อใหม่', 15000);
+    if (!$$('[data-pick]:checked').length) click('#pr-top');
+    if (!$$('[data-pick]:checked').length) click('[data-pick]');
+    click('#pr-start');
+    var ready = function () { var D = Present.P.deck; return D && !D.loading && !$('#pr-slide [aria-busy]'); };
+    await waitFor(function () { return ready() && $('.pr-toc [data-jump]'); }, 'หน้าแรกพร้อมสารบัญ', 20000);
+    var pos = function () { return text('#pr-pos'); }, first = pos();
+    assert($('#pr-prev').disabled, 'หน้าแรกย้อนกลับไม่ได้');
+    click('.pr-toc [data-jump]');
+    await waitFor(function () { return ready() && $('.pr-sum'); }, 'สารบัญพาไปรายนั้น', 20000);
+    click('#pr-prev');
+    await waitFor(function () { return ready() && pos() === first; }, 'ปุ่มก่อนหน้า', 20000);
+    click('#pr-next');
+    await waitFor(function () { return ready() && $('.pr-sum'); }, 'ปุ่มถัดไป', 20000);
+    if ($('[data-photos]')) {
+      click('[data-photos]');
+      await waitFor(function () { return $('#pr-view') && !$('#pr-view').hidden; }, 'ดูภาพทั้งหมด', 12000);
+      presentKey('Escape');
+      await waitFor(function () { return $('#pr-view').hidden; }, 'ปิดกรอบภาพ');
+    }
+    click('#pr-skip');
+    await waitFor(function () { return ready() && !$('.pr-sum'); }, 'ปุ่มข้ามไปข้อถัดไป', 20000);
+    for (var i = 0; i < 6 && !$('.pr-panel'); i++) { click('#pr-skip'); await waitFor(ready, 'ข้ามข้อ', 20000); }
+    // ปรับคะแนนแล้วยกเลิก: ไม่บันทึก
+    var edit = await waitFor(function () { return $('#pr-edit') || $('.pr-panel button'); }, 'ปุ่มปรับคะแนน');
+    edit.click();
+    await waitFor(function () { return $('#pr-cancel'); }, 'ฟอร์มปรับคะแนน');
+    click('#pr-cancel');
+    await waitFor(function () { return !$('#pr-cancel'); }, 'ยกเลิกแล้วฟอร์มปิด');
+    if ($('#pr-fs')) { click('#pr-fs'); await sleep(250); assert($('#pr-deck'), 'กดเต็มจอแล้วสไลด์ยังอยู่'); }
+    click('#pr-exit');
+    await waitFor(function () { return !$('#pr-deck'); }, 'ปุ่มออก');
+    assert(!$('#app').inert, 'ออกแล้วหน้าหลักกดได้');
+  });
+
+  test('ปุ่มที่เหลือ · งานรอแบ่งในเขต: เลือกทั้งหมด และล้างที่เลือก (KBS-190)', async function () {
+    await dev('clear-otp'); // เพดานต่อชั่วโมงเต็มแล้วเมื่อรันทั้งชุด
+    try {
+      await areaOn();
+      click('#r-reload');
+      await waitFor(function () { return !$('#r-reload').disabled; }, 'มอบหมายตามเขต', 12000);
+      await login(MATE);
+      await waitFor(function () { return Review.W.data && !Review.W.loading && poolRows().length; }, 'รายการรอแบ่ง', 12000);
+      tick('#w-all', true);
+      assert(Object.keys(Review.W.sel).length === Review.W.data.region.pool.length, 'เลือกทั้งหมด');
+      click('#w-clear');
+      assert(!Object.keys(Review.W.sel).length && !$('.r-bar'), 'ล้างที่เลือก');
+    } finally { await areaOff(); }
+  });
+
   part('session');
   test('ผู้บริหารดู Dashboard ได้', async function () {
     await login('viewer@example.com');
@@ -2350,9 +2647,11 @@
     assert(!/จัดการคำขอ|มอบหมายงาน|งานของฉัน/.test(text('.s-nav')), 'ผู้บริหารดูได้อย่างเดียว: ' + text('.s-nav'));
   });
 
-  test('กรรมการเห็นเฉพาะ "งานของฉัน" และเรียกข้อมูลการรับสมัครตรง ๆ ไม่ได้', async function () {
+  test('กรรมการเห็นเมนู "งานของฉัน" กับ "ความคืบหน้าของฉัน" เท่านั้น และเรียกข้อมูลการรับสมัครตรง ๆ ไม่ได้', async function () {
     await login('reviewer@example.com');
     await waitFor(function () { return /งานของฉัน/.test(text('#main h1')); }, 'หน้างานของฉัน');
+    var navIds = $$('.s-nav [data-nav]').map(function (b) { return b.getAttribute('data-nav'); });
+    assert(navIds.join() === 'mywork,progress', 'เมนูของกรรมการต้องมี 2 รายการตามลำดับ: ' + navIds.join());
     assert(!/การรับสมัคร|จัดการคำขอ|มอบหมายงาน/.test(text('.s-nav')), 'กรรมการต้องไม่เห็นเมนูของผู้ดูแล: ' + text('.s-nav'));
     Staff.go('manage');
     assert(/งานของฉัน/.test(text('#main h1')), 'เปิดหน้าจัดการคำขอผ่าน URL/โค้ดไม่ได้');

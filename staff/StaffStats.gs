@@ -47,7 +47,7 @@ function itemStats_(forAdmin) {
     rows.push(row);
     if (!done && !forAdmin) return;
     try {
-      var items = done ? readJson_(rec.obj.items) : {};
+      var items = done ? reviewItemsOf_(rec.obj) : {}; // เซลล์ว่าง = ส่งผลโดยไม่มีคะแนนรายข้อ ไม่ใช่ข้อมูลเสีย (KBS-180)
       if (!ok || !items || typeof items !== 'object' || Array.isArray(items)) throw new Error('ข้อมูล JSON เสีย');
       if (done) items = caseMerge_(award, items, cases[id]);
       if (filesBy === null) filesBy = intakeFiles_();

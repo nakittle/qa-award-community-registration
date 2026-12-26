@@ -99,10 +99,12 @@ function reviewItemScore_(item, v, productType) {
 /**
  * คะแนนรวมล่าสุดของคำขอ (KBS-171) → {lo, hi}: ข้อที่กรรมการให้แล้วใช้คะแนนนั้น
  * ข้อที่ยังไม่ยืนยันนับตามที่ผู้สมัครประเมินตนเอง (เป็นช่วงได้) — สูตรเดียวกับ itemRange ใน s_score.html
- * self() → คะแนนประเมินตนเองรายข้อ (reviewSelf_) เรียกเมื่อมีข้อที่ยังไม่ให้คะแนนเท่านั้น
+ * items รวมผลตรวจประวัติคดีแล้ว (caseMerge_) · ข้อประวัติคดีที่ผู้ดูแลยังไม่บันทึกก็นับตามผู้สมัครไปก่อน (KBS-179)
+ * done = ส่งผลแล้ว: ถ้าไม่ผ่านคุณสมบัติ ข้อที่ไม่ได้ให้คะแนนนับ 0 ตรงกับคะแนนที่ระบบบันทึก (reviewZeroRest_)
+ * self() → คะแนนประเมินตนเองรายข้อ (reviewSelf_) เรียกเมื่อมีข้อที่ต้องนับตามผู้สมัครเท่านั้น
  */
-function reviewShownTotal_(award, items, productType, self) {
-  var lo = 0, hi = 0, mine = null;
+function reviewShownTotal_(award, items, productType, self, done) {
+  var lo = 0, hi = 0, mine = null, zero = reviewZeroRest_(award, items, done);
   award.sections.forEach(function (s) {
     s.items.forEach(function (it) {
       if (it.type === 'gate') return;
@@ -112,6 +114,7 @@ function reviewShownTotal_(award, items, productType, self) {
         lo += sc; hi += sc;
         return;
       }
+      if (zero) return;
       mine = mine || self();
       var m = mine[it.id] || {};
       lo += Number(m.lo) || 0;
@@ -121,22 +124,55 @@ function reviewShownTotal_(award, items, productType, self) {
   return { lo: round1_(lo), hi: round1_(hi) };
 }
 
+/** ส่งผลแล้วและมีข้อคุณสมบัติที่ไม่ผ่าน: กรรมการข้ามข้อที่เหลือได้ ข้อเหล่านั้นจึงเป็น 0 ไม่ใช่คะแนนของผู้สมัคร (KBS-179) — กติกาเดียวกับ itemRange ใน s_score.html */
+function reviewZeroRest_(award, items, done) {
+  return !!done && award.sections.some(function (s) {
+    return s.items.some(function (it) { return it.type === 'gate' && items[it.id] && items[it.id].pass === false; });
+  });
+}
+
 /**
- * คะแนนรวมที่แสดงใน "งานของฉัน" (KBS-171): a = คำขอจาก submittedApps_ · o = แถวการให้คะแนน
- * ยังไม่ให้คะแนนข้อใด = ที่ผู้สมัครประเมิน (คอลัมน์ในแท็บใบสมัคร ไม่ต้องอ่าน JSON)
- * ให้ครบแล้วคิดจากคะแนนรายข้อ · ให้แล้วบางข้อจึงอ่าน JSON ของใบนั้น 1 ใบ · อ่านไม่ออก = null ไม่เดา
+ * ตัวอ่านใบสมัครสำหรับคิดคะแนนในรายการ: อ่านแท็บใบสมัครครั้งเดียวเมื่อมีใบแรกที่ต้องใช้ แล้วใช้ซ้ำทั้งคำสั่ง (KBS-179)
+ * → function (id) → {json, submittedAt} หรือ null
  */
-function reviewListScore_(a, o) {
+function appDataLoader_() {
+  var map = null;
+  return function (id) {
+    if (!map) {
+      map = bag_();
+      var sh = sheet_(SHEET_APPS), last = sh.getLastRow();
+      if (last >= 2) sh.getRange(2, 1, last - 1, APP_COLS.length).getValues().forEach(function (r) {
+        var o = rowToObj_(APP_COLS, r);
+        if (o.id) map[String(o.id)] = { json: o.json, submittedAt: o.submittedAt };
+      });
+    }
+    return map[id] || null;
+  };
+}
+
+/**
+ * คะแนนรวมที่แสดงใน "งานของฉัน" (KBS-171): a = คำขอจาก submittedApps_ · o = แถวการให้คะแนน (ไม่มี = ยังไม่มีใครถือ)
+ * kase = ผลตรวจประวัติคดีของคำขอ (แถวจาก caseRows_): ผู้ดูแลบันทึกแล้วใช้ผลนั้น ไม่ใช่คำตอบของผู้สมัคร (KBS-179)
+ * load = appDataLoader_() ใช้ร่วมกันทั้งรายการ
+ * ยังไม่มีข้อคะแนนที่มีค่า = ที่ผู้สมัครประเมิน (คอลัมน์ในแท็บใบสมัคร ไม่ต้องอ่าน JSON)
+ * ให้ครบแล้วคิดจากคะแนนรายข้อ · ให้แล้วบางข้อจึงอ่าน JSON ของใบนั้น · อ่านไม่ออก = null ไม่เดา
+ */
+function reviewListScore_(a, o, kase, load) {
   var raw = o ? String(cellValue_(o.items) || '').trim() : '';
-  if (!raw) return a.self;
-  var items = readJson_(raw), award = QA_AWARDS[awardIdOf_(a.award)];
+  var hasCase = !!(kase && kase.key);
+  if (!raw && !hasCase) return a.self;
+  var items = raw ? readJson_(raw) : {}, award = QA_AWARDS[awardIdOf_(a.award)];
   if (!items || typeof items !== 'object' || Array.isArray(items) || !award) return null;
+  items = caseMerge_(award, items, kase);
+  var done = !!o && o.statusKey === 'done';
+  var scored = award.sections.some(function (s) { return s.items.some(function (it) { return it.type !== 'gate' && items[it.id]; }); });
+  if (!scored && !reviewZeroRest_(award, items, done)) return a.self; // มีแต่ข้อคุณสมบัติ: คะแนนยังเท่าที่ผู้สมัครประเมิน
   try {
     return reviewShownTotal_(award, items, a.product, function () {
-      var found = findApp_(a.id), data = found && readJson_(found.obj.json);
+      var found = (load || appDataLoader_())(a.id), data = found && readJson_(found.json);
       if (!data || typeof data !== 'object') throw new Error('อ่านใบสมัครไม่ได้');
-      return reviewSelf_(award, data, {}, found.obj.submittedAt); // ข้อคุณสมบัติไม่มีคะแนน จึงไม่ต้องอ่านแท็บไฟล์แนบ
-    });
+      return reviewSelf_(award, data, {}, found.submittedAt); // ข้อคุณสมบัติไม่มีคะแนน จึงไม่ต้องอ่านแท็บไฟล์แนบ
+    }, done);
   } catch (e) {
     console.warn('list score ' + a.id + ': ' + e);
     return null;
@@ -289,7 +325,7 @@ function reviewCanEdit_(me, status) {
 
 /**
  * ตรวจสิทธิ์ + อ่านคำขอ → {staff, me, id, tabs, rec, app, data, award, productType, kase (ผลตรวจประวัติคดี)}
- * กรรมการ: เฉพาะคำขอที่ได้รับมอบหมาย · ผู้ดูแล: ทุกคำขอที่มอบหมายแล้ว
+ * กรรมการ: เฉพาะคำขอที่ได้รับมอบหมายและยังไม่ขอถอนตัว · ผู้ดูแล: ทุกคำขอที่มอบหมายแล้ว
  * staff = ผู้เรียกตามรายชื่อเจ้าหน้าที่ · me = คนเดียวกันในบทบาทที่ใช้กับคำขอนี้ (reviewActing_)
  */
 function reviewAccess_(token, appId, roles) {
@@ -300,6 +336,8 @@ function reviewAccess_(token, appId, roles) {
   var rec = reviewRows_(tabs.reviews).byId[id];
   if (!rec || !rec.obj.reviewer) throw new Error('คำขอ ' + id + ' ยังไม่ได้มอบหมายให้กรรมการ');
   if (staff.role === 'reviewer' && rec.obj.reviewer !== staff.email) throw new Error('คำขอ ' + id + ' ไม่ได้รับมอบหมายให้คุณ');
+  // ขอถอนตัวเพราะมีส่วนได้เสียแล้ว: เปิดดูคำตอบ ไฟล์ และคะแนนไม่ได้อีก จนกว่าผู้ดูแลจะมอบหมายคืน (KBS-179)
+  if (staff.role === 'reviewer' && rec.obj.statusKey === 'withdraw') throw new Error('คุณขอถอนตัวจากคำขอ ' + id + ' แล้ว เปิดดูไม่ได้');
   var found = findApp_(id);
   if (!found || found.obj.status !== STATUS_SUBMITTED) throw new Error('ไม่พบคำขอ ' + id + ' ที่ส่งแล้ว');
   var award = intakeAward_(found.obj);
@@ -310,6 +348,46 @@ function reviewAccess_(token, appId, roles) {
   var ap = data.applicant && typeof data.applicant === 'object' ? data.applicant : {};
   return { staff: staff, me: reviewActing_(staff, rec.obj), id: id, tabs: tabs, rec: rec, app: found.obj, data: data, applicant: ap, award: award, productType: ap.productType,
     kase: caseRows_()[id] };
+}
+
+/**
+ * รหัสของข้อมูลที่หน้าให้คะแนนเห็นตอนโหลด (KBS-180): "<ผลตรวจประวัติคดี>.<ใบสมัคร>" — สองอย่างนี้เปลี่ยนได้โดยแถวการให้คะแนนไม่เปลี่ยน
+ * ผู้ดูแลบันทึกผลตรวจใหม่ หรือผู้สมัครแก้แล้วส่งใหม่หลังผู้ดูแลเปิดให้แก้ไข → รหัสเปลี่ยน หน้าจอที่เปิดค้างไว้ต้องโหลดใหม่
+ */
+function reviewSeen_(ax) {
+  var k = ax.kase && ax.kase.key ? ax.kase.key + '|' + ax.kase.at + '|' + ax.kase.note : '';
+  return sha256_('case:' + k).slice(0, 12) + '.' + sha256_('app:' + String(ax.app.json || '')).slice(0, 12);
+}
+
+/**
+ * เรียกหลัง reviewFresh_ (ax.kase เป็นค่าล่าสุดแล้ว): seen = รหัสที่หน้าเว็บถือไว้ · ไม่ส่งมา (หน้าจอรุ่นก่อน หรือโหมดนำเสนอ) = ไม่ตรวจ
+ * ใบสมัครเปลี่ยน = หยุดทุกการเขียน (คะแนนที่จะบันทึกมาจากคำตอบเก่า) · ผลตรวจคดีเปลี่ยน = หยุดเฉพาะตอนส่งผล (withCase) เพราะผลรวมที่กรรมการยืนยันไม่ตรงแล้ว
+ */
+function reviewSeenCheck_(ax, seen, withCase) {
+  var parts = typeof seen === 'string' ? seen.split('.') : [];
+  if (parts.length !== 2) return;
+  var now = reviewSeen_(ax).split('.');
+  if (parts[1] !== now[1]) throw new Error('ผู้สมัครแก้ไขและส่งใบสมัครใหม่แล้ว' + MSG_REVIEW_STALE);
+  if (withCase && parts[0] !== now[0]) throw new Error('ผู้ดูแลบันทึกผลตรวจประวัติคดีใหม่ คะแนนรวมและผลเปลี่ยนแล้ว' + MSG_REVIEW_STALE);
+}
+
+/**
+ * ค่าที่กรรมการบันทึกตรงกับที่ผู้สมัครเลือกจริงไหม (KBS-180) — ใช้ตัดสินว่าลงประวัติ "ยืนยันตามผู้สมัคร" ได้
+ * item = ข้อในเกณฑ์ · v = ค่าที่จะเก็บ · s = ผลประเมินตนเองของข้อ (reviewSelf_) · ans = คำตอบของผู้สมัครในข้อนั้น
+ * ข้อคุณสมบัติ: ผ่าน และเอกสารของผู้สมัครครบ · คะแนนเป็นช่วง ไม่ได้ตอบ หรือเข้าข่ายตัดสิทธิ์ = ไม่ใช่ (กรรมการต้องเลือกเอง)
+ */
+function reviewSameAsSelf_(item, v, s, ans) {
+  if (!v || !s) return false;
+  if (item.type === 'gate') return v.pass === true && !!s.ok;
+  if (!s.answered || s.disqualify) return false;
+  if (item.type === 'choice' || item.type === 'calc') return !!s.choice && v.choice === s.choice;
+  if (item.type === 'level') return s.below ? v.level === 'below' : v.level === s.choice && s.lo === s.hi && Number(v.score) === s.lo;
+  if (item.type === 'checks') {
+    var mine = (ans && Array.isArray(ans.checks) ? ans.checks : []).filter(function (c) { return !!reviewOption_(item, c); }).slice().sort();
+    var got = (v.checks || []).slice().sort();
+    return mine.length === got.length && mine.every(function (c, i) { return c === got[i]; });
+  }
+  return false;
 }
 
 /** อ่านแถวล่าสุดภายใน lock แล้วตรวจ updatedAt ที่หน้าเว็บถือไว้ · ปรับ ax.me ตามแถวล่าสุด */
@@ -402,7 +480,7 @@ function reviewFilesMap_(appId, since) {
 
 /* ---------------- API ---------------- */
 
-/** เปิดคำขอเพื่อให้คะแนน: คำตอบผู้สมัคร ไฟล์ต่อช่อง คะแนนประเมินตนเองรายข้อ และคะแนนกรรมการ · app.self = คะแนนรวมที่ผู้สมัครประเมินตนเอง {lo, hi} จากแท็บใบสมัคร ค่าเดียวกับในงานของฉัน (KBS-169) */
+/** เปิดคำขอเพื่อให้คะแนน: คำตอบผู้สมัคร ไฟล์ต่อช่อง คะแนนประเมินตนเองรายข้อ และคะแนนกรรมการ · seen = รหัสของข้อมูลที่เห็น ส่งกลับมาตอนบันทึกและส่งผล (reviewSeen_ — KBS-180) · app.self = คะแนนรวมที่ผู้สมัครประเมินตนเอง {lo, hi} จากแท็บใบสมัคร · งานของฉันแสดงค่านี้จนกว่าจะมีคะแนนของกรรมการหรือผลตรวจประวัติคดี (KBS-169, KBS-171, KBS-179) */
 function apiReviewOpen(token, appId) {
   var ax = reviewAccess_(token, appId);
   var ap = {};
@@ -423,6 +501,7 @@ function apiReviewOpen(token, appId) {
     review: st.review, summary: st.summary, canEdit: st.canEdit, role: st.role,
     thresholds: thresholds, noteBelowSelf: reviewNoteBelowSelfOn_(),
     criteria: reviewCriteria_(ax.award), origItems: reviewOrigItems_(ax.tabs.log, ax.id, ax.rec.obj, st.review.adminItems),
+    seen: reviewSeen_(ax),
     due: reviewDue_(), fileMaxMb: REVIEW_FILE_MAX_BYTES / 1024 / 1024,
     docReqs: docReqPublic_(docRows, ax.staff), docReqDays: docReqDefaultDays_(), docReqLast: docRequestLast_(), today: docReqToday_()
   };
@@ -505,9 +584,11 @@ function reviewFileOut_(ax, fileId) {
 /**
  * บันทึกคะแนน (ร่างอัตโนมัติ) — patch: {items: {id: ค่า | null}, comment?, reasons?: {id|'comment': เหตุผล}, asSelf?}
  * ผู้ดูแลแก้: ทุกข้อที่เปลี่ยนต้องมี reasons[id] → เก็บค่าเดิม/ค่าใหม่ในประวัติ
- * asSelf = true: กรรมการกดส่งแล้วตอบว่ายืนยันข้อที่เหลือตามผู้สมัคร (KBS-171) → เก็บเป็นคะแนนกรรมการตามปกติ และลงประวัติว่ายืนยันข้อใด
+ * asSelf = [เลขข้อ]: ข้อที่กรรมการกดส่งแล้วตอบว่ายืนยันตามผู้สมัคร (KBS-171) → เก็บเป็นคะแนนกรรมการตามปกติ และลงประวัติว่ายืนยันข้อใด
+ *          ลงเฉพาะข้อที่ค่าที่บันทึกตรงกับที่ผู้สมัครเลือกจริง (reviewSameAsSelf_ — KBS-180) · true (หน้าจอรุ่นก่อน) = ตรวจทุกข้อใน patch
+ * seen = รหัสจาก apiReviewOpen: ผู้สมัครแก้แล้วส่งใหม่หลังหน้านี้โหลด → ไม่บันทึก (reviewSeenCheck_ — KBS-180)
  */
-function apiReviewSave(token, appId, patch, base) {
+function apiReviewSave(token, appId, patch, base, seen) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) || (patch.items !== undefined && (!patch.items || typeof patch.items !== 'object' || Array.isArray(patch.items)))) {
     throw new Error('ข้อมูลไม่ถูกต้อง');
   }
@@ -527,6 +608,7 @@ function apiReviewSave(token, appId, patch, base) {
 
   return withLock_(function () {
     var rec = reviewFresh_(ax, base);
+    reviewSeenCheck_(ax, seen, false);
     var o = rec.obj, st = o.statusKey, isAdmin = ax.me.role === 'admin';
     if (!isAdmin && st === 'done') throw new Error('ส่งผลคะแนนแล้ว แก้ไม่ได้ (ให้ผู้ดูแลปลดล็อก)');
     if (st === 'withdraw') throw new Error(isAdmin ? 'กรรมการขอถอนตัวแล้ว กรุณามอบหมายกรรมการใหม่ก่อน' : 'คุณขอถอนตัวจากคำขอนี้แล้ว แก้ไม่ได้');
@@ -574,7 +656,11 @@ function apiReviewSave(token, appId, patch, base) {
         adminItems.splice(i, 1);
       });
       o.adminItems = adminItems.join(', ');
-      var confirmed = patch.asSelf === true ? changes.filter(function (c) { return c.id !== 'comment'; }).map(function (c) { return c.id; }) : [];
+      var asked = patch.asSelf === true ? null : Array.isArray(patch.asSelf) ? patch.asSelf.map(String) : [];
+      var answers = ax.data.answers && typeof ax.data.answers === 'object' ? ax.data.answers : {};
+      var confirmed = changes.filter(function (c) {
+        return c.id !== 'comment' && c.rescored && (asked === null || asked.indexOf(c.id) >= 0) && reviewSameAsSelf_(map[c.id], clean[c.id], self[c.id], answers[c.id]);
+      }).map(function (c) { return c.id; });
       if (confirmed.length) reviewLog_(ax.tabs.log, ax.me, ax.id, REVIEW_AS_SELF, '', confirmed.join(', '), '');
     }
     if (!isAdmin && st === 'todo' && changes.length) { o.status = REVIEW_STATUS.doing; o.startedAt = now; }
@@ -584,13 +670,14 @@ function apiReviewSave(token, appId, patch, base) {
   });
 }
 
-/** ส่งผลคะแนน: ต้องครบทุกข้อ (หรือไม่ผ่านคุณสมบัติ) → ล็อก */
-function apiReviewSubmit(token, appId, base) {
+/** ส่งผลคะแนน: ต้องครบทุกข้อ (หรือไม่ผ่านคุณสมบัติ) → ล็อก · seen = รหัสจาก apiReviewOpen: ผลตรวจประวัติคดีหรือใบสมัครเปลี่ยนหลังหน้านี้โหลด → ไม่ส่ง (KBS-180) */
+function apiReviewSubmit(token, appId, base, seen) {
   var ax = reviewAccess_(token, appId);
   var map = reviewItemMap_(ax.award);
   var self = reviewSelf_(ax.award, ax.data, reviewFilesMap_(ax.id), ax.app.submittedAt);
   return withLock_(function () {
     var rec = reviewFresh_(ax, base);
+    reviewSeenCheck_(ax, seen, true);
     var o = rec.obj, st = o.statusKey;
     if (st === 'done') throw new Error('ส่งผลคะแนนแล้ว');
     if (st === 'withdraw') throw new Error('ขอถอนตัวแล้ว ส่งผลไม่ได้');
@@ -667,10 +754,9 @@ function apiReviewWithdraw(token, appId, reason, base) {
   return out;
 }
 
-/** บรรทัดบอกวิธีเข้าระบบในอีเมลถึงเจ้าหน้าที่: เมนูที่ต้องเปิด + ลิงก์ (ถ้าตั้ง staffUrl ไว้) */
+/** บรรทัดบอกวิธีเข้าระบบในอีเมลถึงเจ้าหน้าที่ — ข้อความและตัวตรวจลิงก์อยู่ที่ staffOpenLine_ ใน Config.gs (ไฟล์ร่วม, KBS-177) */
 function reviewMailOpen_(menu) {
-  var url = String(getSetting_('staffUrl', '') || '').trim();
-  return 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้ แล้วเปิดเมนู "' + menu + '"' + (/^https:\/\//.test(url) ? '\n' + url : '');
+  return staffOpenLine_(menu);
 }
 
 /**

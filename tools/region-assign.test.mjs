@@ -165,7 +165,7 @@ test('เขตมีกรรมการหลายคน: ทุกคนเ
   assert.match(late.skipped[0].reason, /มีคนในเขตดูแลคำขอนี้แล้ว/);
 });
 
-test('งานของเขตเห็นตลอดแม้มอบให้คนอื่นแล้ว พร้อมชื่อผู้รับผิดชอบ ชื่อสถานประกอบการ/ผลิตภัณฑ์ และคะแนนที่ผู้สมัครประเมิน (KBS-169)', async () => {
+test('งานของเขตเห็นตลอดแม้มอบให้คนอื่นแล้ว พร้อมชื่อผู้รับผิดชอบ ชื่อสถานประกอบการ/ผลิตภัณฑ์ และคะแนนรวมล่าสุด (เริ่มเท่าที่ผู้สมัครประเมิน เปลี่ยนเมื่อกรรมการให้คะแนนต่างออกไป) (KBS-169)', async () => {
   const g = await staffGas([[AAA, 'เอ', String(TOP[0])], [BBB, 'บี', String(TOP[0])], [CCC, 'ซี', String(TOP[1])]]);
   const a = login(g, AAA), b = login(g, BBB), c = login(g, CCC), ids = idsOf(g, TOP[0]);
   const sheet = g.sheets.get('ใบสมัคร'), row = (id) => sheet.objects().find((x) => x['เลขคำขอ'] === id);
@@ -198,6 +198,16 @@ test('งานของเขตเห็นตลอดแม้มอบใ�
   const seen = g.call('apiMyWork', a).others[0];
   assert.equal(seen.status, 'doing');
   assert.deepEqual(seen.score, want(ids[1]).score, 'คะแนนรวมล่าสุดของงานคนอื่น: ข้อคุณสมบัติไม่มีคะแนน จึงยังเท่าที่ผู้สมัครประเมิน (KBS-171)');
+  // บีให้คะแนนข้อที่มีคะแนนต่างจากผู้สมัคร → คะแนนรวมที่เอเห็นเปลี่ยนตามทันที (KBS-171)
+  const scored = open.criteria.sections.flatMap((s) => s.items).filter((it) => it.type === 'choice' && !it.adminCheck && open.self[it.id].answered && open.self[it.id].lo === open.self[it.id].hi)
+    .map((it) => ({ it, to: it.options.find((o) => !o.disqualify && (o.points || 0) !== open.self[it.id].lo) })).find((x) => x.to);
+  assert.ok(scored, 'seed ต้องมีข้อเลือก 1 ข้อที่ให้คะแนนต่างจากผู้สมัครได้');
+  const now = g.call('apiReviewOpen', b, ids[1]);
+  g.call('apiReviewSave', b, ids[1], { items: { [scored.it.id]: { choice: scored.to.id, note: 'ทดสอบ' } } }, now.review.updatedAt);
+  const shift = (scored.to.points || 0) - open.self[scored.it.id].lo, base = want(ids[1]).score;
+  assert.notEqual(shift, 0);
+  assert.deepEqual(g.call('apiMyWork', a).others[0].score, { lo: base.lo + shift, hi: base.hi + shift }, 'คะแนนรวมล่าสุดของงานคนอื่นเปลี่ยนตามคะแนนที่กรรมการให้');
+  assert.deepEqual(g.call('apiMyWork', b).items.find((x) => x.id === ids[1]).score, { lo: base.lo + shift, hi: base.hi + shift }, 'เจ้าของงานเห็นคะแนนเดียวกัน');
 
   // คนเขตอื่นไม่เห็นงานของเขตนี้ · คนที่ถูกลบจากรายชื่อยังบอกได้ว่ามีคนถืออยู่
   const wc = g.call('apiMyWork', c);
@@ -262,7 +272,10 @@ test('ขอถอนตัว: คนที่ถอนตัวไม่เห
 
   const own = g.call('apiMyWork', one).items[0].id;
   g.call('apiReviewWithdraw', one, own, 'มีส่วนได้เสีย', g.call('apiReviewOpen', one, own).review.updatedAt);
-  assert.equal(g.call('apiMyWork', one).items.find((x) => x.id === own).status, 'withdraw');
+  // KBS-179: คนที่ถอนตัวไม่เห็นคำขอนั้นในงานของฉันอีก · ผู้ดูแลยังเห็นว่ารอมอบหมายคนใหม่ และระบบไม่มอบหมายให้คนเดิมซ้ำ
+  assert.ok(!g.call('apiMyWork', one).items.some((x) => x.id === own));
+  const row = g.call('apiAssignList', login(g, 'admin@example.com')).apps.find((x) => x.id === own);
+  assert.deepEqual([row.status, row.reviewer], ['withdraw', ONE]);
 });
 
 test('สิทธิ์: คำขอนอกเขต ไม่ตั้งวันเปิดรับ คนนอกเขต ผู้ดูแลที่ไม่ระบุเขต ผู้บริหาร และข้อมูลผิดรูปแบบ ทำไม่ได้', async () => {
@@ -346,6 +359,66 @@ test('ไม่ส่งอีเมลถึงกรรมการ: ไม่
   g.ctx.notifyRegion_(obj, g.ctx.QA_AWARDS.annual);
 });
 
+test('ผู้สมัครส่งใหม่หลังเปิดให้แก้ไข (KBS-177): อีเมลบอกว่าเป็นการส่งใหม่ สถานะตรงกับผู้รับผิดชอบปัจจุบัน · ผู้รับผิดชอบนอกเขตได้อีเมลด้วย', () => {
+  const g = applicant(REGION4, '2020-01-01');
+  const obj = { id: 'QA70-A-0001', province: 'นนทบุรี', name: 'วิสาหกิจลับ', email: 'x@example.com' };
+  const again = () => { g.mails.length = 0; g.ctx.notifyRegion_(obj, g.ctx.QA_AWARDS.annual, true); return g.mails; };
+  const of = (list, to) => list.find((m) => m.to === to);
+  const OLD = /มีใบสมัครใหม่|ยังไม่มีผู้ดูแล|ระบบมอบหมายคำขอนี้ให้คุณ/;
+  // ยังไม่มีแท็บการให้คะแนน = ยังไม่มีผู้รับผิดชอบ
+  let m = again();
+  assert.deepEqual(m.map((x) => x.to), [AAA, BBB, 'adm@example.com']);
+  assert.match(m[0].subject, /ผู้สมัครส่งคำขอที่แก้ไขแล้ว: QA70-A-0001/);
+  assert.match(m[0].body, /ผู้สมัครแก้ไขและส่งคำขอนี้ใหม่/);
+  assert.match(m[0].body, /QA70-A-0001 .* จังหวัดนนทบุรี เขตสุขภาพที่ 4/);
+  assert.match(m[0].body, /ยังไม่มีผู้รับผิดชอบ รับเองหรือมอบหมายให้คนในเขตได้/);
+  assert.doesNotMatch(m[0].subject + m[0].body, /มีใบสมัครใหม่|วิสาหกิจลับ|x@example\.com/);
+  const rv = g.ctx.SpreadsheetApp.getActiveSpreadsheet().insertSheet('การให้คะแนน');
+  const head = g.ctx.REVIEW_COLS.map((c) => c[1]);
+  const hold = (reviewer, status) => {
+    rv.rows.length = 0;
+    rv.appendRow(head);
+    rv.appendRow(g.ctx.REVIEW_COLS.map((c) => ({ appId: 'QA70-A-0001', reviewer, status })[c[0]] || ''));
+  };
+  // ผู้รับผิดชอบอยู่ในเขต: คนนั้นได้ข้อความของตัวเอง คนอื่นรู้ว่ามีผู้รับผิดชอบแล้ว
+  hold(BBB, 'กำลังให้คะแนน');
+  m = again();
+  assert.deepEqual(m.map((x) => x.to), [AAA, BBB, 'adm@example.com']);
+  assert.match(of(m, BBB).body, /คำขอนี้อยู่ในความรับผิดชอบของคุณ .*โปรดตรวจคำตอบและไฟล์ที่ผู้สมัครแก้อีกครั้ง/);
+  assert.match(of(m, AAA).body, /คำขอนี้มีผู้รับผิดชอบอยู่แล้ว/);
+  for (const x of m) assert.doesNotMatch(x.subject + x.body, OLD, x.to);
+  assert.doesNotMatch(of(m, AAA).body, /bbb@example\.com|บี/, 'ไม่บอกอีเมลผู้รับผิดชอบ');
+  // ผู้ดูแลมอบหมายข้ามเขต (KBS-171): ผู้รับผิดชอบนอกเขตได้อีเมลด้วย
+  hold(CCC.toUpperCase(), 'ยังไม่เริ่ม');
+  m = again();
+  assert.deepEqual(m.map((x) => x.to), [AAA, BBB, 'adm@example.com', CCC]);
+  assert.match(of(m, CCC).body, /คำขอนี้อยู่ในความรับผิดชอบของคุณ/);
+  assert.doesNotMatch(of(m, CCC).body, /ที่คุณดูแล/, 'ไม่บอกว่าเป็นเขตของคนนอกเขต');
+  // ผู้รับผิดชอบถูกปิดการใช้งาน: ไม่ส่งถึงคนนั้น
+  hold('off@example.com', 'กำลังให้คะแนน');
+  m = again();
+  assert.deepEqual(m.map((x) => x.to), [AAA, BBB, 'adm@example.com']);
+  assert.match(m[0].body, /คำขอนี้มีผู้รับผิดชอบอยู่แล้ว/);
+  // ผู้รับผิดชอบเดิมขอถอนตัว: ไม่บอกว่าระบบมอบหมายให้ (เขตที่มีคนเดียวระบบไม่มอบหมายซ้ำ)
+  hold(CCC, 'ขอถอนตัว');
+  g.mails.length = 0;
+  g.ctx.notifyRegion_({ ...obj, province: 'นครปฐม' }, g.ctx.QA_AWARDS.annual, true);
+  assert.deepEqual(g.mails.map((x) => x.to), [CCC]);
+  assert.match(g.mails[0].body, /ผู้รับผิดชอบเดิมขอถอนตัว/);
+  assert.doesNotMatch(g.mails[0].body, OLD);
+  // คอลัมน์ของแท็บสลับกัน = อ่านผู้รับผิดชอบไม่ได้ → ไม่เดาสถานะ
+  [rv.rows[0][1], rv.rows[0][4]] = [rv.rows[0][4], rv.rows[0][1]];
+  m = again();
+  assert.match(m[0].body, /ดูผู้รับผิดชอบปัจจุบันได้ในเมนู "งานของฉัน"/);
+  assert.doesNotMatch(m[0].body, OLD);
+  // ส่งครั้งแรกยังเป็นข้อความเดิม และไม่อ่านแท็บการให้คะแนน
+  hold(BBB, 'กำลังให้คะแนน');
+  g.mails.length = 0;
+  g.ctx.notifyRegion_(obj, g.ctx.QA_AWARDS.annual);
+  assert.match(g.mails[0].subject, /ใบสมัครใหม่ในเขตสุขภาพที่ 4: QA70-A-0001/);
+  assert.match(g.mails[0].body, /เขตนี้มีผู้รับผิดชอบ 3 คน คำขอนี้ยังไม่มีผู้ดูแล/);
+});
+
 test('ผู้สมัครกดส่งใบสมัครจริง: อีเมลถึงผู้สมัคร กรรมการ และผู้ดูแลที่ระบุเขต (KBS-161, KBS-164)', async () => {
   const g = applicant(REGION4, '2020-01-01');
   const tok = g.ctx.createSession_('owner@example.com', true).token;
@@ -359,4 +432,13 @@ test('ผู้สมัครกดส่งใบสมัครจริง: 
   g.mails.length = 0;
   g.call('apiSubmit', tok, id, { applicant: ap, consent: true, sampleAck: true, answers }, now());
   assert.deepEqual(g.mails.map((m) => m.to).filter((e) => /example\.com$/.test(e)), ['owner@example.com', AAA, BBB, 'adm@example.com']);
+  assert.match(g.mails.find((m) => m.to === AAA).subject, /ใบสมัครใหม่ในเขตสุขภาพที่ 4/);
+  // ผู้ดูแลเปิดให้แก้ไข (สถานะกลับเป็นร่าง "ส่งเมื่อ" คงไว้) แล้วผู้สมัครส่งใหม่ → อีเมลถึงกรรมการเป็นแบบส่งใหม่ (KBS-177)
+  const apps = g.sheets.get('ใบสมัคร'), iStatus = g.ctx.APP_COLS.findIndex((c) => c[0] === 'status');
+  apps.rows[g.ctx.findApp_(id).row - 1][iStatus] = g.ctx.STATUS_DRAFT;
+  g.mails.length = 0;
+  g.call('apiSubmit', tok, id, { applicant: ap, consent: true, sampleAck: true, answers }, now());
+  const re = g.mails.find((m) => m.to === AAA);
+  assert.match(re.subject, /ผู้สมัครส่งคำขอที่แก้ไขแล้ว/);
+  assert.doesNotMatch(re.body, /มีใบสมัครใหม่/);
 });

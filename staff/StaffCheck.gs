@@ -182,6 +182,8 @@ function checkMailLinks_(p) {
     var url = String(getSetting_(l[0], '')).trim();
     if (!url) p.warn(l[0] + ' ยังว่าง — ' + l[1]);
     else if (!/^https:\/\//.test(url)) p.warn(l[0] + ' ไม่ได้ขึ้นต้นด้วย https:// — ' + l[1]);
+    // กฎเดียวกับที่เมนูและอีเมลใช้ (settingLink_ ใน Config.gs — KBS-177): ไม่ผ่าน = ระบบไม่ใส่ลิงก์นี้
+    else if (!SETTING_LINK_RE.test(url)) p.warn(l[0] + ' มีช่องว่างหรือเครื่องหมาย " \' < > อยู่ในลิงก์ ระบบจึงไม่ใช้ลิงก์นี้ — ' + l[1]);
     else if (/\/dev\/?([?#]|$)/.test(url)) p.warn(l[0] + ' เป็นลิงก์ทดสอบ /dev ที่เปิดได้เฉพาะเจ้าของ — ใช้ลิงก์ที่ลงท้ายด้วย /exec');
     return url;
   });
@@ -259,7 +261,7 @@ function checkAssignments_(p) {
   var ids = appIds_(), reviewers = bag_(), byId = bag_();
   staffList_().forEach(function (s) { if (canReview_(s)) reviewers[s.email] = true; });
   var gone = [], twice = [], away = [], odd = [], assigned = 0, done = 0;
-  if (tabs[SHEET_REVIEWS]) reviewRows_(tabs[SHEET_REVIEWS]).list.forEach(function (r) {
+  if (tabs[SHEET_REVIEWS]) reviewRows_(tabs[SHEET_REVIEWS]).all.forEach(function (r) { // all: ต้องเห็นแถวซ้ำเพื่อเตือน (KBS-180)
     var o = r.obj, status = String(o.status || '').trim();
     if (byId[o.appId]) byId[o.appId].push(r.row);
     else { byId[o.appId] = [r.row]; if (o.reviewer) assigned++; if (o.statusKey === 'done') done++; }

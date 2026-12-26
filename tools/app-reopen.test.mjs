@@ -106,8 +106,9 @@ test('มีกรรมการแล้ว: กรรมการได้อ
   const app = SENT.find((m) => m.award === 'A'), owner = cell(g, app.id, 'อีเมล');
   const admin = login(g, 'admin@example.com'), reviewer = login(g, 'reviewer@example.com');
   g.call('apiAssign', admin, [{ id: app.id, from: '' }], 'reviewer@example.com', '');
-  g.call('apiReviewOpen', reviewer, app.id);
-  assert.deepEqual(g.call('apiMyWork', reviewer).items.map((x) => x.id), [app.id]);
+  const first = g.call('apiReviewOpen', reviewer, app.id);
+  g.call('apiReviewSave', reviewer, app.id, { items: { 1.1: { pass: true, note: 'ตรวจแล้ว' } } }, first.review.updatedAt); // คะแนนที่ต้องกลับมาหลังส่งใหม่
+  assert.deepEqual(g.call('apiMyWork', reviewer).items.map((x) => [x.id, x.status]), [[app.id, 'doing']]);
   g.mails.length = 0;
   const r = g.call('apiAppReopen', admin, app.id, 'แก้ชื่อผลิตภัณฑ์');
   assert.equal(r.reviewerMailError, '');
@@ -123,7 +124,8 @@ test('มีกรรมการแล้ว: กรรมการได้อ
   // ผู้สมัครส่งใหม่ (แอปผู้สมัครเขียนสถานะกลับ) → งานกลับมาที่กรรมการคนเดิม
   const sh = g.sheets.get('ใบสมัคร');
   sh.rows.find((x) => String(x[0]) === app.id)[sh.rows[0].indexOf('สถานะ')] = 'ส่งแล้ว';
-  assert.deepEqual(g.call('apiMyWork', reviewer).items.map((x) => [x.id, x.status]), [[app.id, 'todo']]);
+  assert.deepEqual(g.call('apiMyWork', reviewer).items.map((x) => [x.id, x.status]), [[app.id, 'doing']]);
+  assert.deepEqual(g.call('apiReviewOpen', reviewer, app.id).review.items['1.1'], { pass: true, note: 'ตรวจแล้ว' }, 'คะแนนที่ให้ไว้ก่อนเปิดแก้ไขยังอยู่');
   assert.deepEqual(g.call('apiAssignList', admin).reopened, []);
 });
 
@@ -142,4 +144,11 @@ test('แอปผู้สมัคร: ใบที่เปิดให้แ
   const cur = g.call('apiGetApp', tok, app.id);
   const saved = g.call('apiSaveApp', tok, app.id, cur.data, cur.updatedAt);
   assert.ok(saved.updatedAt, 'แก้ไขและบันทึกได้');
+  // ส่งใหม่จริง: เลขคำขอเดิม สถานะกลับเป็นส่งแล้ว เวลาส่งครั้งแรกยังอยู่ และไม่มีแถวใหม่
+  const count = sh.rows.length, sentAt = String(row[sh.rows[0].indexOf('วันที่ส่ง')] || mine.submittedAt);
+  g.call('apiSubmit', tok, app.id, Object.assign({}, cur.data, { consent: true, sampleAck: true }), saved.updatedAt);
+  const again = g.call('apiLogin', tok).apps.find((x) => x.id === app.id);
+  assert.equal(again.status, 'ส่งแล้ว');
+  assert.equal(sh.rows.length, count, 'ไม่มีใบสมัครใหม่เพิ่ม');
+  assert.ok(again.submittedAt && sentAt, 'ยังมีเวลาส่ง');
 });

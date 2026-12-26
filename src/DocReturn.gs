@@ -212,7 +212,7 @@ function notifyDocReturn_(id, res) {
   var title = getSetting_('siteTitle', 'อย. ควอลิตี้ อวอร์ด');
   var per = {};
   res.added.forEach(function (f) { per[f.item] = (per[f.item] || 0) + 1; });
-  var url = String(getSetting_('staffUrl', '')).trim();
+  var url = staffUrl_();
   var body = [
     'ผู้สมัครส่งเอกสารเพิ่มเติมแล้ว',
     '',
@@ -220,7 +220,7 @@ function notifyDocReturn_(id, res) {
     'ไฟล์ใหม่: ' + res.items.map(function (it) { return docReqLabel_(it) + ' (' + (per[it] || 0) + ' ไฟล์)'; }).join(', '),
     '',
     'ไฟล์ใหม่มีป้าย "ส่งเพิ่ม" ในหน้าให้คะแนน · คำขอนี้ให้คะแนนและส่งผลได้ตามปกติแล้ว',
-    /^https:\/\//.test(url) ? 'เข้าระบบเจ้าหน้าที่: ' + url : 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลของคุณเพื่อตรวจหลักฐาน',
+    url ? 'เข้าระบบเจ้าหน้าที่: ' + url : 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลของคุณเพื่อตรวจหลักฐาน',
     '',
     title
   ].join('\n');

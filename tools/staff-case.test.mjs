@@ -71,7 +71,7 @@ test('ผลตรวจ → คะแนน: ไม่พบประวัต�
   for (const code of ['A', 'B', 'P', 'E']) {
     const { g, admin, app, put, row, st } = await setup(code);
     const open = () => plain(g.call('apiReviewOpen', admin, app.id)), sheet = () => cells(g, 'การให้คะแนน', app.id);
-    assert.deepEqual(put('clean'), { saved: 1, skipped: [] });
+    assert.deepEqual(put('clean'), { saved: 1, skipped: [], reopened: [], mailErrors: [] });
     assert.equal(open().summary.total, 100, code);
     assert.equal(open().summary.result, 'pass', code);
     assert.equal(Number(sheet()['คะแนนรวม']), 100, code + ' คอลัมน์สรุปในแท็บตรงกัน');
@@ -90,22 +90,34 @@ test('ผลตรวจ → คะแนน: ไม่พบประวัต�
   }
 });
 
-test('หน้าติดตาม นำเสนอ จัดการคำขอ สถิติ และไฟล์ส่งออก ใช้ผลตรวจชุดเดียวกัน', async () => {
-  const { g, admin, app, put } = await setup('A');
+test('หน้าติดตาม นำเสนอ จัดการคำขอ สถิติ งานของฉัน และไฟล์ส่งออก ใช้ผลตรวจชุดเดียวกัน', async () => {
+  const { g, admin, rev, app, put } = await setup('A');
   const seen = () => {
+    // สถิติรายข้อ: ค่าที่กรรมการให้ของข้อ 1.6 มาจากผลตรวจของผู้ดูแล (setup มีคำขอที่ส่งผลแล้วรายการเดียว)
+    const stats = plain(g.call('apiItemStats', admin));
+    const at = stats.awards.A.flatMap((s) => s.items).findIndex((i) => i.id === '1.6');
+    const done = stats.rows.filter((r) => r.done && r.award === 'A');
+    assert.equal(done.length, 1);
+    assert.equal(stats.unreadable, 0);
+    stat = done[0].v[at][3];
+    // งานของฉัน: คะแนนรวมตรงกับหน้าจัดการคำขอ (KBS-179)
+    const work = plain(g.call('apiMyWork', rev)).items.find((x) => x.id === app.id);
+    const listed = plain(g.call('apiAssignList', admin)).apps.find((a) => a.id === app.id);
+    assert.deepEqual(work.score, { lo: listed.score, hi: listed.score });
     const prog = plain(g.call('apiProgressDashboard', admin, { refresh: true })).apps.find((a) => a.id === app.id);
     const show = plain(g.call('apiPresentList', admin, 'A', { refresh: true })).apps.find((a) => a.id === app.id);
     const man = plain(g.call('apiAssignList', admin)).apps.find((a) => a.id === app.id);
     const slide = plain(g.call('apiPresentApp', admin, app.id));
     const it = slide.sections.flatMap((s) => s.items).find((x) => x.id === '1.6');
     assert.equal('edit' in it, false, 'แก้ข้อนี้บนสไลด์ไม่ได้');
-    return [prog.result, show.result, man.result, slide.result, it.pass ?? null, it.byAdmin];
+    return [prog.result, show.result, man.result, slide.result, it.pass ?? null, it.byAdmin, stat];
   };
-  assert.deepEqual(seen(), ['casePending', 'casePending', 'casePending', 'casePending', null, 'wait']);
+  let stat;
+  assert.deepEqual(seen(), ['casePending', 'casePending', 'casePending', 'casePending', null, 'wait', null]);
   put('clean');
-  assert.deepEqual(seen(), ['pass', 'pass', 'pass', 'pass', true, 'done']);
+  assert.deepEqual(seen(), ['pass', 'pass', 'pass', 'pass', true, 'done', 1]);
   put('case', 'ทดสอบ');
-  assert.deepEqual(seen(), ['notQualified', 'notQualified', 'notQualified', 'notQualified', false, 'done']);
+  assert.deepEqual(seen(), ['notQualified', 'notQualified', 'notQualified', 'notQualified', false, 'done', 0]);
   g.call('apiProgressExport', admin, { award: 'A', product: 'all', province: 'all' });
   assert.match(JSON.stringify(g.sheets.get('ส่งออกผลคะแนน').rows), /ไม่ผ่านคุณสมบัติ/);
 });

@@ -47,6 +47,13 @@ function selfTestRun_() {
     if (root.isTrashed()) throw adminError_('trash', '"' + root.getName() + '" อยู่ในถังขยะ');
     return root.getName();
   });
+  // KBS-183: อ่านจากแท็บโดยตรง (ไม่ใช้ชุดที่จำไว้ 5 นาที) ให้ผู้ดูแลเห็นทันทีว่ารายชื่อที่วางไว้ใช้ได้กี่รายการ · ไม่มีแท็บหรือหัวคอลัมน์ผิด = ระบบไม่บล็อกใคร จึงบอกเป็นหมายเหตุ ไม่ใช่ข้อผิดพลาด
+  check('รายชื่อผลิตภัณฑ์ที่เคยได้รับรางวัล', function () {
+    var p = pastAwardsRead_();
+    if (p.problem) return p.problem + ' — ยังไม่มีการห้ามสมัครซ้ำ (รันเมนู "ตั้งค่าระบบ (ครั้งแรก)" เพื่อสร้างแท็บ แล้ววางรายชื่อ)';
+    if (!p.rows) return 'แท็บว่าง — ยังไม่มีการห้ามสมัครซ้ำ';
+    return 'ใช้ได้ ' + p.rows + ' แถว · เศรษฐกิจฐานราก (P) ' + Object.keys(p.P).length + ' เลข · ส่งออก (E) ' + Object.keys(p.E).length + ' เลข';
+  });
   check('ค่าตั้งค่า', function () {
     var s = getSettings_(), notes = [];
     ['openDate', 'closeDate'].forEach(function (k) {
@@ -178,7 +185,10 @@ function selfTestRun_() {
       var appId = folderIdOf_(findApp_(id).obj), est = parentOf_(DriveApp.getFolderById(appId));
       if (!est || est.getName() !== '=ทดสอบระบบ') throw new Error('ไม่พบโฟลเดอร์ของคำขอทดสอบ');
       est.setTrashed(true);
-      inTrash_(function () { return DriveApp.getFolderById(appId); }); // Drive อาจใช้เวลาปรับของข้างใน
+      // Drive ใช้เวลาปรับสถานะของข้างใน: ถ้าโฟลเดอร์คำขอยังไม่ขึ้นสถานะ ข้อนี้ทดสอบไม่ได้ — บอกตามนั้น ไม่รายงานว่าระบบรับไฟล์ผิด (KBS-186)
+      if (!inTrash_(function () { return DriveApp.getFolderById(appId); })) {
+        throw new Error('ทดสอบข้อนี้ไม่ได้ในรอบนี้: Drive ยังไม่ปรับสถานะโฟลเดอร์คำขอเป็นถังขยะภายใน 5 วินาที ให้รันเมนูทดสอบระบบอีกครั้ง');
+      }
       var b64 = Utilities.base64Encode(Utilities.newBlob('%PDF-1.4 selftest', 'application/pdf').getBytes());
       expectError(function () { apiUpload_(tok, id, '1.1a', 'selftest.pdf', 'application/pdf', b64); }, /โฟลเดอร์เก็บไฟล์ของระบบถูกลบ/); // apiUpload_ = ไม่ส่งอีเมลหาผู้ดูแล
     });

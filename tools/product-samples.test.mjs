@@ -45,7 +45,9 @@ test('ที่อยู่จัดส่งอยู่ในแท็บต�
   assert.ok(row, 'มีแถว sampleShipTo');
   assert.match(row[1], /กองส่งเสริมงานคุ้มครองผู้บริโภค/);
   assert.match(row[1], /88\/24 ถนนติวานนท์/);
-  assert.match(row[1], /11000/);
+  assert.match(row[1], /11000$/);
+  // เบอร์ผู้ติดต่ออยู่ที่ Sheet (แถว sampleShipTo / sampleContact) ไม่อยู่ในโค้ด (KBS-177)
+  for (const r of g.ctx.DEFAULT_SETTINGS) assert.doesNotMatch(String(r[1]), /0\d[\d -]{7,}\d/, r[0] + ' มีเบอร์โทรในค่าเริ่มต้น');
   const year = g.ctx.DEFAULT_SETTINGS.find((r) => r[0] === 'awardYear')[1];
   assert.deepEqual(row[1].match(/25\d\d/g), [year], 'ปีในที่อยู่ตรงกับปีรางวัล (KBS-117)');
   assert.ok(g.sheets.get('ตั้งค่า').objects().some((o) => Object.values(o).includes('sampleShipTo')), 'setup เขียนแถวลงแท็บ');
@@ -103,6 +105,24 @@ test('KBS-140 วันสุดท้ายส่งตัวอย่างแ
   assert.equal(boot().closeText, '', 'ยังไม่ตั้งวันปิดรับ');
   for (const v of ['12/02/2570', '2027-02-12']) { g.setSetting('closeDate', v); assert.equal(boot().closeText, '12 กุมภาพันธ์ 2570', v); }
   g.setSetting('closeDate', '');
+  // KBS-175: ลิงก์ระบบเจ้าหน้าที่ในเมนูด้านบน ส่งเฉพาะ https ที่พิมพ์ถูก
+  assert.equal(boot().staffUrl, '', 'ยังไม่ตั้ง staffUrl = ไม่มีเมนู');
+  g.setSetting('staffUrl', ' https://script.google.com/macros/s/abc/exec ');
+  assert.equal(boot().staffUrl, 'https://script.google.com/macros/s/abc/exec');
+  for (const bad of ['http://example.com/staff', 'javascript:alert(1)', 'https://example.com/a b', 'https://example.com/"><script>', 'ดูในอีเมล']) {
+    g.setSetting('staffUrl', bad);
+    assert.equal(boot().staffUrl, '', bad);
+  }
+  // ตัวตรวจเดียวกับลิงก์ในอีเมลถึงเจ้าหน้าที่ (KBS-177): ลิงก์ที่เมนูไม่แสดง อีเมลก็ไม่ใส่
+  const openLine = () => { g.ctx.settingsCache_ = null; return g.ctx.staffOpenLine_('งานของฉัน'); };
+  g.setSetting('staffUrl', 'https://example.com/a b');
+  assert.equal(openLine(), 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้ แล้วเปิดเมนู "งานของฉัน"');
+  g.setSetting('staffUrl', ' https://example.com/staff/exec ');
+  assert.equal(openLine(), 'เข้าระบบเจ้าหน้าที่ด้วยอีเมลนี้ แล้วเปิดเมนู "งานของฉัน"\nhttps://example.com/staff/exec');
+  g.setSetting('staffUrl', '');
+  const core = read('src/js_core.html');
+  assert.match(core, /\(st\.staffUrl \? '<button data-staff-site aria-label="ระบบเจ้าหน้าที่ \(เปิดในแท็บใหม่\)">ระบบเจ้าหน้าที่<\/button>' : ''\) \+ '<\/nav>'/);
+  assert.match(core, /if \(t\.hasAttribute\('data-staff-site'\)\) \{ window\.open\(B\.settings\.staffUrl, '_blank', 'noopener'\); return; \}/);
   const pages = read('src/js_form.html') + read('src/js_portal.html');
   assert.doesNotMatch(pages, /App\.thDate\((close|B\.settings\.closeDate)\)/, 'ห้ามแปลง closeDate ด้วย thDate ซึ่งอ่านได้เฉพาะ ปปปป-ดด-วว');
   assert.equal(pages.split('B.settings.closeText').length, 3, 'แถบเปิดให้แก้ไขและหน้าใบสมัครของฉันใช้ closeText');
