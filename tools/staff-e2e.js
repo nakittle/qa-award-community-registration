@@ -2434,6 +2434,14 @@
       el('#s-logout').focus(); // WebKit เลื่อนตามโฟกัสในเฟรมถัดไป ไม่ใช่ทันที
       await waitFor(function () { return el('#s-logout').getBoundingClientRect().bottom <= 360; }, 'เลื่อนถึงปุ่มออกจากระบบ');
       assert((await menuAt(1536, 800, 256)).nav === 48, 'จอสูงพอต้องเหมือนเดิม');
+      // กดพับแล้วขยายเองที่จอเตี้ย: แถบเลื่อนที่โผล่ระหว่างขยายต้องไม่ค้างจนเมนูล้น
+      await menuAt(1536, 640, 256);
+      el('#s-collapse').click();
+      await menuAt(1536, 640, 80);
+      el('#s-collapse').click();
+      var again = await menuAt(1536, 640, 256);
+      assert(again.over <= 0 && el('#s-logout').getBoundingClientRect().bottom <= 640, 'พับแล้วขยาย เมนูล้น ' + again.over + 'px' + again.at);
+      assert((await menuAt(1536, 360, 256)).over > 0, 'เมนูแบบขยายบนจอเตี้ยมากต้องเลื่อนได้ (menuAt ตรวจว่าไม่ล้นแนวนอน)');
     } finally { f.remove(); }
   });
 
