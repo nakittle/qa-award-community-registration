@@ -30,6 +30,7 @@ function onOpen() {
     .addItem('ตั้งค่าระบบ (ครั้งแรก)', 'setup')
     .addItem('แสดงลิงก์หน้าเว็บ', 'showWebAppUrl')
     .addItem('ทดสอบระบบ (ไม่กระทบข้อมูลผู้สมัคร)', 'runSelfTest')
+    .addItem('ลบข้อมูลทดสอบ (ก่อนเปิดรับ)', 'cleanTestData')
     .addToUi();
 }
 

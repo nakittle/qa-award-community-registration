@@ -472,7 +472,7 @@ test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ�
   const pub = [...src.matchAll(/^function ([A-Za-z]\w*)\s*\(/gm)].map((m) => m[1]).filter((n) => !n.endsWith('_') && !/^qa[A-Z]/.test(n)).sort();
   // ฟังก์ชันใหม่ที่ไม่ลงท้าย _ ต้องตรวจสิทธิ์เอง แล้วเพิ่มชื่อในรายการนี้
   assert.deepEqual(pub, ['apiCreateApp', 'apiDeleteApp', 'apiDeleteFile', 'apiDocReturn', 'apiGetApp', 'apiGetFile', 'apiLogin', 'apiLogout', 'apiLogoutAll', 'apiPdfLib', 'apiRequestCode', 'apiSaveApp', 'apiSubmit', 'apiUpload', 'apiVerifyCode',
-    'doGet', 'include', 'onOpen', 'runSelfTest', 'setup', 'showWebAppUrl']);
+    'cleanTestData', 'doGet', 'include', 'onOpen', 'runSelfTest', 'setup', 'showWebAppUrl']);
 
   const g = fresh();
   g.setSetting('applicantUrl', LIVE_URL);
@@ -488,7 +488,7 @@ test('KBS-33 ฟังก์ชันสาธารณะ (เรียกผ�
     const h = makeGas({ activeUser: who });
     h.importState(g.exportState());
     const b2 = JSON.stringify(h.exportState());
-    for (const fn of ['runSelfTest', 'setup', 'showWebAppUrl']) throws(() => h.call(fn), /เมนู QA Award ใน Google Sheet เท่านั้น/);
+    for (const fn of ['runSelfTest', 'setup', 'showWebAppUrl', 'cleanTestData']) throws(() => h.call(fn), /เมนู QA Award ใน Google Sheet เท่านั้น/);
     assert.equal(JSON.stringify(h.exportState()), b2, 'ห้ามเขียนข้อมูลก่อนตรวจสิทธิ์ (' + (who || 'นิรนาม') + ')');
   }
   for (const fn of ['runSelfTest', 'setup', 'showWebAppUrl']) throws(() => g.call(fn), /เท่านั้น/);
