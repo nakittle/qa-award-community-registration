@@ -65,6 +65,9 @@
   .s-nav button[aria-current] { background: var(--c-royal); box-shadow: var(--staff-marker); color: var(--c-gold-light); font-weight: 700; }
   .staff-sidebar :focus-visible, #s-menu:focus-visible { outline-color: var(--c-gold-light); }
   @media (min-width: 1280px) {
+    /* จัดบรรทัดที่ความกว้างเต็มตั้งแต่เริ่มขยาย: ไม่งั้นข้อความตัดหลายบรรทัดระหว่างขยาย แถบเลื่อนโผล่มากินที่ แล้วชื่อระบบตกบรรทัดจนเมนูล้นค้าง */
+    .staff-sidebar:not(.is-collapsed) { padding-inline-end: 0; } /* ขอบขวาเหลือจากความกว้างเนื้อหา แถบเลื่อนจึงไม่ทำให้ล้นแนวนอน */
+    .staff-sidebar:not(.is-collapsed) > * { width: calc(var(--staff-width) - 2 * var(--space-4)); }
     .staff-sidebar.is-collapsed { width: var(--space-10); }
     .staff-sidebar.is-collapsed + main { margin-inline-start: var(--space-10); }
     .is-collapsed .s-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
