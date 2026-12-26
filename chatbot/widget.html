@@ -1,12 +1,23 @@
 <style>
   /* ผู้ช่วยตอบคำถามบนหน้าแรก · ใช้โทเคนของ Royal Prestige (DESIGN_SYSTEM.md) ทั้งหมด */
-  .qa-chat-open { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: var(--z-header); box-shadow: var(--shadow-raised); }
+  /* ลอยมุมขวาล่างตลอดหน้าแรก ผู้สมัครเลื่อนอ่านถึงไหนก็กดถามได้ */
+  .qa-chat-open { position: fixed; right: max(var(--space-4), env(safe-area-inset-right)); bottom: max(var(--space-4), env(safe-area-inset-bottom));
+    z-index: var(--z-header); border-color: var(--c-gold); border-radius: var(--radius-pill); box-shadow: var(--shadow-raised); }
+  .qa-chat-open:has(img) { padding: 0 var(--space-4) 0 var(--space-1); }
+  .qa-chat-open.mini:has(img) { padding: 0; gap: 0; font-size: 0; } /* ป้ายหายจากภาพ แต่โปรแกรมอ่านจอยังอ่านชื่อปุ่ม */
+  .qa-chat-open img { width: 72px; height: 72px; }
+  .qa-chat-face { display: grid; place-items: center; flex: none; width: var(--space-7); height: var(--space-7);
+    border-radius: var(--radius-circle); background: var(--surface-bg); color: var(--info-text); border: 1px solid var(--c-gold); }
+  .qa-chat-face img { width: 90%; height: 90%; object-fit: contain; }
   .qa-chat { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: var(--z-toast); display: flex; flex-direction: column;
     width: min(24rem, calc(100vw - 2 * var(--space-4))); height: min(38rem, calc(100dvh - 2 * var(--space-4)));
     background: var(--surface-bg); color: var(--body-text); border: 1px solid var(--divider); border-radius: var(--radius-panel); box-shadow: var(--shadow-modal); overflow: hidden; }
   .qa-chat[hidden], .qa-chat-open[hidden] { display: none; }
   .qa-chat-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); background: var(--inverse-bg); color: var(--inverse-text); }
-  .qa-chat-head h2 { margin: 0; font-size: var(--text-body); color: inherit; }
+  .qa-chat-head { border-bottom: 2px solid var(--c-gold); padding-top: max(var(--space-2), env(safe-area-inset-top)); }
+  .qa-chat-head h2 { margin: 0; font-size: var(--text-card); color: inherit; }
+  .qa-chat-heading { flex: 1; line-height: var(--leading-heading); }
+  .qa-chat-heading small { display: block; color: var(--c-gold-light); font-size: var(--text-meta); }
   .qa-chat-head button { display: grid; place-items: center; width: var(--control-height); height: var(--control-height); background: transparent; border: 0; border-radius: var(--radius-control); color: inherit; cursor: pointer; }
   .qa-chat-tools { display: flex; align-items: center; }
   .qa-chat-head .qa-chat-reset { width: auto; padding: 0 var(--space-3); font: inherit; font-size: var(--text-label); }
@@ -15,22 +26,38 @@
   .qa-chat-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); background: var(--page-bg); }
   .qa-chat-msg { max-width: 92%; padding: var(--space-3); border-radius: var(--radius-card); background: var(--surface-bg); border: 1px solid var(--divider); overflow-wrap: anywhere; font-size: var(--text-body); line-height: var(--leading-body); }
   .qa-chat-msg p { margin: 0; white-space: pre-line; }
-  .qa-chat-me { align-self: flex-end; background: var(--info-bg); color: var(--info-text); }
+  .qa-chat-msg { position: relative; flex: none; align-self: flex-start; margin-left: var(--space-7);
+    max-width: calc(100% - var(--space-7)); border-top-left-radius: var(--radius-control); }
+  .qa-chat-msg .qa-chat-face { position: absolute; right: calc(100% + var(--space-2)); top: 0; width: var(--space-6); height: var(--space-6); }
+  .qa-chat-msg p + p { margin-top: var(--space-2); }
+  .qa-chat-me { align-self: flex-end; margin-left: 0; background: var(--button-bg); color: var(--button-text);
+    border-top-left-radius: var(--radius-card); border-top-right-radius: var(--radius-control); }
+  .qa-chat-msg[aria-busy] { background: var(--info-bg); color: var(--info-text); }
+  .qa-chat-msg summary, .qa-chat-msg a { color: var(--link-text); }
   .qa-chat-err { background: var(--error-bg); color: var(--error-text); }
   .qa-chat-src { margin: var(--space-2) 0 0; padding: var(--space-2) 0 0; border-top: 1px solid var(--divider); font-size: var(--text-label); font-weight: 600; color: var(--muted-text); }
-  .qa-chat-list { margin: var(--space-1) 0 0; padding-left: var(--space-5); font-size: var(--text-label); color: var(--muted-text); }
+  .qa-chat-src span { font-weight: 400; }
   .qa-chat-msg details { margin-top: var(--space-2); border-top: 1px solid var(--divider); }
   .qa-chat-msg summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--control-height); cursor: pointer; font-weight: 600; font-size: var(--text-label); }
   .qa-chat-msg summary .icon, .qa-chat-msg summary svg { flex: none; }
   .qa-chat-msg details[open] summary svg { transform: rotate(180deg); }
-  .qa-chat-quick { display: flex; flex-direction: column; gap: var(--space-2); }
+  .qa-chat-quick { display: flex; flex-direction: column; gap: var(--space-2); margin-left: var(--space-7); }
   .qa-chat-quick .btn { justify-content: flex-start; text-align: left; white-space: normal; font-size: var(--text-label); }
   .qa-chat-form { padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--divider); }
   .qa-chat-row { display: flex; gap: var(--space-2); }
-  .qa-chat-row .input { flex: 1; min-width: 0; }
+  .qa-chat-row .input { flex: 1; min-width: 0; font-size: max(16px, var(--text-body)); }
   .qa-chat-note { margin: var(--space-2) 0 0; font-size: var(--text-meta); color: var(--muted-text); }
   @media (max-width: 767px) {
+    .qa-chat-open img { width: 60px; height: 60px; }
     .qa-chat { left: 0; right: 0; bottom: 0; width: auto; height: 100dvh; border: 0; border-radius: 0; }
+    .qa-chat-form { padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); }
+  }
+  @media (max-width: 419px) {
+    .qa-chat-head { gap: var(--space-2); padding-inline: var(--space-2); }
+    .qa-chat-head h2 { font-size: var(--text-body); }
+    .qa-chat-head .qa-chat-reset { padding-inline: var(--space-1); min-width: var(--control-height); }
+    .qa-chat-log, .qa-chat-form { padding-inline: var(--space-3); }
+    .qa-chat-quick { margin-left: 0; }
   }
 </style>
 <script>
@@ -50,17 +77,23 @@
     });
   }
 
+  var mascot = window.QA_CHAT_MASCOT;
+  function portrait(pose) {
+    return mascot && mascot[pose] ? '<img alt="" src="' + esc(mascot[pose]) + '">' : icon('help-circle');
+  }
+  var face = '<span class="qa-chat-face" aria-hidden="true">' + portrait('face') + '</span>';
   var open = document.createElement('button');
   open.type = 'button';
   open.className = 'btn btn-primary qa-chat-open';
   open.setAttribute('aria-haspopup', 'dialog');
-  open.innerHTML = icon('help-circle') + 'ถามผู้ช่วย';
+  open.innerHTML = portrait('hello') + 'ถามผู้ช่วย';
   var box = document.createElement('section');
   box.className = 'qa-chat';
   box.hidden = true;
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-labelledby', 'qa-chat-title');
-  box.innerHTML = '<div class="qa-chat-head"><h2 id="qa-chat-title">ผู้ช่วยตอบคำถาม</h2>' +
+  box.innerHTML = '<div class="qa-chat-head">' + face +
+    '<div class="qa-chat-heading"><h2 id="qa-chat-title">ผู้ช่วยตอบคำถาม</h2><small>การสมัคร อย. ควอลิตี้ อวอร์ด 2570</small></div>' +
     '<div class="qa-chat-tools"><button type="button" class="qa-chat-reset" data-chat-reset>เริ่มใหม่</button>' +
     '<button type="button" aria-label="ปิดผู้ช่วย" data-chat-close>' + icon('x') + '</button></div></div>' +
     '<div class="qa-chat-log" role="log" aria-live="polite" tabindex="0" aria-label="บทสนทนา"></div>' +
@@ -75,7 +108,7 @@
   function add(html, cls) {
     var el = document.createElement('div');
     el.className = 'qa-chat-msg' + (cls ? ' ' + cls : '');
-    el.innerHTML = html;
+    el.innerHTML = (cls === 'qa-chat-me' ? '' : face) + html;
     log.appendChild(el);
     log.scrollTop = cls === 'qa-chat-me' ? log.scrollHeight : Math.max(0, el.offsetTop - log.offsetTop - 64);
     return el;
@@ -116,7 +149,7 @@
     cover(show);
     box.hidden = !show;
     open.hidden = show;
-    if (show) { start(); field.focus(); } else open.focus();
+    if (show) { start(); field.focus(); } else { later(); open.focus(); }
   }
   // เหลือปุ่มไว้เฉพาะหน้าแรก หน้ากรอกใบสมัครไม่มีอะไรลอยบังปุ่ม
   function sync() {
@@ -146,9 +179,8 @@
       html += '<details><summary>' + esc(t.title) + icon('chevron-down', 16) + '</summary><p>' + linkify(t.text + (t.link ? '\n' + t.link : '')) + '</p></details>';
     });
     if (r.mode === 'ai' && r.sources && r.sources.length) {
-      html += '<p class="qa-chat-src">หัวข้อที่เกี่ยวข้อง</p><ul class="qa-chat-list">' + r.sources.map(function (s) {
-        return '<li>' + esc(s.title) + (s.link ? ' ' + linkify(s.link) : '') + '</li>';
-      }).join('') + '</ul>';
+      var s = r.sources[0]; // แสดงหัวข้อเดียวที่ตรงที่สุด
+      html += '<p class="qa-chat-src">หัวข้อที่เกี่ยวข้อง: <span>' + esc(s.title) + (s.link ? ' ' + linkify(s.link) : '') + '</span></p>';
     }
     add(html);
   }
@@ -183,7 +215,23 @@
       })
       .then(function () { if (mine === talk) { busy = false; send.disabled = false; } });
   });
+  // มือถือจอเตี้ย: ช่วงที่ทับปุ่มสมัครหรือดูเกณฑ์ ย่อเหลือมาสคอต ข้อความบนปุ่มข้างหลังจึงอ่านและกดได้
+  function dodge() {
+    open.classList.remove('mini');
+    if (open.hidden) return;
+    var o = open.getBoundingClientRect();
+    open.classList.toggle('mini', Array.prototype.some.call(document.querySelectorAll('.hero-actions .btn'), function (b) {
+      var r = b.getBoundingClientRect();
+      return r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top;
+    }));
+  }
+  var due = false;
+  function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; dodge(); }); } }
+  window.addEventListener('scroll', later, { passive: true });
+  window.addEventListener('resize', later);
+  window.addEventListener('load', later);
   sync();
-  new MutationObserver(sync).observe(document.getElementById('app'), { childList: true });
+  later();
+  new MutationObserver(function () { sync(); later(); }).observe(document.getElementById('app'), { childList: true });
 })();
 </script>

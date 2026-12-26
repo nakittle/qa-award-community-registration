@@ -1,6 +1,7 @@
 /**
  * ลอง chatbot บนหน้าแรกจริงในเครื่อง:  node chatbot/demo.mjs  →  http://127.0.0.1:5175/
  * ไม่มีคีย์ = แสดงหัวข้อใกล้เคียงจากคลัง (สิ่งเดียวกับที่ผู้สมัครเห็นเมื่อโควตาหมด) · มีคีย์ใน chatbot/.env = AI ตอบจริง
+ * CHAT_PROVIDER=none = ไม่เรียก AI แม้มีคีย์ (ลองหน้าตาโดยไม่เสียเงิน) · DEMO_PORT = เปลี่ยนพอร์ตเมื่อ 5175 ถูกใช้อยู่
  * เปิดหน้าเว็บจำลองของโปรเจกต์ (tools/serve.mjs) ที่พอร์ต 5185 แล้วเติมหน้าต่างแชตให้ ไม่แก้ไฟล์ใน src/
  */
 import { createServer } from 'node:http';
@@ -11,11 +12,12 @@ import { buildIndex } from './search.mjs';
 import { handleChat, makeLimiter } from './handler.mjs';
 import { cloudflare, gemini } from './providers.mjs';
 import { loadVectors } from './vectors.mjs';
+import { MASCOT, serveMascot } from './mascot.mjs';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-if (existsSync(here('.env'))) process.loadEnvFile(here('.env'));
-const env = process.env, INNER = 5185, PORT = 5175;
-const provider = env.GEMINI_API_KEY && env.CHAT_PROVIDER !== 'cloudflare' ? gemini({ key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined })
+if (process.env.CHAT_PROVIDER !== 'none' && existsSync(here('.env'))) process.loadEnvFile(here('.env'));
+const env = process.env, PORT = Number(env.DEMO_PORT) || 5175, INNER = PORT + 10;
+const provider = env.CHAT_PROVIDER === 'none' ? null : env.GEMINI_API_KEY && env.CHAT_PROVIDER !== 'cloudflare' ? gemini({ key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined })
   : env.CLOUDFLARE_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID ? cloudflare({ account: env.CLOUDFLARE_ACCOUNT_ID, token: env.CLOUDFLARE_API_TOKEN, model: env.CLOUDFLARE_MODEL || undefined }) : null;
 const kb = buildKb(), deps = { index: buildIndex(kb), provider, limit: makeLimiter() };
 if (provider) {
@@ -28,6 +30,7 @@ await import('../tools/serve.mjs');
 
 createServer(async (req, res) => {
   try {
+    if (req.url.startsWith('/mascot/')) return serveMascot(req, res);
     const parts = [];
     for await (const c of req) parts.push(c);
     const body = Buffer.concat(parts);
@@ -44,7 +47,8 @@ createServer(async (req, res) => {
     if (up.headers.get('location')) head.Location = up.headers.get('location');
     let out = Buffer.from(await up.arrayBuffer());
     if (/text\/html/.test(type) && !req.url.startsWith('/admin')) {
-      const widget = '<script>window.QA_CHAT_URL = "/chat";</script>' + readFileSync(here('widget.html'), 'utf8');
+      const widget = '<script>window.QA_CHAT_URL = "/chat"; window.QA_CHAT_MASCOT = ' +
+        JSON.stringify(MASCOT) + ';</script>' + readFileSync(here('widget.html'), 'utf8');
       out = Buffer.from(out.toString('utf8').replace(/<\/body>/i, () => widget + '</body>'));
     }
     res.writeHead(up.status, head).end(out);

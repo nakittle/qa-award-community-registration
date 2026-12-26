@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { buildKb, guideChunks } from '../chatbot/build-kb.mjs';
 import { awardsIn, buildIndex, counterpart, search } from '../chatbot/search.mjs';
-import { answerQuestion, buildInput, cleanHistory, cleanQuestion, dropUnknownLinks, followUp, maskPersonal, retrieve, RULES } from '../chatbot/answer.mjs';
+import { answerQuestion, buildInput, cleanHistory, cleanQuestion, dropUnknownLinks, followUp, maskPersonal, retrieve, RULES, splitRef } from '../chatbot/answer.mjs';
 import { cloudflare, gemini } from '../chatbot/providers.mjs';
 import { handleChat, liveText, makeLimiter } from '../chatbot/handler.mjs';
 
@@ -127,13 +127,22 @@ test('AI ได้กฎ ข้อมูล และคำถามที่ป
   assert.equal(dropUnknownLinks('https://a.example/', []), '(ดูที่หน้าแรก)');
 });
 
-test('หัวข้อใต้คำตอบตรงกับคำตอบ ไม่ใช่หัวข้อที่ค้นติดมา', async () => {
-  const say = (text) => ({ answer: async () => ({ text }) });
+test('ใต้คำตอบแสดงหัวข้อเดียว: ชิ้นที่ AI บอกว่าใช้ตอบ และผู้ถามไม่เห็นบรรทัด REF', async () => {
+  let input;
+  const say = (reply) => ({ answer: async (_, text) => { input = text; return { text: typeof reply === 'function' ? reply(text) : reply }; } });
+  const number = (text, title) => text.match(new RegExp('ชิ้นที่ (\\d+) \\[' + title))[1];
+  const answer = 'ปิดรับสมัครวันที่ 12 กุมภาพันธ์ 2570 เวลา 23:59 น.', titles = (r) => r.sources.map((s) => s.title);
+  const close = await answerQuestion({ index, provider: say((t) => answer + '\nREF ' + number(t, 'วันสำคัญและกำหนดการ')) }, 'ปิดรับสมัครวันไหน');
+  assert.deepEqual([close.text, titles(close)], [answer, ['วันสำคัญและกำหนดการ']]);
+  assert.match(input, /^ชิ้นที่ 1 \[/m);
+  // AI ลืมบอก หรือบอกเลขที่ไม่มี: เลือกจากคำที่ตรงกับคำถามและคำตอบ
+  for (const tail of ['', '\nREF 99', '\nREF']) {
+    const r = await answerQuestion({ index, provider: say(answer + tail) }, 'ปิดรับสมัครวันไหน');
+    assert.deepEqual([r.text, titles(r)], [answer, ['วันสำคัญและกำหนดการ']], tail);
+  }
   const pho = await answerQuestion({ index, provider: say('ต้องแจ้งสำนักงานสาธารณสุขจังหวัด (สสจ.) ที่สถานประกอบการตั้งอยู่ว่าสมัครรางวัลนี้ เพื่อให้ สสจ. ทำหนังสือยืนยันประวัติการดำเนินคดีส่งให้ อย.') }, 'ต้องติดต่อ สสจ. เรื่องอะไร');
-  assert.equal(pho.sources[0].title, 'ต้องแจ้ง สสจ. หรือไม่');
-  assert.ok(pho.sources.length <= 2 && !pho.sources.some((s) => /Customer/.test(s.title)), pho.sources.map((s) => s.title).join());
-  const close = await answerQuestion({ index, provider: say('ปิดรับสมัครวันที่ 12 กุมภาพันธ์ 2570 เวลา 23:59 น.') }, 'ปิดรับสมัครวันไหน');
-  assert.match(close.sources[0].title, /วันสำคัญ|หลังปิดรับสมัคร/);
+  assert.deepEqual(titles(pho), ['ต้องแจ้ง สสจ. หรือไม่']);
+  assert.deepEqual([splitRef('ได้ 5 คะแนน [REF 3]'), splitRef('ได้\n\nREF: ชิ้นที่ 12')], [{ text: 'ได้ 5 คะแนน', ref: 3 }, { text: 'ได้', ref: 12 }]);
 });
 
 test('นอกเรื่องและไม่มีข้อมูล: ได้ข้อความตายตัวเสมอ ไม่มีหัวข้ออ้างอิง', async () => {
@@ -246,4 +255,63 @@ test('หน้าต่างแชตใช้โทเคนสีและ�
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|font-family/i);
   const tokens = read('src/css.html');
   for (const [, name] of css.matchAll(/var\((--[\w-]+)\)/g)) assert.ok(tokens.includes(name + ':'), name);
+});
+
+import { MASCOT, serveMascot } from '../chatbot/mascot.mjs';
+
+test('เดโมส่งเฉพาะ ภาพน้องสำเภา WebP โปร่งใสตามขนาดที่กำหนด', () => {
+  function get(url) {
+    const res = {
+      writeHead(status, headers) { Object.assign(this, { status, headers }); return this; },
+      end(body) { this.body = body; },
+    };
+    serveMascot({ method: 'GET', url }, res);
+    return res;
+  }
+  for (const [pose, size] of [['hello', 320], ['face', 160]]) {
+    assert.equal(MASCOT[pose], '/mascot/samphao-' + pose + '.webp');
+    const { status, headers, body } = get(MASCOT[pose]);
+    assert.equal(status, 200);
+    assert.equal(headers['Content-Type'], 'image/webp');
+    assert.ok(body.length <= 25000);
+    assert.equal(body.toString('ascii', 8, 16), 'WEBPVP8X');
+    assert.ok(body[20] & 0x10);
+    assert.equal(body.readUIntLE(24, 3) + 1, size);
+    assert.equal(body.readUIntLE(27, 3) + 1, size);
+  }
+  for (const path of ['../widget.html', 'other.webp', 'chang-hello.webp', 'samphao-face.webp/extra', '']) {
+    assert.equal(get('/mascot/' + path).status, 404);
+  }
+});
+
+test('ไม่มี QA_CHAT_MASCOT ยังเปิดแชตด้วยไอคอนและถาม FAQ ได้', () => {
+  const elements = [], children = {};
+  function element() {
+    return {
+      events: {}, items: [], setAttribute() {}, focus() {},
+      addEventListener(name, fn) { this.events[name] = fn; },
+      appendChild(child) { this.items.push(child); },
+      querySelector(key) { return children[key] ||= element(); },
+    };
+  }
+  const app = element();
+  const document = {
+    body: { appendChild(el) { elements.push(el); } }, createElement: element,
+    querySelector: (key) => key === 'main.landing' ? app : null, getElementById: () => app,
+  };
+  vm.runInNewContext(read('chatbot/widget.html').split('<script>')[1].split('</script>')[0], {
+    document, window: { QA_CHAT_URL: '/chat', addEventListener() {}, matchMedia: () => ({ matches: false }) },
+    App: { B: { content: { faq: [{ title: 'ถาม', detail: 'คำตอบจำลอง' }] } }, esc: String, icon: String },
+    MutationObserver: class { observe() {} }, requestAnimationFrame() {},
+  });
+  const [open, box] = elements;
+  assert.match(open.innerHTML, /help-circle.*ถามผู้ช่วย/);
+  assert.doesNotMatch(open.innerHTML + box.innerHTML, /<img/);
+  open.events.click();
+  assert.equal(box.hidden, false);
+  const items = children['.qa-chat-log'].items;
+  items.at(-1).events.click({ target: { closest: () => ({ getAttribute: () => '0' }) } });
+  assert.match(items.at(-1).innerHTML, /คำตอบจำลอง/);
+  box.events.keydown({ key: 'Escape', stopPropagation() {} });
+  assert.equal(box.hidden, true);
 });
