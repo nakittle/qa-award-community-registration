@@ -94,7 +94,8 @@ class FakeSheet {
     for (let i = this.rows.length; i > 0; i--) if ((this.rows[i - 1] || []).some((v) => v !== '' && v != null)) return i;
     return 0;
   }
-  getMaxRows() { return 1000; }
+  getMaxRows() { return this.maxRows || Math.max(1000, this.rows.length); }
+  insertRowsAfter(r, n) { this.maxRows = this.getMaxRows() + n; return this; }
   getLastColumn() { return Math.max(0, ...this.rows.slice(0, this.getLastRow()).map((r) => { let n = r.length; while (n > 0 && (r[n - 1] === '' || r[n - 1] == null)) n--; return n; })); }
   getRange(a, b, c, d) {
     if (typeof a === 'string') {
@@ -113,7 +114,14 @@ class FakeSheet {
   appendRow(vals) { const r = this.getLastRow() + 1; vals.forEach((v, i) => this.set(r, i + 1, v)); return this; }
   insertColumnBefore(c) { this.rows.forEach((row) => { while (row.length < c - 1) row.push(''); row.splice(c - 1, 0, ''); }); this.writes++; return this; }
   deleteRow(r) { this.rows.splice(r - 1, 1); return this; }
-  deleteRows(r, n) { this.rows.splice(r - 1, n); return this; }
+  deleteRows(r, n) {
+    if (this.maxRows) { // เหมือน Sheets จริง: ลบแถวที่ไม่ได้ตรึงทั้งหมดไม่ได้
+      if (this.maxRows - n <= 1) throw new Error("You can't delete all the rows on the sheet that are not frozen.");
+      this.maxRows -= n;
+    }
+    this.rows.splice(r - 1, n);
+    return this;
+  }
   hideSheet() { this.hidden = true; return this; }
   clearContents() { this.rows = []; return this; }
   getSheetId() { return this.id; }
@@ -173,8 +181,23 @@ export function makeGas(opts = {}) {
     insertSheet: (n) => { const s = new FakeSheet(n); sheets.set(n, s); return s; }
   };
   const alerts = []; // ข้อความในกล่อง ui.alert ตามลำดับ
+  const answers = []; // คำตอบที่เตรียมไว้: 'YES' หรือ {button, text}
   const ui = {
-    alert: (msg) => { alerts.push(String(msg)); },
+    // alert(ข้อความ) หรือ alert(หัวข้อ, ข้อความ, ปุ่ม) · คำตอบของกล่องที่มีปุ่มมาจาก g.answers ตามลำดับ
+    Button: { OK: 'OK', CANCEL: 'CANCEL', YES: 'YES', NO: 'NO', CLOSE: 'CLOSE' },
+    ButtonSet: { OK: 'OK', OK_CANCEL: 'OK_CANCEL', YES_NO: 'YES_NO', YES_NO_CANCEL: 'YES_NO_CANCEL' },
+    alert: (...a) => {
+      if (a.length < 3) { alerts.push(a.map(String).join('\n')); return 'OK'; }
+      alerts.push(a[0] + '\n' + a[1]);
+      if (!answers.length) throw new Error('fake ui.alert: ไม่มีคำตอบใน g.answers สำหรับ ' + a[0]);
+      return answers.shift();
+    },
+    prompt: (title, msg) => {
+      alerts.push(title + '\n' + msg);
+      if (!answers.length) throw new Error('fake ui.prompt: ไม่มีคำตอบใน g.answers สำหรับ ' + title);
+      const x = answers.shift();
+      return { getSelectedButton: () => x.button, getResponseText: () => x.text };
+    },
     createMenu() { return { addItem() { return this; }, addToUi() {} }; }
   };
   const dv = { requireValueInList() { return this; }, build() { return {}; } };
@@ -286,7 +309,8 @@ export function makeGas(opts = {}) {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (props.has(k) ? props.get(k) : null),
-        setProperty: (k, v) => { props.set(k, String(v)); }
+        setProperty: (k, v) => { props.set(k, String(v)); },
+        deleteProperty: (k) => { props.delete(k); }
       })
     },
     LockService: {
@@ -366,7 +390,7 @@ export function makeGas(opts = {}) {
     vm.runInContext(readFileSync(f, 'utf8'), ctx, { filename: f.split(/[\\/]/).pop() });
   }
   return {
-    ctx, sheets, props, mails, alerts, drive, lockState, clock, cache, sleeps, flushes,
+    ctx, sheets, props, mails, alerts, answers, drive, lockState, clock, cache, sleeps, flushes,
     /** รัน fn ในฐานะเจ้าของที่เปิดเมนูใน Sheet (ฟังก์ชันเมนูปฏิเสธผู้ใช้เว็บแอป — KBS-33) */
     asOwner(fn) {
       const prev = opts.activeUser;

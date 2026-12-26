@@ -147,7 +147,7 @@ const APPLICANT = {
   apiRequestCode: 'open', apiVerifyCode: 'open', apiLogout: 'open',
   apiLogin: 'me', apiLogoutAll: 'me', apiCreateApp: 'me', apiPdfLib: 'me',
   apiGetApp: 'own', apiSaveApp: 'own', apiSubmit: 'own', apiUpload: 'own', apiDeleteFile: 'own', apiDeleteApp: 'own', apiGetFile: 'own', apiDocReturn: 'own',
-  setup: 'menu', showWebAppUrl: 'menu', runSelfTest: 'menu', onOpen: 'menu', doGet: 'page', include: 'page'
+  setup: 'menu', showWebAppUrl: 'menu', runSelfTest: 'menu', cleanTestData: 'menu', onOpen: 'menu', doGet: 'page', include: 'page'
 };
 const PDF = Buffer.from('%PDF-1.4\n% test').toString('base64');
 
@@ -204,6 +204,6 @@ test('ผู้สมัคร: ใบที่ส่งแล้ว เจ้�
 test('ผู้สมัคร: ฟังก์ชันเมนูใน Sheet เรียกจากหน้าเว็บไม่ได้', () => {
   const { g } = applicant();
   const before = snapshot(g);
-  for (const name of ['setup', 'showWebAppUrl', 'runSelfTest']) assert.notEqual(attempt(() => g.call(name)), '', name);
+  for (const name of ['setup', 'showWebAppUrl', 'runSelfTest', 'cleanTestData']) assert.notEqual(attempt(() => g.call(name)), '', name);
   assert.equal(snapshot(g), before);
 });
