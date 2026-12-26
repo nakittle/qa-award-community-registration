@@ -57,7 +57,7 @@ test('KBS-145 ธีมประจำปีอยู่เฉพาะหน้
   assert.match(config, /\['heroTheme', 'Local to Global · จากชุมชนสู่สากล', /);
   assert.match(read('src/Settings.gs'), /'heroTagline', 'heroTheme', 'heroNote'/, 'publicSettings_ ต้องส่ง heroTheme ให้หน้าเว็บ');
   const themed = renderLanding(true, QA_SCENES, {}, { heroTheme: 'Local to Global · จากชุมชนสู่สากล', heroTagline: 'คุณภาพ ปลอดภัย ใส่ใจสังคม' });
-  assert.match(themed, /<h1>อย\. ควอลิตี้ อวอร์ด<\/h1><p class="hero-tag hero-theme"><span lang="en">Local to Global<\/span><span>จากชุมชนสู่สากล<\/span><\/p>/);
+  assert.match(themed, /<h1>อย\. ควอลิตี้ อวอร์ด<\/h1>(?:<p class="hero-note">[^<]*<\/p>)?<p class="hero-tag hero-theme"><span lang="en">Local to Global<\/span><span>จากชุมชนสู่สากล<\/span><\/p>/);
   assert.doesNotMatch(themed, /คุณภาพ ปลอดภัย ใส่ใจสังคม/, 'ธีมแทนข้อความรองบนหน้าแรก');
   // ไม่มีจุดกลาง: ทั้งข้อความเป็นคำไทย ไม่มีส่วนภาษาอังกฤษ · อักขระพิเศษถูก escape
   assert.match(renderLanding(true, QA_SCENES, {}, { heroTheme: 'ชุมชน <b>' }), /<p class="hero-tag hero-theme"><span>ชุมชน &lt;b&gt;<\/span><\/p>/);
@@ -68,6 +68,18 @@ test('KBS-145 ธีมประจำปีอยู่เฉพาะหน้
   for (const file of ['src/js_portal.html', 'src/js_core.html']) assert.doesNotMatch(read(file), /heroTheme|themeLine/, file);
   assert.match(css, /\.hero-theme \[lang="en"\] \{[^}]*font-family: var\(--font-display\)/);
   assert.match(css, /\.hero-theme \[lang="en"\] \+ span \{[^}]*color: var\(--inverse-text\)/, 'คำไทยอยู่บนพื้นกรมท่าด้วยสีตัวอักษรกลับด้าน');
+});
+
+test('KBS-185 ชื่อบนแบนเนอร์เรียงตามลำดับ: ThaiFDA Quality Award Community Health Products → ชื่อไทย → คำอธิบาย → ธีม', () => {
+  const note = 'รางวัลสำหรับผู้ประกอบการผลิตภัณฑ์สุขภาพชุมชน ประจำปี พ.ศ. 2570';
+  const hero = (settings) => renderLanding(true, QA_SCENES, {}, { awardYear: '2570', heroTheme: 'Local to Global · จากชุมชนสู่สากล', ...settings }).match(/<div class="hero-copy">[^]*?<div class="hero-actions">/)[0];
+  const text = hero({ heroNote: note }).replace(/<svg[^]*?<\/svg>/g, '').replace(/<\/(div|h1|p)>/g, '|').replace(/<[^>]+>/g, '');
+  assert.match(text, new RegExp('ThaiFDA Quality Award Community Health Products\\|อย\\. ควอลิตี้ อวอร์ด\\|' + note + '\\|Local to Global ?จากชุมชนสู่สากล\\|'));
+  assert.match(hero({ heroNote: note }), /<div class="hero-title" lang="en">/);
+  assert.doesNotMatch(read('src/js_landing.html'), /ORYOR/i);
+  // ปีไม่แสดงซ้ำเมื่ออยู่ในคำอธิบายแล้ว · คำอธิบายที่ไม่มีปียังแสดงปีแถวบน
+  assert.equal(hero({ heroNote: note }).split('2570').length - 1, 1);
+  assert.match(hero({ heroNote: 'รางวัลผลิตภัณฑ์สุขภาพชุมชน' }), /<div class="hero-meta"><span>ประจำปี พ\.ศ\. 2570<\/span>/);
 });
 
 test('KBS-119 ภาพเป็นของประดับ ฝังในหน้า ตรงกับต้นฉบับ ไม่เกิน 500 KB และระบบเจ้าหน้าที่ไม่ต้องโหลด', () => {
