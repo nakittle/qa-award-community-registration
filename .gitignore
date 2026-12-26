@@ -14,3 +14,14 @@ exports/
 .trash/
 staff-dist/
 preview-data-staff*/
+# chatbot: คีย์ ผลทดสอบ และคลังที่สร้างใหม่ได้
+chatbot/.env
+chatbot/results/
+chatbot/kb.json
+chatbot/vectors.json
+chatbot/cloudflare/.cloudflare/
+chatbot/cloudflare/.wrangler/
+chatbot/cloudflare/.dev.vars*
+chatbot/cloudflare/.env*
+chatbot/cloudflare/dist/
+chatbot/cloudflare/public/

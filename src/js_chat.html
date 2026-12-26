@@ -1,0 +1,335 @@
+<style>
+  /* ผู้ช่วยตอบคำถามบนหน้าแรก · ใช้โทเคนของ Royal Prestige (DESIGN_SYSTEM.md) ทั้งหมด */
+  /* ลอยมุมขวาล่างตลอดหน้าแรก ผู้สมัครเลื่อนอ่านถึงไหนก็กดถามได้ */
+  .qa-chat-open { position: fixed; right: max(var(--space-3), env(safe-area-inset-right)); bottom: max(var(--space-3), env(safe-area-inset-bottom));
+    z-index: var(--z-header); box-shadow: var(--shadow-raised); }
+  /* มีมาสคอต: ตัวน้องลอยไม่มีกรอบ เหลือพื้นสีเฉพาะหลังตัวหนังสือ ให้อ่านออกทั้งบนพื้นกรมท่าและพื้นขาว */
+  .qa-chat-open.has-mascot { display: flex; flex-direction: column; gap: 0; width: auto; height: auto; min-height: 0; padding: 0; background: none; border: 0; box-shadow: none; border-radius: var(--radius-card); }
+  .qa-chat-open.has-mascot:hover { background: none; transform: none; }
+  .qa-chat-label { position: relative; margin-top: calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--button-bg); color: var(--button-text); box-shadow: var(--shadow-raised); }
+  .qa-chat-open.has-mascot:hover .qa-chat-label { background: var(--c-royal); }
+  .qa-chat-open.mini .qa-chat-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } /* ป้ายหายจากภาพ แต่โปรแกรมอ่านจอยังอ่านชื่อปุ่ม */
+  .qa-chat-pet { position: relative; display: block; flex: none; width: 128px; height: 128px; }
+  .qa-chat-open.mini .qa-chat-pet { width: 72px; height: 72px; }
+  .qa-chat-pet img, .qa-chat-pet canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .qa-chat-pet.live img { visibility: hidden; }
+  .qa-chat-head .qa-chat-pet { width: 56px; height: 56px; }
+  .qa-chat-face { display: grid; place-items: center; flex: none; color: var(--info-text); }
+  .qa-chat-face img { width: 100%; height: 100%; object-fit: contain; }
+  .qa-chat { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: var(--z-toast); display: flex; flex-direction: column;
+    width: min(24rem, calc(100vw - 2 * var(--space-4))); height: min(38rem, calc(100dvh - 2 * var(--space-4)));
+    background: var(--surface-bg); color: var(--body-text); border: 1px solid var(--divider); border-radius: var(--radius-panel); box-shadow: var(--shadow-modal); overflow: hidden; }
+  .qa-chat[hidden], .qa-chat-open[hidden] { display: none; }
+  .qa-chat-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); padding: var(--space-2); background: var(--inverse-bg); color: var(--inverse-text); }
+  .qa-chat-head { border-bottom: 2px solid var(--c-gold); padding-top: max(var(--space-2), env(safe-area-inset-top)); }
+  .qa-chat-head h2 { margin: 0; font-size: var(--text-body); color: inherit; }
+  .qa-chat-heading { flex: 1; line-height: var(--leading-heading); }
+  .qa-chat-head button { display: grid; place-items: center; width: var(--control-height); height: var(--control-height); background: transparent; border: 0; border-radius: var(--radius-control); color: inherit; cursor: pointer; }
+  .qa-chat-tools { display: flex; align-items: center; }
+  .qa-chat-head .qa-chat-reset { width: auto; min-width: var(--control-height); padding: 0 var(--space-1); font: inherit; font-size: var(--text-label); }
+  .qa-chat-head button:hover { background: var(--c-royal); }
+  .qa-chat-head button:focus-visible { outline-color: var(--c-gold-light); }
+  .qa-chat-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); background: var(--page-bg); }
+  .qa-chat-msg { max-width: 92%; padding: var(--space-3); border-radius: var(--radius-card); background: var(--surface-bg); border: 1px solid var(--divider); overflow-wrap: anywhere; font-size: var(--text-body); line-height: var(--leading-body); }
+  .qa-chat-msg p { margin: 0; white-space: pre-line; }
+  .qa-chat-msg { position: relative; flex: none; align-self: flex-start; margin-left: var(--space-7);
+    max-width: calc(100% - var(--space-7)); border-top-left-radius: var(--radius-control); }
+  .qa-chat-msg .qa-chat-face { position: absolute; right: calc(100% + var(--space-2)); top: 0; width: var(--space-6); height: var(--space-6); }
+  .qa-chat-msg p + p { margin-top: var(--space-2); }
+  .qa-chat-me { align-self: flex-end; margin-left: 0; background: var(--button-bg); color: var(--button-text);
+    border-top-left-radius: var(--radius-card); border-top-right-radius: var(--radius-control); }
+  .qa-chat-msg[aria-busy] { background: var(--info-bg); color: var(--info-text); }
+  .qa-chat-msg summary, .qa-chat-msg a { color: var(--link-text); }
+  .qa-chat-err { background: var(--error-bg); color: var(--error-text); }
+  .qa-chat-src { margin: var(--space-2) 0 0; padding: var(--space-2) 0 0; border-top: 1px solid var(--divider); font-size: var(--text-label); font-weight: 600; color: var(--muted-text); }
+  .qa-chat-src span { font-weight: 400; }
+  .qa-chat-msg details { margin-top: var(--space-2); border-top: 1px solid var(--divider); }
+  .qa-chat-msg summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--control-height); cursor: pointer; font-weight: 600; font-size: var(--text-label); }
+  .qa-chat-msg summary .icon, .qa-chat-msg summary svg { flex: none; }
+  .qa-chat-msg details[open] summary svg { transform: rotate(180deg); }
+  .qa-chat-quick { display: flex; flex-direction: column; gap: var(--space-2); margin-left: var(--space-7); }
+  .qa-chat-quick .btn { justify-content: flex-start; text-align: left; white-space: normal; font-size: var(--text-label); }
+  .qa-chat-form { padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--divider); }
+  .qa-chat-row { display: flex; gap: var(--space-2); }
+  .qa-chat-row .input { flex: 1; min-width: 0; font-size: max(16px, var(--text-body)); }
+  .qa-chat-note { margin: var(--space-2) 0 0; font-size: var(--text-meta); color: var(--muted-text); }
+  @media (max-width: 767px) {
+    .qa-chat-pet { width: 104px; height: 104px; }
+    .qa-chat { left: 0; right: 0; bottom: 0; width: auto; height: 100dvh; border: 0; border-radius: 0; }
+    .qa-chat-form { padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); }
+  }
+  @media (max-width: 419px) {
+    .qa-chat-log, .qa-chat-form { padding-inline: var(--space-3); }
+    .qa-chat-quick { margin-left: 0; }
+  }
+</style>
+<script>
+/* ===== ผู้ช่วยตอบคำถาม (หน้าแรกเท่านั้น) · chatUrl ในแท็บ "ตั้งค่า" = ที่อยู่ของบริการ ว่าง = ไม่แสดง ===== */
+(function () {
+  var B = App.B, app = document.getElementById('app');
+  // สร้างเมื่อหน้าแรกแสดงครั้งแรก: ช่วงเปิดเฉพาะเจ้าหน้าที่ chatUrl มาหลังเข้าสู่ระบบ
+  function ready() { return !!(B.settings && B.settings.chatUrl && document.querySelector('main.landing')); }
+  if (ready()) { chat(); return; }
+  var first = new MutationObserver(function () { if (ready()) { first.disconnect(); chat(); } });
+  first.observe(app, { childList: true });
+
+function chat() {
+  var url = B.settings.chatUrl, esc = App.esc, icon = App.icon;
+  var busy = false, started = false, MAX = 300;
+  // บทสนทนา 3 คู่ล่าสุดอยู่ในตัวแปรของหน้านี้เท่านั้น ปิดหรือรีเฟรชแล้วหาย · talk เพิ่มเมื่อกดเริ่มใหม่ คำตอบที่ค้างอยู่จึงไม่โผล่ในบทสนทนาใหม่
+  var turns = [], talk = 0;
+  function remember(q, a) { turns.push({ q: String(q).slice(0, MAX), a: String(a || '').slice(0, 600) }); turns = turns.slice(-3); }
+
+  function linkify(text) {
+    return esc(text).replace(/https:\/\/[^\s<"')\u0E00-\u0E7F]+/g, function (u) {
+      var tail = (u.match(/[.,]+$/) || [''])[0], link = u.slice(0, u.length - tail.length);
+      return '<a href="' + link + '" target="_blank" rel="noopener noreferrer">เปิดลิงก์</a>' + tail;
+    });
+  }
+
+  // ไฟล์ของน้องสำเภาอยู่ที่บริการแชต · integrity = ลายนิ้วมือของตัวเล่น 3D ไฟล์ถูกเปลี่ยนแล้วเบราว์เซอร์ไม่รัน (tools/chatbot.test.mjs ตรวจให้ตรงกับไฟล์)
+  var SRI = 'sha384-3kqdHwikh+IJJIpqy5wFyi3S4A/u5RoDEIrxz0B1CjiVlc40F18Pm180W+ZpUTDG';
+  var mascot = { hello: url + '/mascot/samphao-hello.webp', face: url + '/mascot/samphao-face.webp', viewer: url + '/mascot/samphao-3d.js?v=' + encodeURIComponent(SRI.slice(7, 15)), model: url + '/mascot/samphao.glb' };
+  var voice = window.speechSynthesis, canSpeak = !!(voice && window.SpeechSynthesisUtterance);
+  function portrait(pose) {
+    return mascot ? '<img alt="" src="' + esc(mascot[pose]) + '">' : icon('help-circle');
+  }
+  function face() { return '<span class="qa-chat-face" aria-hidden="true">' + portrait('face') + '</span>'; }
+  var open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'btn btn-primary qa-chat-open has-mascot';
+  open.setAttribute('aria-haspopup', 'dialog');
+  function pet() { return '<span class="qa-chat-pet" aria-hidden="true">' + portrait('hello') + '</span>'; }
+  open.innerHTML = pet() + '<span class="qa-chat-label">ถามผู้ช่วย</span>';
+  var box = document.createElement('section');
+  box.className = 'qa-chat';
+  box.hidden = true;
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-labelledby', 'qa-chat-title');
+  box.innerHTML = '<div class="qa-chat-head">' + pet() +
+    '<div class="qa-chat-heading"><h2 id="qa-chat-title">ผู้ช่วยตอบคำถาม</h2></div>' +
+    '<div class="qa-chat-tools">' + (canSpeak ? '<button type="button" class="qa-chat-reset" data-chat-voice>ฟังเสียง</button>' : '') +
+    '<button type="button" class="qa-chat-reset" data-chat-reset>เริ่มใหม่</button>' +
+    '<button type="button" aria-label="ปิดผู้ช่วย" data-chat-close>' + icon('x') + '</button></div></div>' +
+    '<div class="qa-chat-log" role="log" aria-live="polite" tabindex="0" aria-label="บทสนทนา"></div>' +
+    '<form class="qa-chat-form"><label class="sr" for="qa-chat-q">พิมพ์คำถาม</label><div class="qa-chat-row">' +
+    '<input class="input" id="qa-chat-q" maxlength="' + MAX + '" autocomplete="off" placeholder="พิมพ์คำถาม" aria-describedby="qa-chat-note">' +
+    '<button class="btn btn-primary" type="submit">ส่ง</button></div>' +
+    '<p class="qa-chat-note" id="qa-chat-note">คำตอบสร้างโดย AI อาจคลาดเคลื่อน โปรดตรวจกับเกณฑ์ฉบับเต็ม · คำถามถูกส่งไปยังผู้ให้บริการ AI ภายนอก อย่าพิมพ์ชื่อ เบอร์โทร หรือเลขบัตรประชาชน</p></form>';
+  // โหลดภาพน้องไม่ได้ (เครือข่ายปิดกั้น): ใช้ปุ่มไอคอนธรรมดา แชตยังใช้ได้
+  open.querySelector('img').addEventListener('error', function () {
+    mascot = null;
+    open.classList.remove('has-mascot', 'mini');
+    open.innerHTML = icon('help-circle') + 'ถามผู้ช่วย';
+    box.querySelector('.qa-chat-pet').remove();
+  });
+  document.body.appendChild(open);
+  document.body.appendChild(box);
+  var log = box.querySelector('.qa-chat-log'), field = box.querySelector('#qa-chat-q'), send = box.querySelector('[type=submit]');
+
+  /* ----- น้องสำเภา 3D: โหลดหลังหน้าแรกพร้อมแล้ว โหลดไม่ได้หรือผู้ใช้ตั้งลดการเคลื่อนไหว = ใช้ภาพนิ่งเดิม ----- */
+  var toy = null, canvas = null;
+  function place() {
+    if (!canvas || !mascot) return;
+    var home = (box.hidden ? open : box).querySelector('.qa-chat-pet');
+    if (canvas.parentNode !== home) {
+      if (canvas.parentNode) canvas.parentNode.classList.remove('live');
+      home.appendChild(canvas);
+      home.classList.add('live');
+    }
+    if (canvas.clientWidth) toy.size(canvas.clientWidth);
+  }
+  function loadToy() {
+    if (!mascot || (navigator.connection || {}).saveData || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var s = document.createElement('script');
+    s.src = mascot.viewer;
+    s.crossOrigin = 'anonymous';
+    s.integrity = SRI;
+    s.onload = function () {
+      var c = document.createElement('canvas');
+      window.QaMascot3D(c, mascot.model).then(function (t) { toy = t; canvas = c; place(); toy.wave(); }).catch(function () { /* ภาพนิ่งยังอยู่ */ });
+    };
+    document.head.appendChild(s);
+  }
+
+  /* ----- อ่านคำตอบออกเสียง: เสียงไทยของเครื่องผู้ใช้ ปิดไว้ก่อนเสมอ ----- */
+  var speaking = false, last = '', turn = 0, thai = function () { return canSpeak && voice.getVoices().filter(function (v) { return /^th/i.test(v.lang); })[0]; };
+  function spoken(text) {
+    return String(text).replace(/https?:\/\/\S+/g, 'ลิงก์ในหน้าจอ').replace(/^- /gm, '').replace(/สสจ\./g, 'สาธารณสุขจังหวัด').replace(/อย\./g, 'ออ ยอ').replace(/พ\.ศ\./g, 'พอ สอ')
+      .replace(/(\d{1,2})[:.](\d{2}) น\./g, '$1 นาฬิกา $2 นาที').replace(/["“”()]/g, ' ');
+  }
+  function hush() { turn++; if (canSpeak) voice.cancel(); if (toy) toy.talk(false); }
+  function say(text) {
+    last = text;
+    hush();
+    var mine = turn;
+    if (!speaking) { // ปิดเสียงอยู่: ขยับปากสั้น ๆ ให้รู้ว่าคำตอบมาแล้ว
+      if (toy) { toy.talk(true); setTimeout(function () { if (mine === turn && toy) toy.talk(false); }, 1600); }
+      return;
+    }
+    // อ่านทีละบรรทัด เพราะบางเบราว์เซอร์ตัดเสียงเมื่อข้อความยาว
+    var lines = spoken(text).split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+    (function next() {
+      if (mine !== turn) return;
+      if (!lines.length) { if (toy) toy.talk(false); return; }
+      var u = new window.SpeechSynthesisUtterance(lines.shift());
+      u.lang = 'th-TH';
+      u.voice = thai() || null;
+      u.onstart = function () { if (mine === turn && toy) toy.talk(true); };
+      u.onend = u.onerror = next;
+      voice.speak(u);
+    })();
+  }
+  function toggleVoice(b) {
+    if (!speaking && !thai()) { add('<p>เครื่องนี้ไม่มีเสียงอ่านภาษาไทย อ่านคำตอบบนหน้าจอได้ตามปกติ</p>'); return; }
+    speaking = !speaking;
+    b.textContent = speaking ? 'ปิดเสียง' : 'ฟังเสียง';
+    if (speaking) say(last || 'สวัสดี ถามเรื่องการสมัคร อย. ควอลิตี้ อวอร์ด ได้เลย'); else hush();
+  }
+
+  function add(html, cls) {
+    var el = document.createElement('div');
+    el.className = 'qa-chat-msg' + (cls ? ' ' + cls : '');
+    el.innerHTML = (cls === 'qa-chat-me' ? '' : face()) + html;
+    log.appendChild(el);
+    log.scrollTop = cls === 'qa-chat-me' ? log.scrollHeight : Math.max(0, el.offsetTop - log.offsetTop - 64);
+    return el;
+  }
+  function start() {
+    if (started) return;
+    started = true;
+    var faq = (B.content && B.content.faq || []).slice(0, 4);
+    add('<p>ถามเรื่องการสมัคร เอกสาร และเกณฑ์รางวัลได้ที่นี่ ผู้ช่วยเปิดดูใบสมัครของคุณไม่ได้</p><p>ถามต่อเนื่องได้ ผู้ช่วยจำ 3 คำถามล่าสุดจนกว่าจะปิดหรือรีเฟรชหน้านี้</p>');
+    if (!faq.length) return;
+    var quick = document.createElement('div');
+    quick.className = 'qa-chat-quick';
+    quick.innerHTML = faq.map(function (f, i) { return '<button type="button" class="btn btn-outline" data-chat-faq="' + i + '">' + esc(f.title) + '</button>'; }).join('');
+    quick.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-chat-faq]');
+      if (!b) return;
+      var f = faq[+b.getAttribute('data-chat-faq')]; // คำตอบจาก FAQ ของหน้าเว็บ ไม่ใช้ AI
+      add('<p>' + esc(f.title) + '</p>', 'qa-chat-me');
+      add('<p>' + linkify(f.detail) + '</p>');
+      say(f.detail);
+      remember(f.title, f.detail);
+    });
+    log.appendChild(quick);
+  }
+  // จอเล็กหน้าต่างแชตเต็มจอ กด Tab ต้องไม่หลุดไปหน้าข้างหลัง
+  function cover(on) { app.inert = on && window.matchMedia('(max-width: 767px)').matches; }
+  function reset() {
+    hush();
+    last = '';
+    talk++;
+    turns = [];
+    started = false;
+    busy = false;
+    send.disabled = false;
+    log.innerHTML = '';
+    start();
+    field.value = '';
+    field.focus();
+  }
+  function toggle(show) {
+    cover(show);
+    box.hidden = !show;
+    open.hidden = show;
+    place();
+    if (show) { if (toy) toy.wave(); } else hush();
+    if (show) { start(); field.focus(); } else { later(); open.focus(); }
+  }
+  // เหลือปุ่มไว้เฉพาะหน้าแรก หน้ากรอกใบสมัครไม่มีอะไรลอยบังปุ่ม
+  function sync() {
+    var home = ready();
+    if (!home) { cover(false); if (!box.hidden) hush(); box.hidden = true; open.hidden = true; if (toy) toy.pause(true); } else { if (box.hidden) open.hidden = false; if (toy) toy.pause(false); }
+  }
+  // ปิดเบอร์โทร อีเมล และเลขบัตรก่อนออกจากเครื่องผู้ใช้ · เซิร์ฟเวอร์ปิดซ้ำอีกชั้น (maskPersonal ใน answer.mjs)
+  function mask(q) {
+    return q.replace(/[๐-๙]/g, function (d) { return String(d.charCodeAt(0) - 0x0e50); })
+      .replace(/[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)+/gi, '[อีเมล]')
+      .replace(/(^|\D)\d([ .–-]?\d){12}(?!\d)/g, '$1[เลขประจำตัว]')
+      .replace(/(^|\D)(\+?66|\(?0)([ .()–-]{0,2}\d){8,9}(?!\d)/g, '$1[เบอร์โทร]');
+  }
+  function live() {
+    var st = B.settings || {}, out = {};
+    (B.content && B.content.schedule || []).forEach(function (s) { if (s.title === 'ปิดรับสมัคร' && s.date) out.closeDate = String(s.date); });
+    if (st.sampleDueText) out.sampleDue = String(st.sampleDueText);
+    if (st.docLastText) out.docLast = String(st.docLastText);
+    if (st.contactPhone) out.phone = String(st.contactPhone);
+    if (st.contactEmail) out.email = String(st.contactEmail);
+    if (st.contactLine) out.line = String(st.contactLine);
+    return out;
+  }
+  function show(r) {
+    var html = '<p>' + linkify(r.text) + '</p>';
+    (r.topics || []).forEach(function (t) {
+      html += '<details><summary>' + esc(t.title) + icon('chevron-down', 16) + '</summary><p>' + linkify(t.text + (t.link ? '\n' + t.link : '')) + '</p></details>';
+    });
+    if (r.mode === 'ai' && r.sources && r.sources.length) {
+      var s = r.sources[0]; // แสดงหัวข้อเดียวที่ตรงที่สุด
+      html += '<p class="qa-chat-src">หัวข้อที่เกี่ยวข้อง: <span>' + esc(s.title) + (s.link ? ' ' + linkify(s.link) : '') + '</span></p>';
+    }
+    add(html);
+    say(r.text);
+  }
+
+  open.addEventListener('click', function () { toggle(true); });
+  box.addEventListener('click', function (e) { if (e.target.closest('[data-chat-close]')) toggle(false); else if (e.target.closest('[data-chat-reset]')) reset(); else { var v = e.target.closest('[data-chat-voice]'); if (v) toggleVoice(v); } });
+  box.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.stopPropagation(); toggle(false); } });
+  box.querySelector('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = mask(field.value.trim()).slice(0, MAX);
+    if (!q || busy) return;
+    var mine = talk;
+    busy = true;
+    hush();
+    send.disabled = true;
+    add('<p>' + esc(q) + '</p>', 'qa-chat-me');
+    field.value = '';
+    var wait = add('<p>กำลังค้นคำตอบ…</p>');
+    wait.setAttribute('aria-busy', 'true');
+    fetch(url + '/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, live: live(), history: turns }) })
+      .then(function (res) { return res.json().then(function (d) { if (!res.ok) throw { shown: d.error }; return d; }); })
+      .then(function (d) {
+        if (mine !== talk) return;
+        wait.remove();
+        show(d);
+        if (d.mode !== 'off') remember(q, d.mode === 'ai' ? d.text : '');
+      })
+      .catch(function (err) {
+        if (mine !== talk) return;
+        wait.remove();
+        add('<p>' + esc(err && err.shown || 'เชื่อมต่อผู้ช่วยไม่ได้ กรุณาลองใหม่ หรือดูคำถามที่พบบ่อยในหน้านี้') + '</p>', 'qa-chat-err');
+        if (!field.value) field.value = q; // ไม่ต้องพิมพ์ใหม่
+      })
+      .then(function () { if (mine === talk) { busy = false; send.disabled = false; } });
+  });
+  // มือถือจอเตี้ย: ช่วงที่ทับปุ่มสมัครหรือดูเกณฑ์ ย่อเหลือมาสคอต ข้อความบนปุ่มข้างหลังจึงอ่านและกดได้
+  function dodge() {
+    open.classList.remove('mini');
+    if (open.hidden) return;
+    var o = open.getBoundingClientRect();
+    open.classList.toggle('mini', Array.prototype.some.call(document.querySelectorAll('.hero-actions .btn'), function (b) {
+      var r = b.getBoundingClientRect();
+      return r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top;
+    }));
+    place();
+  }
+  var due = false;
+  function later() { if (!due) { due = true; requestAnimationFrame(function () { due = false; dodge(); }); } }
+  window.addEventListener('scroll', later, { passive: true });
+  window.addEventListener('resize', later);
+  window.addEventListener('load', later);
+  if (document.readyState === 'complete') setTimeout(loadToy, 1200); else window.addEventListener('load', function () { setTimeout(loadToy, 1200); });
+  window.addEventListener('pointermove', function (e) { // หันมองตามเมาส์
+    if (!toy || e.pointerType !== 'mouse' || !canvas) return;
+    var r = canvas.getBoundingClientRect();
+    toy.look((e.clientX - r.left - r.width / 2) / 500, (e.clientY - r.top - r.height / 2) / 500);
+  }, { passive: true });
+  open.addEventListener('pointerenter', function () { if (toy) toy.wave(); });
+  sync();
+  later();
+  new MutationObserver(function () { sync(); later(); }).observe(app, { childList: true });
+}
+})();
+</script>

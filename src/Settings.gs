@@ -173,5 +173,8 @@ function publicSettings_(s) {
   // กฎเดียวกับลิงก์ในอีเมลถึงเจ้าหน้าที่ (settingLink_ ใน Config.gs — KBS-177)
   var staff = String(s.staffUrl || '').trim();
   o.staffUrl = SETTING_LINK_RE.test(staff) ? staff : '';
+  // ผู้ช่วยตอบคำถามบนหน้าแรก (js_chat.html): ว่างหรือไม่ใช่ลิงก์ https = ไม่มีปุ่มแชต
+  var chat = String(s.chatUrl || '').trim().replace(/\/+$/, '');
+  o.chatUrl = SETTING_LINK_RE.test(chat) ? chat : '';
   return o;
 }
