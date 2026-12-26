@@ -102,14 +102,11 @@ function cleanIdCells_(c) {
 /** ลบแถวที่ match(เลขคำขอ) จากล่างขึ้นบน ทีละช่วงติดกัน → จำนวนแถว */
 function cleanRows_(c, match) {
   var ids = cleanIdCells_(c), n = 0, end = 0;
-  var hits = ids.filter(match).length;
-  // Google Sheets ไม่ยอมให้ลบจนเหลือแต่แถวที่ตรึงไว้
-  if (hits && c.sh.getMaxRows() - 1 <= hits) c.sh.insertRowsAfter(c.sh.getMaxRows(), 1);
   for (var i = ids.length - 1; i >= -1; i--) {
     var hit = i >= 0 && match(ids[i]);
     if (hit && !end) end = i + 2;
     if (!hit && end) {
-      c.sh.deleteRows(i + 3, end - i - 2);
+      deleteRows_(c.sh, i + 3, end - i - 2);
       n += end - i - 2;
       end = 0;
     }

@@ -70,6 +70,7 @@ class FakeSheet {
   get(r, c) { const row = this.rows[r - 1]; return row && row[c - 1] !== undefined ? row[c - 1] : ''; }
   set(r, c, v) {
     while (this.rows.length < r) this.rows.push([]);
+    if (this.maxRows && r > this.maxRows) this.maxRows = r; // appendRow เมื่อตารางเต็ม: Sheets เพิ่มแถวให้
     if (typeof v === 'string' && v.length > 50000) throw new Error('Your input contains more than the maximum of 50000 characters in a single cell.');
     // คอลัมน์รูปแบบ "ข้อความธรรมดา": Sheets เก็บค่าตามจริง รวมถึง ' นำหน้า
     this.rows[r - 1][c - 1] = this.textCols && this.textCols.has(c) ? v : this.parse(v);
@@ -113,7 +114,7 @@ class FakeSheet {
   }
   appendRow(vals) { const r = this.getLastRow() + 1; vals.forEach((v, i) => this.set(r, i + 1, v)); return this; }
   insertColumnBefore(c) { this.rows.forEach((row) => { while (row.length < c - 1) row.push(''); row.splice(c - 1, 0, ''); }); this.writes++; return this; }
-  deleteRow(r) { this.rows.splice(r - 1, 1); return this; }
+  deleteRow(r) { return this.deleteRows(r, 1); }
   deleteRows(r, n) {
     if (this.maxRows) { // เหมือน Sheets จริง: ลบแถวที่ไม่ได้ตรึงทั้งหมดไม่ได้
       if (this.maxRows - n <= 1) throw new Error("You can't delete all the rows on the sheet that are not frozen.");

@@ -249,8 +249,18 @@ function deleteSessionRows_(sh, keep, n) {
       return ["'" + s.hash, "'" + s.email, "'" + String(cellValue_(s.raw[2])), s.exp, String(s.raw[4]).toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE'];
     }));
   }
-  sh.deleteRows(keep.length + 2, n);
+  deleteRows_(sh, keep.length + 2, n);
   SpreadsheetApp.flush();
+}
+
+/**
+ * ลบแถวในแท็บที่ตรึงหัว 1 แถว · Google Sheets ไม่ยอมให้ลบจนเหลือแต่แถวที่ตรึงไว้ จึงเพิ่มแถวว่างก่อน (KBS-193)
+ * ทุกจุดที่ลบแถวต้องเรียกตัวนี้ ห้ามเรียก sh.deleteRow / deleteRows ตรง ๆ
+ */
+function deleteRows_(sh, row, n) {
+  var max = sh.getMaxRows();
+  if (max - 1 <= n) sh.insertRowsAfter(max, 1);
+  sh.deleteRows(row, n);
 }
 
 /** token → อีเมลของผู้สมัคร หรือ throw MSG_AP_SESSION · เปิดเฉพาะเจ้าหน้าที่ → อีเมลอื่น throw MSG_SITE_CLOSED (KBS-113) */
