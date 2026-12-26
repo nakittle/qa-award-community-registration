@@ -45,6 +45,8 @@ test('วันที่ ที่อยู่ เบอร์ และลิ�
     const date = settings.match(new RegExp("\\['กำหนดการ', '" + title + "'.*?'(\\d+ [^' ]+ \\d{4})'"))[1];
     assert.ok(dates.includes(date), title + ' ' + date);
   }
+  // หน้าเว็บกำหนดวันส่งตัวอย่างโดยไม่มีเวลา ถ้าอยู่บรรทัดเดียวกับเวลาปิดรับ บอตจะตอบเวลานั้นให้ตัวอย่างด้วย
+  assert.ok(dates.split('\n').filter((l) => l.includes('ตัวอย่าง')).every((l) => l && !l.includes('23:59')));
   const value = (key) => config.match(new RegExp("\\['" + key + "',\\s*'([^']*)'"))[1];
   assert.ok(guide('ติดต่อเจ้าหน้าที่').includes(value('contactPhone')));
   assert.ok(guide('ติดต่อเจ้าหน้าที่').includes(value('contactAddress')));
@@ -72,7 +74,7 @@ test('ปิดเบอร์โทร อีเมล และเลขบั
 });
 
 test('หน้าเว็บปิดข้อมูลส่วนบุคคลแบบเดียวกับเซิร์ฟเวอร์', () => {
-  const src = read('chatbot/widget.html').match(/function mask\(q\) \{[\s\S]*?\n  \}/)[0], mask = Function(src + '; return mask;')();
+  const src = read('src/js_chat.html').match(/function mask\(q\) \{[\s\S]*?\n  \}/)[0], mask = Function(src + '; return mask;')();
   for (const s of ['โทร 081-234-5678', '๐๘๑๒๓๔๕๖๗๘ ครับ', '(081) 234 5678', 'เมลผมa@b.co.thไม่ได้', 'บัตร 1-2345-67890-12-3', 'QA70-A-0012 12 กุมภาพันธ์ 2570 ร้อยละ 80 (1-15/09/68)']) {
     assert.equal(mask(s), maskPersonal(s), s);
   }
@@ -251,13 +253,15 @@ test('ค่าล่าสุดจากหน้าเว็บรับเ�
 });
 
 test('หน้าต่างแชตใช้โทเคนสีและเงาของระบบ ไม่กำหนดสีเอง', () => {
-  const css = read('chatbot/widget.html').match(/<style>([\s\S]*?)<\/style>/)[1];
+  const css = read('src/js_chat.html').match(/<style>([\s\S]*?)<\/style>/)[1];
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|font-family/i);
   const tokens = read('src/css.html');
   for (const [, name] of css.matchAll(/var\((--[\w-]+)\)/g)) assert.ok(tokens.includes(name + ':'), name);
 });
 
-import { MASCOT, serveMascot } from '../chatbot/mascot.mjs';
+import { createHash } from 'node:crypto';
+import { makeGas } from './gas-fake.mjs';
+import { HEADERS, MASCOT, serveMascot } from '../chatbot/mascot.mjs';
 
 test('เดโมส่งเฉพาะ ภาพน้องสำเภา WebP โปร่งใสตามขนาดที่กำหนด', () => {
   function get(url) {
@@ -279,37 +283,99 @@ test('เดโมส่งเฉพาะ ภาพน้องสำเภา 
     assert.equal(body.readUIntLE(24, 3) + 1, size);
     assert.equal(body.readUIntLE(27, 3) + 1, size);
   }
-  for (const path of ['../widget.html', 'other.webp', 'chang-hello.webp', 'samphao-face.webp/extra', '']) {
+  const viewer = get(MASCOT.viewer), model = get(MASCOT.model);
+  assert.match(viewer.headers['Content-Type'], /javascript/);
+  assert.match(viewer.body.toString('utf8'), /QaMascot3D/);
+  assert.equal(model.headers['Content-Type'], 'model/gltf-binary');
+  assert.ok(model.body.length < 900000);
+  // ท่าทางที่หน้าแชตใช้ต้องอยู่ในไฟล์ 3D ครบ
+  const gltf = JSON.parse(model.body.subarray(20, 20 + model.body.readUInt32LE(12)).toString('utf8'));
+  assert.deepEqual(gltf.animations.map((a) => a.name), ['idle', 'wave', 'blink', 'talk']);
+  assert.ok(gltf.nodes.some((n) => n.name === 'mouth'));
+  for (const path of ['../mascot.mjs', '3d/build.py', 'other.webp', 'chang-hello.webp', 'samphao-face.webp/extra', '']) {
     assert.equal(get('/mascot/' + path).status, 404);
   }
 });
 
-test('ไม่มี QA_CHAT_MASCOT ยังเปิดแชตด้วยไอคอนและถาม FAQ ได้', () => {
-  const elements = [], children = {};
+test('หน้าแชตตรวจลายนิ้วมือของตัวเล่น 3D ตรงกับไฟล์ และ Cloudflare อนุญาตให้หน้าเว็บอ่านไฟล์', () => {
+  const src = read('src/js_chat.html'), file = readFileSync(new URL('../chatbot/mascot/samphao-3d.js', import.meta.url));
+  assert.equal(src.match(/SRI = '([^']+)'/)[1], 'sha384-' + createHash('sha384').update(file).digest('base64'), 'สร้างตัวเล่นใหม่แล้วต้องแก้ SRI ใน src/js_chat.html');
+  assert.match(src, /s\.integrity = SRI/);
+  for (const path of Object.values(MASCOT)) assert.ok(src.includes("url + '" + path), path);
+  assert.match(HEADERS, /^\/mascot\/\*\n {2}Access-Control-Allow-Origin: \*/);
+});
+
+test('chatUrl ในแท็บตั้งค่าเป็นสวิตช์: ว่างหรือไม่ใช่ https = ปิดแชต · ตัด / ท้ายลิงก์ · หน้าที่ยังไม่เปิดให้คนทั่วไปไม่ส่งลิงก์', () => {
+  const g = makeGas();
+  g.asOwner(() => g.ctx.setup());
+  const url = () => { g.ctx.settingsCache_ = null; return g.ctx.publicSettings_(g.ctx.getSettings_()).chatUrl; };
+  assert.equal(url(), '', 'ค่าเริ่มต้น = ปิด');
+  for (const bad of ['http://a.workers.dev', 'javascript:alert(1)', 'https://a.dev/"><script>', 'FALSE', 'ปิด']) { g.setSetting('chatUrl', bad); assert.equal(url(), '', bad); }
+  g.setSetting('chatUrl', ' https://a.workers.dev// ');
+  assert.equal(url(), 'https://a.workers.dev');
+  assert.equal(g.ctx.closedBoot_('home', g.ctx.getSettings_()).settings.chatUrl, undefined);
+});
+
+/** หน้าเว็บจำลองเท่าที่ js_chat.html ใช้ · home = อยู่หน้าแรกไหม */
+function page(settings) {
+  const elements = [], children = {}, observers = [], state = { home: true };
   function element() {
     return {
-      events: {}, items: [], setAttribute() {}, focus() {},
+      events: {}, items: [], classes: [], setAttribute() {}, focus() {}, remove() { this.gone = true; },
+      classList: { remove() {}, toggle() {} },
       addEventListener(name, fn) { this.events[name] = fn; },
       appendChild(child) { this.items.push(child); },
       querySelector(key) { return children[key] ||= element(); },
     };
   }
-  const app = element();
+  const app = element(), B = { settings, content: { faq: [{ title: 'ถาม', detail: 'คำตอบจำลอง' }] } };
   const document = {
     body: { appendChild(el) { elements.push(el); } }, createElement: element,
-    querySelector: (key) => key === 'main.landing' ? app : null, getElementById: () => app,
+    querySelector: (key) => key === 'main.landing' && state.home ? app : null, getElementById: () => app,
   };
-  vm.runInNewContext(read('chatbot/widget.html').split('<script>')[1].split('</script>')[0], {
-    document, window: { QA_CHAT_URL: '/chat', addEventListener() {}, matchMedia: () => ({ matches: false }) },
-    App: { B: { content: { faq: [{ title: 'ถาม', detail: 'คำตอบจำลอง' }] } }, esc: String, icon: String },
-    MutationObserver: class { observe() {} }, requestAnimationFrame() {},
+  vm.runInNewContext(read('src/js_chat.html').split('<script>')[1].split('</script>')[0], {
+    document, navigator: {}, window: { addEventListener() {}, matchMedia: () => ({ matches: false }) },
+    App: { B, esc: String, icon: String }, requestAnimationFrame() {}, setTimeout() {},
+    MutationObserver: class { constructor(fn) { this.fn = fn; } observe() { observers.push(this); } disconnect() { observers.splice(observers.indexOf(this), 1); } },
   });
-  const [open, box] = elements;
+  return { elements, children, settings, state, changed: () => [...observers].forEach((o) => o.fn()) };
+}
+
+test('ไม่ตั้ง chatUrl ไม่มีปุ่มแชต · ได้ค่าหลังเข้าสู่ระบบแล้วปุ่มขึ้น · ออกจากหน้าแรกหรือปิดสวิตช์แล้วปุ่มหาย', () => {
+  const p = page({ chatUrl: '' });
+  p.changed();
+  assert.equal(p.elements.length, 0);
+  p.settings.chatUrl = 'https://a.workers.dev';
+  p.state.home = false;
+  p.changed();
+  assert.equal(p.elements.length, 0, 'หน้าอื่นไม่สร้างปุ่ม');
+  p.state.home = true;
+  p.changed();
+  assert.equal(p.elements.length, 2);
+  p.changed();
+  assert.equal(p.elements.length, 2, 'สร้างครั้งเดียว');
+  const open = p.elements[0];
+  p.state.home = false;
+  p.changed();
+  assert.equal(open.hidden, true);
+  p.state.home = true;
+  p.changed();
+  assert.equal(open.hidden, false);
+  p.settings.chatUrl = '';
+  p.changed();
+  assert.equal(open.hidden, true);
+});
+
+test('โหลดภาพน้องสำเภาไม่ได้ ยังเปิดแชตด้วยไอคอนและถาม FAQ ได้', () => {
+  const { elements: [open, box], children } = page({ chatUrl: 'https://a.workers.dev' });
+  assert.match(open.innerHTML, /https:\/\/a\.workers\.dev\/mascot\/samphao-hello\.webp.*ถามผู้ช่วย/);
+  children.img.events.error();
   assert.match(open.innerHTML, /help-circle.*ถามผู้ช่วย/);
-  assert.doesNotMatch(open.innerHTML + box.innerHTML, /<img/);
+  assert.doesNotMatch(open.innerHTML, /<img/);
   open.events.click();
   assert.equal(box.hidden, false);
   const items = children['.qa-chat-log'].items;
+  assert.doesNotMatch(items[0].innerHTML, /<img/);
   items.at(-1).events.click({ target: { closest: () => ({ getAttribute: () => '0' }) } });
   assert.match(items.at(-1).innerHTML, /คำตอบจำลอง/);
   box.events.keydown({ key: 'Escape', stopPropagation() {} });

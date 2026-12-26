@@ -329,6 +329,49 @@
     }
   });
 
+  test('ผู้ช่วยตอบคำถาม: ไม่ตั้ง chatUrl = ไม่มีปุ่ม · ตั้งแล้วถามได้ ปิดเบอร์โทรก่อนส่ง · บริการล่มยังพิมพ์ใหม่ได้ · ออกจากหน้าแรกปุ่มหาย', async function () {
+    var real = window.fetch, was = App.B.settings.chatUrl, sent = [], fail = false;
+    function said(re) { return waitFor(function () { return re.test(text('.qa-chat-log')); }, 'ข้อความแชต ' + re); }
+    try {
+      App.go('home');
+      App.B.settings.chatUrl = '';
+      App.render();
+      await waitFor(function () { return $('main.landing') && (!$('.qa-chat-open') || $('.qa-chat-open').hidden); }, 'ไม่มีปุ่มแชต');
+      window.fetch = function (url, opt) {
+        if (!/^https:\/\/chat\.invalid\//.test(String(url))) return real.apply(window, arguments);
+        sent.push({ url: String(url), body: JSON.parse(opt.body) });
+        if (fail) return Promise.reject(new TypeError('Failed to fetch'));
+        return Promise.resolve(new Response(JSON.stringify({ mode: 'ai', text: 'คำตอบ <b>จำลอง</b>', sources: [{ title: 'หัวข้อจำลอง' }], topics: [] }), { status: 200 }));
+      };
+      App.B.settings.chatUrl = 'https://chat.invalid';
+      App.render();
+      var open = await waitFor(function () { var b = $('.qa-chat-open'); return b && !b.hidden && b; }, 'ปุ่มถามผู้ช่วย');
+      assert(/ถามผู้ช่วย/.test(open.textContent), 'ปุ่มต้องมีชื่อ');
+      open.click();
+      assert(!$('.qa-chat').hidden && document.activeElement === $('#qa-chat-q'), 'เปิดแล้วต้องพิมพ์ได้ทันที');
+      type('#qa-chat-q', 'โทรหา 081-234-5678 ได้ไหม');
+      click('.qa-chat-form [type=submit]');
+      await said(/คำตอบ <b>จำลอง<\/b>/); // ข้อความจากบริการแสดงเป็นตัวหนังสือ ไม่ใช่ HTML
+      await said(/หัวข้อจำลอง/);
+      assert(sent[0].url === 'https://chat.invalid/chat' && sent[0].body.question === 'โทรหา [เบอร์โทร] ได้ไหม', 'ต้องปิดเบอร์โทรก่อนส่ง: ' + JSON.stringify(sent[0]));
+      assert(!/token|session/i.test(Object.keys(sent[0].body).join()), 'ห้ามส่งข้อมูลเข้าระบบไปบริการแชต');
+      fail = true;
+      type('#qa-chat-q', 'ปิดรับวันไหน');
+      click('.qa-chat-form [type=submit]');
+      await said(/เชื่อมต่อผู้ช่วยไม่ได้/);
+      assert($('#qa-chat-q').value === 'ปิดรับวันไหน', 'คำถามต้องยังอยู่ให้ส่งใหม่');
+      assert(document.documentElement.scrollWidth <= document.documentElement.clientWidth, 'แชตต้องไม่ทำให้หน้าเลื่อนแนวนอน');
+      click('[data-chat-close]');
+      assert($('.qa-chat').hidden && document.activeElement === $('.qa-chat-open'), 'ปิดแล้วโฟกัสกลับที่ปุ่ม');
+      App.go('portal');
+      await waitFor(function () { return $('.qa-chat-open').hidden && !$('#app').inert; }, 'ออกจากหน้าแรกปุ่มต้องหาย');
+    } finally {
+      window.fetch = real;
+      App.B.settings.chatUrl = was;
+      App.go('home');
+    }
+  });
+
   test('KBS-102 เมนูเกี่ยวกับรางวัล: เปิดรายการ → รู้จักรางวัล → หลักเกณฑ์การใช้ตรา → กลับไปประเภทรางวัลบนหน้าแรก', async function () {
     if (!App.S.token) await login(EMAIL); // รันข้อนี้ข้อเดียว (?only=) ก็ผ่านได้
     App.go('home');

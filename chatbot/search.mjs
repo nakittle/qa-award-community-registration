@@ -48,20 +48,20 @@ export function tokens(text) {
 }
 
 export function buildIndex(chunks) {
-  const df = new Map();
-  const docs = chunks.map((c) => {
+  const found = new Map(); // คำ → [ลำดับชิ้น, จำนวน, ...] ค้นเฉพาะชิ้นที่มีคำนั้น ไม่ต้องไล่ทุกชิ้น
+  const lens = chunks.map((c, i) => {
     const tf = new Map();
     const add = (text, w) => { for (const t of tokens(text)) tf.set(t, (tf.get(t) || 0) + w); };
     add(c.title, SEARCH_WEIGHT);
     add(c.keywords || '', SEARCH_WEIGHT);
     add(c.text, 1);
     let len = 0;
-    for (const n of tf.values()) len += n;
-    for (const t of tf.keys()) df.set(t, (df.get(t) || 0) + 1);
-    return { tf, len };
+    for (const [t, n] of tf) { len += n; if (found.has(t)) found.get(t).push(i, n); else found.set(t, [i, n]); }
+    return len;
   });
-  const avg = docs.reduce((n, d) => n + d.len, 0) / (docs.length || 1);
-  return { chunks, docs, df, avg };
+  const avg = lens.reduce((n, x) => n + x, 0) / (lens.length || 1);
+  // ส่วนที่คงที่ของสูตร BM25 และคำในชื่อข้อ คิดครั้งเดียวตอนเริ่ม · Cloudflare ฟรีให้เวลาประมวลผลคำถามละ 10 ms
+  return { chunks, found, norm: lens.map((len) => K1 * (1 - B + B * len / avg)), names: new Map(chunks.filter((c) => c.item).map((c) => [c, words(c)])) };
 }
 
 /** รางวัลที่ผู้ถามเอ่ยถึง ['A','B','P','E'] · ไม่เอ่ย = [] */
@@ -81,29 +81,28 @@ export function awardsIn(question) {
 const words = (c) => new Set(tokens(c.title.replace(/^รางวัล .*? ข้อ [\d.]+ /, '').replace(/\(.*?\)/g, '')));
 /** ข้อเดียวกันของอีกรางวัล (ชื่อข้อคล้ายกันอย่างน้อย 45%) เช่น A 4.7 กับ B 9 เรื่องความรับผิดชอบต่อสังคม · ไม่มี = undefined */
 export function counterpart(index, chunk, award) {
-  const mine = words(chunk);
+  const mine = index.names.get(chunk) || words(chunk);
   let best, top = 0.45;
   for (const c of index.chunks) {
     if (c.award !== award || !c.item) continue;
-    const other = words(c), same = [...mine].filter((t) => other.has(t)).length, score = same / Math.min(mine.size, other.size);
+    const other = index.names.get(c), same = [...mine].filter((t) => other.has(t)).length, score = same / Math.min(mine.size, other.size);
     if (score > top) { top = score; best = c; }
   }
   return best;
 }
 
 export function search(index, question, limit = 6) {
-  const { chunks, docs, df, avg } = index, N = docs.length;
-  const q = [...new Set(tokens(expand(question)))], wanted = awardsIn(question);
+  const { chunks, found, norm } = index, N = chunks.length, scores = new Float64Array(N);
+  const q = new Set(tokens(expand(question))), wanted = awardsIn(question);
   const item = normalize(question).match(/ข้อ\s*(\d+(?:\.\d+)?)/);
-  return docs.map((d, i) => {
-    let score = 0;
-    for (const t of q) {
-      const f = d.tf.get(t);
-      if (!f) continue;
-      const n = df.get(t);
-      score += Math.log(1 + (N - n + 0.5) / (n + 0.5)) * f * (K1 + 1) / (f + K1 * (1 - B + B * d.len / avg));
-    }
-    const c = chunks[i];
+  for (const t of q) {
+    const list = found.get(t);
+    if (!list) continue;
+    const n = list.length / 2, idf = Math.log(1 + (N - n + 0.5) / (n + 0.5)) * (K1 + 1);
+    for (let k = 0; k < list.length; k += 2) scores[list[k]] += idf * list[k + 1] / (list[k + 1] + norm[list[k]]);
+  }
+  return chunks.map((c, i) => {
+    let score = scores[i];
     if (wanted.length && c.award) score *= wanted.includes(c.award) ? 1.5 : 0.5;
     if (item && c.item === item[1]) score = score * 2 + 5;
     return { chunk: c, score };

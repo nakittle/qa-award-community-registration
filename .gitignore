@@ -19,3 +19,9 @@ chatbot/.env
 chatbot/results/
 chatbot/kb.json
 chatbot/vectors.json
+chatbot/cloudflare/.cloudflare/
+chatbot/cloudflare/.wrangler/
+chatbot/cloudflare/.dev.vars*
+chatbot/cloudflare/.env*
+chatbot/cloudflare/dist/
+chatbot/cloudflare/public/

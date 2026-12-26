@@ -2,17 +2,17 @@
  * ลอง chatbot บนหน้าแรกจริงในเครื่อง:  node chatbot/demo.mjs  →  http://127.0.0.1:5175/
  * ไม่มีคีย์ = แสดงหัวข้อใกล้เคียงจากคลัง (สิ่งเดียวกับที่ผู้สมัครเห็นเมื่อโควตาหมด) · มีคีย์ใน chatbot/.env = AI ตอบจริง
  * CHAT_PROVIDER=none = ไม่เรียก AI แม้มีคีย์ (ลองหน้าตาโดยไม่เสียเงิน) · DEMO_PORT = เปลี่ยนพอร์ตเมื่อ 5175 ถูกใช้อยู่
- * เปิดหน้าเว็บจำลองของโปรเจกต์ (tools/serve.mjs) ที่พอร์ต 5185 แล้วเติมหน้าต่างแชตให้ ไม่แก้ไฟล์ใน src/
+ * เปิดหน้าเว็บจำลองของโปรเจกต์ (tools/serve.mjs) ที่พอร์ต 5185 แล้วตั้ง chatUrl ให้ชี้มาที่นี่ หน้าแชตจริงอยู่ใน src/js_chat.html
  */
 import { createServer } from 'node:http';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { buildKb } from './build-kb.mjs';
 import { buildIndex } from './search.mjs';
 import { handleChat, makeLimiter } from './handler.mjs';
 import { cloudflare, gemini } from './providers.mjs';
 import { loadVectors } from './vectors.mjs';
-import { MASCOT, serveMascot } from './mascot.mjs';
+import { serveMascot } from './mascot.mjs';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 if (process.env.CHAT_PROVIDER !== 'none' && existsSync(here('.env'))) process.loadEnvFile(here('.env'));
@@ -47,9 +47,7 @@ createServer(async (req, res) => {
     if (up.headers.get('location')) head.Location = up.headers.get('location');
     let out = Buffer.from(await up.arrayBuffer());
     if (/text\/html/.test(type) && !req.url.startsWith('/admin')) {
-      const widget = '<script>window.QA_CHAT_URL = "/chat"; window.QA_CHAT_MASCOT = ' +
-        JSON.stringify(MASCOT) + ';</script>' + readFileSync(here('widget.html'), 'utf8');
-      out = Buffer.from(out.toString('utf8').replace(/<\/body>/i, () => widget + '</body>'));
+      out = Buffer.from(out.toString('utf8').replace('<script>App.start();', () => '<script>App.B.settings.chatUrl = location.origin; App.start();'));
     }
     res.writeHead(up.status, head).end(out);
   } catch (err) {
