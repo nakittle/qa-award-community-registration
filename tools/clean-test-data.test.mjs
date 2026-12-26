@@ -3,6 +3,7 @@
 process.env.TZ = 'Asia/Bangkok';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { makeGas } from './gas-fake.mjs';
 import { makeStaffGas } from './staff-files.mjs';
 import { seedReviews } from './seed-reviews.mjs';
@@ -148,4 +149,37 @@ test('ทุกแถวเป็นใบทดสอบและตารา�
   for (const t of TABS) { const sh = g.sheets.get(t); if (sh) sh.maxRows = sh.getLastRow(); }
   assert.match(run(g, { button: 'OK', text: String(rowsOf(g, 'ใบสมัคร').length) }), /เริ่มนับเลขคำขอใหม่แล้ว/);
   for (const t of TABS) if (g.sheets.get(t)) assert.equal(g.sheets.get(t).getLastRow(), 1, t);
+});
+
+// KBS-193: หลังลบข้อมูล แท็บเหลือแถวว่างแถวเดียว ตัวทดสอบระบบเติมแถวจนเต็มแล้วลบแถวสุดท้ายไม่ได้ → ค้าง 1 แถว และเลขเริ่มที่ 0002
+test('รันทดสอบระบบหลังลบข้อมูลจนตารางเต็มพอดี: ผ่านทุกข้อ ไม่เหลือแถว และเลขคำขอยังเริ่มที่ 0001', async () => {
+  const { g } = await setup();
+  const at = col(g, 'ใบสมัคร', 'สร้างเมื่อ');
+  rowsOf(g, 'ใบสมัคร').forEach((r) => { r[at] = "'2026-12-20T10:00:00.000"; });
+  for (const t of TABS) { const sh = g.sheets.get(t); if (sh) sh.maxRows = sh.getLastRow(); }
+  run(g, { button: 'OK', text: String(rowsOf(g, 'ใบสมัคร').length) });
+  g.setSetting('applicantUrl', 'https://script.google.com/macros/s/AKfycbTEST/exec');
+  for (let i = 0; i < 2; i++) {
+    g.asOwner(() => g.call('runSelfTest'));
+    assert.match(g.alerts.at(-1), /^ผ่านทุกข้อ/, g.alerts.at(-1));
+    assert.match(g.alerts.at(-1), /QA70-A-0001, QA70-B-0001, QA70-P-0001, QA70-E-0001/);
+  }
+  for (const t of TABS) if (g.sheets.get(t)) assert.equal(g.sheets.get(t).getLastRow(), 1, t);
+});
+
+test('ออกจากระบบได้แม้เป็นแถวสุดท้ายของแท็บการเข้าระบบที่ไม่มีแถวว่าง', async () => {
+  const g = makeGas({ fakeClock: true });
+  const token = g.ctx.createSession_('a@example.net', true).token;
+  const sh = [...g.sheets.values()].find((s) => s.rows.some((r) => r.includes('a@example.net')));
+  sh.maxRows = sh.getLastRow();
+  assert.equal(sh.maxRows, 2);
+  assert.equal(g.call('apiLogout', token).ok, true);
+  assert.equal(sh.getLastRow(), 1);
+  assert.throws(() => g.call('apiLogin', token), /หมดเวลาเข้าระบบ/);
+});
+
+test('ทุกจุดใน src/ และ staff/ ลบแถวผ่าน deleteRows_ ตัวเดียว', () => {
+  const direct = ['src', 'staff'].flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.gs'))
+    .flatMap((f) => (fs.readFileSync(d + '/' + f, 'utf8').match(/\.deleteRows?\(/g) || []).map(() => f)));
+  assert.deepEqual(direct, ['Auth.gs']);
 });

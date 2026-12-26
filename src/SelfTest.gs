@@ -231,11 +231,11 @@ function cleanupSelfTest_(email, seqBefore) {
         // โฟลเดอร์สถานประกอบการทดสอบ ("=ทดสอบระบบ") ทิ้งด้วยถ้าว่าง · โฟลเดอร์เขต/จังหวัดใช้ร่วมกับผู้สมัครจริง จึงเก็บไว้
         if (est && est.getId() !== props.getProperty('ROOT_FOLDER_ID')) trashIfEmpty_(est);
       }
-      apps.deleteRow(r + 2);
+      deleteRows_(apps, r + 2, 1);
       removed++;
     }
     var fv = files.getLastRow() > 1 ? files.getRange(2, 1, files.getLastRow() - 1, 1).getValues() : [];
-    for (var f = fv.length - 1; f >= 0; f--) if (ids[fv[f][0]]) files.deleteRow(f + 2);
+    for (var f = fv.length - 1; f >= 0; f--) if (ids[fv[f][0]]) deleteRows_(files, f + 2, 1);
     var ses = ss_().getSheetByName(SHEET_SESSIONS);
     if (ses) removeSessionRows_(ses, function (s) { return s.email === email || s.email === 'other-' + email; });
     // คืนเลขลำดับ ถ้าระหว่างทดสอบไม่มีผู้สมัครจริงสร้างคำขอแทรก
