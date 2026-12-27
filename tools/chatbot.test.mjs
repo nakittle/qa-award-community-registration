@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { buildKb, guideChunks } from '../chatbot/build-kb.mjs';
+import { awardsFromCode, buildKb, guideChunks } from '../chatbot/build-kb.mjs';
 import { awardsIn, buildIndex, counterpart, search } from '../chatbot/search.mjs';
 import { answerQuestion, buildInput, cleanHistory, cleanQuestion, dropUnknownLinks, followUp, maskPersonal, retrieve, RULES, splitRef } from '../chatbot/answer.mjs';
 import { cloudflare, gemini } from '../chatbot/providers.mjs';
@@ -87,6 +87,26 @@ test('ฉลากผิด 3 หัวข้อ (A 3.2): เกณฑ์แล�
   // P 3.2 และ E 3.3 ไม่ให้คะแนนฉลาก แต่ตัดสิทธิ์ คู่มือต้องบอกไว้ เพราะคำถามเทียบรางวัลอาจค้นไม่เจอข้อนี้
   assert.match(guide('ฉลากไม่ถูกต้องได้กี่คะแนน (รางวัล A ข้อ 3.2)'), /รางวัล P ข้อ 3\.2 และรางวัล E ข้อ 3\.3 ไม่ให้คะแนน.*ตัดสิทธิ์/);
   for (const id of ['P-3.2', 'E-3.3']) assert.match(kb.find((c) => c.id === id).text, /ปฏิบัติไม่ถูกต้อง[^|]*ตัดสิทธิ์การรับการคัดเลือก/, id);
+});
+
+test('รายการเอกสารบังคับในคลังครบตามใบสมัครทั้ง 4 รางวัล และค้นเจอเมื่อถามว่าใช้เอกสารอะไร', () => {
+  for (const award of Object.values(awardsFromCode())) {
+    const text = kb.find((c) => c.id === award.code + '-files').text;
+    const files = [...award.sections.flatMap((s) => s.items).flatMap((i) => i.files || []), ...(award.photos || [])].filter((f) => !f.retired);
+    files.forEach((f) => { if (f.required) assert.ok(text.includes('- ' + f.label), award.code + ' ขาด ' + f.label); });
+    files.forEach((f) => { if (!f.required && !files.some((x) => x.required && x.label.startsWith(f.label))) assert.ok(!text.includes('- ' + f.label), award.code + ' ไม่บังคับ ' + f.label); });
+  }
+  const at = (q, ids, top) => { const got = retrieve(index, q).map((c) => c.id); ids.forEach((id) => assert.ok(got.slice(0, top).includes(id), q + ' → ' + got.join())); };
+  at('สมัครรางวัล A ต้องเตรียมเอกสารอะไรบ้าง', ['A-files'], 1);
+  at('รางวัล B ใช้เอกสารอะไร', ['B-files'], 1);
+  at('สมคัรรางวัลสงออกตองใชเอกสารไร', ['E-files'], 6);
+  at('รางวัล A กับ E เอกสารต่างกันยังไง', ['A-files', 'E-files'], 6);
+  // เทียบสองรางวัล: รายการต้องครบทั้งคู่ ไม่ว่าการค้นด้วยความหมายจะดันชิ้นไหนขึ้นมา (เคยเหลือรายการเดียว บอตจึงบอกว่ารางวัล A ไม่ต้องมีผลแล็บ)
+  const vectors = kb.map((_, i) => kb.map((__, j) => (i === j ? 1 : 0)));
+  for (const [q, ids] of [['รางวัล A กับ E เอกสารต่างกันยังไง', ['A-files', 'E-files']], ['รางวัล B กับ P ใช้เอกสารอะไรบ้าง ต่างกันไหม', ['B-files', 'P-files']]]) {
+    vectors.forEach((queryVector, i) => { const got = retrieve(index, q, { vectors, queryVector }).map((c) => c.id); assert.ok(ids.every((id) => got.includes(id)), q + ' + ' + kb[i].id + ' → ' + got.join()); });
+  }
+  at('ต้องใช้เอกสารอะไรบ้าง', ['A-files', 'B-files', 'P-files', 'E-files'], 6);
 });
 
 test('ไฟล์แนบในคลังบอกเงื่อนไข และข้อคดีบอกว่าไม่ต้องแนบเอกสาร', () => {
