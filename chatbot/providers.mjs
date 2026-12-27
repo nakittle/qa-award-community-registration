@@ -37,7 +37,7 @@ function must(value, what) {
   return value;
 }
 
-export function gemini({ key, model = 'gemini-3.8-flash', level, fetcher = fetch }) {
+export function gemini({ key, model = 'gemini-3.6-flash', level, fetcher = fetch }) {
   const headers = { 'x-goog-api-key': key };
   // เอกสารแต่ละชิ้นส่งมาเป็น "ชื่อเรื่อง\nเนื้อหา" · รูปแบบคำนำหน้าตามเอกสารของ gemini-embedding-2
   const embedText = (text, query) => {
@@ -45,7 +45,7 @@ export function gemini({ key, model = 'gemini-3.8-flash', level, fetcher = fetch
     const cut = text.indexOf('\n');
     return 'title: ' + (cut > 0 ? text.slice(0, cut) : 'none') + ' | text: ' + text.slice(cut + 1);
   };
-  const thinking = level || (/flash-lite/.test(model) ? 'minimal' : 'low'); // รุ่นใหญ่ไม่รับ minimal (ลองจริง 26 ธ.ค. 2569)
+  const thinking = level || (/flash-lite|3\.6-flash/.test(model) ? 'minimal' : 'low'); // 3.7 และ 3.8 ไม่รับ minimal (ลองจริง 27 ธ.ค. 2569)
   return {
     name: 'gemini:' + model + ':' + thinking,
     async answer(system, input) {

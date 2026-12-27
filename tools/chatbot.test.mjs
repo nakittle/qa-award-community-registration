@@ -84,6 +84,9 @@ test('ฉลากผิด 3 หัวข้อ (A 3.2): เกณฑ์แล�
   const text = kb.find((c) => c.id === 'A-3.2').text;
   assert.match(text, /เฉลี่ยตั้งแต่ 3 หัวข้อขึ้นไป/);
   assert.doesNotMatch(text, /มากกว่า 3 หัวข้อ/);
+  // P 3.2 และ E 3.3 ไม่ให้คะแนนฉลาก แต่ตัดสิทธิ์ คู่มือต้องบอกไว้ เพราะคำถามเทียบรางวัลอาจค้นไม่เจอข้อนี้
+  assert.match(guide('ฉลากไม่ถูกต้องได้กี่คะแนน (รางวัล A ข้อ 3.2)'), /รางวัล P ข้อ 3\.2 และรางวัล E ข้อ 3\.3 ไม่ให้คะแนน.*ตัดสิทธิ์/);
+  for (const id of ['P-3.2', 'E-3.3']) assert.match(kb.find((c) => c.id === id).text, /ปฏิบัติไม่ถูกต้อง[^|]*ตัดสิทธิ์การรับการคัดเลือก/, id);
 });
 
 test('ไฟล์แนบในคลังบอกเงื่อนไข และข้อคดีบอกว่าไม่ต้องแนบเอกสาร', () => {
@@ -191,8 +194,8 @@ test('ตัวต่อ Gemini และ Cloudflare ส่งและอ่า
   const fake = (body, ok = true, status = 200) => async (url, init) => { calls.push({ url, init, body: JSON.parse(init.body) }); return { ok, status, text: async () => JSON.stringify(body) }; };
   const g = await gemini({ key: 'K', fetcher: fake({ steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'text', text: 'คำตอบ' }] }], usage: { total_input_tokens: 5, total_output_tokens: 2, total_thought_tokens: 1 } }) }).answer('กฎ', 'ถาม');
   assert.deepEqual(g, { text: 'คำตอบ', input: 5, output: 3 });
-  assert.equal(calls[0].body.model, 'gemini-3.8-flash');
-  assert.equal(calls[0].body.generation_config.thinking_level, 'low');
+  assert.equal(calls[0].body.model, 'gemini-3.6-flash');
+  assert.equal(calls[0].body.generation_config.thinking_level, 'minimal');
   assert.equal(calls[0].body.store, false); // ไม่ให้ Google เก็บคำถามผู้สมัคร และไม่ต้องรอเก็บเสร็จ (เร็วขึ้นราวครึ่งหนึ่ง)
   assert.ok(!calls[0].url.includes('K=') && calls[0].init.headers['x-goog-api-key'] === 'K');
   for (const wrap of [(x) => x, (x) => ({ success: true, result: x })]) {
@@ -225,6 +228,20 @@ test('บริการแชต: ตรวจคำขอ จำกัดจ�
   assert.equal((await ask('{"question":"ปิดรับวันไหน"}')).status, 429);
   t = 61000;
   assert.equal((await ask('{"question":"ปิดรับวันไหน"}')).status, 200);
+});
+
+test('ผู้ถามไม่เห็นบรรทัด CHECK และคำตอบว่างไม่ถูกส่งออกไป', async () => {
+  const say = (text) => answerQuestion({ index, provider: { answer: async () => ({ text }) } }, 'สมุนไพรได้ 65% สมัครรางวัล A ผ่านไหม');
+  assert.match(RULES, /CHECK 72 เทียบกับไม่น้อยกว่า 70 = ผ่าน/);
+  assert.equal((await say('CHECK 65 เทียบกับไม่น้อยกว่า 60 = ผ่าน\n\nผ่านเกณฑ์\nREF 1')).text, 'ผ่านเกณฑ์');
+  assert.equal((await say('CHECK 1 = ผ่าน\nCHECK 2 = ผ่าน\nผ่านทั้งสองข้อ')).text, 'ผ่านทั้งสองข้อ');
+  for (const empty of ['REF 2', 'CHECK 65 = ผ่าน\nREF 2']) assert.equal((await say(empty)).mode, 'search', empty);
+});
+
+test('คำตอบไม่มีชื่อแท็กภายในและคำลงท้าย แม้ AI เผลอใส่มา', async () => {
+  const say = (text) => answerQuestion({ index, provider: { answer: async () => ({ text }) } }, 'เปิดกิจการมาปีครึ่ง สมัครรางวัล P ได้ไหม');
+  assert.equal((await say('ได้ครับ สำหรับรางวัล P ใน <ข้อมูล> ไม่ได้กำหนดระยะเวลาไว้ครับ\nREF 1')).text, 'ได้ สำหรับรางวัล P ในข้อมูลไม่ได้กำหนดระยะเวลาไว้');
+  assert.equal((await say('ผู้สมัครครบ 3 ราย และค่าคะแนนครบทุกข้อค่ะ')).text, 'ผู้สมัครครบ 3 ราย และค่าคะแนนครบทุกข้อ');
 });
 
 test('ความจำ: รับ 3 คู่ล่าสุด ปิดข้อมูลส่วนบุคคล และทนข้อมูลผิดรูปแบบ', () => {
