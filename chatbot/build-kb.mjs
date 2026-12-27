@@ -51,6 +51,22 @@ function formLines(item) {
   return out.map((l) => '\n' + l).join('');
 }
 
+/** รายการไฟล์บังคับทั้งหมดของรางวัล ("สมัครรางวัล E ใช้เอกสารอะไร") · ไฟล์ชื่อเดียวกันหลายข้อรวมเป็นบรรทัดเดียว */
+function filesChunk(award, name) {
+  const lines = new Map();
+  const add = (f, no) => {
+    if (f.retired || !f.required) return;
+    const key = f.label + fileNote(f).replace('(บังคับ · ', '(').replace(' (บังคับ)', '').replace('(บังคับ', '(');
+    lines.set(key, [...(lines.get(key) || []), ...(no ? [no] : [])]);
+  };
+  award.sections.forEach((s) => s.items.forEach((i) => (i.files || []).forEach((f) => add(f, i.id))));
+  (award.photos || []).forEach((f) => add(f));
+  return { id: award.code + '-files', award: award.code, title: name + ' เอกสารบังคับที่ต้องแนบทั้งหมด',
+    keywords: 'ใช้เอกสารอะไรบ้าง เตรียมเอกสารอะไร เอกสารที่ควรเตรียม ต้องแนบอะไรบ้าง รายการเอกสาร หลักฐานที่ต้องใช้ ไฟล์แนบ',
+    text: 'รายการบังคับของรางวัล ' + award.code + ' ขาดรายการใดส่งใบสมัครไม่ได้\n' + [...lines].map(([l, nos]) => '- ' + l + (nos.length ? ' ข้อ ' + nos.join(', ') : '')).join('\n') +
+      '\nข้อที่ให้คะแนนข้ออื่น แนบหลักฐานเฉพาะข้อที่เลือกตัวเลือกที่มีคะแนน · ข้อประวัติการดำเนินคดีไม่ต้องแนบเอกสาร' };
+}
+
 /**
  * จุดที่เอกสารเกณฑ์พิมพ์ไม่ตรงกับที่ใช้จริง และเจ้าของระบบยืนยันแล้ว · แก้เฉพาะข้อความที่บอตอ่าน ไม่แก้เอกสารทางการ
  * เอกสารออกฉบับแก้ไขแล้วไม่พบข้อความเดิม = โยน error ให้มาลบรายการนั้นออก
@@ -70,6 +86,7 @@ export function criteriaChunks() {
   const awards = awardsFromCode(), out = [];
   for (const [code, path] of AWARD_FILES) {
     const award = awards[code], name = 'รางวัล ' + code + ' ' + award.short;
+    out.push(filesChunk(award, name));
     const items = Object.fromEntries(award.sections.flatMap((s) => s.items).map((i) => [i.id, i]));
     for (const part of read(path).split(/^(?=#{2,4} )/m)) {
       const head = part.match(/^#{2,4} (.*)\n/);

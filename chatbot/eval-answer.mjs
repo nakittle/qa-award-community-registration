@@ -33,7 +33,7 @@ let vectors;
 try { vectors = await loadVectors(kb, provider, kind); } catch (err) { console.log('ค้นด้วยความหมายไม่ได้ (' + err.message + ') ใช้การค้นด้วยคำอย่างเดียว'); }
 
 const load = (f) => JSON.parse(readFileSync(here(f), 'utf8'));
-const EXTRA = ['heldout', 'fresh', 'judge', 'cross', 'spoken', 'trap'];
+const EXTRA = ['heldout', 'fresh', 'judge', 'cross', 'spoken', 'trap', 'docs'];
 /** ครบทุกข้อเกณฑ์: เฉลยคะแนนเต็มมาจาก src/Criteria.gs จึงตรงกับใบสมัครเสมอ */
 const itemQuestions = () => Object.values(awardsFromCode()).flatMap((a) => a.sections.flatMap((s) => s.items).map((i) => ({
   q: 'รางวัล ' + a.code + ' เรื่อง' + i.title + ' เต็มกี่คะแนน แล้วต้องแนบอะไร', source: [a.code + '-' + i.id],
