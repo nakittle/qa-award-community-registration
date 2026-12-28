@@ -11,7 +11,7 @@
 - ฉากใหญ่ `hero` `heroSmall` (ภาพเปิดธีม Local to Global จาก `trade.webp` / `trade-small.webp` · KBS-145) หน้าแรกผสมชุดเดิมกับชุดใหม่ `isan` (ประเภทรางวัล · เดิม) `shop` (เอกสารที่ควรเตรียม · ใหม่) `sukhothai` (แถบเชิญชวน · เดิม) · หน้าอื่น `voyage` (รู้จักรางวัล) `pier` (เข้าสู่ระบบ) `workshop` (ใบสมัครของฉันตอนยังว่าง) `arrival` (ส่งสำเร็จ) — หนึ่งจุดหนึ่งภาพ ไม่ใช้ซ้ำ ไม่ตัดจากภาพอื่น (KBS-147) · ของชิ้นเล็ก `kite` `junk` (เรือสำเภา) `plane` (เครื่องบินกระดาษสา) `fish` สร้างจาก `assets/landing/*.webp` ตามรายการ `SCENES` ใน `tools/assets.mjs` ด้วย `npm run assets` (**ห้ามแก้ไฟล์นี้เอง**) ใช้เฉพาะแอปผู้สมัคร (KBS-112, KBS-119)
 
 ## js_history.html — `HistoryForm` · forms.html — `QA_FORMS` (KBS-114)
-- `kindOf(award)` A, B = `place` (รางวัลสถานประกอบการ) · P, E = `product` (รางวัลผลิตภัณฑ์) · `landing(awards)` ส่วนในหน้าแรก · `slot(award)` กล่องในช่องแนบ · `close()` ปิดตัวอย่างเมื่อเปลี่ยนหน้า
+- `kindOf(award)` A, B = `place` (รางวัลสถานประกอบการ) · P, E = `product` (รางวัลผลิตภัณฑ์) · `landing(awards)` ส่วนในหน้าแรก บอกจุดแนบของแต่ละรางวัลจาก `placeOf(award)` ซึ่งอ่านช่อง `template` ใน `Criteria.gs` (A 4.1 · B ขั้นข้อมูลผู้สมัคร · P 3.5 · E 3.10) · `slot(award)` กล่องในช่องแนบ · `close()` ปิดตัวอย่างเมื่อเปลี่ยนหน้า
 - ปุ่ม `data-hf-get` / `data-hf-view` / `data-hf-sample` ฟังที่ `document` ครั้งเดียว ดาวน์โหลดจาก Blob ในหน้า จึงใช้ได้ก่อนเข้าระบบ
 - ไฟล์อยู่ใน `assets/forms/`: `form-*.docx` แบบฟอร์มเปล่า · `sample-*.pdf` และ `samples.json` ตัวอย่าง (**ข้อมูลสมมติเท่านั้น**) · เปลี่ยนแบบฟอร์มหรือตัวอย่าง: รัน `python tools/forms.py <สถานประกอบการ.docx> <ผลิตภัณฑ์.docx>` แล้ว `npm run assets`
 
