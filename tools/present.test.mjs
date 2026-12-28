@@ -675,6 +675,28 @@ test('รีโมตพรีเซนต์ในกรอบขยายภ�
   assert.equal(ui.P.deck.k, 1);
 });
 
+test('โลโก้ที่เป็นไฟล์ AI (KBS-200): วาดหน้าแรกบนสไลด์ภาพรวมและในกรอบขยาย ไม่ใช้ <img> · AI ที่แสดงไม่ได้มีปุ่มเปิดไฟล์', async () => {
+  const { g, admin } = await setup();
+  const ai = (id) => ({ ...photoFile(id), name: id + '.ai' });
+  const file = (mime) => (a, res) => res(/^ai/.test(a[1]) ? { id: a[1], name: a[1] + '.ai', mime, size: 3, b64: 'AAAA' } : imgOut(a[1]));
+  const ui = presentUi(g, admin, { ...manyPhotos(g, admin, [ai('ai1'), photoFile('ph2'), ai('ai3')]), apiPresentFile: file('application/pdf') });
+  ui.pdf.read = async (x) => { x.doc = { destroy() {}, getPage: async () => ({ getViewport: () => ({ width: 4, height: 2 }) }) }; x.pages = [{ w: 4, h: 2 }]; };
+  await ui.open(); await ui.to(0); await flush(30);
+  assert.match(ui.slide(), /<canvas data-fig="ai1"/);
+  assert.doesNotMatch(ui.slide(), /กำลังโหลดภาพ/);
+  ui.click(ui.el('pr-slide').querySelector('button[data-photos]')); await flush(30);
+  const v = ui.el('pr-view');
+  assert.match(v.innerHTML, /ภาพ 1\/3[^]*<canvas data-pdf="ai1:0"/);
+  ui.click(ui.el('pr-ph-next')); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 2\/3[^]*<img /);
+  ui.click(ui.el('pr-ph-next')); await flush(30);
+  assert.match(v.innerHTML, /ภาพ 3\/3[^]*<canvas data-pdf="ai3:0"/);
+
+  const old = presentUi(g, admin, { ...manyPhotos(g, admin, [ai('ai1')]), apiPresentFile: file('application/illustrator') });
+  await old.open(); await old.to(0); await flush(30);
+  assert.match(old.slide(), /ไฟล์ชนิดนี้แสดงบนสไลด์ไม่ได้[^]*data-file="ai1"/);
+});
+
 test('ภาพประกอบหลายภาพ (KBS-122): ภาพที่โหลดช้าไม่ขึ้นทับหลังปิดกรอบหรือเปลี่ยนภาพ · โหลดไม่สำเร็จลองใหม่ได้', async () => {
   const { g, admin } = await setup();
   let bad = true;

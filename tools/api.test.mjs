@@ -764,16 +764,17 @@ test('แนบได้เฉพาะ JPG PNG AI และ PDF ทุกข้
       for (const [ext, body] of no) throws(() => up(f.key, ext, M[ext], body), f.image ? /รับเฉพาะ/ : /รับเฉพาะไฟล์ PDF, JPG, PNG.*AI.*บันทึกเป็น PDF/);
       if (f.template) {
         for (const [ext, body] of [['docx', OOXML], ['doc', OLE]]) assert.equal(g.drive.files.get(up(f.key, ext, M[ext], body).file.id).blob.mime, M[ext], at);
-      } else for (const [ext, body] of [['docx', OOXML], ['doc', OLE]]) throws(() => up(f.key, ext, M[ext], body), f.image ? /รับเฉพาะรูปภาพ/ : /แบบฟอร์มประวัติความเป็นมา/);
+      } else for (const [ext, body] of [['docx', OOXML], ['doc', OLE]]) throws(() => up(f.key, ext, M[ext], body), f.ai ? /รับเฉพาะไฟล์ JPG, PNG หรือ AI/ : f.image ? /รับเฉพาะรูปภาพ/ : /แบบฟอร์มประวัติความเป็นมา/);
       up(f.key, 'jpg', 'image/jpeg', JPG); up(f.key, 'png', 'image/png', PNG);
-      if (f.image) throws(() => up(f.key, 'ai', AI, PDF), /รับเฉพาะรูปภาพ JPG หรือ PNG/); // ภาพประกอบต้องขึ้นสไลด์เป็นภาพ
-      else {
-        up(f.key, 'pdf', 'application/pdf', PDF);
+      if (f.image) throws(() => up(f.key, 'pdf', 'application/pdf', PDF), f.ai ? /รับเฉพาะไฟล์ JPG, PNG หรือ AI/ : /รับเฉพาะรูปภาพ JPG หรือ PNG/);
+      else up(f.key, 'pdf', 'application/pdf', PDF);
+      if (f.image && !f.ai) throws(() => up(f.key, 'ai', AI, PDF), /รับเฉพาะรูปภาพ JPG หรือ PNG/); // ภาพประกอบต้องขึ้นสไลด์เป็นภาพ
+      else { // โลโก้รับ AI ได้ (KBS-200)
         const r = up(f.key, 'ai', AI, PDF).file;
         assert.deepEqual([r.name, g.drive.files.get(r.id).blob.mime], ['ไฟล์.ai', AI], at);
       }
       const got = g.call('apiGetApp', EMAIL, id).files[f.key];
-      assert.equal(got.length, f.image ? 2 : f.template ? 6 : 4, at);
+      assert.equal(got.length, f.ai ? 3 : f.image ? 2 : f.template ? 6 : 4, at);
       for (const x of got) g.call('apiDeleteFile', EMAIL, id, x.id); // ใบสมัครหนึ่งแนบได้ไม่เกิน 100 ไฟล์
     }
   }

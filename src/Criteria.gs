@@ -57,6 +57,7 @@ var QA_ECON_OPTIONS = [
  *  rank        ช่องของผลิตภัณฑ์อันดับ 1–3 ที่กรอกในข้อมูลผู้สมัคร (อันดับ 2 และ 3 มีเมื่อกรอกชื่อ)
  *  retired     ช่องที่เลิกใช้ แสดงเฉพาะใบที่เคยแนบไว้
  *  image       รับเฉพาะรูปภาพ JPG PNG
+ *  ai          ช่องภาพที่รับไฟล์ AI ด้วย: โลโก้ (KBS-200)
  */
 function qaFile_(key, label, required) {
   return { key: key, label: label, required: !!required };
@@ -80,9 +81,14 @@ function qaSample_(slot, kind) {
   slot.sample = kind;
   return slot;
 }
-/** ช่องที่รับเฉพาะรูปภาพ เช่น ฉลาก โลโก้ (KBS-144) · ไฟล์ PDF ที่แนบไว้ก่อนเปลี่ยนยังนับว่าแนบแล้ว */
+/** ช่องที่รับเฉพาะรูปภาพ เช่น ฉลาก (KBS-144) · ไฟล์ PDF ที่แนบไว้ก่อนเปลี่ยนยังนับว่าแนบแล้ว */
 function qaImage_(slot) {
   slot.image = true;
+  return slot;
+}
+/** ช่องโลโก้ทุกรางวัล: รูปภาพ JPG PNG หรือไฟล์ AI (KBS-200) */
+function qaLogo_(slot) {
+  slot.image = slot.ai = true;
   return slot;
 }
 /** ช่องที่ย้ายไปช่องอื่นแล้ว: ใบที่แนบไว้เดิมยังเปิดดูได้ */
@@ -367,7 +373,7 @@ var QA_AWARDS = {
             ],
             files: [
               qaHistoryFile_('4.1a'), // KBS-107
-              { key: '4.1b', label: 'ไฟล์โลโก้', required: true, image: true } // KBS-144: บังคับแนบ รับเฉพาะรูปภาพ
+              qaLogo_(qaFile_('4.1b', 'ไฟล์โลโก้', true)) // KBS-144: บังคับแนบ
             ].concat(qaSitePhotos_(), [
               qaFileFor_('4.1e', 'ภาพกิจกรรมเพื่อสังคม', ['csr']),
               qaFileFor_('4.1f', 'หลักฐานความโดดเด่น / รางวัล', ['highlight']),
@@ -434,7 +440,7 @@ var QA_AWARDS = {
     code: 'B',
     samples: 1, // ส่งผลิตภัณฑ์อันดับ 1–3 ที่กรอก อย่างละ 1 ชิ้น เหมือน A (KBS-146)
     // เกณฑ์ B ไม่มีข้อประวัติ/ภาพถ่าย จึงแนบโลโก้และภาพที่ขั้นข้อมูลผู้สมัคร คู่กับแบบฟอร์มประวัติ (1b) — KBS-104, KBS-139
-    photos: [{ key: 'ph-logo', label: 'ไฟล์โลโก้', hint: 'ใช้จัดทำสไลด์นำเสนอ', required: true, image: true }].concat(qaSitePhotos_()),
+    photos: [qaLogo_({ key: 'ph-logo', label: 'ไฟล์โลโก้', hint: 'ใช้จัดทำสไลด์นำเสนอ', required: true })].concat(qaSitePhotos_()),
     title: 'สถานประกอบการดีเด่น ประเภทผลิตภัณฑ์สุขภาพชุมชน (Best of the best)',
     short: 'Best of the best',
     summary: 'สำหรับสถานประกอบการที่รักษามาตรฐานต่อเนื่อง เคยได้รับรางวัลสถานประกอบการดีเด่น และมีความเป็นเลิศด้านสังคมและการตลาด',
@@ -670,7 +676,7 @@ var QA_AWARDS = {
             ],
             files: [
               qaHistoryFile_('3.5a'), // KBS-107
-              { key: '3.5b', label: 'ไฟล์โลโก้', required: true, image: true } // KBS-146: บังคับแนบ
+              qaLogo_(qaFile_('3.5b', 'ไฟล์โลโก้', true)) // KBS-146: บังคับแนบ
             ].concat(qaProductPhotos_(), [qaRetiredFile_('3.5c', 'ภาพหน้าโรงงาน (แนบไว้เดิม)')]) },
           { id: '3.6', type: 'choice', title: 'ส่งเสริมการใช้วัตถุดิบหลักในท้องถิ่นเป็นส่วนประกอบ', max: 10,
             options: [
@@ -913,7 +919,7 @@ var QA_AWARDS = {
             ],
             files: [
               qaHistoryFile_('3.10a'), // KBS-107
-              qaImage_(qaFileFor_('3.10b', 'ไฟล์โลโก้', ['product']))
+              qaLogo_(qaFileFor_('3.10b', 'ไฟล์โลโก้', ['product']))
             ].concat(qaProductPhotos_(), [qaRetiredFile_('3.10c', 'ภาพหน้าโรงงาน (แนบไว้เดิม)')]) },
           { id: '3.11', type: 'checks', title: 'การวางแผนผลิตภัณฑ์สุขภาพชุมชนเพื่อการส่งออก', max: 6,
             desc: 'เลือกได้มากกว่า 1 ข้อ (พิจารณาการดำเนินงานในรอบปีที่ผ่านมา)',

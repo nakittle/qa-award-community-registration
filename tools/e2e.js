@@ -819,9 +819,9 @@
     await waitFor(function () { return $(box('ph-product')) && $(box('4.1a')); }, 'คลิกแล้วไปข้อ 4.1');
     assert(/เศรษฐกิจ/.test(text('.step.on')), 'ต้องอยู่ขั้นเศรษฐกิจ: ' + text('.step.on'));
     assert(must($(box('4.1a'))) && must($(box('4.1b'))), 'แบบฟอร์มประวัติและโลโก้จำเป็น (KBS-144)');
-    assert($('input[data-up="4.1b"]').accept === '.jpg,.jpeg,.png', 'โลโก้รับเฉพาะรูป');
-    attach('4.1b', [png('โลโก้.png')]);
-    await waitFor(function () { return !$('.uploading') && $$(box('4.1b') + ' .file').length === 1; }, 'แนบโลโก้', 20000);
+    assert($('input[data-up="4.1b"]').accept === '.jpg,.jpeg,.png,.ai' && /JPG, PNG หรือ AI/.test(text(box('4.1b'))), 'โลโก้รับรูปและ AI (KBS-200)');
+    attach('4.1b', [new File([pdfDoc(1)], 'โลโก้.ai', { type: 'application/postscript' })]);
+    await waitFor(function () { return !$('.uploading') && /โลโก้\.ai/.test(text(box('4.1b') + ' .file')); }, 'แนบโลโก้ AI', 20000);
     attach('4.1a', [pdf('ประวัติ.pdf')]);
     await waitFor(function () { return !$('.uploading') && $$(box('4.1a') + ' .file').length === 1; }, 'แนบแบบฟอร์มประวัติ', 20000);
     keys.forEach(function (k) {

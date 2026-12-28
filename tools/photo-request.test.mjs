@@ -65,7 +65,7 @@ test('ขอภาพประกอบได้: อีเมลและปร
   const { s, reviewer, open } = await setup();
   const p = s.call('apiDocRequest', reviewer, APP.id, REQ, open.review.updatedAt, true);
   assert.match(p.body, new RegExp('- ข้อ 4 [^\\n]+\\n- ' + LABEL));
-  assert.match(p.body, /JPG หรือ PNG/);
+  assert.match(p.body, /JPG หรือ PNG \(โลโก้ใช้ไฟล์ AI ได้\)/);
   assert.doesNotMatch(p.body, /photos/);
   const r = s.call('apiDocRequest', reviewer, APP.id, REQ, open.review.updatedAt);
   assert.deepEqual(plain(r.docReqs[0].items), ['4', 'photos']);
@@ -90,6 +90,7 @@ test('ผู้สมัครแนบภาพใหม่ได้เฉพ�
   throws(() => up(a, token, '4a', 'x.pdf', 'application/pdf', PDF), new RegExp('เฉพาะ.*' + LABEL));
   try { up(a, token, '4a', 'x.pdf', 'application/pdf', PDF); } catch (e) { assert.doesNotMatch(e.message, /photos/); }
   throws(() => up(a, token, 'ph-sign', 'x.pdf', 'application/pdf', PDF), /JPG/);
+  throws(() => up(a, token, 'ph-sign', 'x.ai', 'application/illustrator', PDF), /รับเฉพาะรูปภาพ JPG หรือ PNG/);
   up(a, token, 'ph-sign', 'ป้ายใหม่-1.jpg');
   a.clock.advance(5000);
   const newest = up(a, token, 'ph-sign', 'ป้ายใหม่-2.jpg').file.id;

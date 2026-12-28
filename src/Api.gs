@@ -531,11 +531,11 @@ function slotInfo_(award, slotKey) {
     var items = award.sections[s].items;
     for (var i = 0; i < items.length; i++) {
       var fl = items[i].files || [];
-      for (var f = 0; f < fl.length; f++) if (fl[f].key === slotKey) return { key: slotKey, item: items[i].id, label: fl[f].label, section: s, word: !!fl[f].template, image: !!fl[f].image };
+      for (var f = 0; f < fl.length; f++) if (fl[f].key === slotKey) return { key: slotKey, item: items[i].id, label: fl[f].label, section: s, word: !!fl[f].template, image: !!fl[f].image, ai: !!fl[f].ai };
     }
   }
   var ph = award.photos || []; // โลโก้และภาพประกอบการนำเสนอของ B: ไม่อยู่ในหมวดใด (KBS-104, KBS-139)
-  for (var p = 0; p < ph.length; p++) if (ph[p].key === slotKey) return { key: slotKey, item: DOC_REQ_PHOTOS, label: ph[p].label, section: -1, image: !!ph[p].image };
+  for (var p = 0; p < ph.length; p++) if (ph[p].key === slotKey) return { key: slotKey, item: DOC_REQ_PHOTOS, label: ph[p].label, section: -1, image: !!ph[p].image, ai: !!ph[p].ai };
   return null;
 }
 
@@ -683,7 +683,9 @@ function apiUpload_(token, id, slotKey, fileName, mimeType, base64) {
     var award = award_(hit.obj.award);
     var slot = slotInfo_(award, slotKey);
     if (!slot) throw new Error('ไม่พบช่องแนบไฟล์');
-    if (slot.image && type.kind !== 'image') throw new Error('ช่อง "' + slot.label + '" รับเฉพาะรูปภาพ JPG หรือ PNG'); // KBS-104
+    if (slot.image && type.kind !== 'image' && !(slot.ai && type.kind === 'ai')) { // KBS-104 · โลโก้รับ AI ด้วย (KBS-200)
+      throw new Error('ช่อง "' + slot.label + '" รับเฉพาะ' + (slot.ai ? 'ไฟล์ JPG, PNG หรือ AI' : 'รูปภาพ JPG หรือ PNG'));
+    }
     if (type.word && !slot.word) throw new Error(WORD_MSG); // KBS-126
     if (hit.obj.status === STATUS_SUBMITTED) docReqUploadCheck_(hit.obj, slot); // ส่งแล้ว: เฉพาะข้อที่ขอเอกสารเพิ่ม
     else if (!w.open) throw new Error('แนบไฟล์ไม่ได้: ' + w.reason);
