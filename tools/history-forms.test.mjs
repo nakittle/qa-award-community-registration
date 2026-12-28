@@ -97,6 +97,16 @@ test('แถว "แบบฟอร์มประวัติความเป
   assert.ok(!g.sheets.get('ตั้งค่า').rows.some((r) => r[0] === 'historyFormUrl'));
 });
 
+test('หน้าแรกบอกจุดแนบแบบฟอร์มประวัติของแต่ละรางวัลตรงกับช่องในใบสมัคร', () => {
+  const html = web().Landing.render(), block = html.slice(html.indexOf('hist-forms'), html.indexOf('class="prep"'));
+  const row = (code) => block.match(new RegExp('<li><b>' + code + '</b>.*?</li>'))[0].replace(/<[^>]+>/g, '');
+  assert.match(row('A'), /แนบที่ข้อ 4\.1$/);
+  assert.match(row('B'), /แนบที่ขั้นข้อมูลผู้สมัคร$/);
+  assert.match(row('P'), /แนบที่ข้อ 3\.5$/);
+  assert.match(row('E'), /แนบที่ข้อ 3\.10$/);
+  assert.doesNotMatch(block.slice(0, block.indexOf('hf-grid')), /ข้อมูลผู้สมัคร/, 'คำอธิบายรวมต้องไม่บอกขั้นเดียวสำหรับทุกรางวัล');
+});
+
 test('แนะนำให้แนบแบบฟอร์มประวัติเป็น PDF ทั้งหน้าแรกและช่องแนบ โดยยังรับ Word (KBS-122)', () => {
   const { HF, Landing } = web(), html = Landing.render();
   assert.match(html.slice(html.indexOf('hist-forms'), html.indexOf('hf-grid')), /บันทึกเป็น PDF ก่อนแนบ/);

@@ -11,6 +11,17 @@ var HistoryForm = (function () {
   /** ชุดของประเภทรางวัล: A, B = สถานประกอบการ · P, E = ผลิตภัณฑ์ */
   function kindOf(award) { return /^[AB]$/.test(award.code) ? 'place' : 'product'; }
 
+  /** จุดที่แนบแบบฟอร์มในใบสมัครของรางวัลนั้น อ่านจากช่อง template ใน Criteria.gs: ข้อเกณฑ์ (A P E) หรือขั้นแรก (B) */
+  function placeOf(award) {
+    var place = '';
+    award.sections.forEach(function (s) {
+      s.items.forEach(function (it) {
+        (it.files || []).forEach(function (f) { if (f.template) place = f.profile ? 'ขั้นข้อมูลผู้สมัคร' : 'ข้อ ' + it.id; });
+      });
+    });
+    return place;
+  }
+
   function download(kind, what) {
     var f = files(kind), sample = what === 'sample';
     if (!f) return;
@@ -41,11 +52,12 @@ var HistoryForm = (function () {
       var list = awards.filter(function (a) { return kindOf(a) === kind; });
       if (!files(kind) || !list.length) return '';
       return '<article class="hf-card"><h4>' + esc(files(kind).title) + '</h4><ul class="hf-for">' + list.map(function (a) {
-        return '<li><b>' + esc(a.code) + '</b><span>' + esc(a.short) + '</span></li>';
+        var place = placeOf(a);
+        return '<li><b>' + esc(a.code) + '</b><span>' + esc(a.short) + (place ? ' <strong class="nowrap">แนบที่' + esc(place) + '</strong>' : '') + '</span></li>';
       }).join('') + '</ul><div class="hf-acts">' + getButton(kind, 'btn-primary') + viewButton(kind, 'btn-outline') + '</div></article>';
     }).join('');
     return cards ? '<section class="card hist-forms" aria-labelledby="hf-h"><h3 id="hf-h">' + icon('file-text') + 'แบบฟอร์มประวัติความเป็นมา</h3>' +
-      '<p>ต้องแนบทุกประเภทรางวัล เลือกชุดที่ตรงกับรางวัลที่จะสมัคร กรอกใน Word แล้วบันทึกเป็น PDF ก่อนแนบในขั้นตอน “ข้อมูลผู้สมัคร” คณะกรรมการจะได้เห็นหน้าเอกสารตอนนำเสนอ (แนบไฟล์ Word ได้เช่นกัน)</p>' +
+      '<p>ต้องแนบทุกประเภทรางวัล เลือกชุดที่ตรงกับรางวัลที่จะสมัคร กรอกใน Word แล้วบันทึกเป็น PDF ก่อนแนบในใบสมัครตามจุดที่ระบุหลังชื่อรางวัล คณะกรรมการจะได้เห็นหน้าเอกสารตอนนำเสนอ (แนบไฟล์ Word ได้เช่นกัน)</p>' +
       '<div class="hf-grid">' + cards + '</div></section>' : '';
   }
 
