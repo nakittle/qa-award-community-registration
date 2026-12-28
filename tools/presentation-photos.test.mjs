@@ -91,6 +91,7 @@ test('หน้าเว็บ: ช่องภาพรับเฉพาะ .j
   const src = form.slice(form.indexOf('function extsOf'), form.indexOf('function slotOf'));
   const { acceptOf, typesText } = new Function(src + '; return { acceptOf, typesText };')();
   assert.deepEqual([acceptOf({ image: true }), typesText({ image: true })], ['.jpg,.jpeg,.png', 'JPG หรือ PNG']);
+  assert.deepEqual([acceptOf({ image: true, ai: true }), typesText({ image: true, ai: true })], ['.jpg,.jpeg,.png,.ai', 'JPG, PNG หรือ AI'], 'โลโก้ (KBS-200)');
   assert.deepEqual([acceptOf({}), typesText({})], ['.pdf,.jpg,.jpeg,.png,.ai', 'PDF, JPG, PNG หรือ AI']);
   assert.deepEqual([acceptOf({ template: true }), typesText({ template: true })], ['.pdf,.jpg,.jpeg,.png,.ai,.docx,.doc', 'PDF, JPG, PNG, AI หรือ Word']);
   const landing = readFileSync(new URL('../src/js_landing.html', import.meta.url), 'utf8');

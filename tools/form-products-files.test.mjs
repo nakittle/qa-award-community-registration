@@ -149,7 +149,7 @@ test('A 4.1 · P 3.5 · E 3.10 แนบประวัติ โลโก้ �
     const base = { annual: [hist, logo, 'ph-product', 'ph-product1', 'ph-sign', 'ph-wide'], product: [hist, logo, 'ph-product', 'ph-sign', 'ph-wide'], export: [hist, 'ph-product', 'ph-sign', 'ph-wide'] }[k];
     assert.deepEqual(must(none), base, k + ' บังคับเสมอแม้ยังไม่ติ๊กตัวเลือก');
     if (k === 'export') assert.ok(none[logo].show && !none[logo].must, k + ' โลโก้บังคับเมื่อติ๊ก'); // A (KBS-144) และ P (KBS-146) บังคับเสมอ
-    assert.equal(item(k, id).files.find((f) => f.key === logo).image, true, k + ' โลโก้รับเฉพาะรูปภาพ');
+    assert.equal(item(k, id).files.find((f) => f.key === logo).ai, true, k + ' โลโก้รับ AI ได้ (KBS-200)');
     const sum = C.qaSummary(aw, { applicant: AP, answers: {}, files: {} }, REF, C.QA_LEVEL_PCT);
     assert.deepEqual(plain(sum.missingProfile), [], k);
     assert.ok(sum.missingRequiredFiles.includes(id + ' แบบฟอร์มประวัติความเป็นมา'), k);

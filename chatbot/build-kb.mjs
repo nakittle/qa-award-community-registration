@@ -38,7 +38,7 @@ export function awardsFromCode() {
 function fileNote(f) {
   const notes = [f.hiddenFor ? 'บังคับ' + f.hint : f.rank > 1 ? 'บังคับเมื่อกรอกผลิตภัณฑ์อันดับ ' + f.rank
     : f.required ? 'บังคับ' : 'บังคับเมื่อเลือกตัวเลือกที่มีคะแนน'];
-  if (f.image) notes.push('เฉพาะรูปภาพ JPG/PNG');
+  if (f.image) notes.push(f.ai ? 'เฉพาะไฟล์ JPG/PNG/AI' : 'เฉพาะรูปภาพ JPG/PNG');
   return ' (' + notes.join(' · ') + ')';
 }
 

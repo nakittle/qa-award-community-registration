@@ -434,8 +434,10 @@ var Present = (function () {
   function photo(f) {
     if (!f) return '<div class="pr-ph none">' + icon('image', 32) + '<span>ไม่มีภาพ</span></div>';
     var x = P.F[f.id] || { state: 'loading' };
-    if (x.state === 'loading') return waitBox('กำลังโหลดภาพ…');
-    if (x.state === 'err' || x.no) return '<div class="pr-ph none">' + icon('alert-circle', 32) + '<span>' + esc(x.msg || x.no) + '</span></div>';
+    if (x.state === 'loading' || x.state === 'blob') return waitBox('กำลังโหลดภาพ…');
+    if (x.state === 'err' || x.no) return '<div class="pr-ph none">' + icon('alert-circle', 32) + '<span>' + esc(x.msg || x.no) + '</span>' + (x.state === 'ok' ? fileBtn(f) : '') + '</div>';
+    // โลโก้ที่เป็นไฟล์ AI (KBS-200) มาเป็น PDF: วาดหน้าแรกในกรอบเดียวกับภาพ (sizeDoc)
+    if (x.doc) return zoomBtn({ key: f.id + ':0', f: f }, '<canvas data-fig="' + esc(f.id) + '" role="img" aria-label="' + esc(f.slot) + '"></canvas>');
     return zoomBtn({ key: f.id + ':0', f: f }, '<img src="' + esc(x.url) + '" alt="' + esc(f.slot) + '">');
   }
   /** ปุ่มซูมของกรอบเอกสาร .pr-pan (ใต้เอกสารบนสไลด์ และหัวกรอบขยาย) · ตัวเลขและสถานะปุ่มเติมโดย sizeDoc */
@@ -591,6 +593,12 @@ var Present = (function () {
   function zoomOwner(root) { return root.id === 'pr-view' ? P.deck.view : P.deck; }
   /** จัดขนาดเอกสารตามระดับซูม: พอดีกรอบ · หน้า PDF ในกรอบขยายเต็มความกว้าง (เลื่อนอ่านได้) */
   function sizeDoc(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('canvas[data-fig]'), function (c) { // ภาพประกอบที่เป็น PDF บนสไลด์ภาพรวม
+      var x = P.F[c.getAttribute('data-fig')], p = x && x.doc && x.pages[0];
+      if (!p) return;
+      c._w = p.w * Math.min(c.clientWidth / p.w, c.clientHeight / p.h);
+      paint(c, x.doc, 0);
+    });
     var pan = root.querySelector('.pr-pan'), c = pan && pan.querySelector('canvas[data-pdf], img[data-img]');
     if (!c) return;
     var z = zoomOwner(root).z || 1, key = (c.getAttribute('data-pdf') || c.getAttribute('data-img')).split(':'), x = P.F[key[0]], p = x && x.pages && x.pages[Number(key[1])];
@@ -1129,23 +1137,24 @@ var Present = (function () {
     if (!x || x.state === 'loading' || (x.state === 'err' && again)) {
       file(D.apps[D.n].id, f.id).then(function (r) { if (r && P.deck === D && my === P.vq) showPhoto(slot, i); });
       x = P.F[f.id];
-    }
-    var no = x.state === 'err' ? x.msg : x.no;
+    } else if (x.state === 'blob') openPdf(f.id).then(function (r) { if (r && P.deck === D && my === P.vq) showPhoto(slot, i); });
+    var no = x.state === 'err' ? x.msg : x.no, wait = x.state === 'loading' || x.state === 'blob';
     v.innerHTML = '<div class="pr-view-h"><b id="pr-view-t">' + esc(f.slot || p.label) + ' · ภาพ ' + (i + 1) + '/' + n + (f.extra ? ' <span class="pr-extra">ส่งเพิ่ม</span>' : '') + '</b>' +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-ph-prev"' + (i ? '' : ' disabled') + '>' + icon('chevron-left', 16) + 'ภาพก่อน</button>' +
       '<button class="btn btn-sm btn-ghost" type="button" id="pr-ph-next"' + (i < n - 1 ? '' : ' disabled') + '>ภาพถัดไป' + icon('chevron-right', 16) + '</button>' +
       (x.state === 'ok' && !no ? zoomBar() : '') + (x.state === 'ok' ? '<a class="btn btn-sm btn-ghost" href="' + esc(x.url) + '" target="_blank" rel="noopener">เปิดในแท็บใหม่' + icon('external-link', 16) + '</a>' : '') +
       '<button class="btn btn-sm" type="button" id="pr-view-x">' + icon('x', 16) + ' ปิด</button></div>' +
-      (x.state === 'loading' ? waitBox('กำลังโหลดภาพ…') : no ? '<div class="pr-ph none" role="alert">' + icon('alert-circle', 32) + '<span>' + esc(no) + '</span>' +
+      (wait ? waitBox('กำลังโหลดภาพ…') : no ? '<div class="pr-ph none" role="alert">' + icon('alert-circle', 32) + '<span>' + esc(no) + '</span>' +
         (x.state === 'err' ? '<button class="btn btn-sm btn-ghost" type="button" data-photo-again>ลองอีกครั้ง</button>' : '') + '</div>' :
-        '<div class="pr-pan pr-view-p">' + docImg(x, f.id + ':0', p.label + ' ภาพ ' + (i + 1)) + '</div>');
+        x.doc ? '<div class="pr-pan pr-view-b"><canvas data-pdf="' + esc(f.id) + ':0" role="img" aria-label="' + esc(p.label) + ' ภาพ ' + (i + 1) + '"></canvas></div>' :
+          '<div class="pr-pan pr-view-p">' + docImg(x, f.id + ':0', p.label + ' ภาพ ' + (i + 1)) + '</div>');
     v.hidden = false;
     sizeDoc(v);
     backdrop(true);
     // วาดใหม่แล้วโฟกัสอยู่ปุ่มเดิม จะได้กดต่อได้ทันที
     var at = /^pr-ph-/.test(focusId || '') && document.getElementById(focusId);
     (at && !at.disabled ? at : document.getElementById('pr-view-x')).focus();
-    if (x.state !== 'loading') Staff.announce(p.label + ' ภาพ ' + (i + 1) + ' จาก ' + n);
+    if (!wait) Staff.announce(p.label + ' ภาพ ' + (i + 1) + ' จาก ' + n);
   }
   /** เลื่อนภาพในกรอบขยาย (0 = โหลดภาพนี้ใหม่) · ไม่มีภาพทางนั้นแล้ว → false */
   function movePhoto(dir) {

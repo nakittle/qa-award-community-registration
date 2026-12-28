@@ -1013,7 +1013,7 @@ var Form = (function () {
       (asked(PHOTO_ITEM.id) ? ' แนบเฉพาะภาพที่ต้องเปลี่ยน ระบบจะใช้ภาพใหม่แทนภาพเดิม' : '') + '</div>' : '';
     return '<section class="profile-files" aria-labelledby="profile-h"><h3 id="profile-h">' + App.icon('paperclip') +
       'ประวัติความเป็นมา โลโก้ และภาพประกอบ' + requiredMark() + '</h3>' +
-      '<p class="desc">ใช้นำเสนอสถานประกอบการต่อคณะกรรมการ <b>ช่องที่มี * ต้องแนบก่อนส่ง</b> · ภาพรับ JPG หรือ PNG ใช้ภาพที่คมชัด แนวนอนจะดูดีที่สุด</p>' +
+      '<p class="desc">ใช้นำเสนอสถานประกอบการต่อคณะกรรมการ <b>ช่องที่มี * ต้องแนบก่อนส่ง</b> · โลโก้รับ JPG, PNG หรือ AI · ภาพรับ JPG หรือ PNG ใช้ภาพที่คมชัด แนวนอนจะดูดีที่สุด</p>' +
       (locked() ? '' : '<p class="hint" id="profile-gate"' + (placeMissing() ? '' : ' hidden') + '>กรอกชื่อสถานประกอบการและเลือกจังหวัดด้านบนก่อน จึงจะแนบไฟล์ได้</p>') + askNote +
       slots.map(function (sl) { return slotHtml(sl, itemOfSlot(sl.key), slotId(sl.key), true); }).join('') + '</section>';
   }
@@ -1313,7 +1313,7 @@ var Form = (function () {
   }
 
   // ต้องตรงกับ ALLOWED_MIME และ apiUpload_ ใน Api.gs (เซิร์ฟเวอร์ตรวจเนื้อไฟล์ซ้ำอีกชั้น) — KBS-126
-  // ทุกช่องรับ PDF JPG PNG AI · แบบฟอร์มประวัติ (template) รับ Word ด้วย · ช่องภาพประกอบ (image) รับเฉพาะ JPG PNG
+  // ทุกช่องรับ PDF JPG PNG AI · แบบฟอร์มประวัติ (template) รับ Word ด้วย · ช่องภาพประกอบ (image) รับเฉพาะ JPG PNG · โลโก้ (ai) รับ AI ด้วย (KBS-200)
   var MIME_BY_EXT = {
     pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
     ai: 'application/illustrator',
@@ -1321,9 +1321,9 @@ var Form = (function () {
   };
   function extsOf(slot) {
     var image = ['jpg', 'jpeg', 'png'];
-    return slot.image ? image : ['pdf'].concat(image, ['ai'], slot.template ? ['docx', 'doc'] : []);
+    return slot.image ? image.concat(slot.ai ? ['ai'] : []) : ['pdf'].concat(image, ['ai'], slot.template ? ['docx', 'doc'] : []);
   }
-  function typesText(slot) { return slot.image ? 'JPG หรือ PNG' : slot.template ? 'PDF, JPG, PNG, AI หรือ Word' : 'PDF, JPG, PNG หรือ AI'; }
+  function typesText(slot) { return slot.image ? (slot.ai ? 'JPG, PNG หรือ AI' : 'JPG หรือ PNG') : slot.template ? 'PDF, JPG, PNG, AI หรือ Word' : 'PDF, JPG, PNG หรือ AI'; }
   function acceptOf(slot) { return extsOf(slot).map(function (e) { return '.' + e; }).join(','); }
   function slotOf(key) {
     var all = qaProfileSlots(AW);
@@ -1364,7 +1364,7 @@ var Form = (function () {
       // ตัดสินจากนามสกุล — file.type ของมือถือบางรุ่นว่างหรือผิด
       var mime = extsOf(slot).indexOf(ext) >= 0 ? MIME_BY_EXT[ext] : null;
       if (!mime) {
-        rejectFile(file.name + ': ช่องนี้รับเฉพาะ' + (slot.image ? 'รูปภาพ ' : 'ไฟล์ ') + typesText(slot) +
+        rejectFile(file.name + ': ช่องนี้รับเฉพาะ' + (slot.image && !slot.ai ? 'รูปภาพ ' : 'ไฟล์ ') + typesText(slot) +
           (!slot.image && /^(docx?|xlsx?|pptx?)$/.test(ext) ? ' กรุณาบันทึกเป็น PDF ก่อนแนบ' : ''));
         return;
       }

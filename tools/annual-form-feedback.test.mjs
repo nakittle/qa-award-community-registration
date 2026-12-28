@@ -62,17 +62,20 @@ test('3.3 ตัวอย่างในช่องกรอก 13 / 10 · "จ
   assert.deepEqual(plain(item('product', '3.14').calc.inputs).map((i) => i.placeholder), ['เช่น 120', 'เช่น 2000']);
 });
 
-test('ฉลากและโลโก้รับเฉพาะรูปภาพทุกประเภท · A, B, P บังคับแนบโลโก้ (KBS-146)', () => {
+test('ฉลากรับเฉพาะรูปภาพทุกประเภท · โลโก้รับ AI ด้วย (KBS-200) · A, B, P บังคับแนบโลโก้ (KBS-146)', () => {
   for (const k of ['1.3a', '1.3b', '1.3c']) assert.equal(slot('annual', '1.3', k).image, true, k);
   for (const k of ['2a', '2b', '2c']) assert.equal(slot('best', '2', k).image, true, 'B ' + k);
   assert.equal(slot('product', '3.2', '3.2a').image, true);
   assert.equal(slot('export', '3.3', '3.3a').image, true);
-  assert.deepEqual(plain(slot('annual', '4.1', '4.1b')), { key: '4.1b', label: 'ไฟล์โลโก้', required: true, image: true });
-  assert.deepEqual(plain(slot('product', '3.5', '3.5b')), { key: '3.5b', label: 'ไฟล์โลโก้', required: true, image: true });
+  assert.deepEqual(plain(slot('annual', '4.1', '4.1b')), { key: '4.1b', label: 'ไฟล์โลโก้', required: true, image: true, ai: true });
+  assert.deepEqual(plain(slot('product', '3.5', '3.5b')), { key: '3.5b', label: 'ไฟล์โลโก้', required: true, image: true, ai: true });
   assert.equal(item('product', '3.2').desc, 'ภาพฉลากผลิตภัณฑ์ทุกด้าน มีความคมชัด และอ่านง่าย');
-  assert.equal(slot('export', '3.10', '3.10b').image, true);
+  assert.deepEqual([slot('export', '3.10', '3.10b').image, slot('export', '3.10', '3.10b').ai], [true, true]);
   const logoB = C.QA_AWARDS.best.photos.find((p) => p.key === 'ph-logo');
-  assert.deepEqual([logoB.image, logoB.required], [true, true], 'B โลโก้รับเฉพาะรูปภาพ และบังคับแนบ');
+  assert.deepEqual([logoB.image, logoB.ai, logoB.required], [true, true, true], 'B โลโก้บังคับแนบ รับรูปภาพและ AI');
+  // รับ AI เฉพาะโลโก้ รางวัลละ 1 ช่อง ช่องภาพอื่นยังรับเฉพาะรูปภาพ (KBS-200)
+  const ai = Object.values(C.QA_AWARDS).map((a) => [...a.sections.flatMap((s) => s.items).flatMap((i) => i.files || []), ...(a.photos || [])].filter((f) => f.ai).map((f) => f.key).join());
+  assert.deepEqual(plain(ai), ['4.1b', 'ph-logo', '3.5b', '3.10b']);
   // ภาพผลิตภัณฑ์และสถานที่ผลิตรับเฉพาะรูปภาพอยู่แล้ว (KBS-104)
   for (const k of ['ph-product', 'ph-product1', 'ph-sign', 'ph-wide']) assert.equal(slot('annual', '4.1', k).image, true, k);
 });
