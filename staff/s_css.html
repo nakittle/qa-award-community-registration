@@ -845,6 +845,9 @@
   /* สไลด์ภาพรวมพอดีจอ 16:9 ไม่ต้องเลื่อน: ภาพผลิตภัณฑ์ใหญ่ทางซ้าย ภาพสถานที่ 2 ภาพซ้อนทางขวา */
   .pr-photos { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: var(--space-3); min-height: 18rem; }
   .pr-photos .pr-fig:first-child { grid-row: 1 / span 2; }
+  /* รางวัล B มีโลโก้เพิ่มเป็น 4 ภาพ: ตาราง 2×2 เท่ากันทุกขนาดจอ (KBS-202) */
+  .pr-photos:has(.pr-fig:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pr-photos:has(.pr-fig:nth-child(4)) .pr-fig:first-child { grid-area: auto; }
   .pr-fig { margin: 0; display: flex; flex-direction: column; min-height: 0; background: var(--surface-bg); border-radius: var(--radius-card); box-shadow: var(--shadow-card); overflow: hidden; }
   .pr-zoom { position: relative; display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; min-width: 0; width: 100%; padding: 0; border: 0; background: var(--divider); cursor: zoom-in; }
   .pr-zoom:focus-visible { outline: 3px solid var(--c-sapphire); outline-offset: -3px; }

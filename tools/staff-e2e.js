@@ -244,6 +244,12 @@
     click('[data-prov="province"]');
   });
 
+  test('Dashboard รวมเรียกรางวัล A ว่า "สถานประกอบการประจำปี" ทั้งตัวกรอง กราฟ และตาราง (KBS-202)', async function () {
+    assert($('[data-filter="A"]').textContent === 'A สถานประกอบการประจำปี', 'ตัวกรอง: ' + $('[data-filter="A"]').textContent);
+    assert($('#card-award .s-bar .lb').textContent.indexOf('สถานประกอบการประจำปี') >= 0 && $('#card-award tbody th').textContent === 'A สถานประกอบการประจำปี', 'การ์ดประเภทรางวัล: ' + text('#card-award'));
+    noOverflow();
+  });
+
   test('คะแนนประเมินตนเอง: สลับประเภท + ตารางแทนกราฟ', async function () {
     click('[data-score="B"]');
     await waitFor(function () { return $('[data-score="B"][aria-pressed="true"]'); }, 'เลือก B');
@@ -1992,6 +1998,22 @@
     try { await server('apiPresentList', 'bad', 'A'); } catch (e) { err = e.message; }
     assert(/หมดเวลาเข้าระบบ/.test(err), 'ไม่มี token เปิดไม่ได้: ' + err);
     noOverflow();
+  });
+
+  test('สไลด์ภาพรวมของรางวัล B เห็นภาพครบ 4 กรอบ (KBS-202)', async function () {
+    await presentPage();
+    var was = Present.P.award;
+    click('[data-award="B"]');
+    await waitFor(function () { return Present.P.award === 'B' && Present.P.data && $('[data-pick]'); }, 'รายชื่อประเภท B', 15000);
+    click('#pr-start');
+    await waitFor(function () { var D = Present.P.deck; return D && !D.loading && $('.pr-toc [data-jump]'); }, 'เปิดโหมดนำเสนอ', 15000);
+    presentKey('ArrowRight');
+    await waitFor(function () { return $$('.pr-fig').length === 4 && !$('#pr-slide [aria-busy]'); }, 'ภาพประกอบ 4 กรอบ', 20000);
+    var size = $$('.pr-fig .pr-zoom').map(function (z) { var r = z.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+    assert(size.length === 4 && size.every(function (s) { return s[0] > 80 && s[1] > 60; }), 'ทุกกรอบต้องเห็นภาพ: ' + JSON.stringify(size));
+    presentKey('Escape');
+    await waitFor(function () { return !$('#pr-deck'); }, 'ออกจากโหมดนำเสนอ');
+    if (was !== 'B') { click('[data-award="' + was + '"]'); await waitFor(function () { return Present.P.award === was && Present.P.data; }, 'กลับประเภทเดิม', 15000); }
   });
 
   test('ผู้ดูแลปรับคะแนนบนสไลด์ (KBS-134): ต้องมีเหตุผล · ยังไม่บันทึกไปข้ออื่นไม่ได้ · บันทึกแล้วคะแนนเปลี่ยนทันที · ปรับกลับค่าเดิม', async function () {

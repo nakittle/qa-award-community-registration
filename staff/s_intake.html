@@ -2,7 +2,7 @@
 /* ===== Dashboard การรับสมัคร (แผนหัวข้อ 6.1, 8.3, 8.7) — ตัวเลขรวมเท่านั้น ไม่มีชื่อหรือข้อมูลติดต่อ ===== */
 var Intake = (function () {
   var esc = Staff.esc, fmt = Staff.fmt, B = Staff.B;
-  var AWARD_CHIP = { A: 'ประจำปี', B: 'Best of the best', P: 'เศรษฐกิจฐานราก', E: 'ส่งออก' };
+  var AWARD_CHIP = { A: 'สถานประกอบการประจำปี', B: 'Best of the best', P: 'เศรษฐกิจฐานราก', E: 'ส่งออก' };
   var KIND_LABEL = { pdf: 'PDF', image: 'รูปภาพ', office: 'Office', other: 'อื่น ๆ' };
   var STALE_MS = (B.cacheSeconds || 120) * 1000;
   var st = { data: null, loading: false, error: '', stale: false, filter: 'all', mode: 'daily', scoreTab: '', provView: 'province', provAll: false, provZero: false, tick: null, req: 0 };
